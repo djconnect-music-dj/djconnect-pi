@@ -1,0 +1,288 @@
+"""Ephemeral Ask DJ: Moments interaction for the active, paired Session."""
+
+from math import ceil
+from time import monotonic, time
+from uuid import uuid7
+
+from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
+
+from .i18n import normalize_language
+from .session_history_view import sources, spotify_source
+from .session_projection import text, timestamp
+from .session_transport import SessionError, identifier, private_scope_allowed
+
+READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
+ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
+TERMINAL_STATES = {"accepted", "accepted_result_unavailable", "cancelled", "denied",
+                   "not_found", "temporarily_unavailable"}
+
+
+def supports_moments(capability):
+    return (isinstance(capability, dict) and capability.get("available") is True
+            and type(capability.get("contract_version")) is int and capability["contract_version"] == 1
+            and capability.get("owner_only") is True
+            and isinstance(capability.get("client_types"), list) and "raspberry_pi" in capability["client_types"])
+
+
+def catalogue(data, session, language):
+    rows = data.get("types")
+    if (data.get("success") is not True or type(data.get("contract_version")) is not int
+            or data["contract_version"] != 1 or data.get("session_id") != session
+            or not isinstance(rows, list) or not 1 <= len(rows) <= 24):
+        raise SessionError("invalid")
+    choices = {}
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or type(row.get("order")) is not int or row["order"] != index:
+            raise SessionError("invalid")
+        reference = row.get("subject")
+        labels = row.get("label")
+        reason = row.get("reason_labels")
+        kind = identifier(row.get("type_id"))
+        if (kind in choices or type(row.get("available")) is not bool or not isinstance(reference, dict)
+                or not isinstance(labels, dict) or not text(labels.get(language), 256)):
+            raise SessionError("invalid")
+        choices[kind] = {
+            "type_id": kind, "moment_type": identifier(row.get("moment_type")),
+            "subject_ref": identifier(reference.get("subject_ref")),
+            "title": text(labels[language], 256), "available": row["available"],
+            "reason": text(reason.get(language), 512) if isinstance(reason, dict) else "",
+            "pending_text": text(row.get("pending_text"), 1024),
+        }
+    context = data.get("subject_context")
+    subject = " · ".join(
+        value for key in ("track_title", "artist", "album")
+        if (value := text(context.get(key), 512))
+    ) if isinstance(context, dict) else ""
+    return choices, subject
+
+
+def admitted_card(data, session, moment_type, now):
+    result = data.get("result")
+    if not isinstance(result, dict):
+        raise SessionError("invalid")
+    grant, moment = result.get("presentation_admission"), result.get("moment")
+    if not isinstance(grant, dict) or not isinstance(moment, dict):
+        raise SessionError("invalid")
+    expiry = timestamp(grant.get("expires_at"))
+    source_expiry = timestamp(grant.get("source_expires_at"))
+    if (type(grant.get("contract_version")) is not int or grant["contract_version"] != 1
+            or grant.get("owner_only") is not True or grant.get("display_allowed") is not True
+            or moment.get("session_id") != session or moment.get("type") != moment_type
+            or identifier(data.get("moment_id")) != grant.get("moment_id") or data["moment_id"] != moment.get("moment_id")
+            or expiry is None or expiry <= now
+            or (grant.get("source_expires_at") is not None and (source_expiry is None or source_expiry <= now))
+            or type(grant.get("requires_spotify_attribution")) is not bool
+            or not text(moment.get("content"))):
+        raise SessionError("invalid")
+    card = {
+        "moment_id": data["moment_id"], "title": text(moment.get("title"), 512),
+        "body": text(moment.get("content")), "current": False,
+        "display_sources": sources(moment), "requires_spotify_attribution": grant["requires_spotify_attribution"],
+        "spotify_source_url": spotify_source({**moment, "requires_spotify_attribution": grant["requires_spotify_attribution"]}),
+    }
+    return card, min(expiry, source_expiry if source_expiry is not None else expiry)
+
+
+class RequestedMoments(QObject):
+    changed = Signal()
+    _ready = Signal(object, int, str, object)
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.owner = owner
+        self._scope = None
+        self._generation = 0
+        self._epoch = ""
+        self._choices = {}
+        self._subject = ""
+        self._operation = ""
+        self._selection = None
+        self._state = ""
+        self._message = ""
+        self._card = {}
+        self._deadline = 0.0
+        self._timer = QTimer(self, interval=2000)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._timer.timeout.connect(self._tick)
+        self._polling = False
+        self._ready.connect(self._apply, Qt.ConnectionType.QueuedConnection)
+        owner.changed.connect(self.scope_changed)
+        owner.contextCleared.connect(self.scope_changed)
+
+    def _current_scope(self):
+        owner = self.owner
+        if (not owner._foreground or not owner._view_active or owner.backend.demoMode
+                or owner._session.get("runtime_state") != "active" or not private_scope_allowed(owner)
+                or not supports_moments(owner._caps.get("ask_dj_moments"))):
+            return None
+        try:
+            return owner.transport.binding(), identifier(owner._session.get("session_id")), owner._view_epoch
+        except SessionError:
+            return None
+
+    @Property(bool, notify=changed)
+    def available(self):
+        return self._current_scope() is not None
+
+    @Property("QVariantMap", notify=changed)
+    def presentation(self):
+        if self._scope is None or self._scope != self._current_scope():
+            return {}
+        return {"state": self._state, "message": self._message, "subject": self._subject,
+                "choices": [{k: row[k] for k in ("type_id", "title", "available", "reason")}
+                            for row in self._choices.values()],
+                "card": self._card}
+
+    def scope_changed(self):
+        if self._scope is not None and self._scope != self._current_scope():
+            self.close()
+        else:
+            self.changed.emit()
+
+    def _submit(self, job, work):
+        scope = self._scope
+        generation = self._generation
+
+        def worker():
+            if generation != self._generation or scope != self._current_scope():
+                return
+            try:
+                value = work()
+            except SessionError as error:
+                value = error
+            self._ready.emit(scope, generation, job, value)
+
+        backend = self.owner.backend
+        executor = backend._question_executor if job == "request" else backend._session_executor
+        executor.submit(worker)
+
+    @Slot(result=bool)
+    def open(self):
+        scope = self._current_scope()
+        if scope is None or self._scope is not None:
+            return False
+        self._scope = scope
+        self._state = "loading"
+        self.changed.emit()
+        binding, session, _ = scope
+        transport = self.owner.transport
+
+        def inventory():
+            context = transport.moments_context(binding)
+            if (context.get("success") is not True or not supports_moments(context.get("ask_dj_moments"))
+                    or not isinstance(context.get("read_operations"), list)
+                    or not all(operation in context["read_operations"] for operation in READ_OPERATIONS)
+                    or not isinstance(context.get("http_operations"), list)
+                    or not all(operation in context["http_operations"] for operation in ACTION_OPERATIONS)):
+                raise SessionError("unavailable")
+            epoch = identifier(context.get("operation_epoch"))
+            if self._scope != scope or scope != self._current_scope():
+                raise SessionError("context_changed")
+            response = transport.moments_read(binding, session)
+            return (epoch, *catalogue(response, session, normalize_language(binding.language)))
+
+        self._submit("inventory", inventory)
+        return True
+
+    @Slot(str)
+    def choose(self, type_id):
+        row = self._choices.get(type_id)
+        if (self._scope is None or self._scope != self._current_scope() or self._state != "choices"
+                or not row or not row["available"]):
+            return
+        binding, session, _ = self._scope
+        self._operation = str(uuid7())
+        operation, epoch = self._operation, self._epoch
+        self._selection = row
+        self._state, self._message = "pending", row["pending_text"]
+        self._deadline = monotonic() + 300
+        self._timer.start(2000)
+        self.changed.emit()
+        self._submit("request", lambda: self.owner.transport.moments_action(
+            binding, session, epoch, operation, selection=row))
+
+    @Slot()
+    def cancel(self):
+        if self._state != "pending" or not self._scope or self._scope != self._current_scope():
+            return
+        binding, session, _ = self._scope
+        original, epoch = self._operation, self._epoch
+        cancel_id = str(uuid7())
+        self._state = "cancelling"
+        self._timer.stop()
+        self.changed.emit()
+        self._submit("cancel", lambda: self.owner.transport.moments_action(
+            binding, session, epoch, cancel_id, cancel_id=original))
+
+    @Slot()
+    def close(self):
+        self._timer.stop()
+        self._generation += 1
+        self._scope = None
+        self._epoch = self._subject = self._operation = self._message = self._state = ""
+        self._selection = None
+        self._choices, self._card = {}, {}
+        self._polling = False
+        self.changed.emit()
+
+    def _tick(self):
+        if self._scope is None or self._scope != self._current_scope():
+            self.close()
+        elif monotonic() >= self._deadline:
+            self._timer.stop()
+            self._state = "expired" if self._card else "unavailable"
+            self._message, self._card = "", {}
+            self.changed.emit()
+        elif self._state == "pending" and not self._polling:
+            binding, session, _ = self._scope
+            operation = self._operation
+            self._polling = True
+            self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation))
+        elif self._card:
+            self._timer.start(max(1, ceil((self._deadline - monotonic()) * 1000)))
+
+    @Slot(object, int, str, object)
+    def _apply(self, scope, generation, job, value):
+        if (generation != self._generation or self._scope is None or scope != self._scope
+                or scope != self._current_scope()):
+            return
+        if job == "status":
+            self._polling = False
+        if job == "inventory" and self._state == "loading":
+            if isinstance(value, SessionError):
+                self._state = value.category if value.category == "https_required" else "unavailable"
+            else:
+                self._epoch, self._choices, self._subject = value
+                self._state = "choices"
+            self.changed.emit()
+        elif self._state == ("cancelling" if job == "cancel" else "pending"):
+            self._apply_request(scope[1], job, value)
+
+    def _apply_request(self, session, job, value):
+        state = value.get("state") if isinstance(value, dict) else None
+        if (not isinstance(state, str) or state not in TERMINAL_STATES
+                or type(value.get("contract_version")) is not int or value["contract_version"] != 1
+                or value.get("session_id") != session or value.get("operation_id") != self._operation
+                or not (value.get("type_id") == self._selection["type_id"]
+                        or (job == "cancel" and state == "cancelled"))):
+            if job == "cancel":
+                self._state, self._message = "pending", ""
+                self.changed.emit()
+            if not self._timer.isActive():
+                self._timer.start(2000)  # Read the original operation after an uncertain response.
+            return
+        self._timer.stop()
+        self._state, self._message = state, text(value.get("message"), 1024)
+        if state == "accepted":
+            now = time()
+            try:
+                if value.get("success") is not True:
+                    raise SessionError("invalid")
+                self._card, expiry = admitted_card(value, session, self._selection["moment_type"], now)
+                self._deadline = monotonic() + min(20, expiry - now)
+                self._timer.start(max(1, ceil((self._deadline - monotonic()) * 1000)))
+            except SessionError:
+                self._state = "accepted_result_unavailable"
+        if state in {"accepted", "accepted_result_unavailable"}:
+            self.owner.refresh()
+        self.changed.emit()
