@@ -14,6 +14,10 @@ Item {
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
+    readonly property var musicCanvas: owner ? owner.musicCanvas : null
+    readonly property bool musicCanvasAvailable: liveViewOpen && !vibeScapeActive
+        && !!musicCanvas && musicCanvas.available
+    onMusicCanvasAvailableChanged: if (!musicCanvasAvailable && musicCanvasPanel) musicCanvasPanel.close()
     onLiveViewOpenChanged: {
         syncSessionVisibility()
         if (!liveViewOpen && composerPanel) composerPanel.closeExamples()
@@ -1031,6 +1035,7 @@ Item {
         cancelSearchRead()
         clearComposer()
         closePlaybackPanels()
+        if (musicCanvasPanel) musicCanvasPanel.close()
         if (searchPanel) searchPanel.close()
         if (searchInput) searchInput.clear()
         if (choices) choices.close()
@@ -1396,6 +1401,13 @@ Item {
                     iconName: "vibecast"; Accessible.name: "VibeCast"
                     implicitWidth: 52; background: Item {}
                     onClicked: { if (screen.owner.openVibeCast()) vibeCastPanel.open() }
+                }
+                GlassButton {
+                    objectName: "sessionToolbarMusicCanvas"
+                    visible: !screen.compact && screen.musicCanvasAvailable && screen.sessionControlsVisible
+                    iconName: "image"; Accessible.name: screen.tr("canvas_open")
+                    implicitWidth: 52; background: Item {}
+                    onClicked: musicCanvasPanel.showCanvas()
                 }
                 GlassButton {
                     visible: screen.sessionControlsVisible
@@ -4462,7 +4474,19 @@ Item {
                 text: screen.tr("session_history"); Layout.fillWidth: true
                 onClicked: { moreChoices.close(); screen.openArchive() }
             }
+            GlassButton {
+                objectName: "sessionMoreMusicCanvas"
+                visible: screen.musicCanvasAvailable
+                iconName: "image"
+                text: screen.tr("canvas_open"); Layout.fillWidth: true
+                onClicked: { moreChoices.close(); musicCanvasPanel.showCanvas() }
+            }
         }
+    }
+    MusicCanvasPanel {
+        id: musicCanvasPanel
+        controller: screen.musicCanvas
+        translate: screen.tr
     }
     GlassPopup {
         id: connectionInfo

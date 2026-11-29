@@ -246,6 +246,11 @@ Canvas {
                 roundRect(8, 4, 16, 24, 2)
                 circle(16, 11, 2, true)
                 circle(16, 20, 4, false)
+            } else if (iconName === "image") {
+                roundRect(3, 5, 26, 22, 2)
+                circle(11, 12, 2, false)
+                line(5, 23, 13, 16); line(13, 16, 19, 23)
+                line(17, 21, 23, 15); line(23, 15, 27, 19)
             } else if (iconName === "vibecast") {
                 line(4, 5, 26, 5); line(26, 5, 26, 17)
                 line(4, 5, 4, 21); line(4, 21, 15, 21)
