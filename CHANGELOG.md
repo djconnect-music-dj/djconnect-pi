@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 4.1.5
+
+- Configure Music Canvas screens and artwork from the active DJ Session on both Raspberry Pi formats. Requires Core Music Canvas access for paired Pi clients.
+
 ## 4.1.4
 
 - Keep games active while using the directional controls.
