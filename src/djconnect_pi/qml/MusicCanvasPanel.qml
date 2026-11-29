@@ -1,0 +1,397 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "BrandTheme.js" as BrandTheme
+
+GlassSheet {
+    id: panel
+    objectName: "sessionMusicCanvasPanel"
+    property var controller: null
+    property var translate
+    readonly property var state: controller ? controller.state : ({})
+    readonly property var target: state.target || ({})
+    readonly property var style: target.style || ({})
+    readonly property var geometry: target.screen || ({})
+    property bool confirmForget: false
+    property var input: null
+
+    function tr(key) { return translate ? translate("canvas_" + key) : "" }
+    function showCanvas() { if (controller && controller.open()) open() }
+    function status(key) { return tr("state_" + key) }
+    function frameColor() {
+        const colors = {white: "#e7e6df", teak: "#c0ac91", walnut: "#6e4d36",
+                        sand_gold: "#bda279", terracotta: "#a56550"}
+        return colors[style.frame_finish] || colors.teak
+    }
+    function selectScreen(id) {
+        confirmForget = false
+        cleanup.checked = false
+        widthInput.clear()
+        heightInput.clear()
+        orientation.currentIndex = 0
+        input = null
+        controller.select(id)
+        scroller.contentY = 0
+    }
+
+    onClosed: {
+        input = null
+        if (controller && controller.opened) controller.close()
+    }
+    Connections {
+        target: panel.controller
+        function onChanged() { if (!panel.controller.opened && panel.visible) panel.close() }
+    }
+
+    component CanvasText: Text {
+        color: BrandTheme.colors.text
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        font.pixelSize: panel.compact ? 18 : 24
+        Layout.fillWidth: true
+    }
+    component CanvasChoice: ColumnLayout {
+        id: field
+        required property string setting
+        required property string selection
+        required property var choices
+        spacing: 4
+        Layout.fillWidth: true
+        CanvasText { text: panel.tr(field.setting) }
+        BrandComboBox {
+            Layout.fillWidth: true
+            implicitHeight: panel.compact ? 54 : 62
+            font.pixelSize: panel.compact ? 18 : 23
+            Accessible.name: panel.tr(field.setting)
+            enabled: !!panel.state.can_edit
+            model: field.choices.map(function(value) { return panel.tr(field.setting + "_" + value) })
+            currentIndex: field.choices.indexOf(field.selection)
+            onActivated: function(index) {
+                panel.controller.setChoice(field.setting, field.choices[index])
+                currentIndex = Qt.binding(() => field.choices.indexOf(field.selection))
+            }
+        }
+    }
+    component GeometryInput: TextField {
+        Layout.fillWidth: true
+        Layout.minimumHeight: 48
+        maximumLength: 4
+        inputMethodHints: Qt.ImhDigitsOnly
+        validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
+        Accessible.name: placeholderText
+        selectByMouse: true
+        id: geometryInput
+        TapHandler { onTapped: panel.input = geometryInput }
+    }
+
+    contentItem: ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 12
+            GlassButton {
+                visible: !!panel.target.id
+                iconName: "back"
+                Accessible.name: panel.tr("screens")
+                implicitWidth: 52
+                enabled: !panel.state.busy
+                onClicked: panel.selectScreen("")
+            }
+            CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
+            BusyIndicator {
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+                running: !!panel.state.busy && !!panel.state.loaded
+                visible: running
+                Accessible.name: panel.tr("working")
+            }
+            GlassButton {
+                iconName: "close"
+                implicitWidth: 52
+                Accessible.name: panel.tr("done")
+                onClicked: panel.close()
+            }
+        }
+
+        Flickable {
+            id: scroller
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: width
+            contentHeight: body.height + 24
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            ColumnLayout {
+                id: body
+                width: Math.max(0, Math.min(scroller.width - 36, panel.compact ? 640 : 800))
+                x: (scroller.width - width) / 2
+                y: 8
+                spacing: 12
+
+                BusyIndicator {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredHeight: 42
+                    Layout.preferredWidth: 42
+                    running: !!panel.state.busy && !panel.state.loaded
+                    visible: running
+                    Accessible.name: panel.tr("working")
+                }
+                CanvasText {
+                    visible: !!panel.state.loaded && !panel.target.id
+                    text: panel.tr("description")
+                    color: BrandTheme.colors.muted
+                }
+                CanvasText {
+                    visible: !!panel.state.loaded && !panel.target.id
+                    text: panel.tr(panel.state.targets && panel.state.targets.length ? "choose_screens" : "no_screens")
+                    font.bold: true
+                }
+                Repeater {
+                    model: panel.state.loaded && !panel.target.id ? panel.state.targets : []
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        BrandSwitch {
+                            objectName: "musicCanvasScreenToggle"
+                            enabled: !!panel.state.can_edit
+                            checked: !!panel.state.enabled && panel.state.selected.indexOf(parent.modelData.id) >= 0
+                            Accessible.name: panel.tr("enabled") + " · " + parent.modelData.name
+                            onClicked: {
+                                panel.controller.toggleTarget(parent.modelData.id)
+                                checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(parent.modelData.id) >= 0)
+                            }
+                        }
+                        GlassButton {
+                            objectName: "musicCanvasScreenSettings"
+                            Layout.fillWidth: true
+                            text: parent.modelData.name + " · " + panel.status(parent.modelData.status)
+                            Accessible.name: text
+                            iconName: "chevron_right"
+                            implicitHeight: panel.compact ? 56 : 68
+                            wrapText: true
+                            textAlignment: Text.AlignLeft
+                            enabled: !panel.state.busy
+                            onClicked: panel.selectScreen(parent.modelData.id)
+                        }
+                    }
+                }
+                ColumnLayout {
+                    visible: !!panel.target.id
+                    Layout.fillWidth: true
+                    spacing: 12
+                    CanvasText {
+                        text: panel.target.name || ""
+                        font.bold: true
+                        font.pixelSize: panel.compact ? 22 : 30
+                    }
+                    CanvasText {
+                        text: panel.target.status ? panel.status(panel.target.status) : ""
+                        color: BrandTheme.colors.muted
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(panel.compact ? 280 : 500, panel.height * 0.43)
+                        visible: artwork.status === Image.Ready
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: artwork.paintedWidth + 16
+                            height: artwork.paintedHeight + 16
+                            color: panel.frameColor()
+                            radius: 2
+                            border.color: Qt.darker(color, 1.22)
+                        }
+                        Image {
+                            id: artwork
+                            objectName: "musicCanvasPreview"
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            source: panel.visible && panel.controller ? panel.controller.previewSource : ""
+                            fillMode: Image.PreserveAspectFit
+                            cache: false
+                            asynchronous: true
+                        }
+                    }
+                    GlassButton {
+                        objectName: "musicCanvasNewArtwork"
+                        visible: !!panel.target.can_request_artwork || !!panel.target.artwork_pending
+                        Layout.fillWidth: true
+                        text: panel.tr("new_artwork")
+                        iconName: "image"
+                        busy: !!panel.target.artwork_pending
+                        enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork && !busy
+                        onClicked: panel.controller.newArtwork()
+                    }
+
+                    CanvasChoice {
+                        visible: !!panel.target.presentation_available && !!panel.target.per_screen
+                        setting: "composition"; selection: panel.style.composition || ""
+                        choices: ["central", "free", "full"]
+                    }
+                    CanvasChoice {
+                        visible: !!panel.target.presentation_available && !!panel.target.per_screen
+                        setting: "cadence"; selection: panel.style.cadence || ""
+                        choices: ["track", "900", "1800", "3600"]
+                    }
+                    CanvasChoice {
+                        visible: !!panel.target.presentation_available
+                        setting: "matte"; selection: panel.style.matte || ""
+                        choices: panel.target.frame_available ? ["off", "matching", "contrast", "frame"] : ["off", "matching", "contrast"]
+                    }
+                    CanvasChoice {
+                        visible: !!panel.target.matte_size_available && !!panel.style.matte && panel.style.matte !== "off"
+                        setting: "matte_size"; selection: panel.style.matte_size || ""
+                        choices: ["small", "medium", "large"]
+                    }
+                    CanvasChoice {
+                        visible: !!panel.target.frame_available && panel.style.matte === "frame"
+                        setting: "frame_finish"; selection: panel.style.frame_finish || ""
+                        choices: ["white", "teak", "walnut", "sand_gold", "terracotta"]
+                    }
+                    BrandSwitch {
+                        visible: !!panel.target.presentation_available
+                        enabled: !!panel.state.can_edit
+                        text: panel.tr("show_track_title")
+                        checked: !!panel.style.show_track_title
+                        onClicked: {
+                            panel.controller.setTrackTitle(checked)
+                            checked = Qt.binding(() => !!panel.style.show_track_title)
+                        }
+                    }
+
+                    CanvasText {
+                        visible: !!panel.target.needs_setup && panel.target.adapter === "switchbot" && !panel.state.can_manage
+                        text: panel.tr("switchbot_ha_setup")
+                        color: BrandTheme.colors.muted
+                    }
+                    ColumnLayout {
+                        visible: !!panel.state.can_manage && !!panel.target.needs_setup
+                        enabled: !!panel.state.can_edit
+                        Layout.fillWidth: true
+                        spacing: 8
+                        CanvasText {
+                            text: panel.tr(panel.target.adapter === "samsung" ? "tv_permission" : "screen_setup")
+                        }
+                        GlassButton {
+                            visible: panel.target.adapter === "switchbot" && widthInput.visible && heightInput.visible && orientation.visible
+                            Layout.fillWidth: true
+                            text: panel.tr("switchbot_13_portrait")
+                            wrapText: true
+                            onClicked: { widthInput.text = "1200"; heightInput.text = "1600"; orientation.currentIndex = 0; panel.input = null }
+                        }
+                        GeometryInput {
+                            id: widthInput
+                            visible: panel.geometry.width === undefined
+                            placeholderText: panel.tr("width")
+                        }
+                        GeometryInput {
+                            id: heightInput
+                            visible: panel.geometry.height === undefined
+                            placeholderText: panel.tr("height")
+                        }
+                        BrandComboBox {
+                            id: orientation
+                            visible: panel.geometry.orientation === undefined
+                            Layout.fillWidth: true
+                            Accessible.name: panel.tr("orientation")
+                            model: [panel.tr("portrait"), panel.tr("landscape")]
+                        }
+                        GlassButton {
+                            Layout.fillWidth: true
+                            text: panel.tr("connect")
+                            onClicked: {
+                                panel.input = null
+                                panel.controller.setup(widthInput.text, heightInput.text, orientation.currentIndex === 0 ? "portrait" : "landscape")
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: !!panel.state.can_manage
+                        enabled: !!panel.state.can_edit
+                        Layout.fillWidth: true
+                        spacing: 8
+                        BrandSwitch {
+                            id: cleanup
+                            visible: !!panel.target.remote_cleanup && !panel.target.forgetting
+                            text: panel.tr("cleanup_remote")
+                            Layout.fillWidth: true
+                        }
+                        CanvasText {
+                            visible: panel.confirmForget
+                            text: panel.tr("forget_detail") + (panel.target.shared ? " " + panel.tr("shared_warning") : "")
+                        }
+                        GlassButton {
+                            Layout.fillWidth: true
+                            text: panel.tr(panel.target.allow_remaining || panel.target.forgetting ? "forget_anyway" : "forget")
+                            wrapText: true
+                            tint: BrandTheme.colors.danger
+                            onClicked: {
+                                if (panel.confirmForget) {
+                                    panel.controller.forget(cleanup.checked)
+                                    panel.confirmForget = false
+                                } else panel.confirmForget = true
+                            }
+                        }
+                        GlassButton {
+                            visible: panel.confirmForget
+                            Layout.fillWidth: true
+                            text: panel.tr("cancel")
+                            onClicked: panel.confirmForget = false
+                        }
+                    }
+                }
+
+                CanvasText {
+                    visible: !!panel.state.loaded && !panel.state.generation_available
+                    text: panel.tr("provider_required")
+                    color: BrandTheme.colors.muted
+                }
+                CanvasText {
+                    visible: !!panel.state.notice
+                    text: panel.state.notice ? panel.tr(panel.state.notice) : ""
+                    color: BrandTheme.colors.warning
+                }
+                GlassButton {
+                    visible: !!panel.state.notice
+                    enabled: !panel.state.busy
+                    Layout.fillWidth: true
+                    text: panel.tr("retry")
+                    onClicked: panel.controller.refresh()
+                }
+            }
+        }
+        GridLayout {
+            id: keypad
+            visible: !!panel.input && panel.input.visible
+            Layout.fillWidth: true
+            Layout.margins: 8
+            columns: 6
+            Repeater {
+                model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫", "✓"]
+                GlassButton {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    implicitWidth: 44
+                    implicitHeight: 46
+                    padding: 4
+                    text: modelData
+                    Accessible.name: modelData === "⌫" ? panel.tr("delete_digit") : modelData === "✓" ? panel.tr("done") : modelData
+                    focusPolicy: Qt.NoFocus
+                    onClicked: {
+                        const entry = panel.input
+                        if (!entry || !entry.enabled) return
+                        if (modelData === "✓") { panel.input = null; return }
+                        let start = Math.min(entry.selectionStart, entry.selectionEnd)
+                        const end = Math.max(entry.selectionStart, entry.selectionEnd)
+                        if (start !== end) entry.remove(start, end)
+                        if (modelData === "⌫" && start === end && start > 0) entry.remove(--start, end)
+                        if (modelData !== "⌫" && entry.length < 4) entry.insert(start++, modelData)
+                        entry.cursorPosition = start
+                    }
+                }
+            }
+        }
+    }
+}

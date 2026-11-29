@@ -28,6 +28,16 @@ JSON_CONTROL_BYTES = 2 * 1024 * 1024
 JSON_SESSION_BYTES = 8 * 1024 * 1024
 JSON_HISTORY_BYTES = 32 * 1024 * 1024
 JSON_CHUNK_BYTES = 16 * 1024
+CANVAS_PREVIEW_BYTES = 8 * 1024 * 1024
+CANVAS_FIELDS = {
+    "read": set(),
+    "update": {"binding", "operation_id", "expected_revision", "patch"},
+    "operation": {"binding", "operation_id"},
+    "new_artwork": {"binding", "operation_id", "expected_revision", "target_id"},
+    "setup": {"binding", "operation_id", "target_id", "screen"},
+    "forget": {"binding", "operation_id", "target_id", "cleanup_remote", "allow_remaining_art"},
+    "preview": {"target_id"},
+}
 
 
 def response_budget(route: str) -> int:
@@ -189,9 +199,10 @@ class SessionTransport:
                                   profile_type="", privacy_mode="", private_authorized=private, owner_epoch=epoch)
         return binding
 
-    def _request(self, binding: SessionBinding, method: str, route: str, payload=None, *, timeout=None, isolated=False, archive_delete=False, content_delete=False, private_probe=False, display_owner=False, optional_capabilities=False, help_request=None) -> dict | HelpObservation:
+    def _request(self, binding: SessionBinding, method: str, route: str, payload=None, *, timeout=None, isolated=False, archive_delete=False, content_delete=False, private_probe=False, display_owner=False, optional_capabilities=False, help_request=None, canvas=False) -> dict | HelpObservation | bytes:
         if binding != self.binding():
             raise SessionError("context_changed")
+        canvas_preview = canvas and route == "music_canvas/preview"
         if private_probe:
             if (method != "GET" or route != "ask_dj/history"
                     or payload != {"conversation_scope": "profile", "history_contract_version": 2}):
@@ -253,11 +264,13 @@ class SessionTransport:
             "Accept": "application/json", "Cache-Control": "no-store",
             "Accept-Language": locale_for_language(binding.language),
         }
-        if binding.profile_id and not display_owner and help_request is None:
+        if binding.profile_id and not (display_owner or canvas) and help_request is None:
             headers["X-DJConnect-Profile-ID"] = binding.profile_id
         identity = ({"device_id": binding.device_id, "client_type": CLIENT_TYPE}
-                    if archive_delete or content_delete else binding.identity())
+                    if archive_delete or content_delete or canvas else binding.identity())
         body = {**identity, **(payload or {})}
+        if canvas_preview:
+            headers["Accept"] = "image/jpeg"
         if help_request is not None:
             body = help_request.query()
         if display_owner:
@@ -288,6 +301,14 @@ class SessionTransport:
                     if private_probe and response.status_code == 403:
                         raise SessionError("private_scope_denied")
                     raise SessionError("denied")
+                if canvas and response.status_code != 200:
+                    if response.status_code == 409:
+                        raise SessionError("conflict")
+                    if response.status_code >= 500:
+                        raise SessionError("uncertain")
+                    raise SessionError("unavailable" if response.status_code in (404, 405, 426) else "rejected")
+                if canvas_preview and response.headers.get("Content-Type", "").split(";", 1)[0] != "image/jpeg":
+                    raise SessionError("invalid")
                 if method == "POST" and route == "track_insight":
                     if response.status_code == 410:
                         raise SessionError("expired")
@@ -303,7 +324,9 @@ class SessionTransport:
                 # reloads. Decode bounded JSON when present to retain explicit absence.
                 if method == "GET" and route == "session/active" and response.status_code == 404:
                     category = "unavailable"
-                maximum = JSON_CONTROL_BYTES if archive_delete else response_budget(route)
+                maximum = CANVAS_PREVIEW_BYTES if canvas_preview else response_budget(route)
+                if archive_delete:
+                    maximum = JSON_CONTROL_BYTES
                 declared = response.headers.get("Content-Length")
                 if declared is not None and (not isinstance(declared, str) or not declared.isascii()
                         or not declared.isdecimal() or len(declared) > 20 or int(declared) > maximum):
@@ -315,11 +338,15 @@ class SessionTransport:
                         raise SessionError("context_changed")
                     if not isinstance(chunk, bytes) or len(chunk) > maximum - len(raw):
                         raise SessionError(category)
-                    if not shape.accept(chunk):
+                    if not canvas_preview and not shape.accept(chunk):
                         raise SessionError(category)
                     raw.extend(chunk)  # iter_content counts decoded bytes, including compressed responses.
                 if binding != self.binding():
                     raise SessionError("context_changed")
+                if canvas_preview:
+                    if not raw.startswith(b"\xff\xd8") or not raw.endswith(b"\xff\xd9"):
+                        raise SessionError("invalid")
+                    return bytes(raw)
                 try:
                     data = (HelpObservation.decode(raw, help_request) if help_request is not None
                             else json.loads(raw))
@@ -419,6 +446,17 @@ class SessionTransport:
 
     def capabilities(self, binding, *, isolated=False):
         return self._request(binding, "GET", "capabilities", isolated=isolated)
+
+    def music_canvas(self, binding, action, payload):
+        fields = CANVAS_FIELDS.get(action)
+        if action == "preview" and "preview_revision" in payload:
+            fields = fields | {"preview_revision"}
+        if fields is None or set(payload) != fields or binding.private_session:
+            raise SessionError("invalid")
+        return self._request(
+            binding, "POST", "music_canvas/" + action, {"contract_version": 1, **payload},
+            isolated=True, canvas=True, timeout=(5, 25) if action in {"setup", "forget", "preview"} else None,
+        )
 
     def track_insight_capabilities(self, binding):
         return self._request(binding, "GET", "capabilities", isolated=True, optional_capabilities=True)
