@@ -61,6 +61,73 @@ def test_runtime_header_matches_full_state_and_withdraws_old_owner(controller):
     assert header == {key: owner.state[key] for key in header}
 
 
+def test_requested_moments_sends_one_original_choice_and_reads_status(controller):
+    owner, backend = controller
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    capability = {"available": True, "contract_version": 1, "owner_only": True,
+                  "client_types": ["ios", "raspberry_pi"]}
+    owner._caps = {"ask_dj_moments": capability}
+    owner.transport.moments_context = Mock(return_value={
+        "success": True, "ask_dj_moments": capability, "operation_epoch": "fixture-epoch",
+        "read_operations": ["ask_dj/moments", "ask_dj/moments/status"],
+        "http_operations": ["ask_dj/moments/request", "ask_dj/moments/cancel"]})
+    row = {"type_id": "recording_story", "moment_type": "track", "order": 0,
+           "available": True, "label": {"nl": "Opnameverhaal"},
+           "subject": {"subject_ref": "original-recording"}, "pending_text": "Even zoeken."}
+    disabled = {**row, "type_id": "album_story", "order": 1, "available": False,
+                "reason_labels": {"nl": "Geen gegevens."}}
+    owner.transport.moments_read = Mock(return_value={
+        "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled]})
+    owner.transport.moments_action = Mock(side_effect=SessionError("uncertain"))
+    control = owner.requestedMoments
+    assert control.open()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["choices"][1]["reason"] == "Geen gegevens."
+    control.choose("album_story")
+    assert not backend.jobs
+    control.choose("recording_story")
+    control.choose("recording_story")
+    assert len(backend.jobs) == 1 and control.presentation["state"] == "pending"
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    submit = owner.transport.moments_action.call_args
+    assert submit.args[1:3] == ("session-a", "fixture-epoch")
+    assert submit.kwargs["selection"]["subject_ref"] == "original-recording"
+    assert submit.kwargs["selection"]["type_id"] == "recording_story"
+    control._tick()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
+    control.cancel()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_action.call_args.kwargs["cancel_id"] == submit.args[3]
+    assert control.presentation["state"] == "pending"
+    control._tick()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
+    assert owner.transport.moments_action.call_count == 2
+    owner.transport.moments_action.side_effect = None
+    owner.transport.moments_action.return_value = {
+        "success": True, "contract_version": 1, "session_id": "session-a", "operation_id": submit.args[3],
+        "state": "accepted", "type_id": "recording_story", "moment_id": "moment-a",
+        "result": {
+            "moment": {"moment_id": "moment-a", "session_id": "session-a", "type": "track", "content": "Het opnameverhaal."},
+            "presentation_admission": {"contract_version": 1, "moment_id": "moment-a", "owner_only": True,
+                                       "display_allowed": True, "expires_at": "2099-01-01T00:00:00Z",
+                                       "requires_spotify_attribution": False},
+        },
+    }
+    control.cancel()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["card"]["moment_id"] == "moment-a"
+    owner.setViewActive(False)
+    assert not control.available and not control.presentation
+
+
 def test_moment_insight_offer_requires_capability_and_live_private_session(controller):
     owner, backend = controller
     owner._session = {"session_id": "session-a", "runtime_state": "active"}

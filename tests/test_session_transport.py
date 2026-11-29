@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid7
 
 import pytest
 import requests
@@ -56,6 +57,36 @@ def test_track_insight_capability_probe_distinguishes_missing_route_from_failure
         response.status_code = status
         with pytest.raises(SessionError, match=category):
             client.track_insight_capabilities(binding)
+
+
+def test_moments_hybrid_envelope_uses_only_paired_identity_and_original_subject(transport):
+    client, cfg, request, response = transport
+    with pytest.raises(SessionError, match="https_required"):
+        client.moments_context(client.binding())
+    request.assert_not_called()
+
+    cfg.ha_url = "https://fixture.invalid"
+    binding = client.binding()
+    operation_id = str(uuid7())
+    client.moments_action(binding, "session-a", "epoch-a", operation_id,
+                          selection={"type_id": "artist_story", "subject_ref": "original-subject"})
+    assert request.call_args.args == ("POST", "https://fixture.invalid/api/djconnect/v1/transport/operation")
+    sent = request.call_args.kwargs
+    assert sent["allow_redirects"] is False
+    assert "X-DJConnect-Profile-ID" not in sent["headers"]
+    assert sent["json"] == {
+        "identity": {"device_id": cfg.device_id, "client_type": "raspberry_pi"},
+        "contract_version": 1, "operation": "ask_dj/moments/request",
+        "operation_id": operation_id, "operation_epoch": "epoch-a",
+        "payload": {"contract_version": 1, "session_id": "session-a",
+                    "type_id": "artist_story", "subject_ref": "original-subject"},
+    }
+    response.status_code = 426
+    with pytest.raises(SessionError, match="https_required"):
+        client.moments_context(binding)
+    assert request.call_args.kwargs["json"] == {
+        "identity": {"device_id": cfg.device_id, "client_type": "raspberry_pi"}, "contract_version": 1,
+    }
 
 
 @pytest.mark.parametrize(("overrides", "status", "error"), [

@@ -199,7 +199,12 @@ class SessionTransport:
                                   profile_type="", privacy_mode="", private_authorized=private, owner_epoch=epoch)
         return binding
 
-    def _request(self, binding: SessionBinding, method: str, route: str, payload=None, *, timeout=None, isolated=False, archive_delete=False, content_delete=False, private_probe=False, display_owner=False, optional_capabilities=False, help_request=None, canvas=False) -> dict | HelpObservation | bytes:
+    def _request(
+        self, binding: SessionBinding, method: str, route: str, payload=None, *,
+        timeout=None, isolated=False, archive_delete=False, content_delete=False,
+        private_probe=False, display_owner=False, optional_capabilities=False,
+        help_request=None, canvas=False, hybrid_moments=False,
+    ) -> dict | HelpObservation | bytes:
         if binding != self.binding():
             raise SessionError("context_changed")
         canvas_preview = canvas and route == "music_canvas/preview"
@@ -257,6 +262,8 @@ class SessionTransport:
                 _ = base.port  # Reject malformed/out-of-range ports before request preparation.
             except ValueError:
                 raise SessionError("invalid") from None
+            if hybrid_moments and base.scheme != "https":
+                raise SessionError("https_required")
         headers = {
             "Authorization": "Bearer " + binding.token,
             "X-DJConnect-Device-ID": binding.device_id,
@@ -264,7 +271,7 @@ class SessionTransport:
             "Accept": "application/json", "Cache-Control": "no-store",
             "Accept-Language": locale_for_language(binding.language),
         }
-        if binding.profile_id and not (display_owner or canvas) and help_request is None:
+        if binding.profile_id and not (display_owner or canvas or hybrid_moments) and help_request is None:
             headers["X-DJConnect-Profile-ID"] = binding.profile_id
         identity = ({"device_id": binding.device_id, "client_type": CLIENT_TYPE}
                     if archive_delete or content_delete or canvas else binding.identity())
@@ -273,7 +280,7 @@ class SessionTransport:
             headers["Accept"] = "image/jpeg"
         if help_request is not None:
             body = help_request.query()
-        if display_owner:
+        if display_owner or hybrid_moments:
             body = {"contract_version": 1, "identity": {"device_id": binding.device_id,
                     "client_type": CLIENT_TYPE}, **payload}
         if method == "GET":
@@ -359,6 +366,15 @@ class SessionTransport:
                 if not isinstance(data, dict):
                     raise SessionError(category)
                 code = data.get("error") if isinstance(data.get("error"), str) else ""
+                if hybrid_moments:
+                    if response.status_code == 426:
+                        raise SessionError("https_required")
+                    if response.status_code in (200, 202) or (
+                        route != "transport/context" and type(data.get("contract_version")) is int
+                        and data["contract_version"] == 1 and isinstance(data.get("state"), str)
+                    ):
+                        return data  # The Moments adapter validates the domain response and scope.
+                    raise SessionError("unavailable")
                 if archive_delete:
                     if response.status_code == 200 and data.get("success") is True:
                         return data  # The typed method below validates the exact receipt.
@@ -457,6 +473,31 @@ class SessionTransport:
             binding, "POST", "music_canvas/" + action, {"contract_version": 1, **payload},
             isolated=True, canvas=True, timeout=(5, 25) if action in {"setup", "forget", "preview"} else None,
         )
+
+    def moments_context(self, binding):
+        return self._request(binding, "POST", "transport/context", {}, isolated=True, hybrid_moments=True)
+
+    def moments_read(self, binding, session_id, operation_id=None):
+        payload = {"contract_version": 1, "session_id": identifier(session_id)}
+        operation = "ask_dj/moments"
+        if operation_id is not None:
+            operation += "/status"
+            payload["operation_id"] = deletion_operation(operation_id)
+        return self._request(binding, "POST", "transport/read", {"operation": operation, "payload": payload},
+                             isolated=True, hybrid_moments=True)
+
+    def moments_action(self, binding, session_id, epoch, operation_id, *, selection=None, cancel_id=None):
+        payload = {"contract_version": 1, "session_id": identifier(session_id)}
+        if selection is not None:
+            operation = "ask_dj/moments/request"
+            payload.update(type_id=identifier(selection["type_id"]), subject_ref=identifier(selection["subject_ref"]))
+        else:
+            operation = "ask_dj/moments/cancel"
+            payload["request_operation_id"] = deletion_operation(cancel_id)
+        return self._request(binding, "POST", "transport/operation", {
+            "operation_epoch": identifier(epoch), "operation_id": deletion_operation(operation_id),
+            "operation": operation, "payload": payload,
+        }, timeout=(8, 15), isolated=True, hybrid_moments=True)
 
     def track_insight_capabilities(self, binding):
         return self._request(binding, "GET", "capabilities", isolated=True, optional_capabilities=True)

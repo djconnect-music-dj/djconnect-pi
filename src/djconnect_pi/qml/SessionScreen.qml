@@ -18,6 +18,10 @@ Item {
     readonly property bool musicCanvasAvailable: liveViewOpen && !vibeScapeActive
         && !!musicCanvas && musicCanvas.available
     onMusicCanvasAvailableChanged: if (!musicCanvasAvailable && musicCanvasPanel) musicCanvasPanel.close()
+    readonly property var requestedMoments: owner ? owner.requestedMoments : null
+    readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
+        && !!requestedMoments && requestedMoments.available
+    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
     onLiveViewOpenChanged: {
         syncSessionVisibility()
         if (!liveViewOpen && composerPanel) composerPanel.closeExamples()
@@ -208,7 +212,8 @@ Item {
         required property var modelData
         Layout.fillWidth: true
         property alias bodyItem: momentBody
-        readonly property bool canAsk: screen.state.composer_available && liveSources.ready
+        property bool requestedResult: false
+        readonly property bool canAsk: !requestedResult && screen.state.composer_available && liveSources.ready
             && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
             if (canAsk && screen.owner.selectMoment(screen.state.session_id, modelData.moment_id))
@@ -225,7 +230,7 @@ Item {
             objectName: "sessionDeleteLiveMoment"
             card: liveCard
             dismissalSurface: screen
-            allowed: !!screen.contentDeletion.available && liveSources.ready
+            allowed: !liveCard.requestedResult && !!screen.contentDeletion.available && liveSources.ready
                 && !screen.owner.busy && !screen.owner.questionBusy && !screen.showForecast
             scope: screen.composerContext + "|" + modelData.moment_id
             actionLabel: screen.tr("session_content_delete_action")
@@ -251,7 +256,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionLiveAskAbout"
-                visible: screen.state.composer_available
+                visible: !liveCard.requestedResult && screen.state.composer_available
                 enabled: liveCard.canAsk
                 iconName: "chat"
                 tertiary: true
@@ -306,13 +311,16 @@ Item {
                 mood: screen.state.mood || ""
             }
             SessionConfirmationAvatar {
+                id: currentMomentAvatar
                 objectName: "sessionCurrentMomentIdentity"
                 visible: modelData.current && modelData.settings_confirmation !== true
                 mood: screen.state.mood || ""
+                momentsAvailable: screen.momentsMenuAvailable
+                momentsLabel: screen.tr("ask_moments_title")
+                onMomentsRequested: momentsPanel.openFrom(currentMomentAvatar)
                 Layout.preferredWidth: screen.compact ? 52 : 76
                 Layout.preferredHeight: Layout.preferredWidth
                 Layout.alignment: Qt.AlignTop
-                Accessible.ignored: true
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -329,7 +337,7 @@ Item {
                 }
                 GlassButton {
                     objectName: "sessionMomentTellMore"
-                    visible: liveSources.ready && screen.state.contribution_exploration
+                    visible: !liveCard.requestedResult && liveSources.ready && screen.state.contribution_exploration
                     enabled: liveCard.canAsk
                     text: screen.tr("ask_dj_tell_more")
                     tertiary: true
@@ -1036,6 +1044,7 @@ Item {
         clearComposer()
         closePlaybackPanels()
         if (musicCanvasPanel) musicCanvasPanel.close()
+        if (momentsPanel) momentsPanel.close()
         if (searchPanel) searchPanel.close()
         if (searchInput) searchInput.clear()
         if (choices) choices.close()
@@ -2186,14 +2195,18 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 18
                     SessionConfirmationAvatar {
+                        id: waitingAvatar
                         objectName: "sessionWaitingAvatar"
                         mood: screen.state.mood || ""
-                        visible: !waitingCard.playbackPaused
-                        Accessible.ignored: !waitingCard.compactIdle
+                        visible: !waitingCard.playbackPaused || screen.momentsMenuAvailable
+                        momentsAvailable: screen.momentsMenuAvailable
+                        momentsLabel: screen.tr("ask_moments_title")
+                        onMomentsRequested: momentsPanel.openFrom(waitingAvatar)
+                        Accessible.ignored: !momentsAvailable && !waitingCard.compactIdle
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: 64
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: screen.tr("session_listening")
+                        Accessible.role: momentsAvailable ? Accessible.Button : Accessible.StaticText
+                        Accessible.name: momentsAvailable ? momentsLabel : screen.tr("session_listening")
                     }
                     Rectangle {
                         objectName: "sessionWaitingPauseBadge"
@@ -3650,6 +3663,127 @@ Item {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 GlassButton { objectName: "sessionOutputClose"; text: screen.tr("close"); onClicked: outputsPanel.close() }
+            }
+        }
+    }
+    GlassPopup {
+        id: momentsPanel
+        objectName: "sessionRequestedMomentsPanel"
+        property Item opener: null
+        readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
+        readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
+        x: (screen.width - width) / 2
+        y: (screen.height - height) / 2
+        width: Math.min(screen.width - 32, 660)
+        height: Math.min(screen.height - 32, contentItem.implicitHeight + 2 * padding)
+        padding: screen.compact ? 16 : 24
+        modal: true
+        focus: true
+        closePolicy: Popup.NoAutoClose
+        background: GlassSurface { elevated: true }
+        function openFrom(avatar) {
+            if (screen.momentsMenuAvailable && screen.requestedMoments.open()) {
+                opener = avatar
+                open()
+            }
+        }
+        onDetailChanged: if (opened && (!detail.state || detail.state === "expired")) close()
+        onClosed: {
+            if (screen.requestedMoments) screen.requestedMoments.close()
+            if (opener && opener.visible) opener.forceActiveFocus(Qt.PopupFocusReason)
+            opener = null
+        }
+        contentItem: ColumnLayout {
+            Keys.onEscapePressed: if (!momentsPanel.pending) momentsPanel.close()
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: screen.tr("ask_moments_title")
+                    color: BrandTheme.colors.text
+                    font.pixelSize: 26; font.bold: true
+                    textFormat: Text.PlainText
+                    Accessible.role: Accessible.Heading
+                }
+                GlassButton {
+                    objectName: "closeRequestedMoments"
+                    iconName: "close"
+                    enabled: !momentsPanel.pending
+                    Accessible.name: screen.tr("close")
+                    onClicked: momentsPanel.close()
+                }
+            }
+            ScrollView {
+                id: momentsScroll
+                Layout.fillWidth: true
+                Layout.preferredHeight: contentHeight
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+                ColumnLayout {
+                    width: momentsScroll.availableWidth
+                    spacing: 10
+                    Text {
+                        Layout.fillWidth: true
+                        visible: momentsPanel.detail.state === "choices" && !!text
+                        text: momentsPanel.detail.subject || ""
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 19
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                    Repeater {
+                        model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
+                        delegate: GlassButton {
+                            required property var modelData
+                            objectName: "sessionRequestedMoment-" + modelData.type_id
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 56
+                            enabled: modelData.available
+                            text: modelData.title + (modelData.reason ? "\n" + modelData.reason : "")
+                            wrapText: true
+                            onClicked: screen.requestedMoments.choose(modelData.type_id)
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: !!text
+                        text: {
+                            const detail = momentsPanel.detail
+                            if (detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
+                            return detail.message || screen.tr(detail.state === "loading" ? "loading"
+                                : detail.state === "pending" ? "ask_moments_pending"
+                                : detail.state === "cancelling" ? "ask_moments_cancelling"
+                                : detail.state === "cancelled" ? "ask_moments_cancelled"
+                                : detail.state === "accepted_result_unavailable" ? "ask_moments_card_unavailable"
+                                : detail.state === "https_required" ? "ask_moments_secure_connection"
+                                : "ask_moments_unavailable")
+                        }
+                        color: BrandTheme.colors.text
+                        font.pixelSize: 21
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+                    Loader {
+                        Layout.fillWidth: true
+                        active: !!momentsPanel.detail.card && !!momentsPanel.detail.card.moment_id
+                        visible: active
+                        sourceComponent: LiveMomentCard {
+                            modelData: momentsPanel.detail.card || ({})
+                            requestedResult: true
+                        }
+                    }
+                }
+            }
+            GlassButton {
+                objectName: "cancelRequestedMoment"
+                visible: momentsPanel.pending
+                enabled: momentsPanel.detail.state === "pending"
+                text: screen.tr("cancel")
+                Layout.fillWidth: true
+                onClicked: screen.requestedMoments.cancel()
             }
         }
     }

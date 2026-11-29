@@ -23,6 +23,7 @@ from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
 from .i18n import locale_for_language, translate
 from .music_canvas import MusicCanvas
+from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
 from .session_content_delete_control import ContentDeleteControl
@@ -180,6 +181,7 @@ class SessionController(QObject):
         self._reconcile_question = False
         self._caps = {}
         self._music_canvas = MusicCanvas(self)
+        self._requested_moments = RequestedMoments(self)
         self._loaded = False
         self._history_loaded = False
         self._history_cursor = ""
@@ -831,6 +833,7 @@ class SessionController(QObject):
             return
         self._view_active = active
         self._music_canvas.sync()
+        self._requested_moments.scope_changed()
         if not active:
             self.closeMomentTrackInsight()
             self._contribution_wake_scope = None
@@ -853,6 +856,10 @@ class SessionController(QObject):
     @Property(QObject, constant=True)
     def musicCanvas(self):
         return self._music_canvas
+
+    @Property(QObject, constant=True)
+    def requestedMoments(self):
+        return self._requested_moments
 
     @Property("QVariantMap", notify=changed)
     def demoPreferences(self):
