@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 4.1.6
+
+- Tap the DJ avatar during a session to choose and request an Ask DJ Moment. Requires an HTTPS Home Assistant connection and Core support for paired Pi clients.
+
 ## 4.1.5
 
 - Configure Music Canvas screens and artwork from the active DJ Session on both Raspberry Pi formats. Requires Core Music Canvas access for paired Pi clients.
