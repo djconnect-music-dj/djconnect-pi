@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 4.1.7
+
+- Open Ask DJ Moments from the DJ avatar in shared household sessions when Home Assistant confirms Profile ownership.
+
 ## 4.1.6
 
 - Tap the DJ avatar during a session to choose and request an Ask DJ Moment. Requires an HTTPS Home Assistant connection and Core support for paired Pi clients.
