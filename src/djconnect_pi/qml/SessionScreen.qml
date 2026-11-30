@@ -4195,6 +4195,17 @@ Item {
                     width: momentsScroll.availableWidth
                     spacing: 10
                     Text {
+                        objectName: "requestedMomentOfflineMessage"
+                        Layout.fillWidth: true
+                        visible: screen.connectionOffline
+                            && (momentsPanel.detail.state === "choices" || momentsPanel.pending)
+                        text: screen.tr("session_connection_offline")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 19
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+                    Text {
                         Layout.fillWidth: true
                         visible: momentsPanel.detail.state === "choices" && !!text
                             && momentsPanel.detail.choices.some(row => !row.subject_title && !row.subject_subtitle)
@@ -4214,7 +4225,7 @@ Item {
                             objectName: "sessionRequestedMoment-" + modelData.type_id
                             Layout.fillWidth: true
                             implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
-                            enabled: modelData.available
+                            enabled: modelData.available && !screen.connectionOffline
                             opacity: 1
                             text: modelData.title
                             Accessible.name: [text, modelData.subject_title, modelData.subject_subtitle, reason]
@@ -4326,7 +4337,7 @@ Item {
             GlassButton {
                 objectName: "cancelRequestedMoment"
                 visible: momentsPanel.pending
-                enabled: momentsPanel.detail.state === "pending"
+                enabled: momentsPanel.detail.state === "pending" && !screen.connectionOffline
                 text: screen.tr("cancel")
                 Layout.fillWidth: true
                 onClicked: screen.requestedMoments.cancel()

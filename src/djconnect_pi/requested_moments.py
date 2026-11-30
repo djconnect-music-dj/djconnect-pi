@@ -23,6 +23,7 @@ RESPONSE_STATES = {"pending", "accepted", "accepted_result_unavailable", "cancel
                    "not_found", "temporarily_unavailable"}
 STATUS_INTERVAL = 2
 AUTHORITY_LOSS = {"denied", "unpaired", "context_changed", "profile_unavailable", "https_required"}
+_WRITE_NOT_SENT = object()
 
 
 def supports_moments(capability):
@@ -132,6 +133,8 @@ class RequestedMoments(QObject):
         self.owner = owner
         self._scope = None
         self._generation = 0
+        self._connection_revision = 0
+        self._was_offline = self._connection_offline()
         self._epoch = ""
         self._choices = {}
         self._subject = ""
@@ -194,10 +197,17 @@ class RequestedMoments(QObject):
         return self._photos.snapshot() if self._card and self._scope == self._current_scope() else {}
 
     def scope_changed(self):
+        offline = self._connection_offline()
+        if offline and not self._was_offline:
+            self._connection_revision += 1
+        self._was_offline = offline
         if self._scope is not None and (self._scope != self._current_scope() or self._card_withdrawn()):
             self.close()
         else:
             self.changed.emit()
+
+    def _connection_offline(self):
+        return self.owner._connection_offline or self.owner._error == "offline"
 
     def _card_withdrawn(self):
         return (self._card and (self._scope[1], self._card["moment_id"]) in self.owner._withdrawn_moments
@@ -217,9 +227,14 @@ class RequestedMoments(QObject):
     def _submit(self, job, work):
         scope = self._scope
         generation = self._generation
+        connection_revision = self._connection_revision
 
         def worker():
             if generation != self._generation or scope != self._current_scope():
+                return
+            if (job in {"request", "cancel"}
+                    and (self._connection_offline() or connection_revision != self._connection_revision)):
+                self._ready.emit(scope, generation, job, _WRITE_NOT_SENT)
                 return
             try:
                 value = work()
@@ -266,7 +281,7 @@ class RequestedMoments(QObject):
     def choose(self, type_id):
         row = self._choices.get(type_id)
         if (self._scope is None or self._scope != self._current_scope() or self._state != "choices"
-                or not row or not row["available"]):
+                or not row or not row["available"] or self._connection_offline()):
             return
         binding, session, _ = self._scope
         self._operation = str(uuid7())
@@ -275,22 +290,23 @@ class RequestedMoments(QObject):
         self._state, self._message = "pending", row["pending_text"]
         self._deadline = monotonic() + 300
         self._timer.start(STATUS_INTERVAL * 1000)
-        self.changed.emit()
         self._submit("request", lambda: self.owner.transport.moments_action(
             binding, session, epoch, operation, selection=row))
+        self.changed.emit()
 
     @Slot()
     def cancel(self):
-        if self._state != "pending" or not self._scope or self._scope != self._current_scope():
+        if (self._state != "pending" or not self._scope or self._scope != self._current_scope()
+                or self._connection_offline()):
             return
         binding, session, _ = self._scope
         original, epoch = self._operation, self._epoch
         cancel_id = str(uuid7())
         self._state = "cancelling"
         self._timer.stop()
-        self.changed.emit()
         self._submit("cancel", lambda: self.owner.transport.moments_action(
             binding, session, epoch, cancel_id, cancel_id=original))
+        self.changed.emit()
 
     @Slot()
     def checkStatus(self):
@@ -382,6 +398,21 @@ class RequestedMoments(QObject):
     def _apply(self, scope, generation, job, value):
         if (generation != self._generation or self._scope is None or scope != self._scope
                 or scope != self._current_scope()):
+            return
+        if value is _WRITE_NOT_SENT:
+            if job == "request" and self._state in {"pending", "cancelling"}:
+                # Discard any queued status read for the operation we never sent.
+                self._generation += 1
+                self._polling = self._outcome_unknown = False
+                self._operation = self._message = ""
+                self._selection = None
+                self._state = "choices"
+                self._timer.stop()
+                self.changed.emit()
+            elif job == "cancel" and self._state == "cancelling":
+                self._state = "pending"
+                self._timer.start(STATUS_INTERVAL * 1000)
+                self.changed.emit()
             return
         if self._state in {"pending", "cancelling"}:
             if monotonic() >= self._deadline:

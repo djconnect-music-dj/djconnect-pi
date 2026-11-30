@@ -244,6 +244,22 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert all("subject_ref" not in choice for choice in choices)
     control.choose("album_story")
     assert not backend.jobs
+    owner._connection_offline = True
+    owner.changed.emit()
+    control.choose("recording_story")
+    assert not backend.jobs and control.presentation["state"] == "choices"
+    owner._connection_offline = False
+    owner.changed.emit()
+    control.choose("recording_story")
+    owner._connection_offline = True
+    owner.changed.emit()
+    owner._connection_offline = False
+    owner.changed.emit()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choices"
+    assert not control._timer.isActive()
+    owner.transport.moments_action.assert_not_called()
     control.choose("recording_story")
     control.choose("recording_story")
     assert len(backend.jobs) == 1 and control.presentation["state"] == "pending"
@@ -267,6 +283,22 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
     assert not control.presentation["outcome_unknown"] and control.presentation["message"] == "De DJ werkt eraan."
     owner.transport.moments_action.assert_called_once()
+    deadline = control._deadline
+    control.cancel()
+    owner._connection_offline = True
+    owner.changed.emit()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "pending" and control._deadline == deadline
+    control.cancel()
+    assert not backend.jobs
+    owner.transport.moments_action.assert_called_once()
+    control._tick()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
+    owner._connection_offline = False
+    owner.changed.emit()
     control.cancel()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
