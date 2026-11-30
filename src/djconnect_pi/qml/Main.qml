@@ -5807,8 +5807,11 @@ BrandWindow {
         id: musicDnaPanel
         objectName: "musicDnaPanel"
         color: "transparent"
-        readonly property bool showProfile: djconnect.musicDnaLoaded && djconnect.musicDnaEnabled
+        readonly property bool hasProfileState: djconnect.musicDnaLoaded
             && (djconnect.musicDnaError.length === 0 || djconnect.musicDnaNeedsRecovery)
+        readonly property bool showProfile: hasProfileState && djconnect.musicDnaEnabled
+        readonly property bool hasProfileContent: djconnect.musicDnaSections.length > 0
+            || djconnect.musicDnaSummary.length > 0
 
         ProfileReadOnOpen {
             id: musicDnaProfileRead
@@ -5855,7 +5858,7 @@ BrandWindow {
 
             GlassCard {
                 objectName: "musicDnaErrorCard"
-                visible: (musicDnaPanel.showProfile && djconnect.musicDnaNeedsRecovery)
+                visible: (musicDnaPanel.hasProfileState && djconnect.musicDnaNeedsRecovery)
                     || (!djconnect.musicDnaBusy && (djconnect.musicDnaError.length > 0 || !djconnect.musicDnaLoaded))
                 Layout.fillWidth: true
                 Text {
@@ -5908,7 +5911,7 @@ BrandWindow {
                 iconName: "lock"
                 title: root.tr("music_dna_disabled")
                 message: root.tr("music_dna_opt_in")
-                visible: !djconnect.musicDnaEnabled && djconnect.musicDnaLoaded && djconnect.musicDnaError.length === 0
+                visible: !djconnect.musicDnaEnabled && musicDnaPanel.hasProfileState
 
                 GlassButton {
                     objectName: "musicDnaEnableFromPage"
@@ -5939,7 +5942,7 @@ BrandWindow {
                     flickable: musicDnaScroll.contentItem
                     canRefresh: musicDnaScroll.visible && root.active && !root.screenBlanked
                         && djconnect.paired && !djconnect.demoMode && !djconnect.musicDnaBusy
-                        && (djconnect.musicDnaSections.length > 0 || djconnect.musicDnaSummary.length > 0)
+                        && musicDnaPanel.hasProfileContent
                     onRefreshRequested: djconnect.refreshMusicDna()
                 }
 
@@ -5963,8 +5966,7 @@ BrandWindow {
 
                     GlassCard {
                         objectName: "musicDnaNoProfile"
-                        visible: !djconnect.musicDnaBusy && djconnect.musicDnaSections.length === 0
-                            && djconnect.musicDnaSummary.length === 0
+                        visible: !musicDnaPanel.hasProfileContent
                         Layout.columnSpan: musicDnaGrid.columns
                         Layout.fillWidth: true
                         RowLayout {
