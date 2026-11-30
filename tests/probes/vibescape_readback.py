@@ -238,6 +238,36 @@ with (
             b.temporaryWakeRequested.emit(10, True)  # Legacy requests may wake the screen without navigation.
             QTest.qWait(30)
             assert find(w.contentItem(), "vibeScapeVisit") is not None
+            broadcast = owner._session["broadcast"]
+            broadcast["playback"] = {
+                "item_id": "first-track", "state": "playing", "title": "Fixture track",
+                "updated_at": "2026-11-30T15:00:00Z",
+            }
+            owner.changed.emit()
+            composition = visit.property("composition")
+            touches = QQmlExpression(QQmlEngine.contextForObject(visit), visit, "touches.length")
+            assert visit.setProperty("dynamics", 0.62)
+            visit.impulse(80, 180)
+            broadcast["playback"]["updated_at"] = "2026-11-30T15:00:01Z"
+            owner.changed.emit()
+            assert touches.evaluate() == (1, False)
+            for item in ("second-track", "", "second-track"):
+                assert touches.evaluate() == (1, False)
+                if item:
+                    broadcast["playback"] = {
+                        "item_id": item, "state": "playing", "title": "Fixture track",
+                        "updated_at": "2026-11-30T15:00:00Z",
+                    }
+                else:
+                    broadcast.pop("playback")
+                owner.changed.emit()
+                assert find(w.contentItem(), "vibeScapeVisit") is visit
+                assert touches.evaluate() == (0, False)
+                assert visit.property("composition") == composition
+                assert visit.property("dynamics") == 0.62
+                visit.impulse(80, 180)
+            assert visit.setProperty("dynamics", 0.5)
+            assert visit.setProperty("touches", [])
             if "--mesa-dynamics" in sys.argv:
                 assert visit.property("renderable") and find(visit, "vibeScapeShader")
                 slider = find(visit, "vibeScapeDynamics")

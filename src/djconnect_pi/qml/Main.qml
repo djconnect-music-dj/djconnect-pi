@@ -90,6 +90,7 @@ BrandWindow {
             mood: root.appearanceMood
             pickerTop: root.vibeScapePickerTop
             forecastAvailable: root.sessionHeader.forecast_supported
+            playbackItemId: (sharedSessionScreen.state.playback || {}).item_id || ""
             onCloseRequested: root.closeVibeScape()
             onFlowRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = false }
             onForecastRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = true }
