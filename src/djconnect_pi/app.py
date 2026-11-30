@@ -4546,13 +4546,13 @@ class DJConnectBackend(QObject):
         if not self._discovery_action_current(ticket, consent_epoch):
             return
         self._persist_backend_summary()
-        has_playback = _contains_playback_payload(data)
+        playback = self.client.playback_from_status(data) if _contains_playback_payload(data) else None
         self._musicDiscoveryPlayConfirmed.emit(
             (ticket, consent_epoch), str(item.get("section_id") or ""), item_id,
-            self.client.playback_from_status(data) if has_playback else None,
+            playback if playback and (playback.uri or playback.title) else None,
         )
-        readbacks = (self._load_queue_worker,) if has_playback else (self._load_queue_worker, self._refresh_worker)
-        for read in readbacks:
+        # The acknowledgement can still carry the provider's previous playback.
+        for read in (self._load_queue_worker, self._refresh_worker):
             try:
                 read(ticket=ticket)
             except (AuthenticationError, ProtocolVersionMismatch):

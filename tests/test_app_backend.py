@@ -344,6 +344,8 @@ def test_music_discovery_play_ignores_items_without_backend_id(tmp_path: Path) -
     ({"success": True}, ""),
     ({"success": True, "playback": {"title": "Confirmed track"}}, ""),
     ({"success": True, "played": True, "item": {"id": "recommendation"}}, ""),
+    ({"success": True, "played": True, "item": {"id": "recommendation"},
+      "playback": {"device": {"id": "output-only"}}}, ""),
     ({"success": True, "played": False}, "music_discovery_play_unconfirmed"),
     ({"success": True, "played": True, "item": {"id": "another-item"}}, "music_discovery_play_unconfirmed"),
     ({"success": False, "action_outcome": {"state": "unknown"}}, "music_discovery_play_unconfirmed"),
@@ -361,6 +363,7 @@ def test_discovery_play_closes_only_on_acknowledged_playback(tmp_path: Path, res
     backend._load_queue_worker = Mock()
     backend._refresh_worker = Mock()
     backend._executor.submit = Mock()
+    backend._apply_playback(Playback(title="Previously observed", output_device_id="current-output"))
     completions = []
     backend.musicDiscoveryPlayed.connect(lambda section, item: completions.append((section, item)))
     payload = json.dumps({"section_id": "rediscover", "discovery_item_id": "recommendation"})
@@ -377,9 +380,10 @@ def test_discovery_play_closes_only_on_acknowledged_playback(tmp_path: Path, res
     assert backend.musicDiscoveryPlayingId == ""
     assert backend.client.music_discovery_feed.call_count == int(accepted)
     assert backend._load_queue_worker.call_count == int(accepted)
-    assert backend._refresh_worker.call_count == int(accepted and "playback" not in response)
-    if "playback" in response:
-        assert backend.playback.title == "Confirmed track"
+    assert backend._refresh_worker.call_count == int(accepted)
+    assert backend.playback.title == response.get("playback", {}).get("title", "Previously observed")
+    if response.get("playback", {}).get("device"):
+        assert backend.outputDeviceId == "current-output"
 
 
 def test_old_discovery_play_completion_leaves_current_spinner_active(tmp_path):
