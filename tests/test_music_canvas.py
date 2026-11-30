@@ -437,6 +437,45 @@ def test_new_artwork_requires_an_offered_provider_available_screen_without_a_pen
     assert [kind for kind, _ in owner.calls].count("new_artwork") == 1
 
 
+@pytest.mark.parametrize("target_id", ["tv", "frame"])
+def test_new_artwork_waits_for_the_latest_visible_revision_from_another_client(canvas, monkeypatch, target_id):
+    panel, owner = canvas
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    owner.document["manual_artwork_refresh"] = True
+    target = next(row for row in owner.document["targets"] if row["id"] == target_id)
+    target.update(preview_available=True, can_request_artwork=True, artwork_preview_revision="a" * 64)
+    if target_id == "frame":
+        target["preview_revision"] = "0" * 64
+    assert panel.select(target_id)
+    owner.flush()
+    initial = QUrl(panel.previewSource)
+    assert owner.calls[-1] == ("preview", {"target_id": target_id, "preview_revision": "a" * 64})
+    assert panel.state["target"]["artwork_pending"]
+    panel.newArtwork()
+    assert not owner.tasks
+    panel.reportPreviewRendered(initial, True)
+    assert panel.state["target"]["can_request_artwork"]
+
+    target["artwork_preview_revision"] = "b" * 64
+    panel.refresh()
+    owner.flush()
+    successor = QUrl(panel.previewSource)
+    assert successor != initial
+    assert owner.calls[-1] == ("preview", {"target_id": target_id, "preview_revision": "b" * 64})
+    panel.reportPreviewRendered(initial, True)
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.reportPreviewRendered(successor, False)
+    assert not panel.state["target"]["can_request_artwork"] and panel.previewSource.isEmpty()
+    panel.refresh()
+    owner.flush()
+    retry = QUrl(panel.previewSource)
+    assert retry != successor
+    panel.reportPreviewRendered(retry, True)
+    assert panel.state["target"]["can_request_artwork"]
+    assert all(kind in {"read", "preview"} for kind, _ in owner.calls)
+
+
 def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):
     panel, owner = canvas
     image = QUrl("data:image/jpeg;base64,AAAA")
@@ -446,8 +485,9 @@ def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads
     target.update(can_request_artwork=True, preview_available=True, artwork_preview_revision="a" * 64)
     panel.select("tv")
     owner.flush()
+    original = QUrl(panel.previewSource)
+    panel.reportPreviewRendered(original, True)
     assert panel.state["target"]["can_request_artwork"]
-    assert panel.previewSource == image
 
     panel.newArtwork()
     target["artwork_request_pending"] = True
@@ -460,7 +500,7 @@ def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads
     assert owner.calls[-1] == ("preview", {"target_id": "tv", "preview_revision": "b" * 64})
     assert panel.state["target"]["artwork_pending"]
     assert not panel.state["target"]["can_request_artwork"]
-    panel.reportPreviewRendered(image, True)
+    panel.reportPreviewRendered(original, True)
     panel.refresh()
     owner.flush()
     assert owner.calls[-1] == ("read", {})

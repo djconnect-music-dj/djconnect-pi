@@ -134,6 +134,7 @@ class MusicCanvas(QObject):
         self.preview_key = None
         self.preview_read = None
         self.preview_render = None
+        self.shown_artwork_revision = None
         self.requested_preview = None
         self.cleanup_failed = ""
         self.generation = 0
@@ -293,6 +294,7 @@ class MusicCanvas(QObject):
         self.preview_key = None
         self.preview_read = None
         self.preview_render = None
+        self.shown_artwork_revision = None
         if not self.preview.isEmpty():
             self.preview = QUrl()
             self.previewChanged.emit()
@@ -381,8 +383,15 @@ class MusicCanvas(QObject):
         styles[target["id"]] = {**presentation(prefs, target), **changes}
         self.mutate("update", {"patch": {"presentation_overrides": styles}})
 
+    def unshown_artwork_revision(self, target):
+        revision = target.get("artwork_preview_revision")
+        if target.get("preview_available") is True and revision != self.shown_artwork_revision:
+            return revision
+        return None
+
     def artwork_pending(self, target):
-        return target.get("artwork_request_pending") is True or self.requested_preview is not None
+        return (target.get("artwork_request_pending") is True or self.requested_preview is not None
+                or self.unshown_artwork_revision(target) is not None)
 
     def can_request_artwork(self, target):
         return (self.snapshot.get("manual_artwork_refresh") is True
@@ -535,8 +544,6 @@ class MusicCanvas(QObject):
         elif (snapshot and target and self.requested_preview and not target.get("artwork_request_pending")
                 and (not target.get("artwork_preview_revision") or target["state"].startswith("canvas_"))):
             self.requested_preview = None
-        if self.requested_preview is None:
-            self.preview_render = None
         if snapshot is None:
             self.clear_preview()
         self.changed.emit()
@@ -559,8 +566,9 @@ class MusicCanvas(QObject):
         if key == self.preview_key and (key[2] is not None or self.preview_render is not None):
             return
         body = {"target_id": target["id"]}
-        if self.requested_preview and artwork_revision:
-            body["preview_revision"] = artwork_revision
+        expected_revision = self.unshown_artwork_revision(target)
+        if expected_revision is not None:
+            body["preview_revision"] = expected_revision
         ticket = (key, object())
         self.preview_read = ticket
         scope = self.scope
@@ -586,8 +594,7 @@ class MusicCanvas(QObject):
             return
         key = ticket[0]
         self.preview_render = None
-        requested = self.requested_preview
-        if requested and requested[0] == key[1] and key[3] and requested[1] != key[3]:
+        if key[3] is not None and key[3] != self.shown_artwork_revision:
             # Distinguish the loads even if the decoded JPEG bytes are identical.
             preview = QUrl(preview)
             preview.setFragment(uuid4().hex)
@@ -598,7 +605,7 @@ class MusicCanvas(QObject):
 
     @Slot(QUrl, bool)
     def reportPreviewRendered(self, source: QUrl, ready: bool) -> None:
-        if self.preview_render is None or self.snapshot is None or self.requested_preview is None:
+        if self.preview_render is None or self.snapshot is None:
             return
         generation, scope, key, expected_source = self.preview_render
         target = self.current_target()
@@ -609,8 +616,12 @@ class MusicCanvas(QObject):
             return
         self.preview_render = None
         if ready:
-            self.requested_preview = None
+            self.shown_artwork_revision = key[3]
+            if self.requested_preview and self.requested_preview[1] != key[3]:
+                self.requested_preview = None
             self.changed.emit()
+            if target.get("artwork_request_pending") is True:
+                self.refresh()
         else:
             # Poll the preview again without replaying the original operation.
             self.clear_preview()
