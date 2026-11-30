@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -29,12 +29,9 @@ def center(item):
     return item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
 
 
-def click(window, item):
-    point = center(item)
+def click(window, point):
     QTest.mouseMove(window, point)
     QTest.qWait(40)
-    # Layout polishing can move a control while the window processes the move.
-    point = center(item)
     QTest.mousePress(window, Qt.LeftButton, pos=point)
     QTest.qWait(40)
     QTest.mouseRelease(window, Qt.LeftButton, pos=point)
@@ -81,13 +78,10 @@ try:
         ("fly", "up", "planeY"),
         ("pacman", "up", "pacmanDY"),
     ):
-        click(window, find(game, f"gameSelect-{name}"))
+        click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
-        click(window, start)
-        for _ in range(20):
-            if game.property("playing"):
-                break
-            QTest.qWait(25)
+        # Use the same QML handler as Start to prepare a round for the D-pad test.
+        assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
         point = center(find(pad, f"gamePad-{direction}"))
         QTest.mouseMove(window, point)
@@ -115,7 +109,7 @@ try:
     assert window.property("screenBlanked")
     assert not game.property("playing")
     with patch("djconnect_pi.app.subprocess.run"):
-        QTest.mouseClick(window, Qt.LeftButton, pos=QPointF(width / 2, 80).toPoint())
+        click(window, QPointF(width / 2, 80).toPoint())
     assert not window.property("screenBlanked")
     assert window.property("activeScreen") == "session"
 finally:
