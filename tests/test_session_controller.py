@@ -408,6 +408,16 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert not control.presentation["can_reload_choices"]
     control.reloadChoices()
     assert not backend.jobs
+    status_deadline = control._deadline
+    owner.transport.moments_read.side_effect = SessionError("offline")
+    control._tick()  # The first uncertain request is checked automatically.
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["outcome_unknown"] and control._deadline == status_deadline
+    assert control._timer.isActive() and control._timer.interval() > 2000
+    control._tick()
+    assert not backend.jobs
+    owner.transport.moments_read.side_effect = None
     owner.transport.moments_read.return_value = {
         "success": True, "contract_version": 1, "state": "pending", "session_id": "session-a",
         "operation_id": submit.args[3], "type_id": "recording_story", "pending_text": "De DJ werkt eraan.",
@@ -420,6 +430,7 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     QCoreApplication.processEvents()
     assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
     assert not control.presentation["outcome_unknown"] and control.presentation["message"] == "De DJ werkt eraan."
+    assert control._timer.interval() == 2000
     owner.transport.moments_action.assert_called_once()
     deadline = control._deadline
     control.cancel()

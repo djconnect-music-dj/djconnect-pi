@@ -164,6 +164,7 @@ class RequestedMoments(QObject):
         self._state = ""
         self._message = ""
         self._outcome_unknown = False
+        self._manual_status_required = False
         self._card = {}
         self._accepted_entry_id = ""
         self._flow_reference = None
@@ -344,7 +345,7 @@ class RequestedMoments(QObject):
         self._selection = row
         self._state, self._message = "pending", row["pending_text"]
         self._deadline = monotonic() + 300
-        self._timer.start(STATUS_INTERVAL * 1000)
+        self._schedule_pending_status()
         self._submit("request", lambda: self.owner.transport.moments_action(
             binding, session, epoch, operation, selection=row))
         self.changed.emit()
@@ -366,7 +367,7 @@ class RequestedMoments(QObject):
     @Slot()
     def checkStatus(self):
         if self._state == "pending" and self._outcome_unknown and self._operation:
-            self._tick()
+            self._tick(manual_status=True)
 
     @Slot()
     def close(self):
@@ -375,6 +376,7 @@ class RequestedMoments(QObject):
         self._scope = None
         self._epoch = self._subject = self._operation = self._message = self._state = ""
         self._outcome_unknown = False
+        self._manual_status_required = False
         self._selection = None
         self._choices, self._card = {}, {}
         self._accepted_entry_id = ""
@@ -403,7 +405,12 @@ class RequestedMoments(QObject):
             return
         self._tick()
 
-    def _tick(self):
+    def _schedule_pending_status(self):
+        remaining = self._deadline - monotonic()
+        delay = remaining if self._manual_status_required else min(STATUS_INTERVAL, remaining)
+        self._timer.start(max(1, ceil(delay * 1000)))
+
+    def _tick(self, manual_status=False):
         now = monotonic()
         if self._scope is None or self._scope != self._current_scope():
             self.close()
@@ -416,7 +423,8 @@ class RequestedMoments(QObject):
             self._held_remaining = None
             self.changed.emit()
         elif self._state == "pending":
-            self._read_status()
+            if manual_status or not self._manual_status_required:
+                self._read_status()
         elif self._card:
             if now >= self._next_status_read and not self._polling:
                 self._next_status_read = now + STATUS_INTERVAL
@@ -453,6 +461,7 @@ class RequestedMoments(QObject):
         # A previous operation's completion cannot update the catalogue.
         self._generation += 1
         self._polling = self._outcome_unknown = False
+        self._manual_status_required = False
         self._operation = self._message = ""
         self._selection = None
         self._state = state
@@ -469,7 +478,7 @@ class RequestedMoments(QObject):
                 self._return_to_catalogue("choices")
             elif job == "cancel" and self._state == "cancelling":
                 self._state = "pending"
-                self._timer.start(STATUS_INTERVAL * 1000)
+                self._schedule_pending_status()
                 self.changed.emit()
             return
         if self._state in {"pending", "cancelling"}:
@@ -511,12 +520,14 @@ class RequestedMoments(QObject):
         if not confirmed or state == "pending":
             self._outcome_unknown = not confirmed
             if confirmed:
+                self._manual_status_required = False
                 self._state = state
                 self._message = text(value.get("pending_text"), 1024) or self._selection.get("pending_text", "")
             elif job == "cancel":
                 self._state, self._message = "pending", ""
-            if not self._timer.isActive():
-                self._timer.start(STATUS_INTERVAL * 1000)
+            elif job == "status":
+                self._manual_status_required = True
+            self._schedule_pending_status()
             self.changed.emit()
             return
         message = text(value.get("message"), 1024)
