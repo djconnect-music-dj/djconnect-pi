@@ -2369,8 +2369,9 @@ BrandWindow {
                             if (captured > 0) djconnect.commitControlVolume(captured, valueAt(mouse.x))
                         }
                         onCanceled: {
-                            if (lease > 0) djconnect.cancelControlVolume()
+                            const captured = lease
                             lease = 0
+                            if (captured > 0) djconnect.cancelControlVolume(captured)
                         }
                     }
                     Binding {
@@ -2496,7 +2497,9 @@ BrandWindow {
                     displayText: confirmedOutputIndex > 0 ? displayName(confirmedOutputIndex)
                         : root.currentOutputDisplayName || noOutputDeviceLabel
                     Accessible.name: displayText
-                    enabled: djconnect.pendingOutputChoiceName.length === 0 && !djconnect.controlOutputsRefreshing
+                    enabled: djconnect.controlAudioAvailable && djconnect.pendingOutputChoiceName.length === 0
+                        && !djconnect.controlOutputsRefreshing
+                    onEnabledChanged: if (!enabled && popup && popup.visible) popup.close()
                     visible: djconnect.outputDeviceChoices.length > 0
                     function restoreConfirmedIndex() {
                         currentIndex = confirmedOutputIndex
@@ -2559,6 +2562,7 @@ BrandWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     onActivated: function(index) {
+                        if (!enabled) return
                         if (index === 0) djconnect.setOutputDevice("")
                         else if (index !== confirmedOutputIndex)
                             djconnect.setOutputChoice(choiceValue(deviceChoices[index]))
@@ -2588,7 +2592,7 @@ BrandWindow {
                     objectName: "controlRefreshOutputs"
                     iconName: djconnect.controlOutputsRefreshing ? "" : "refresh"
                     Accessible.name: root.tr("session_output_refresh")
-                    enabled: (djconnect.demoMode || (djconnect.paired && djconnect.backendAvailable))
+                    enabled: djconnect.controlAudioAvailable
                         && !djconnect.controlOutputsRefreshing && djconnect.pendingOutputChoiceName.length === 0
                     opacity: enabled || djconnect.controlOutputsRefreshing ? 1 : 0.4
                     onClicked: djconnect.refreshControlOutputs()

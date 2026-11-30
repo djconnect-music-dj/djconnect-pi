@@ -477,7 +477,8 @@ class DJConnectBackend(QObject):
         self._control_volume_pending = False
         self._pending_playback_mode: tuple[tuple, str, bool | str] | None = None
         self._controlVolumeFinished.connect(self._finish_control_volume)
-        self.settingsChanged.connect(self.controlVolumeChanged.emit)
+        for signal in (self.settingsChanged, self.pairedChanged, self.backendAvailableChanged, self.versionMismatchChanged):
+            signal.connect(self._control_audio_availability_changed)
         self.profileChanged.connect(self.cancelControlVolume)
         self.demoModeChanged.connect(self.cancelControlVolume)
         self._poll_timer = QTimer(self)
@@ -2412,9 +2413,21 @@ class DJConnectBackend(QObject):
         return self._control_volume_context(self.playback) is not None
 
     @Property(bool, notify=controlVolumeChanged)
+    def controlAudioAvailable(self) -> bool:
+        return self._demo_mode or (self.paired and self._backend_available
+                                   and self.musicBackendAvailable and not self._version_mismatch_visible)
+
+    @Slot()
+    def _control_audio_availability_changed(self) -> None:
+        if self.controlAudioAvailable:
+            self.controlVolumeChanged.emit()
+        else:
+            self.cancelControlVolume()
+
+    @Property(bool, notify=controlVolumeChanged)
     def controlVolumeAvailable(self) -> bool:
         return (self._session_controller._foreground and not self._control_volume_pending
-                and self.controlVolumeKnown)
+                and self.controlAudioAvailable and self.controlVolumeKnown)
 
     @Slot(result=int)
     def beginControlVolume(self) -> int:
@@ -2426,7 +2439,10 @@ class DJConnectBackend(QObject):
         return self._control_volume_serial
 
     @Slot()
-    def cancelControlVolume(self) -> None:
+    @Slot(int)
+    def cancelControlVolume(self, lease: int = 0) -> None:
+        if lease and (self._control_volume_intent is None or self._control_volume_intent[0] != lease):
+            return
         self._control_volume_serial += 1
         self._control_volume_intent = None
         self.controlVolumeChanged.emit()
@@ -2454,7 +2470,8 @@ class DJConnectBackend(QObject):
         self.controlVolumeChanged.emit()
 
         def current() -> bool:
-            return (self._session_controller._foreground and lease == self._control_volume_serial
+            return (self._session_controller._foreground and self.controlAudioAvailable
+                    and lease == self._control_volume_serial
                     and context == self._control_volume_context(self.playback))
 
         def worker() -> None:
@@ -2630,7 +2647,7 @@ class DJConnectBackend(QObject):
             if manual:
                 self.showToastForContext(self.tr_key("session_output_updated"), "playback")
             return
-        if (not self.paired or not self.backendAvailable or self._pending_output_choice
+        if (not self.controlAudioAvailable or self._pending_output_choice
                 or self._control_outputs_request is not None):
             return
         context = self._private_read_context()
@@ -2708,7 +2725,7 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             self._select_output(name)
             return
-        if (not self.paired or not self.backendAvailable or not self._session_controller._foreground
+        if (not self.controlAudioAvailable or not self._session_controller._foreground
                 or self._pending_output_choice or self.controlOutputsRefreshing
                 or output_value == self.playback.output_device_id):
             return
@@ -2723,7 +2740,8 @@ class DJConnectBackend(QObject):
 
         def worker() -> None:
             nonlocal confirmed
-            if (not self._session_controller._foreground or self._pending_output_choice is not request
+            if (not self._session_controller._foreground or not self.controlAudioAvailable
+                    or self._pending_output_choice is not request
                     or context != self._private_read_context()):
                 return
             result = self.client.command("set_output", value=output_value)

@@ -6052,7 +6052,9 @@ def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, pha
     assert transport.playback_status.call_count == int(phase in {"unchanged", "during_status"})
 
 
-@pytest.mark.parametrize("transition", ["none", "speaker", "profile", "item", "foreground", "fresh_speaker"])
+@pytest.mark.parametrize("transition", [
+    "none", "speaker", "profile", "item", "foreground", "fresh_speaker", "offline", "provider", "version",
+])
 def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path, transition: str) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -6063,7 +6065,11 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
     backend.cfg.music_backend = "spotify_direct"
     backend.cfg.music_backend_revision = 3
     backend.cfg.music_backend_capabilities = {"supports_volume": True}
-    backend._apply_playback(Playback(uri="fixture:a", volume=25, volume_output_id="speaker-a"))
+    backend._apply_playback(Playback(
+        uri="fixture:a", volume=25, volume_output_id="speaker-a",
+        output_device="Kitchen", output_device_id="speaker-a",
+        output_device_details=({"name": "Garden", "value": "speaker-b"},),
+    ))
     backend._refresh_worker = Mock()
     backend._run = Mock()
     transport = backend.djSession.transport
@@ -6093,11 +6099,34 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         backend._apply_playback(Playback(uri="fixture:b", volume=25, volume_output_id="speaker-a"))
     elif transition == "foreground":
         backend.djSession.setForeground(False)
+    elif transition in {"offline", "provider", "version"}:
+        if transition == "offline":
+            backend._set_backend_available(False)
+        elif transition == "provider":
+            backend.cfg.music_backend_available = False
+            backend.settingsChanged.emit()
+        else:
+            backend._trigger_update_service = Mock()
+            backend._apply_version_mismatch("4.1.0", "4.2.0")
+        assert not backend.controlAudioAvailable and backend.controlVolumeKnown
+        assert backend.beginControlVolume() == 0
+        backend.setOutputChoice("speaker-b")
+        backend.refreshControlOutputs()
+        backend._run.assert_called_once()
+        if transition == "provider":
+            backend.cfg.music_backend_available = True
+            backend.settingsChanged.emit()
+        elif transition == "version":
+            backend._apply_compatible_status(backend._version_recovery_context())
+        backend._set_backend_available(True)
+        assert backend.controlAudioAvailable
     backend._run.call_args.args[1]()
     if transition == "none":
         transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct")
     else:
         transport.playback_volume.assert_not_called()
+    if transition in {"offline", "provider", "version"}:
+        transport.playback_status.assert_not_called()
 
 
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])
