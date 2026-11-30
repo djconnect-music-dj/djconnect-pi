@@ -54,6 +54,7 @@ from .session_history_view import (
     retained_contribution_preview,
     search_page,
 )
+from .session_horizon_preview import HorizonPreview
 from .session_live_impression_photo import FlowImpressionImages, SavedImpressionImages
 from .session_playback_artwork import PlaybackArtwork
 from .session_playback_control import PlaybackControl
@@ -166,6 +167,7 @@ class SessionController(QObject):
         self._bootstrap_private = False
         self._owner_epoch = 0
         self._forecast = ForecastReceiver()
+        self._horizon_preview = HorizonPreview()
         self._forecast_dirty = False
         self._forecast_visible = False
         self._forecast_refresh_attempt = None
@@ -1142,7 +1144,11 @@ class SessionController(QObject):
         if revoked:
             return empty
         if not self.backend.demoMode:
-            return self._forecast.snapshot(session_id=header["session_id"], playback=playback)
+            forecast = self._forecast.snapshot(session_id=header["session_id"], playback=playback)
+            if (any(section["id"] == "current" for section in forecast["sections"])
+                    and (preview := self._horizon_preview.snapshot(self._horizon_scope(playback), self._clock.now()))):
+                forecast["up_next"] = preview
+            return forecast
         if not header["forecast_supported"]:
             return empty
         current = " · ".join(value for value in (playback.get("title"), playback.get("artist")) if value)
@@ -1158,6 +1164,15 @@ class SessionController(QObject):
             )
         )
         return {"state": "ready", "sections": sections, "demo": True}
+
+    def _horizon_scope(self, playback):
+        forecast_scope = self._forecast.scope
+        if (forecast_scope is None or playback.get("state") != "playing"
+                or forecast_scope[-2:] != (playback.get("item_id"), playback.get("source_url"))):
+            return None
+        owner = self._active_conversation_scope()
+        if owner is not None:
+            return owner, self._owner_epoch, self._view_epoch, forecast_scope
 
     def _expire_history_headers(self, now):
         expired = {row["session_id"] for row in self._sessions
@@ -1221,8 +1236,9 @@ class SessionController(QObject):
         idle_changed = self._observe_flow_idle(now)
         forecast_changed = self._forecast.expire(now) or self._forecast_dirty
         self._forecast_dirty = False
+        horizon_changed = self._horizon_preview.expire(self._horizon_scope(session_playback(self._session)), now)
         changed = (headers_expired or forecast_changed or receipt_expired or idle_changed
-                   or projected != self._moments or self._current_reply_dirty)
+                   or horizon_changed or projected != self._moments or self._current_reply_dirty)
         self._current_reply_dirty = False
         if self._pending_question and not self._pending_question_valid():
             self._withdraw_question()
@@ -3180,6 +3196,10 @@ class SessionController(QObject):
                 self._moments = live_presentations(self._session, now=self._clock.now())
                 self._caps = result.get("capabilities", self._caps)
                 self._forecast.receive(self._session, self._caps, self._clock.now())
+                if result["view_epoch"] == self._view_epoch:
+                    playback = session_playback(self._session)
+                    self._horizon_preview.receive(
+                        self._session, self._horizon_scope(playback), playback, self._clock.now())
                 if not self._composer_supported():
                     self._withdraw_question()
                 self._conversation = self._without_withdrawn_entries(result.get("conversation", []))

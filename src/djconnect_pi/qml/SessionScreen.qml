@@ -1990,6 +1990,42 @@ Item {
                         visible: requiresSpotify
                         Layout.fillWidth: true
                     }
+                    GlassCard {
+                        id: upNext
+                        objectName: "sessionHorizonUpNext"
+                        readonly property var preview: screen.state.forecast.up_next || ({})
+                        visible: modelData.id === "current" && !!preview.title && nextSource.ready
+                        Layout.fillWidth: true
+                        SessionContributionHeading {
+                            iconName: "music"
+                            label: screen.tr("session_forecast_up_next")
+                        }
+                        Text {
+                            objectName: "sessionHorizonUpNextTitle"
+                            text: upNext.preview.title || ""
+                            textFormat: Text.PlainText
+                            color: BrandTheme.colors.text; font.pixelSize: 23; font.bold: true
+                            wrapMode: Text.Wrap; Layout.fillWidth: true
+                        }
+                        Text {
+                            text: upNext.preview.artist || ""
+                            textFormat: Text.PlainText
+                            color: BrandTheme.colors.muted; font.pixelSize: 19
+                            wrapMode: Text.Wrap; Layout.fillWidth: true
+                        }
+                        Text {
+                            text: upNext.preview.text || ""
+                            textFormat: Text.PlainText
+                            color: BrandTheme.colors.text; font.pixelSize: 21
+                            wrapMode: Text.Wrap; Layout.fillWidth: true
+                        }
+                        SessionAttribution {
+                            id: nextSource
+                            requiresSpotify: true
+                            spotifyURL: upNext.preview.source_url || ""
+                            Layout.fillWidth: true
+                        }
+                    }
                 }
             }
             Item {
