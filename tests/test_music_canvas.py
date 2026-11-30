@@ -112,6 +112,23 @@ def test_canvas_displays_only_known_screen_states_without_triggering_effects(can
             assert translate(language, key + "_help") != key + "_help"
 
 
+def test_canvas_projects_missing_screen_geometry_independently_of_screen_status(canvas):
+    panel, owner = canvas
+    ready, frame = owner.document["targets"]
+    frame["screen"] = {**ready["screen"], "orientation": None}
+    panel.refresh()
+    owner.flush()
+
+    assert [row["needs_geometry"] for row in panel.state["targets"]] == [False, True]
+
+    frame["screen"]["orientation"] = "landscape"
+    panel.refresh()
+    owner.flush()
+
+    assert panel.state["targets"][1]["status"] == "needs_setup"
+    assert not panel.state["targets"][1]["needs_geometry"]
+
+
 def test_canvas_can_change_pages_during_a_passive_read_without_a_stale_preview(canvas, monkeypatch):
     panel, owner = canvas
     image = QUrl("data:image/jpeg;base64,AAAA")

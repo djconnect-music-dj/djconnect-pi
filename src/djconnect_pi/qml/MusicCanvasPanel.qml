@@ -162,29 +162,45 @@ GlassSheet {
                 Repeater {
                     model: panel.state.loaded && !panel.target.id ? panel.state.targets : []
                     RowLayout {
+                        id: screenRow
                         required property var modelData
                         Layout.fillWidth: true
                         BrandSwitch {
                             objectName: "musicCanvasScreenToggle"
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: (screenSettings.implicitHeight - implicitHeight) / 2
                             enabled: !!panel.state.can_edit
-                            checked: !!panel.state.enabled && panel.state.selected.indexOf(parent.modelData.id) >= 0
-                            Accessible.name: panel.tr("enabled") + " · " + parent.modelData.name
+                            checked: !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0
+                            Accessible.name: panel.tr("enabled") + " · " + screenRow.modelData.name
                             onClicked: {
-                                panel.controller.toggleTarget(parent.modelData.id)
-                                checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(parent.modelData.id) >= 0)
+                                panel.controller.toggleTarget(screenRow.modelData.id)
+                                checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0)
                             }
                         }
-                        GlassButton {
-                            objectName: "musicCanvasScreenSettings"
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: parent.modelData.name + " · " + panel.status(parent.modelData.status)
-                            Accessible.name: text
-                            iconName: "chevron_right"
-                            implicitHeight: panel.compact ? 56 : 68
-                            wrapText: true
-                            textAlignment: Text.AlignLeft
-                            enabled: !!panel.state.can_navigate
-                            onClicked: panel.selectScreen(parent.modelData.id)
+                            spacing: 4
+                            GlassButton {
+                                id: screenSettings
+                                objectName: "musicCanvasScreenSettings"
+                                Layout.fillWidth: true
+                                text: screenRow.modelData.name + " · " + panel.status(screenRow.modelData.status)
+                                Accessible.name: text
+                                iconName: "chevron_right"
+                                implicitHeight: panel.compact ? 56 : 68
+                                wrapText: true
+                                textAlignment: Text.AlignLeft
+                                enabled: !!panel.state.can_navigate
+                                onClicked: panel.selectScreen(screenRow.modelData.id)
+                            }
+                            CanvasText {
+                                objectName: "musicCanvasScreenSetupHint"
+                                visible: screenRow.modelData.adapter === "switchbot"
+                                         && screenRow.modelData.needs_geometry && !panel.state.can_manage
+                                text: panel.tr("switchbot_ha_setup")
+                                font.pixelSize: panel.compact ? 14 : 18
+                                color: BrandTheme.colors.muted
+                            }
                         }
                     }
                 }

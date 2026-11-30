@@ -228,7 +228,9 @@ class MusicCanvas(QObject):
     def project_target(target):
         state = target["state"]
         return {"id": target["id"], "name": target["name"], "adapter": target["adapter"],
-                "status": state if state in KNOWN_STATES else "unavailable"}
+                "status": state if state in KNOWN_STATES else "unavailable",
+                "needs_geometry": any(target["screen"].get(field) is None
+                                      for field in ("width", "height", "orientation"))}
 
     def current_target(self):
         return next((target for target in self.snapshot["targets"] if target["id"] == self.target_id), None)
