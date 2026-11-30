@@ -6,6 +6,7 @@ from PySide6.QtCore import QCoreApplication, QObject, Signal
 from shiboken6 import delete
 
 from djconnect_pi.music_origin import music_origin
+from djconnect_pi.requested_moments import confirmed_retention
 from djconnect_pi.session_controller import SessionController
 from djconnect_pi.session_transport import SessionError
 
@@ -99,6 +100,22 @@ def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audienc
     assert worker.reference("session-a", "entry-a", binding) is None
 
 
+@pytest.mark.parametrize(("retention", "history", "entry", "receipt", "expected"), [
+    ("retained", "content_retained", "entry-a", "entry-a", "retained"),
+    ("not_retained", "receipt_only", "receipt-a", "receipt-a", "not_retained"),
+    ("not_retained", "not_retained", None, None, "not_retained"),
+    ("not_retained", "not_retained", "entry-a", None, ""),
+    ("retained", "content_retained", "entry-a", "entry-b", ""),
+    ("retained", "content_retained", None, None, ""),
+    ("retained", "content_retained", " entry-a ", " entry-a ", ""),
+    ("retained", "content_retained", "entrée" * 100, "entrée" * 100, ""),
+    ("retained", "receipt_only", "entry-a", "entry-a", ""),
+    (None, None, "entry-a", "entry-a", ""),
+])
+def test_requested_moment_retention_requires_matching_confirmation(retention, history, entry, receipt, expected):
+    assert confirmed_retention({"retention": retention, "history_state": history, "entry_id": entry}, receipt) == expected
+
+
 def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(controller, monkeypatch):
     owner, _ = controller
     sid, mid, eid = "session-a", "moment-a", "entry-a"
@@ -120,11 +137,13 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
     owner._timeline = {"entries": [retained]}
     response = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": "operation-a",
                 "type_id": "recording_story", "state": "accepted", "moment_id": mid, "entry_id": eid,
-                "result": {"moment": moment, "entry_id": eid, "presentation_admission": {
+                "result": {"moment": moment, "entry_id": eid, "retention": "retained", "history_state": "content_retained",
+                           "presentation_admission": {
                     "contract_version": 1, "moment_id": mid, "owner_only": True, "display_allowed": True,
                     "expires_at": "2099-01-01T00:00:00Z", "requires_spotify_attribution": False,
                 }}}
     control._apply_request(sid, "request", response)
+    assert control.presentation["card"]["retention"] == "retained"
     assert [item["contribution"] for item in owner.flowRows] == [other]
     assert owner.screenState["timeline"]["entries"] == [retained]
     control.close()
@@ -135,6 +154,7 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
     control._operation = "operation-a"
     control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
     control._apply_request(sid, "request", {**response, "entry_id": "other-entry"})
+    assert "retention" not in control.presentation["card"]
     assert retained in [item["contribution"] for item in owner.flowRows]
 
 

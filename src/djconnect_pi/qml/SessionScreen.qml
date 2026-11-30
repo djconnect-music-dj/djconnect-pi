@@ -4192,6 +4192,18 @@ Item {
                             requestedResult: true
                         }
                     }
+                    Text {
+                        objectName: "requestedMomentRetention"
+                        readonly property string retention: (momentsPanel.detail.card || {}).retention || ""
+                        visible: text.length > 0
+                        text: retention === "retained" ? screen.tr("ask_moments_already_saved")
+                            : retention === "not_retained" ? screen.tr("ask_moments_not_retained") : ""
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 17
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                 }
             }
             GlassButton {

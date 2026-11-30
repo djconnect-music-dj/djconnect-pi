@@ -106,6 +106,21 @@ def admitted_card(data, session, moment_type, now):
     return card, min(expiry, source_expiry if source_expiry is not None else expiry)
 
 
+def confirmed_retention(result, receipt_entry_id):
+    entry_id = result.get("entry_id")
+    state = (result.get("retention"), result.get("history_state"))
+    if state == ("not_retained", "not_retained") and entry_id is None and receipt_entry_id is None:
+        return "not_retained"
+    if (not isinstance(entry_id, str) or not entry_id or entry_id != receipt_entry_id
+            or entry_id != entry_id.strip() or not entry_id.isprintable() or len(entry_id.encode()) > 256):
+        return ""
+    if state == ("retained", "content_retained"):
+        return "retained"
+    if state == ("not_retained", "receipt_only"):
+        return "not_retained"
+    return ""
+
+
 class RequestedMoments(QObject):
     changed = Signal()
     flowVisibilityChanged = Signal()
@@ -407,6 +422,8 @@ class RequestedMoments(QObject):
                 self._accepted_entry_id = entry_id if entry_id == value.get("entry_id") else ""
                 if requested_moment_provenance(result["moment"].get("user_requested")) == expected:
                     reference = self._card["moment_id"], self._accepted_entry_id, expected
+                    if retention := confirmed_retention(result, value.get("entry_id")):
+                        self._card["retention"] = retention
                 if self._card.get("live_impression_display"):
                     binding = self._scope[0]
                     lease = requested_photo_lease(result, session, self._card["moment_id"],
