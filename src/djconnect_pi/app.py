@@ -6773,10 +6773,17 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
     is_output = _is_output_action(item)
     is_recommendation = kind in {"track", "album", "artist", "playlist", "track_mix"} or action_style == "play_now"
     is_media = is_recommendation and not is_output and not is_confirmation
+    subtitle = str(item.get("subtitle") or item.get("artist") or item.get("description") or "").strip()
+    if is_media:
+        subtitle = next(
+            (value.strip() for key in ("subtitle", "reason", "artist", "description")
+             if isinstance(value := item.get(key), str) and value.strip()),
+            "",
+        )
     image_url = _image_url_from(item)
     return {
         "title": _ask_dj_action_title(item, kind, is_confirmation),
-        "subtitle": str(item.get("subtitle") or item.get("artist") or item.get("description") or "").strip(),
+        "subtitle": subtitle,
         "kind": kind,
         "isOutput": is_output,
         **({"outputName": _ask_dj_output_name(item), "outputActive": _is_active_output_action(item)} if is_output else {}),

@@ -7540,7 +7540,9 @@ BrandWindow {
                                             readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
                                             readonly property var mediaType: root.askDjMediaTypes[modelData.mediaType] || root.askDjMediaTypes.track
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: (modelData.isMedia || modelData.isOutput) ? 88 : 50
+                                            implicitHeight: modelData.isMedia
+                                                ? Math.max(88, actionRowContent.implicitHeight + 2 * actionRowContent.anchors.margins)
+                                                : modelData.isOutput ? 88 : 50
                                             radius: 8
                                             clip: true
 
@@ -7559,6 +7561,7 @@ BrandWindow {
                                             }
 
                                             RowLayout {
+                                                id: actionRowContent
                                                 anchors.fill: parent
                                                 anchors.margins: (modelData.isMedia || modelData.isOutput) ? 10 : 0
                                                 spacing: 12
@@ -7623,13 +7626,15 @@ BrandWindow {
                                                     }
 
                                                     Text {
-                                                        objectName: modelData.isOutput ? "askDjOutputKind" : ""
+                                                        objectName: modelData.isOutput ? "askDjOutputKind" : modelData.isMedia ? "askDjMediaSubtitle" : ""
                                                         text: modelData.isOutput ? root.tr("ask_dj_output_speaker") : (modelData.subtitle || "")
+                                                        textFormat: modelData.isMedia ? Text.PlainText : Text.AutoText
                                                         color: BrandTheme.colors.muted
                                                         font.pixelSize: 16
                                                         font.bold: true
                                                         elide: Text.ElideRight
-                                                        maximumLineCount: 1
+                                                        wrapMode: modelData.isMedia ? Text.Wrap : Text.NoWrap
+                                                        maximumLineCount: modelData.isMedia ? 2 : 1
                                                         visible: modelData.isOutput ? !!modelData.outputName : text.length > 0
                                                         Layout.fillWidth: true
                                                     }

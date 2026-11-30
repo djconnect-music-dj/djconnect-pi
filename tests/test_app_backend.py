@@ -1285,6 +1285,20 @@ def test_ask_dj_media_badges_do_not_add_action_types_or_change_other_rows():
     assert [json.loads(row["payload"]) for row in rows] == [episode, output, confirmation]
 
 
+@pytest.mark.parametrize(("metadata", "subtitle"), [
+    ({"subtitle": "  Official subtitle ", "reason": "Explanation", "artist": "Artist"}, "Official subtitle"),
+    ({"subtitle": "  ", "reason": " Explanation ", "artist": "Artist"}, "Explanation"),
+    ({"reason": None, "artist": " Artist ", "description": "Description"}, "Artist"),
+    ({"artist": " ", "description": " Description "}, "Description"),
+    ({"reason": {"text": "Unexpected object"}}, ""),
+])
+def test_ask_dj_media_subtitle_falls_back_without_rewriting_playback_action(metadata, subtitle):
+    action = {"kind": "track", "uri": "spotify:track:fixture", **metadata}
+    [row] = _ask_dj_actions([action], None)
+    assert row["subtitle"] == subtitle
+    assert json.loads(row["payload"]) == action
+
+
 def test_track_insight_analysis_keeps_metadata_sections_and_limit() -> None:
     analysis = _track_insight_analysis(
         {
