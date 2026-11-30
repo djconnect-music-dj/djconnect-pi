@@ -341,6 +341,13 @@ BrandWindow {
         djconnect.outputDeviceReported, djconnect.outputDeviceNameFromId, tr("playback_output_name_unavailable"))
     readonly property string pendingOutputDisplayName: OutputName.displayName(djconnect.pendingOutputChoiceName,
         false, djconnect.pendingOutputChoiceNameFromId, tr("playback_output_name_unavailable"))
+    readonly property var askDjMediaTypes: ({
+        track: {label: "music_discovery_kind_track", icon: "music"},
+        album: {label: "music_discovery_kind_album", icon: "image"},
+        artist: {label: "music_discovery_kind_artist", icon: "persona"},
+        playlist: {label: "music_discovery_kind_playlist", icon: "playlists"},
+        podcast: {label: "ask_dj_media_podcast", icon: "waveform"}
+    })
 
     function tr(key) {
         root.trVersion
@@ -7494,6 +7501,7 @@ BrandWindow {
                                         GlassSurface {
                                             id: askDjActionRow
                                             readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
+                                            readonly property var mediaType: root.askDjMediaTypes[modelData.mediaType] || root.askDjMediaTypes.track
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: (modelData.isMedia || modelData.isOutput) ? 88 : 50
                                             radius: 8
@@ -7515,7 +7523,8 @@ BrandWindow {
                                                     clip: true
 
                                                     Image {
-                                                        visible: modelData.isMedia
+                                                        id: askDjActionArtwork
+                                                        visible: modelData.isMedia && status === Image.Ready
                                                         anchors.fill: parent
                                                         source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""
                                                         fillMode: Image.PreserveAspectCrop
@@ -7535,13 +7544,15 @@ BrandWindow {
                                                         Accessible.ignored: true
                                                     }
 
-                                                    Text {
+                                                    FeatureIcon {
+                                                        objectName: "askDjMediaFallbackIcon"
                                                         anchors.centerIn: parent
-                                                        visible: !modelData.isOutput && (!modelData.imageUrl || modelData.imageUrl.length === 0)
-                                                        text: "♪"
-                                                        color: BrandTheme.colors.muted
-                                                        font.pixelSize: 28
-                                                        font.bold: true
+                                                        visible: modelData.isMedia && askDjActionArtwork.status !== Image.Ready
+                                                        width: 34
+                                                        height: 34
+                                                        iconName: askDjActionRow.mediaType.icon
+                                                        iconColor: BrandTheme.colors.muted
+                                                        Accessible.ignored: true
                                                     }
                                                 }
 
@@ -7575,27 +7586,38 @@ BrandWindow {
                                                     }
 
                                                     Rectangle {
-                                                        visible: !modelData.isOutput
+                                                        visible: modelData.isMedia
                                                         Layout.preferredHeight: 24
-                                                        Layout.preferredWidth: Math.max(78, actionKindLabel.implicitWidth + 24)
+                                                        Layout.preferredWidth: Math.max(78, actionKindBadge.implicitWidth + 20)
                                                         radius: 12
                                                         color: "#33ffffff"
 
-                                                        Text {
-                                                            id: actionKindLabel
+                                                        RowLayout {
+                                                            id: actionKindBadge
                                                             anchors.centerIn: parent
-                                                            text: modelData.kind || "media"
-                                                            color: BrandTheme.colors.text
-                                                            font.pixelSize: 14
-                                                            font.bold: true
-                                                            elide: Text.ElideRight
+                                                            spacing: 4
+                                                            FeatureIcon {
+                                                                Layout.preferredWidth: 15
+                                                                Layout.preferredHeight: 15
+                                                                iconName: askDjActionRow.mediaType.icon
+                                                                iconColor: BrandTheme.colors.text
+                                                                Accessible.ignored: true
+                                                            }
+                                                            Text {
+                                                                objectName: "askDjMediaTypeLabel"
+                                                                text: root.tr(askDjActionRow.mediaType.label)
+                                                                color: BrandTheme.colors.text
+                                                                font.pixelSize: 14
+                                                                font.bold: true
+                                                                elide: Text.ElideRight
+                                                            }
                                                         }
                                                     }
                                                 }
 
                                                 AskDjGradientButton {
                                                     id: askDjActionButton
-                                                    objectName: modelData.isOutput ? "askDjOutputAction" : ""
+                                                    objectName: modelData.isOutput ? "askDjOutputAction" : modelData.isMedia ? "askDjMediaAction" : ""
                                                     text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")
                                                         : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))
                                                     enabled: !modelData.isOutput || !modelData.outputActive

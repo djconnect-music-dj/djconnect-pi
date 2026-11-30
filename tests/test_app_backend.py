@@ -1254,6 +1254,37 @@ def test_ask_dj_action_defaults_preserve_confirmation_favorite_and_play_labels()
     assert [action["isMedia"] for action in actions] == [False, True, False]
 
 
+@pytest.mark.parametrize(("metadata", "presentation"), [
+    ({"kind": "track", "uri": "spotify:track:example", "context_uri": "spotify:album:context"}, "track"),
+    ({"kind": "album", "uri": "spotify:artist:example"}, "album"),
+    ({"kind": "track_mix", "uris": ["spotify:track:example"]}, "track"),
+    ({"kind": "artist", "command": "ask_dj_play_recommendation",
+      "value": {"item_id": "library-artist", "provider": "library", "player_id": "media_player.fixture"}}, "artist"),
+    ({"kind": "legacy", "media_type": "album", "uri": "spotify:track:example"}, "album"),
+    ({"kind": "legacy", "command": "play_artist_top_tracks"}, "artist"),
+    ({"kind": "legacy", "context_uri": "spotify:playlist:example"}, "playlist"),
+    ({"kind": "episode", "uri": "spotify:episode:example"}, "podcast"),
+    ({"kind": "legacy", "uris": ["spotify:show:example"]}, "podcast"),
+    ({"kind": "legacy", "title": "Playlist stories", "command": "not_a_playlist_command",
+      "uri": "provider:album:example", "uris": [None]}, "track"),
+])
+def test_ask_dj_media_badge_uses_typed_presentation_and_keeps_original_payload(metadata, presentation):
+    action = {"action_style": "play_now", **metadata}
+    [row] = _ask_dj_actions([action], None)
+    assert row["isMedia"] and row["mediaType"] == presentation
+    assert json.loads(row["payload"]) == action
+
+
+def test_ask_dj_media_badges_do_not_add_action_types_or_change_other_rows():
+    episode = {"kind": "episode", "uri": "spotify:episode:example"}
+    output = {"kind": "output", "action_style": "play_now", "active": True}
+    confirmation = {"kind": "track", "action_style": "confirmation"}
+    rows = _ask_dj_actions([episode, output], [confirmation])
+    assert all(not row["isMedia"] and "mediaType" not in row for row in rows)
+    assert rows[1]["outputActive"] is True
+    assert [json.loads(row["payload"]) for row in rows] == [episode, output, confirmation]
+
+
 def test_track_insight_analysis_keeps_metadata_sections_and_limit() -> None:
     analysis = _track_insight_analysis(
         {

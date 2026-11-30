@@ -2257,6 +2257,7 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "playback_output_name_unavailable": ("Name unavailable", "Naam niet beschikbaar", "Name nicht verfügbar", "Nom indisponible", "Nombre no disponible"),
     "ask_dj_output_speaker": ("Speaker", "Luidspreker", "Lautsprecher", "Enceinte", "Altavoz"),
     "ask_dj_output_active": ("Active", "Actief", "Aktiv", "Actif", "Activo"),
+    "ask_dj_media_podcast": ("Podcast", "Podcast", "Podcast", "Podcast", "Pódcast"),
     "seek_back_15": ("Back 15 seconds", "15 seconden terug", "15 Sekunden zurück", "Reculer de 15 secondes", "Retroceder 15 segundos"),
     "seek_forward_15": ("Forward 15 seconds", "15 seconden vooruit", "15 Sekunden vor", "Avancer de 15 secondes", "Avanzar 15 segundos"),
     "toggle_favorite": ("Toggle favorite", "Favoriet aan of uit", "Favorit umschalten", "Basculer le favori", "Cambiar favorito"),

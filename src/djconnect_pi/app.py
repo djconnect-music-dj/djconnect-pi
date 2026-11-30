@@ -6759,6 +6759,7 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
     is_confirmation = kind == "confirmation" or action_style == "confirmation"
     is_output = _is_output_action(item)
     is_recommendation = kind in {"track", "album", "artist", "playlist", "track_mix"} or action_style == "play_now"
+    is_media = is_recommendation and not is_output and not is_confirmation
     image_url = _image_url_from(item)
     return {
         "title": _ask_dj_action_title(item, kind, is_confirmation),
@@ -6766,10 +6767,35 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
         "kind": kind,
         "isOutput": is_output,
         **({"outputName": _ask_dj_output_name(item), "outputActive": _is_active_output_action(item)} if is_output else {}),
-        "isMedia": is_recommendation and not is_output and not is_confirmation,
+        "isMedia": is_media,
+        **({"mediaType": _ask_dj_media_type(item)} if is_media else {}),
         "imageUrl": cached_image_url(image_url) if image_url and is_recommendation else "",
         "payload": json.dumps(item, ensure_ascii=True),
     }
+
+
+def _ask_dj_media_type(item: dict[str, object]) -> str:
+    media_types = {
+        "track": "track", "track_mix": "track", "album": "album", "artist": "artist", "playlist": "playlist",
+        "podcast": "podcast", "episode": "podcast", "show": "podcast",
+    }
+    for key in ("kind", "media_type", "type"):
+        value = item.get(key)
+        if isinstance(value, str) and (media_type := media_types.get(value.strip().lower())):
+            return media_type
+    command_types = {"play_artist_top_tracks": "artist", "start_playlist": "playlist"}
+    command = item.get("command")
+    if isinstance(command, str) and (media_type := command_types.get(command.strip().lower())):
+        return media_type
+    uris = item.get("uris")
+    first_uri = uris[0] if isinstance(uris, list) and uris else None
+    for value in (item.get("uri"), item.get("context_uri"), item.get("contextUri"), item.get("response_value"), first_uri):
+        if not isinstance(value, str):
+            continue
+        uri = re.fullmatch(r"spotify:([a-z]+):[^:\s]+", value.strip(), flags=re.IGNORECASE)
+        if uri and (media_type := media_types.get(uri[1].lower())):
+            return media_type
+    return "track"
 
 
 def _ask_dj_action_title(item: dict[str, object], kind: str, is_confirmation: bool) -> str:
