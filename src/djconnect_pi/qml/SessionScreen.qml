@@ -5515,6 +5515,25 @@ Item {
                 validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,6}$/ }
                 inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText
                 onAccepted: lookupCode.clicked()
+                function paste() {
+                    if (!visible || !enabled) return
+                    const digits = screen.backend.vibeCastClipboardDigits()
+                    if (!digits) return
+                    if (digits.length === maximumLength) {
+                        text = digits
+                        cursorPosition = length
+                    } else {
+                        const start = selectionStart
+                        remove(start, selectionEnd)
+                        insert(start, digits)
+                        cursorPosition = Math.min(start + digits.length, length)
+                    }
+                }
+                Keys.onPressed: function(event) {
+                    if (!event.matches(StandardKey.Paste)) return
+                    event.accepted = true
+                    codeInput.paste()
+                }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: (mouse) => {

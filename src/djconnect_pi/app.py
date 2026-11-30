@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import UTC, datetime
 from importlib.resources import files
+from itertools import islice
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urlencode, urlparse, urlsplit
@@ -3778,6 +3779,11 @@ class DJConnectBackend(QObject):
             return
         QGuiApplication.clipboard().setText(self.pairingCode)
         self.showToastForContext(self.tr_key("copied"), "connectivity")
+
+    @Slot(result=str)
+    def vibeCastClipboardDigits(self) -> str:
+        clipboard_text = QGuiApplication.clipboard().text()
+        return "".join(islice((character for character in clipboard_text if "0" <= character <= "9"), 6))
 
     @Slot()
     def copyActiveHaAddress(self) -> None:
