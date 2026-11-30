@@ -2677,6 +2677,48 @@ def test_vibecast_offline_allows_status_read_but_blocks_lookup_and_stop(vibecast
     assert not owner.state["vibecast"]["display_active"]
 
 
+def test_open_vibecast_passively_updates_live_display_without_consuming_confirmation(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.resolveVibeCastCode("012345")
+    backend.jobs.pop()()
+    sender = owner._vibecast
+    confirmation = sender.claim
+    assert confirmation and sender.status == "confirm"
+    assert sender._dialog_status_timer.isActive()
+
+    attach_vibecast_observation(responses, revision=2)
+    clock[0] += 3
+    sender.refresh_dialog_status()
+    sender.refresh_dialog_status()
+    assert len(backend.jobs) == 1 and not sender.running
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    assert sender.claim is confirmation and sender.status == "confirm"
+    assert owner.transport.display_owner.call_args.args[1] == "context"
+    assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
+
+    attach_vibecast_observation(responses, revision=3, slot="available")
+    clock[0] += 3
+    sender.refresh_dialog_status()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+    assert sender.claim is confirmation and sender.status == "confirm"
+
+    clock[0] += 3
+    sender.refresh_dialog_status()
+    before = owner.transport.display_owner.call_count
+    owner.closeVibeCast()
+    backend.jobs.pop()()
+    assert not sender._dialog_status_timer.isActive()
+    assert owner.transport.display_owner.call_count == before
+
+
 @pytest.mark.parametrize("pending_confirmation", [False, True])
 def test_vibecast_can_stop_all_from_sender_without_local_display_receipt(vibecast_sender, pending_confirmation):
     owner, backend, responses = vibecast_sender
