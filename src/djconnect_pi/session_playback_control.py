@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
 from re import IGNORECASE, fullmatch
+from time import sleep
 
 from PySide6.QtCore import QCollator, QLocale, QObject, QTimer, Signal, Slot
 
@@ -28,6 +29,7 @@ FAVORITE_COMMANDS = frozenset({"favorite_read", "set_favorite"})
 OUTPUT_COMMANDS = frozenset({"outputs_read", "set_output"})
 OBSERVED_OVERLAY_COMMANDS = frozenset({"shuffle", "repeat", "toggle_favorite"})
 OBSERVATION_COMMANDS = frozenset({"volume_read", "favorite_read", "outputs_read", "overlay_read"})
+OUTPUT_CONFIRMATION_DELAYS = (0, 0.35, 0.70)
 
 
 def favorite_observation(status, backend):
@@ -64,7 +66,7 @@ def output_origin(status, backend):
     return device["id"]
 
 
-def output_choices(payload, backend, revision, origin):
+def output_choices(payload, backend, revision, origin=None):
     """Admit only the server's current selectable IDs, never cached fallbacks."""
     rows = payload.get("devices")
     if (not output_supported(payload.get("music_backend_capabilities"), backend)
@@ -98,7 +100,7 @@ def output_choices(payload, backend, revision, origin):
         if row.get("supports_volume") is True and type(volume) is int and 0 <= volume <= 100:
             choice["volume_percent"] = volume
         choices.append(choice)
-    if active != [origin] or len(choices) > 32:
+    if len(active) != 1 or (origin is not None and active[0] != origin) or len(choices) > 32:
         raise SessionError("unavailable")
     return choices
 
@@ -294,23 +296,26 @@ class PlaybackControl(QObject):
         self.owner.changed.emit()
 
     def output_changed(self):
-        seek_request = self.request is not None and self.request["command"] == "seek_to"
-        if seek_request:
+        command = self.request["command"] if self.request else ""
+        if command == "seek_to":
             self.sync()
+        current_output = getattr(self.owner.backend, "outputDeviceId", "")
+        if (command == "set_output" and output_id(current_output)
+                and current_output not in {self.request["origin"], self.request["value"]}):
+            self.request = None
+            self.status = ""
         volume_request = self.request is not None and self.request["command"] in VOLUME_COMMANDS
         had_volume = bool(self.volume or self._volume_display or self.volume_status or volume_request
                           or self._volume_rejection)
-        if self._volume_rejection:
-            current_output = getattr(self.owner.backend, "outputDeviceId", "")
-            if output_id(current_output) and current_output != self._volume_rejection[2]:
-                self._volume_rejection = None
-                self.volumeRejectionChanged.emit()
+        if self._volume_rejection and output_id(current_output) and current_output != self._volume_rejection[2]:
+            self._volume_rejection = None
+            self.volumeRejectionChanged.emit()
         self.volume = None
         self.volume_status = ""
         self._clear_volume_display()
         if volume_request:
             self.request = None
-        return seek_request or had_volume
+        return command in {"seek_to", "set_output"} or had_volume
 
     def hide(self, *, reset=False, keep_volume_display=False):
         self._transport_context = None
@@ -575,6 +580,8 @@ class PlaybackControl(QObject):
                         if not self.valid() or self.request != request:
                             raise SessionError("context_changed")
                         self.owner.transport.playback_output(binding, request["value"], request["reference"][2] == "playing")
+                        choices = self._confirm_output(binding, request)
+                        result.update(origin=request["value"], choices=choices)
                 elif command in FAVORITE_COMMANDS:
                     liked = favorite_observation(status, request["reference"][4])
                     if command == "favorite_read":
@@ -610,6 +617,28 @@ class PlaybackControl(QObject):
             self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="djconnect-playback-intent")
         self.executor.submit(worker)
         return True
+
+    def _confirm_output(self, binding, request):
+        for delay in OUTPUT_CONFIRMATION_DELAYS:
+            if delay:
+                sleep(delay)
+            if not self.valid() or self.request != request:
+                raise SessionError("context_changed")
+            try:
+                inventory = self.owner.transport.playback_outputs(binding)
+                choices = output_choices(inventory, *request["reference"][4:6])
+            except SessionError as exc:
+                if exc.category in {"context_changed", "denied", "unpaired"}:
+                    raise
+                return None
+            if not self.valid() or self.request != request:
+                raise SessionError("context_changed")
+            active = next(row["id"] for row in choices if row["active"])
+            if active == request["value"]:
+                return choices
+            if active != request["origin"]:
+                return None
+        return None
 
     @staticmethod
     def _overlay_device(request, playback, observed):
@@ -677,10 +706,12 @@ class PlaybackControl(QObject):
                     and self.request["overlay_revision"] == self.overlay_revision):
                 self.overlay_state = {**result["overlay_state"], "output_id": self.request["value"],
                               "context": (self.request["reference"], self.request["binding"])}
-        elif command == "outputs_read":
-            self.status = ""
+        elif command == "outputs_read" or command == "set_output" and not result.get("error"):
+            self.status = "accepted" if command == "set_output" and result.get("choices") else ""
             self.outputs_status = "unavailable" if result.get("error") else ""
-            if not result.get("error"):
+            if command == "set_output" and not result.get("choices"):
+                self.outputs_status = "switch_unconfirmed"
+            if result.get("choices"):
                 self.outputs_serial += 1
                 choices = sorted_output_choices(result["choices"], self.owner.backend.cfg.language)
                 self.outputs = {"binding": self.request["binding"], "reference": self.request["reference"],

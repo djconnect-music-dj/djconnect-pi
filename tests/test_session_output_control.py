@@ -17,6 +17,11 @@ pytest_plugins = ["test_session_controller", "test_session_transport"]
 SID = "synthetic-session"
 
 
+@pytest.fixture(autouse=True)
+def fast_output_confirmation(monkeypatch):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.OUTPUT_CONFIRMATION_DELAYS", (0, 0, 0))
+
+
 def setup_outputs(controller):
     owner, backend = setup(controller)
     backend.cfg.music_backend_capabilities.update(supports_outputs=True, supports_transfer_or_output_selection=True)
@@ -166,8 +171,64 @@ def test_typed_selection_rechecks_original_and_choice_without_optimistic_import(
     backend.jobs.pop()()
     owner.transport.playback_output.assert_called_once_with(owner.transport.binding(), "selected-output", state == "playing")
     assert owner._session == original and not owner.state["playback_control"]["outputs"]
+    assert owner.state["playback_control"]["outputs_status"] == "switch_unconfirmed"
     assert len(backend.jobs) == 1 and owner._running_action == "refresh"
-    assert owner.transport.active.call_count == owner.transport.playback_status.call_count == owner.transport.playback_outputs.call_count == 2
+    assert owner.transport.active.call_count == owner.transport.playback_status.call_count == 2
+    assert owner.transport.playback_outputs.call_count == 5
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "stale", "read_error", "unrelated_inventory", "other_output", "late_scope"])
+def test_accepted_output_waits_for_a_current_exact_active_inventory(controller, outcome):
+    owner, backend, _, original = setup_outputs(controller)
+    backend.outputDeviceId = "original-output"
+    original["devices"][0]["name"] = original["devices"][1]["name"] = "Same speaker name"
+    confirmed = deepcopy(original)
+    confirmed["devices"][0]["active"] = False
+    confirmed["devices"][1]["active"] = True
+    original_session = deepcopy(owner._session)
+    lease = read_ready(owner, backend)["lease"]
+    assert owner.setPlaybackOutput(SID, ITEM_ID, lease, "selected-output")
+    calls = 0
+
+    def observe(binding):
+        nonlocal calls
+        calls += 1
+        if calls < 2:
+            return original
+        state = owner.state["playback_control"]
+        assert state["pending_command"] == "set_output" and state["status"] == "sending"
+        assert not state["outputs"] and not state["enabled"]
+        owner.transport.playback_output.assert_called_once_with(binding, "selected-output", True)
+        if outcome == "read_error":
+            raise SessionError("offline")
+        if outcome == "unrelated_inventory":
+            other = deepcopy(confirmed)
+            other["devices"][1]["id"] = "third-speaker"
+            return other
+        if outcome == "other_output":
+            backend.outputDeviceId = "unrelated-output"
+            owner.playback_output_changed()
+        if outcome == "late_scope":
+            owner.cancelPlaybackIntent()
+        return confirmed if outcome in {"confirmed", "other_output", "late_scope"} and calls >= 3 else original
+
+    owner.transport.playback_outputs.side_effect = observe
+    backend.jobs.pop()()
+    control = owner.state["playback_control"]
+    assert owner._session == original_session and not control["running"]
+    if outcome == "confirmed":
+        assert calls == 3 and control["outputs"]["origin"] == "selected-output"
+        assert control["outputs"]["lease"] != lease
+        assert [row["id"] for row in control["outputs"]["choices"] if row["active"]] == ["selected-output"]
+    elif outcome in {"stale", "read_error", "unrelated_inventory"}:
+        assert calls == (4 if outcome == "stale" else 2)
+        assert control["outputs_status"] == "switch_unconfirmed" and not control["outputs"]
+        backend.jobs.pop()()
+        owner.transport.playback_outputs.side_effect = None
+        assert read_ready(owner, backend)["origin"] == "original-output"
+    else:
+        assert calls == 2 and not control["outputs"] and not backend.jobs
+    owner.transport.playback_output.assert_called_once()
 
 
 @pytest.mark.parametrize("field,value", [("supports_outputs", False), ("supports_outputs", 1), ("supports_transfer_or_output_selection", False), ("supports_transfer_or_output_selection", "true")])

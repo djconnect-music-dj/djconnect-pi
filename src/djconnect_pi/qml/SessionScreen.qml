@@ -600,16 +600,19 @@ Item {
     readonly property string playbackOutputScope: JSON.stringify([
         backend ? backend.outputDeviceId : "", state.playback.target_name || ""
     ])
-    onPlaybackOutputScopeChanged: closePlaybackPanels()
+    onPlaybackOutputScopeChanged: {
+        const requestedOutput = outputsPanel && outputsPanel.pendingOutput ? outputsPanel.pendingOutput.id : ""
+        closePlaybackPanels(!!requestedOutput && backend.outputDeviceId === requestedOutput)
+    }
     onPlaybackMenuScopeChanged: {
         if (transportPanel) transportPanel.close()
         if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
         if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
     }
-    function closePlaybackPanels() {
+    function closePlaybackPanels(keepOutputs) {
         if (transportPanel) transportPanel.close()
         if (volumePanel) volumePanel.close()
-        if (outputsPanel) outputsPanel.close()
+        if (outputsPanel && !keepOutputs) outputsPanel.close()
     }
     property bool forecastMode: false
     property var flowBeforeForecast: null
@@ -4081,8 +4084,11 @@ Item {
         property var refreshAnchor: null
         onObservationChanged: {
             const observedChoices = observation.choices
-            if (observedChoices && JSON.stringify(outputsPanel.choices) !== JSON.stringify(observedChoices))
+            if (observedChoices && JSON.stringify(outputsPanel.choices) !== JSON.stringify(observedChoices)) {
+                const anchor = pendingOutput ? outputChoices.rememberPosition() : null
                 outputsPanel.choices = observedChoices
+                if (anchor) Qt.callLater(() => outputChoices.restorePosition(anchor))
+            }
         }
         property var pendingOutput: null
         readonly property string pendingOutputName: pendingOutput ? screen.outputDisplayName(pendingOutput.name, true) : ""
@@ -4126,7 +4132,9 @@ Item {
                 if (outputsPanel.refreshingChoices) Qt.callLater(outputsPanel.finishChoiceRefresh)
                 if (!screen.state.playback_control.running && outputsPanel.pendingOutput) {
                     outputsPanel.pendingOutput = null
-                    if (outputsPanel.observation.lease === undefined) outputsPanel.choices = []
+                    if (outputsPanel.observation.lease === undefined
+                            && screen.state.playback_control.outputs_status !== "switch_unconfirmed")
+                        outputsPanel.choices = []
                 }
             }
         }
@@ -4305,6 +4313,7 @@ Item {
                         : outputsPanel.switchingOutput ? screen.tr("session_output_switching").replace("%1", () => outputsPanel.pendingOutputName)
                         : screen.state.playback_control.status === "sending" ? screen.tr("session_question_sending")
                         : screen.state.playback_control.status === "uncertain" ? screen.tr("session_uncertain")
+                        : screen.state.playback_control.outputs_status === "switch_unconfirmed" ? screen.tr("session_output_switch_unconfirmed")
                         : screen.state.playback_control.outputs_status === "unavailable" ? screen.tr("session_output_unavailable")
                         : screen.state.playback_control.status === "accepted" ? screen.tr("session_playback_sent")
                         : outputsPanel.observation.lease !== undefined && outputsPanel.choices.length <= 1 ? screen.tr("session_output_empty") : ""
