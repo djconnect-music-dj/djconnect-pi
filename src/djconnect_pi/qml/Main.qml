@@ -6563,7 +6563,8 @@ BrandWindow {
 
         function structuredActionMatches(pending, message, actionIndex, action, itemIndex) {
             return message && root.matchesAskDjActionRow(pending, message, actionIndex, action)
-                && pending.itemIndex === itemIndex && (action.isMedia || (action.isFavorite && !action.favoriteActive))
+                && pending.itemIndex === itemIndex
+                && (action.isMedia || (action.isFavorite && !action.favoriteActive) || !!action.followupText)
         }
 
         function hasStructuredAction(pending) {
@@ -6582,8 +6583,15 @@ BrandWindow {
                 messageKey: root.askDjActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
             }
             const revision = profileContextRevision
-            if (djconnect.sendAskDjAction(payload) && djconnect.askDjBusy && revision === profileContextRevision
-                    && visible && !root.screenBlanked && hasStructuredAction(pending)) pendingStructuredAction = pending
+            const action = message.actions[actionIndex]
+            const accepted = action.isFollowup
+                ? djconnect.sendAskDjFollowupAction(pending.messageKey, actionIndex, payload)
+                : djconnect.sendAskDjAction(payload)
+            if (!accepted || !djconnect.askDjBusy || revision !== profileContextRevision
+                    || !visible || root.screenBlanked || !hasStructuredAction(pending)) return
+            pendingStructuredAction = pending
+            if (action.isFollowup && !askDjChatInput.text.trim())
+                root.askDjPendingQuestion = action.followupText
         }
 
         function restoreReadingAnchor() {
@@ -7767,14 +7775,18 @@ BrandWindow {
                                                 AskDjGradientButton {
                                                     id: askDjActionButton
                                                     objectName: modelData.isOutput ? "askDjOutputAction" : modelData.isMedia ? "askDjMediaAction"
-                                                        : modelData.isFavorite ? "askDjFavoriteAction" : ""
+                                                        : modelData.isFavorite ? "askDjFavoriteAction"
+                                                        : modelData.isFollowup ? "askDjFollowupAction" : ""
                                                     text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")
                                                         : modelData.isMedia ? root.tr("play_now")
                                                         : modelData.isFavorite ? (askDjActionRow.favoriteStatus ? root.tr(askDjActionRow.favoriteStatus)
                                                             : modelData.favoriteLabel || root.tr(modelData.favoriteRemoves ? "session_favorite_remove" : "favorite_action"))
+                                                        : modelData.isFollowup ? modelData.followupLabel || root.tr("ask_dj_tell_more")
                                                         : modelData.title || root.tr("start")
                                                     enabled: modelData.isMedia ? !djconnect.askDjBusy
                                                         : modelData.isFavorite ? !djconnect.askDjBusy && !askDjActionRow.favoriteStatus
+                                                        : modelData.isFollowup ? askDjMessage.modelData.role === "assistant" && !!modelData.followupText
+                                                            && askDjPanel.questionActionsReady && root.active && !root.screenBlanked && !djconnect.demoMode
                                                         : !modelData.isOutput || !modelData.outputActive
                                                     Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName
                                                         : modelData.isMedia && modelData.title ? text + " · " + modelData.title : text
@@ -7807,7 +7819,8 @@ BrandWindow {
                                                         }
 
                                                         BusyIndicator {
-                                                            objectName: modelData.isFavorite ? "askDjFavoriteSpinner" : "askDjMediaSpinner"
+                                                            objectName: modelData.isFavorite ? "askDjFavoriteSpinner"
+                                                                : modelData.isFollowup ? "askDjFollowupSpinner" : "askDjMediaSpinner"
                                                             visible: askDjActionRow.starting
                                                             running: visible
                                                             Accessible.ignored: true
@@ -7843,7 +7856,7 @@ BrandWindow {
                                                     function activateAction() {
                                                         if (!enabled) return
                                                         const payload = modelData.payload || "{}"
-                                                        if (modelData.isMedia || modelData.isFavorite)
+                                                        if (modelData.isMedia || modelData.isFavorite || modelData.isFollowup)
                                                             askDjPanel.sendTrackedAction(askDjMessage.modelData, askDjActionRow.index, payload, -1)
                                                         else djconnect.sendAskDjAction(payload)
                                                     }

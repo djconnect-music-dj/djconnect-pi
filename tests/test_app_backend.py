@@ -572,6 +572,56 @@ def test_ask_dj_does_not_send_without_a_confirmed_session_destination(tmp_path):
     backend._question_executor.submit.assert_called_once()
 
 
+@pytest.mark.parametrize("withdrawn", [False, True])
+def test_ask_dj_followup_uses_question_transport_only_for_original_reply(tmp_path, withdrawn):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    backend._run = Mock()
+    backend.djSession.ask_dj_session_destination = Mock(return_value="active-session")
+    transport = backend.djSession.transport
+    binding = transport.binding()
+    transport.binding = Mock(return_value=binding)
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_question = Mock()
+    transport.standalone_history = Mock(return_value={"success": True, "messages": [
+        {"id": "answer", "role": "assistant", "text": "Result"},
+    ]})
+    question = "Meer van Fixture"
+    action = {"kind": "control", "command": "ask_dj_message", "text": question,
+              "value": {"text": question}, "title": "Meer van deze artiest"}
+    backend._ask_dj_messages = parse_ask_dj_messages({"messages": [
+        {"id": "reply", "role": "assistant", "text": "Original", "playback_actions": [action]},
+    ]})
+    payload = backend._ask_dj_messages[0]["actions"][0]["payload"]
+    assert not backend.sendAskDjAction(payload)
+    assert not backend.sendAskDjFollowupAction("id:other", 0, payload)
+    assert not backend.sendAskDjFollowupAction("id:reply", 1, payload)
+    assert not backend.sendAskDjFollowupAction("id:reply", 0, "{}")
+    assert backend.sendAskDjFollowupAction("id:reply", 0, payload)
+    assert not backend.sendAskDjFollowupAction("id:reply", 0, payload)
+    if withdrawn:
+        backend._ask_dj_messages = []
+    backend._question_executor.submit.call_args.args[0]()
+
+    backend._run.assert_not_called()
+    if withdrawn:
+        transport.standalone_question.assert_not_called()
+        transport.standalone_history.assert_not_called()
+        assert backend.toastText == backend.t("session_question_reference_unavailable")
+    else:
+        transport.standalone_question.assert_called_once()
+        sent_binding, sent_question, client_message_id, owner = transport.standalone_question.call_args.args
+        assert (sent_binding, sent_question, owner) == (binding, question, "owner")
+        assert len(client_message_id) == 32
+        assert transport.standalone_question.call_args.kwargs == {"active_session_id": "active-session"}
+        transport.standalone_history.assert_called_once_with(binding, "owner")
+        assert {message["id"] for message in backend.askDjMessages} == {"reply", "answer"}
+    assert not backend.askDjBusy
+
+
 @pytest.mark.parametrize("available_on_selection", [True, False])
 def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, available_on_selection):
     ensure_app()
@@ -1252,6 +1302,26 @@ def test_ask_dj_action_defaults_preserve_confirmation_favorite_and_play_labels()
 
     assert [action["title"] for action in actions] == ["Add to favorites", "Play now", "Yes"]
     assert [action["isMedia"] for action in actions] == [False, True, False]
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({"text": " More from the artist ", "value": {"prompt": "More from the artist"}}, "More from the artist"),
+    ({"value": {"text": "More from the artist"}}, "More from the artist"),
+    ({"title": "Do not send this label"}, ""),
+    ({"text": "First", "value": {"prompt": "Second"}}, ""),
+    ({"text": "Explicit", "prompt": False}, ""),
+    ({"text": "a" * 4001}, ""),
+    ({"text": "Explicit", "action_style": "confirmation"}, ""),
+    ({"text": "Explicit", "kind": "track"}, ""),
+])
+def test_ask_dj_followup_needs_consistent_explicit_question_text(fields, expected):
+    action = {"kind": "control", "command": "ask_dj_message", **fields}
+    confirmation = {"command": "ask_dj_followup_response", "kind": "confirmation", "response_value": "yes"}
+    followup, answer = _ask_dj_actions([action], [confirmation])
+    assert followup["isFollowup"] and followup["followupText"] == expected and not followup["isMedia"]
+    assert "isFollowup" not in answer
+    assert json.loads(followup["payload"]) == action
+    assert json.loads(answer["payload"]) == confirmation
 
 
 @pytest.mark.parametrize(("metadata", "presentation"), [

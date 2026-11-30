@@ -2985,7 +2985,8 @@ class DJConnectBackend(QObject):
     def sendAskDjQuestion(self, text: str, reply_id="", session_id="", entry_id="") -> bool:
         return self._send_ask_dj_question(text, reply_id, session_id, entry_id, restore_draft=True)
 
-    def _send_ask_dj_question(self, text, reply_id, session_id, entry_id, *, restore_draft, from_archive=False):
+    def _send_ask_dj_question(self, text, reply_id, session_id, entry_id, *, restore_draft, from_archive=False,
+                              source_current=None):
         text = text.strip()
         if (not text or len(text) > 4000 or self._ask_dj_busy or self._ask_dj_destination_loading
                 or self.askDjDestinationUnavailable
@@ -3005,6 +3006,8 @@ class DJConnectBackend(QObject):
         if not self.paired or self.cfg.private_session or not self._backend_available or self._version_mismatch_visible:
             return False
         def reference_current():
+            if source_current is not None and not source_current():
+                return False
             if from_archive:
                 return (self.canAskAboutSavedEntry(session_id, entry_id)
                         and (restore_draft or text == self._session_controller.saved_exploration_question(selected)))
@@ -3138,6 +3141,8 @@ class DJConnectBackend(QObject):
         if not isinstance(action, dict):
             _LOGGER.warning("Ignoring non-object Ask DJ action payload")
             return False
+        if _is_ask_dj_followup_action(action):
+            return False
         if _is_active_output_action(action) or (action.get("active") is True and _is_ask_dj_favorite_action(action)):
             return False
         _LOGGER.info("User triggered Ask DJ structured action kind=%s", action.get("kind") or action.get("action_style") or action.get("type") or "")
@@ -3158,6 +3163,29 @@ class DJConnectBackend(QObject):
         self._run(self.tr_key("ask_dj"), send_action,
                   done=lambda: self._askDjActionFinished.emit(request))
         return True
+
+    @Slot(str, int, str, result=bool)
+    def sendAskDjFollowupAction(self, message_key: str, action_index: int, action_payload: str) -> bool:
+        if self._demo_mode or not message_key or action_index < 0:
+            return False
+
+        def current_text() -> object:
+            matches = [
+                message for message in self._ask_dj_messages
+                if message.get("role") == "assistant" and _ask_dj_message_action_key(message) == message_key
+            ]
+            if len(matches) == 1:
+                rows = matches[0].get("actions") or []
+                if action_index < len(rows) and rows[action_index].get("payload") == action_payload:
+                    return rows[action_index].get("followupText")
+            return None
+
+        text = current_text()
+        if not isinstance(text, str) or not text:
+            return False
+        return self._send_ask_dj_question(
+            text, "", "", "", restore_draft=True, source_current=lambda: current_text() == text,
+        )
 
     def _ask_dj_favorite_context(self) -> tuple | None:
         if self._shutting_down or not self._application_foreground:
@@ -6843,8 +6871,9 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
     is_confirmation = kind == "confirmation" or action_style == "confirmation"
     is_output = _is_output_action(item)
     is_favorite = _is_ask_dj_favorite_action(item)
+    is_followup = _is_ask_dj_followup_action(item)
     is_recommendation = kind in {"track", "album", "artist", "playlist", "track_mix"} or action_style == "play_now"
-    is_media = is_recommendation and not is_output and not is_confirmation and not is_favorite
+    is_media = is_recommendation and not is_output and not is_confirmation and not is_favorite and not is_followup
     subtitle = str(item.get("subtitle") or item.get("artist") or item.get("description") or "").strip()
     if is_media:
         subtitle = next(
@@ -6868,6 +6897,7 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
                 and item.get("value") is False,
         } if is_favorite else {}),
         "isMedia": is_media,
+        **({"isFollowup": True, "followupText": _ask_dj_followup_text(item), "followupLabel": label} if is_followup else {}),
         **({"mediaType": _ask_dj_media_type(item)} if is_media else {}),
         "imageUrl": cached_image_url(image_url) if image_url and is_recommendation else "",
         "payload": json.dumps(item, ensure_ascii=True),
@@ -7001,6 +7031,37 @@ def _is_ask_dj_favorite_action(item: dict[str, object]) -> bool:
         and item.get("action_style") != "confirmation"
         and not _is_output_action(item)
     )
+
+
+def _is_ask_dj_followup_action(item: dict[str, object]) -> bool:
+    return str(item.get("command") or "").strip().lower() == "ask_dj_message"
+
+
+def _ask_dj_followup_text(item: dict[str, object]) -> str:
+    if (item.get("kind") not in (None, "control") or item.get("action_style") not in (None, "control")
+            or _is_output_action(item) or item.get("response_value") is not None):
+        return ""
+    value = item.get("value")
+    candidates = [item.get(key) for key in ("text", "prompt", "query", "ask_dj_text", "client_prompt")]
+    if isinstance(value, dict):
+        candidates.extend(value.get(key) for key in ("text", "prompt"))
+    if any(candidate is not None and not isinstance(candidate, str) for candidate in candidates):
+        return ""
+    texts = {candidate.strip() for candidate in candidates if isinstance(candidate, str) and candidate.strip()}
+    if len(texts) != 1:
+        return ""
+    text = texts.pop()
+    return text if len(text) <= 4000 else ""
+
+
+def _ask_dj_message_action_key(message: dict[str, object]) -> str:
+    if message.get("id"):
+        return f"id:{message['id']}"
+    if "_arrival_index" in message:
+        return f"arrival:{message['_arrival_index']}"
+    if "_source_index" in message:
+        return f"source:{message['_source_index']}"
+    return ""
 
 
 def _ask_dj_confirmed_favorite_key(action: dict[str, object], data: object, expected_uri: str) -> str:
