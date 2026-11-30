@@ -3805,9 +3805,10 @@ Item {
         wideWidth: 360
         padding: screen.compact ? 20 : 16
         readonly property var observation: screen.state.playback_control.outputs || ({})
-        // Starting a transfer revokes the writable lease. Keep the previous rows only for display.
-        readonly property var choices: switchingOutput ? pendingOutput.choices : (observation.choices || [])
-        property bool manualRefreshPending: false
+        // Refresh or transfer revokes the writable lease. Keep the previous rows only for display.
+        readonly property var choices: switchingOutput ? pendingOutput.choices
+            : (refreshingChoices || observation.choices || [])
+        property var refreshingChoices: null
         property var refreshAnchor: null
         property var pendingOutput: null
         readonly property string pendingOutputName: pendingOutput ? screen.outputDisplayName(pendingOutput.name, true) : ""
@@ -3818,10 +3819,10 @@ Item {
         }
         function finishManualRefresh() {
             const control = screen.state.playback_control
-            if (!manualRefreshPending || !opened || control.reading_outputs) return
-            manualRefreshPending = false
+            if (!refreshingChoices || !opened || control.reading_outputs) return
             const anchor = refreshAnchor
             refreshAnchor = null
+            refreshingChoices = null
             if (observation.lease !== undefined) {
                 outputChoices.restorePosition(anchor)
                 screen.backend.showToastForContext(screen.tr("session_output_updated"), "refresh")
@@ -3841,12 +3842,12 @@ Item {
         Connections {
             target: screen.owner
             function onChanged() {
-                if (outputsPanel.manualRefreshPending) Qt.callLater(outputsPanel.finishManualRefresh)
+                if (outputsPanel.refreshingChoices) Qt.callLater(outputsPanel.finishManualRefresh)
                 if (!screen.state.playback_control.running) outputsPanel.pendingOutput = null
             }
         }
         onAboutToHide: {
-            manualRefreshPending = false
+            refreshingChoices = null
             refreshAnchor = null
             pendingOutput = null
             if (screen.owner) screen.owner.cancelPlaybackIntent()
@@ -3872,15 +3873,17 @@ Item {
                     implicitWidth: implicitHeight
                     Accessible.name: screen.tr("session_output_refresh")
                     enabled: !reading && !screen.owner.busy && !!screen.state.playback_control.available
-                        && !!screen.state.playback_control.outputs_supported
+                        && !!screen.state.playback_control.outputs_supported && !outputsPanel.refreshingChoices
                     opacity: enabled || reading ? 1 : 0.4
                     onClicked: {
                         if (screen.state.playback_control.status === "uncertain") screen.owner.refreshPlayback()
                         else {
                             outputsPanel.refreshAnchor = outputChoices.rememberPosition()
-                            outputsPanel.manualRefreshPending = screen.owner.readPlaybackOutputs(
-                                screen.state.session_id, screen.state.playback.item_id)
-                            if (!outputsPanel.manualRefreshPending) outputsPanel.refreshAnchor = null
+                            outputsPanel.refreshingChoices = outputsPanel.choices
+                            if (!screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id)) {
+                                outputsPanel.refreshAnchor = null
+                                outputsPanel.refreshingChoices = null
+                            }
                         }
                     }
                     BusyIndicator {
@@ -3949,7 +3952,8 @@ Item {
                     checked: modelData.active
                     cornerRadius: 14
                     opacity: modelData.active || switching || enabled ? 1 : 0.4
-                    enabled: !!screen.state.playback_control.enabled && !outputsPanel.switchingOutput && !modelData.active
+                    enabled: !!screen.state.playback_control.enabled && !outputsPanel.switchingOutput
+                        && !outputsPanel.refreshingChoices && !modelData.active
                     Keys.onUpPressed: function(event) { event.accepted = outputChoices.focusChoiceFrom(index, -1) }
                     Keys.onDownPressed: function(event) { event.accepted = outputChoices.focusChoiceFrom(index, 1) }
                     implicitHeight: Math.max(56, outputChoiceLabels.implicitHeight + 28)
