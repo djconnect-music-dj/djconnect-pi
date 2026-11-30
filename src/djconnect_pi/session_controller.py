@@ -55,6 +55,7 @@ from .session_projection import (
     active_session,
     history_page,
     moment_insight_palette,
+    requested_moment_provenance,
     session_current_idle,
     session_playback,
     text,
@@ -185,6 +186,7 @@ class SessionController(QObject):
         self._caps = {}
         self._music_canvas = MusicCanvas(self)
         self._requested_moments = RequestedMoments(self)
+        self._requested_moments.flowVisibilityChanged.connect(self.changed.emit)
         self._loaded = False
         self._history_loaded = False
         self._history_cursor = ""
@@ -323,7 +325,8 @@ class SessionController(QObject):
             # Inputs are replaced, never edited in place. Compare the current
             # references by value so a fresh identical Runtime need not redraw.
             current = (header["session_id"], header["owner_profile_id"], header["owner_epoch"],
-                       demo, self._demo_flow if demo else self._retained_flow, self._moments)
+                       demo, self._demo_flow if demo else self._retained_flow, self._moments,
+                       self._requested_moments.flow_reference(header["session_id"]))
         changed = current != self._flow_notification
         self._flow_notification = current
         if changed:
@@ -333,7 +336,21 @@ class SessionController(QObject):
         if revoked:
             return []
         flow = self._demo_flow if self.backend.demoMode else self._retained_flow
-        return deepcopy(flow_contributions(flow, self._moments, session_id))
+        reference = self._requested_moments.flow_reference(session_id)
+        if reference and reference[1]:
+            moment_id, entry_id, provenance = reference
+            flow = [row for row in flow if not (
+                row.get("session_id") == session_id and row.get("moment_id") == moment_id
+                and row.get("entry_id") == entry_id and row.get("kind") == "dj_moment"
+                and requested_moment_provenance(row.get("user_requested")) == provenance)]
+        return deepcopy(flow_contributions(flow, self._visible_flow_moments(reference), session_id))
+
+    def _visible_flow_moments(self, reference):
+        if not reference:
+            return self._moments
+        moment_id, _, provenance = reference
+        return [row for row in self._moments if not (
+            row["moment_id"] == moment_id and row.get("request_provenance") == list(provenance))]
 
     def _state(self, *, full_snapshot):
         if self._expire_history_headers(self._clock.now()):
@@ -379,7 +396,8 @@ class SessionController(QObject):
             } if full_snapshot else {}),
             "selection": {} if revoked else deepcopy(self._selection), "question_status": self._question_status,
             "selection_preview": {} if revoked else self._selection_preview(),
-            "moments": [] if revoked else deepcopy(self._moments),
+            "moments": [] if revoked else deepcopy(self._visible_flow_moments(
+                self._requested_moments.flow_reference(header["session_id"]))),
             "saved_summary": [] if revoked else self._saved_summary(),
             "timeline": {} if revoked else deepcopy(self._timeline), "search": {} if revoked else deepcopy(self._search), "error": self._error,
             "connection_offline": not revoked and self._connection_offline,

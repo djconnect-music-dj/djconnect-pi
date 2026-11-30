@@ -14,7 +14,7 @@ from .session_live_impression_photo import (
     ImpressionImages,
     requested_photo_lease,
 )
-from .session_projection import text, timestamp
+from .session_projection import requested_moment_provenance, text, timestamp
 from .session_transport import SessionError, identifier, private_scope_allowed
 
 READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
@@ -104,6 +104,7 @@ def admitted_card(data, session, moment_type, now):
 
 class RequestedMoments(QObject):
     changed = Signal()
+    flowVisibilityChanged = Signal()
     photoChanged = Signal()
     _ready = Signal(object, int, str, object)
 
@@ -120,6 +121,7 @@ class RequestedMoments(QObject):
         self._state = ""
         self._message = ""
         self._card = {}
+        self._flow_reference = None
         self._deadline = 0.0
         self._card_expires_at = 0.0
         self._card_expires_monotonic = 0.0
@@ -174,6 +176,17 @@ class RequestedMoments(QObject):
     def _card_withdrawn(self):
         return (self._card and (self._scope[1], self._card["moment_id"]) in self.owner._withdrawn_moments
                 and self.owner._withdrawn_content_scope == self.owner._content_withdrawal_scope())
+
+    def flow_reference(self, session_id):
+        if (self._flow_reference and self._scope and self._scope[1] == session_id
+                and self._scope == self._current_scope()):
+            return self._flow_reference
+        return None
+
+    def _set_flow_reference(self, reference):
+        if self._flow_reference != reference:
+            self._flow_reference = reference
+            self.flowVisibilityChanged.emit()
 
     def _submit(self, job, work):
         scope = self._scope
@@ -262,6 +275,7 @@ class RequestedMoments(QObject):
         self._selection = None
         self._choices, self._card = {}, {}
         self._photos.show()
+        self._set_flow_reference(None)
         self._held_remaining = None
         self._polling = False
         self.changed.emit()
@@ -294,6 +308,7 @@ class RequestedMoments(QObject):
             self._state = "expired" if self._card else "unavailable"
             self._message, self._card = "", {}
             self._photos.show()
+            self._set_flow_reference(None)
             self._held_remaining = None
             self.changed.emit()
         elif self._state == "pending" and not self._polling:
@@ -340,6 +355,7 @@ class RequestedMoments(QObject):
         self._state, self._message = state, text(value.get("message"), 1024)
         if state == "accepted":
             now = time()
+            reference = None
             try:
                 if value.get("success") is not True:
                     raise SessionError("invalid")
@@ -350,14 +366,22 @@ class RequestedMoments(QObject):
                 self._deadline = min(self._card_expires_monotonic, elapsed + 20)
                 self._held_remaining = None
                 self._timer.start(max(1, ceil((self._deadline - elapsed) * 1000)))
+                result = value["result"]
+                expected = (self._operation, self._selection["type_id"], self._selection["subject_ref"])
+                if requested_moment_provenance(result["moment"].get("user_requested")) == expected:
+                    entry_id = text(result.get("entry_id"), 512)
+                    if entry_id != value.get("entry_id"):
+                        entry_id = ""
+                    reference = self._card["moment_id"], entry_id, expected
                 if self._card.get("live_impression_display"):
                     binding = self._scope[0]
-                    lease = requested_photo_lease(value["result"], session, self._card["moment_id"],
+                    lease = requested_photo_lease(result, session, self._card["moment_id"],
                                                   normalize_language(binding.language), now, expiry)
                     if lease:
                         self._photos.show(binding, lease)
             except SessionError:
                 self._state = "accepted_result_unavailable"
+            self._set_flow_reference(reference)
         if state in {"accepted", "accepted_result_unavailable"}:
             self.owner.refresh()
         self.changed.emit()

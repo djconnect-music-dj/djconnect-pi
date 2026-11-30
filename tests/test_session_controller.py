@@ -99,6 +99,50 @@ def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audienc
     assert worker.reference("session-a", "entry-a", binding) is None
 
 
+def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(controller, monkeypatch):
+    owner, _ = controller
+    sid, mid, eid = "session-a", "moment-a", "entry-a"
+    control = owner.requestedMoments
+    owner._session = {"session_id": sid, "runtime_state": "active"}
+    scope = (owner.transport.binding(), sid, 1)
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    owner.refresh = Mock()
+    control._scope = scope
+    control._operation = "operation-a"
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    provenance = {"contract_version": 1, "operation_id": "operation-a", "type_id": "recording_story",
+                  "subject_ref": "original-track"}
+    moment = {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story",
+              "user_requested": provenance}
+    retained = {"session_id": sid, "entry_id": eid, "moment_id": mid, "kind": "dj_moment", "user_requested": provenance}
+    other = {**retained, "session_id": "other-session"}
+    owner._moments = [{"moment_id": mid, "current": True,
+                       "request_provenance": ["operation-a", "recording_story", "original-track"]}]
+    owner._retained_flow = [retained, other]
+    owner._timeline = {"entries": [retained]}
+    response = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": "operation-a",
+                "type_id": "recording_story", "state": "accepted", "moment_id": mid, "entry_id": eid,
+                "result": {"moment": moment, "entry_id": eid, "presentation_admission": {
+                    "contract_version": 1, "moment_id": mid, "owner_only": True, "display_allowed": True,
+                    "expires_at": "2099-01-01T00:00:00Z", "requires_spotify_attribution": False,
+                }}}
+    control._apply_request(sid, "request", response)
+    assert owner.screenState["moments"] == []
+    assert [item["contribution"] for item in owner.flowRows] == [other]
+    assert owner.screenState["timeline"]["entries"] == [retained]
+    control.close()
+    assert owner.screenState["moments"] == owner._moments
+    owner._moments = []
+    assert retained in [item["contribution"] for item in owner.flowRows]
+
+    # A different receipt alias cannot hide an unrelated retained entry.
+    control._scope = scope
+    control._operation = "operation-a"
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    control._apply_request(sid, "request", {**response, "entry_id": "other-entry"})
+    assert retained in [item["contribution"] for item in owner.flowRows]
+
+
 @pytest.mark.parametrize("profile", ["personal", "household"])
 def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
     owner, backend = controller
@@ -218,10 +262,11 @@ def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_gra
     monkeypatch.setattr("djconnect_pi.requested_moments.admitted_card",
                         lambda *args: ({"moment_id": "moment-a"}, wall_clock + grant_seconds))
     control._scope = scope
-    control._selection = {"type_id": "live_impression", "moment_type": "live_impression"}
+    control._selection = {"type_id": "live_impression", "moment_type": "live_impression", "subject_ref": "original-recording"}
     control._operation = "original-operation"
     control._apply_request("session-a", "request", {"success": True, "state": "accepted", "contract_version": 1,
-        "session_id": "session-a", "operation_id": "original-operation", "type_id": "live_impression"})
+        "session_id": "session-a", "operation_id": "original-operation", "type_id": "live_impression",
+        "result": {"moment": {}}})
 
     elapsed = 8
     control.setReadingHeld("older-moment", True)

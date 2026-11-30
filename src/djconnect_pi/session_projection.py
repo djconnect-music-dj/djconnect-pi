@@ -69,6 +69,14 @@ def text(value, maximum=32768):
     return value if isinstance(value, str) and len(value) <= maximum else ""
 
 
+def requested_moment_provenance(value):
+    if (not isinstance(value, dict) or type(value.get("contract_version")) is not int
+            or value["contract_version"] != 1):
+        return None
+    members = tuple(text(value.get(key), 512) for key in ("operation_id", "type_id", "subject_ref"))
+    return members if all(members) else None
+
+
 def moment_insight_palette(visual):
     if (not isinstance(visual, dict) or visual.get("basis") != "decorative_unmeasured_v1"
             or visual.get("audio_reactive") is not False):
