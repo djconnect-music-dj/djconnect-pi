@@ -11,6 +11,7 @@ Item {
     property bool pollingAllowed: true
     property bool vibeScapeActive: false
     property bool trackArtworkOverlayOpen: false
+    onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
     property Item trackInsightMoodSurface: null
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
@@ -2560,13 +2561,13 @@ Item {
                         Rectangle {
                             id: artworkCommandFeedback
                             objectName: "sessionArtworkCommandFeedback"
-                            readonly property string command: screen.pendingBasicPlaybackCommand
+                            readonly property string command: screen.owner.artworkPlaybackFeedback
                             anchors.centerIn: parent
                             width: screen.compact ? 64 : 96
                             height: width
                             radius: width / 2
                             color: "#73000000"
-                            visible: screen.liveViewOpen && !!command
+                            visible: screen.liveViewOpen && !screen.trackArtworkOverlayOpen && !!command
 
                             FeatureIcon {
                                 anchors.centerIn: parent
@@ -2585,7 +2586,7 @@ Item {
                             radius: width / 2
                             color: "#73000000"
                             visible: !!artworkPlayback.gestureScope && artworkPlayback.playPause === "play"
-                                && !artworkCommandFeedback.visible
+                                && !artworkTap.pressed && !artworkPlayback.taps && !artworkCommandFeedback.visible
                             FeatureIcon {
                                 anchors.centerIn: parent
                                 width: parent.width * 0.56

@@ -167,6 +167,7 @@ def test_artwork_command_rechecks_exact_output_and_view_before_dispatch(controll
     assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "stale-id")
     assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch - 1, "speaker-id")
     assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "speaker-id")
+    assert owner.artworkPlaybackFeedback == "next"
     if change == "local_output":
         backend.playback = replace(backend.playback, output_device_id="other-same-name")
     elif change == "status_output":
@@ -179,8 +180,42 @@ def test_artwork_command_rechecks_exact_output_and_view_before_dispatch(controll
     backend.jobs.pop(0)()
     if change == "none":
         owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "next")
+        assert owner.artworkPlaybackFeedback == "next"
+        backend.playback = replace(backend.playback, uri="spotify:track:another")
+        owner.changed.emit()
+        assert not owner.artworkPlaybackFeedback
     else:
         owner.transport.playback_command.assert_not_called()
+        assert not owner.artworkPlaybackFeedback
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_artwork_pause_feedback_preserves_only_the_same_track_and_output(controller, accepted):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    owner.transport.playback_status.return_value["playback"]["device"] = {
+        "id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False}
+    if not accepted:
+        owner.transport.playback_command.side_effect = SessionError("uncertain")
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "pause", epoch, "speaker-id")
+    assert owner.artworkPlaybackFeedback == "pause"
+    assert owner._playback_control._artwork_feedback_timer.interval() == 2000
+    backend.jobs.pop(0)()
+    assert owner.screenState["playback"]["state"] == "playing"
+    assert owner.artworkPlaybackFeedback == ("pause" if accepted else "")
+    if accepted:
+        backend.playback = replace(backend.playback, is_playing=False)
+        owner._session["broadcast"]["playback"]["state"] = "paused"
+        owner.changed.emit()
+        assert owner.artworkPlaybackFeedback == "pause"
+        backend.playback = replace(backend.playback, output_device_id="other-same-name")
+        owner.changed.emit()
+        assert not owner.artworkPlaybackFeedback
 
 
 @pytest.mark.parametrize("change", ["none", "offline", "closed", "changed_track", "active_speaker"])

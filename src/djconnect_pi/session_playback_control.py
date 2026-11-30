@@ -177,6 +177,7 @@ class PlaybackControl(QObject):
     ready = Signal(object)
     volumeRejectionChanged = Signal()
     progressChanged = Signal()
+    artworkFeedbackChanged = Signal()
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -217,6 +218,10 @@ class PlaybackControl(QObject):
         self._progress_anchor = None
         self._observed_output = None
         self._output_epoch = 0
+        self._artwork_feedback = None
+        self._artwork_feedback_timer = QTimer(self)
+        self._artwork_feedback_timer.setSingleShot(True)
+        self._artwork_feedback_timer.timeout.connect(self.clear_artwork_feedback)
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(250)
         self._progress_timer.timeout.connect(self.sync_progress)
@@ -461,6 +466,7 @@ class PlaybackControl(QObject):
         self.visible = bool(value)
         if not self.visible:
             self.hide()
+            self.clear_artwork_feedback()
         self.sync_progress()
 
     def _playback_output_scope(self):
@@ -616,6 +622,46 @@ class PlaybackControl(QObject):
             return None
         return self.owner._view_epoch, ticket
 
+    def _artwork_feedback_scope(self):
+        if (self.closed or not self.visible or not self.owner._view_active or self.owner._connection_offline
+                or not getattr(self.owner.backend, "backendAvailable", True)
+                or self.owner._running_action in {"start", "end"}):
+            return None
+        current = reference(self.owner)
+        output = self._playback_output_scope()
+        if current is None or output is None or current[1] != output.item_id:
+            return None
+        try:
+            binding = self.owner.transport.binding()
+        except SessionError:
+            return None
+        # A play/pause readback may change the state without changing the feedback target.
+        return binding, self.owner._view_epoch, (*current[:2], *current[3:]), output[:-1]
+
+    def artwork_feedback(self):
+        feedback = self._artwork_feedback
+        return feedback[1] if feedback and feedback[0] == self._artwork_feedback_scope() else ""
+
+    @Slot()
+    def sync_artwork_feedback(self):
+        if self._artwork_feedback and not self.artwork_feedback():
+            self.clear_artwork_feedback()
+
+    @Slot()
+    def clear_artwork_feedback(self):
+        if self._artwork_feedback is None:
+            return
+        self._artwork_feedback = None
+        self._artwork_feedback_timer.stop()
+        self.artworkFeedbackChanged.emit()
+
+    def _show_artwork_feedback(self, command):
+        scope = self._artwork_feedback_scope()
+        if scope is not None:
+            self._artwork_feedback = (scope, command)
+            self._artwork_feedback_timer.start(2000 if command == "pause" else 850)
+            self.artworkFeedbackChanged.emit()
+
     def artwork_command(self, session_id, item_id, command, transport_epoch, expected_output):
         scope = self._artwork_scope()
         if (scope is None or command not in {"play", "pause", "next", "previous"}
@@ -761,10 +807,12 @@ class PlaybackControl(QObject):
             self.status = ""
         request = deepcopy(self.request)
         self.running = True
+        if artwork_scope is not None:
+            self._show_artwork_feedback(command)
         self.owner.changed.emit()
 
         def worker():
-            result = {}
+            result = {"artwork_command": True} if artwork_scope is not None else {}
             try:
                 playback, status, observed = self._fresh_playback(request, result)
                 # Existing global command semantics: no invented Session/item/output CAS fields.
@@ -1014,6 +1062,8 @@ class PlaybackControl(QObject):
         valid = self.valid()
         command = self.request["command"] if self.request else ""
         self.running = False
+        if result.get("artwork_command") and result.get("error"):
+            self.clear_artwork_feedback()
         if command in PLAYBACK_MODE_COMMANDS and (not valid or result.get("error") or result.get("unchanged")):
             self._clear_mode_preview()
         elif command in PLAYBACK_MODE_COMMANDS and self._mode_preview:
@@ -1108,6 +1158,7 @@ class PlaybackControl(QObject):
     def shutdown(self):
         self.closed = True
         self.hide(reset=True)
+        self.clear_artwork_feedback()
         self._progress_timer.stop()
         if self.executor:
             self.executor.shutdown(wait=False, cancel_futures=True)
