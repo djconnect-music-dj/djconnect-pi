@@ -98,6 +98,7 @@ PROFILE_ERROR_CODES = {
     "invalid_client_type",
     "invalid_request_context",
 }
+_AUTH_ERROR_CODES = {"unauthorized", "forbidden", "not_configured", "stale_pairing", "stale_token", "invalid_token"}
 
 
 @dataclass
@@ -526,21 +527,40 @@ class HAClient:
         started = time.monotonic()
         response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
-        data = (self._discovery_refresh_not_found(response)
-                if path == "music_discovery/refresh" and response.status_code == 404 else self._json(response))
+        data = (self._discovery_refresh_http_response(response)
+                if path == "music_discovery/refresh" else self._json(response))
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
 
-    def _discovery_refresh_not_found(self, response: requests.Response) -> dict[str, Any]:
+    def _discovery_refresh_http_response(self, response: requests.Response) -> dict[str, Any]:
+        status = response.status_code
+        if status not in {404, 429, 503}:
+            return self._json(response)
         plain_not_found = {"not found", "404 not found", "404: not found"}
-        data = {} if response.text.strip().casefold() in plain_not_found else _response_json_data(response)
+        try:
+            data = ({} if status == 404 and response.text.strip().casefold() in plain_not_found
+                    else _response_json_data(response))
+        except DJConnectError:
+            if status == 404 or response.text.lstrip().startswith(("{", "[")):
+                raise
+            # A rate limiter or gateway can report temporary failure as plain text.
+            data = {"message": response.text}
         error = data.get("error") or data.get("message") or ""
-        if (data.get("success") is not True and "action_outcome" not in data and isinstance(error, str)
-                and error.strip().casefold() in (plain_not_found | {"", "route_missing", "route_not_found", "not_found"})):
+        if data.get("success") is True or "action_outcome" in data or not isinstance(error, str):
+            return _http_error_response(response, data)
+        code = error.strip().casefold()
+        if status == 404:
+            fallback = code in plain_not_found | {"", "route_missing", "route_not_found", "not_found"}
+        else:
+            fallback = code not in _AUTH_ERROR_CODES | PROFILE_ERROR_CODES | {
+                "music_dna_context_changed", "version_mismatch", "protocol_version_mismatch",
+                "uncertain", "outcome_unknown", "write_unconfirmed",
+            } and not (status == 429 and error == "rate_limited")
+        if fallback:
             self._validate_ha_version(data)
-            raise BackendUnavailable("Music Discovery refresh route unavailable")
+            raise BackendUnavailable("Music Discovery refresh unavailable")
         return _http_error_response(response, data)
 
     def music_discovery_feedback_supported(self) -> bool:
@@ -973,7 +993,7 @@ def _raise_response_domain_error(data: dict[str, Any]) -> None:
     if data.get("success") is not False:
         return
     error = str(data.get("error") or "")
-    if error in {"unauthorized", "forbidden", "not_configured", "stale_pairing", "stale_token", "invalid_token"}:
+    if error in _AUTH_ERROR_CODES:
         message = str(data.get("message") or error or "authentication failed")
         _LOGGER.warning("Home Assistant rejected pairing/auth state: error=%s", error)
         raise AuthenticationError(message)

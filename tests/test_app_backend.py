@@ -4400,8 +4400,9 @@ def test_backend_music_discovery_refresh_shows_toast(tmp_path: Path) -> None:
     assert calls[0][0] == backend.t("music_discovery")
 
 
+@pytest.mark.parametrize("status", [404, 429, 503])
 @pytest.mark.parametrize("change", ["none", "profile", "consent", "timeout"])
-def test_missing_discover_refresh_reads_existing_feed_with_current_scope(tmp_path: Path, change: str) -> None:
+def test_discover_refresh_reads_existing_feed_only_with_current_scope(tmp_path: Path, status: int, change: str) -> None:
     ensure_app()
     path = tmp_path / "config.json"
     save_config(path, Config(paired=True, device_token="test-token", ha_url="http://fixture.invalid",
@@ -4419,8 +4420,8 @@ def test_missing_discover_refresh_reads_existing_feed_with_current_scope(tmp_pat
         elif change == "consent":
             backend._music_discovery_consent_epoch += 1
         response = requests.Response()
-        response.status_code = 404
-        response._content = b'{"error":"route_not_found"}'
+        response.status_code = status
+        response._content = b'{"error":"route_not_found"}' if status == 404 else b'{"message":"Try again later"}'
         return response
 
     backend.refreshMusicDiscovery()
@@ -4430,6 +4431,8 @@ def test_missing_discover_refresh_reads_existing_feed_with_current_scope(tmp_pat
     post.assert_called_once()
     assert backend.paired and backend.cfg.device_token == "test-token"
     assert backend.client.music_discovery_feed.call_count == int(change == "none")
+    if change == "none":
+        assert backend.toastText == backend.t("music_discovery_existing_feed")
 
 
 def test_backend_sync_config_updates_live_settings(tmp_path: Path, monkeypatch) -> None:

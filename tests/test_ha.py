@@ -720,11 +720,30 @@ def test_music_discovery_refresh_and_play_use_contract_endpoints() -> None:
     (FakeResponse(404, {"error": "profile_access_denied"}), ProfileContextError),
     (FakeResponse(404, {"error": "route_not_found", "ha_version": "99.99.0"}), ProtocolVersionMismatch),
     (FakeResponse(426, {"error": "protocol_version_mismatch"}), ProtocolVersionMismatch),
+    (FakeResponse(429, {"message": "Try again later"}), BackendUnavailable),
+    (FakeResponse(503, {"error": "service_unavailable"}), BackendUnavailable),
+    (FakeResponse(503, text="Service Unavailable", raw_content=b"Service Unavailable", json_error=ValueError()),
+     BackendUnavailable),
+    (FakeResponse(429, {"error": "invalid_token"}), DJConnectError),
+    (FakeResponse(503, {"error": "profile_access_denied"}), ProfileContextError),
+    (FakeResponse(503, {"error": "version_mismatch"}), DJConnectError),
+    (FakeResponse(503, {"ha_version": "99.99.0"}), ProtocolVersionMismatch),
+    (FakeResponse(503, {"action_outcome": {"state": "unknown"}}), DJConnectError),
+    (FakeResponse(503, {"error": "write_unconfirmed"}), DJConnectError),
 ])
-def test_optional_discovery_refresh_distinguishes_missing_route_from_other_failures(response, error) -> None:
+def test_optional_discovery_refresh_distinguishes_recoverable_responses(response, error) -> None:
     client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
-    with patch("djconnect_pi.ha.requests.post", return_value=response) as post, pytest.raises(error):
+    with patch("djconnect_pi.ha.requests.post", return_value=response) as post, pytest.raises(error) as raised:
         client.music_discovery_refresh()
+    post.assert_called_once()
+    assert type(raised.value) is error
+
+
+def test_discovery_refresh_still_returns_typed_rate_limited_body() -> None:
+    client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
+    payload = {"success": False, "error": "rate_limited", "retry_after_s": 30}
+    with patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(429, payload)) as post:
+        assert client.music_discovery_refresh() == payload
     post.assert_called_once()
 
 
