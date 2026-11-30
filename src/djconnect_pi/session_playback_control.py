@@ -318,6 +318,11 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         self.owner.changed.emit()
 
+    def _display_volume(self, percent):
+        self._volume_display = {"context": (self.request["reference"], self.request["binding"]),
+                                "percent": percent}
+        self._volume_display_timer.start()
+
     def _clear_mode_preview(self):
         self._mode_preview = None
         self._mode_preview_timer.stop()
@@ -621,6 +626,14 @@ class PlaybackControl(QObject):
                         if not self.valid() or self.request != request:
                             raise SessionError("context_changed")
                         self.owner.transport.playback_volume(binding, request["value"], request["reference"][4])
+                        try:
+                            _, readback, _ = self._fresh_playback(request, result)
+                            volume = volume_observation(readback, request["reference"][4])
+                            if volume["output_id"] == previous["output_id"]:
+                                result["confirmed_volume"] = volume["percent"]
+                        except SessionError as exc:
+                            if exc.category in {"denied", "unpaired"} or result.get("withdraw_session"):
+                                raise
                 else:
                     self.owner.transport.playback_command(binding, command)
             except SessionError as exc:
@@ -826,13 +839,17 @@ class PlaybackControl(QObject):
                 self.volume_serial += 1
                 self.volume = {"binding": self.request["binding"], "reference": self.request["reference"],
                                "serial": self.volume_serial, "observation": result["volume"]}
-                self._volume_display = {"context": (self.request["reference"], self.request["binding"]),
-                                        "percent": result["volume"]["percent"]}
-                self._volume_display_timer.start()
+                self._display_volume(result["volume"]["percent"])
         elif command == "set_volume" and result.get("error") == "volume_unsupported":
             self.record_volume_rejection(self.request["binding"], self.request["reference"][4:6],
                                          self.request["volume"]["output_id"])
             self.status = ""
+        elif command == "set_volume" and not result.get("error"):
+            self.status = "accepted"
+            self.volume_status = "" if "confirmed_volume" in result else "unavailable"
+            if "confirmed_volume" in result:
+                # Post-write status proves a display sample, without issuing a new write lease.
+                self._display_volume(result["confirmed_volume"])
         elif result.get("error"):
             self.blocked = True
             self.status = "uncertain"

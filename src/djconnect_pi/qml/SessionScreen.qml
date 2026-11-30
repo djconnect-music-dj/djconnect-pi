@@ -2684,8 +2684,10 @@ Item {
                             id: volumeShortcut
                             objectName: "sessionCurrentVolume"
                             readonly property var observation: screen.state.playback_control.volume || ({})
-                            readonly property var percent: typeof observation.percent === "number"
-                                ? observation.percent : screen.state.playback_control.display_volume_percent
+                            readonly property var pendingPercent: screen.state.playback_control.pending_volume_percent
+                            readonly property var percent: typeof pendingPercent === "number" ? pendingPercent
+                                : typeof observation.percent === "number" ? observation.percent
+                                : screen.state.playback_control.display_volume_percent
                             readonly property bool known: typeof percent === "number"
                             visible: !!screen.state.playback_control.available && !!screen.state.playback_control.volume_supported
                             enabled: !!screen.state.playback_control.enabled
