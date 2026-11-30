@@ -1256,6 +1256,28 @@ class SessionController(QObject):
     def exploreSavedEntry(self, session_id, entry_id):
         return self._explore_entry(session_id, entry_id, "timeline")
 
+    @Slot(str, str, str, result=bool)
+    def discoverMusicOrigin(self, session_id, contribution_id, source):
+        if session_id != self._session.get("session_id"):
+            return False
+        if source == "moment":
+            selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": contribution_id}
+            row = next((card for card in live_presentations(self._session, now=self._clock.now())
+                        if card["moment_id"] == contribution_id), None)
+            selection_source = ""
+        elif source in ("flow", "timeline"):
+            selected = {"kind": "selected_entry", "session_id": session_id, "entry_id": contribution_id}
+            row = self._entry_selection_row(selected, source)
+            selection_source = source
+        else:
+            return False
+        origin = (row or {}).get("music_origin_display", {})
+        if not origin.get("has_original"):
+            return False
+        target = " — ".join(value for value in (origin["target_title"], origin["target_artist"]) if value)
+        question = translate(self.backend.cfg.language, "music_origin_discover_question", target=target)
+        return self._explore_contribution(selected, selection_source=selection_source, question=question)
+
     def _explore_entry(self, session_id, entry_id, source):
         selected = {"kind": "selected_entry", "session_id": session_id, "entry_id": entry_id}
         if not self._entry_exploration_valid(selected, source):
@@ -1288,12 +1310,12 @@ class SessionController(QObject):
         return any(text(value).strip()
                    for value in (entry.get("text"), playback.get("title"), playback.get("artist"), playback.get("album")))
 
-    def _explore_contribution(self, selected, *, selection_source=""):
+    def _explore_contribution(self, selected, *, selection_source="", question=""):
         if (self.busy or self._question_running or not self._foreground
                 or (not self._view_active and selection_source != "timeline")
                 or self.backend.demoMode or not self._composer_supported()):
             return False
-        question = contribution_question(self._caps, self.backend.cfg.language)
+        question = question or contribution_question(self._caps, self.backend.cfg.language)
         live_reference = moment_reference(self._session, selected, now=self._clock.now())
         if not question or (selected["kind"] == "selected_moment" and not live_reference):
             return False

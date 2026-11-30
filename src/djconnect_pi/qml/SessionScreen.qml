@@ -213,6 +213,7 @@ Item {
         Layout.fillWidth: true
         property alias bodyItem: momentBody
         property bool requestedResult: false
+        readonly property var musicOrigin: modelData.music_origin_display || ({})
         readonly property bool canAsk: !requestedResult && screen.state.composer_available && liveSources.ready
             && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
@@ -268,6 +269,11 @@ Item {
                 ToolTip.visible: hovered
                 onClicked: liveCard.askAbout()
             }
+        }
+        MusicOriginDetails {
+            visible: liveSources.ready && !!liveCard.musicOrigin.relation_key
+            origin: liveCard.musicOrigin
+            translate: screen.tr
         }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"
@@ -334,6 +340,17 @@ Item {
                         enabled: liveCard.canAsk
                         onTapped: screen.state.contribution_exploration ? liveCard.tellMore() : liveCard.askAbout()
                     }
+                }
+                GlassButton {
+                    objectName: "sessionMusicOriginDiscover"
+                    visible: !liveCard.requestedResult && liveSources.ready && screen.state.composer_available
+                        && !!liveCard.musicOrigin.has_original
+                    enabled: liveCard.canAsk
+                    text: screen.tr("music_origin_discover")
+                    wrapText: true
+                    Layout.fillWidth: true
+                    tertiary: true
+                    onClicked: screen.discoverMusicOrigin(screen.state.session_id, modelData.moment_id, "moment")
                 }
                 GlassButton {
                     objectName: "sessionMomentTellMore"
@@ -499,6 +516,14 @@ Item {
         }
     }
     function clearComposer() { followQuestionReply = false; pendingReplyId = ""; draft = ""; if (composeInput) composeInput.clear(); if (composerPanel) composerPanel.close(); if (owner) owner.clearSelection() }
+    function discoverMusicOrigin(sessionId, contributionId, source) {
+        followQuestionReply = true
+        if (!owner.discoverMusicOrigin(sessionId, contributionId, source)) {
+            followQuestionReply = false
+            return
+        }
+        if (historical) navigate("session")
+    }
     function submitQuestion() {
         // A local demo answer can arrive before sendQuestion returns.
         if (backend.demoMode) followQuestionReply = true
@@ -2380,6 +2405,8 @@ Item {
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
                             selectionAvailable: screen.state.composer_available
+                            musicOriginDiscoveryAvailable: screen.state.composer_available
+                            onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
                             selectionBusy: screen.owner.busy || screen.owner.questionBusy
                             explorationAvailable: screen.state.contribution_exploration
                             deletionAvailable: !!screen.contentDeletion.available && !screen.showForecast
@@ -2571,6 +2598,8 @@ Item {
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                     selectionAvailable: screen.state.composer_available || (screen.state.standalone_saved_composer
                         && screen.backend.canAskAboutSavedEntry(modelData.session_id, modelData.entry_id))
+                    musicOriginDiscoveryAvailable: screen.state.composer_available && modelData.session_id === screen.state.session_id
+                    onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "timeline")
                     selectionBusy: screen.owner.busy || screen.owner.questionBusy || screen.backend.askDjBusy
                     explorationAvailable: screen.historyViewOpen
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)
@@ -2754,6 +2783,12 @@ Item {
                 text: screen.tr("session_question_" + (screen.state.question_status || "sending"))
                 Layout.fillWidth: true; Layout.leftMargin: 16
                 color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+            }
+            Text {
+                visible: !composerPanel.visible
+                text: screen.tr("ask_dj_accuracy_notice")
+                Layout.fillWidth: true; Layout.leftMargin: 16
+                color: BrandTheme.colors.muted; font.pixelSize: 15; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
@@ -3883,6 +3918,11 @@ Item {
                 previewObjectName: "sessionSelectedContributionPreview"
                 translate: screen.tr
                 onCleared: screen.owner.clearSelection()
+            }
+            Text {
+                text: screen.tr("ask_dj_accuracy_notice")
+                Layout.fillWidth: true
+                color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             }
             TextField {
                 id: composeInput

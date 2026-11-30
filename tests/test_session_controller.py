@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QObject, Signal
 from shiboken6 import delete
 
+from djconnect_pi.music_origin import music_origin
 from djconnect_pi.session_controller import SessionController
 from djconnect_pi.session_transport import SessionError
 
@@ -132,6 +133,37 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert control.presentation["card"]["moment_id"] == "moment-a"
     owner.setViewActive(False)
     assert not control.available and not control.presentation
+
+
+def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch):
+    owner, _ = controller
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    owner._retained_flow = [{
+        "entry_id": "entry-a", "session_id": "session-a", "retained_until": "2099-01-01T00:00:00Z",
+        "music_origin_display": music_origin({
+            "schema_version": 1,
+            "subject": {"title": "Current song", "artist": "Current artist"},
+            "relation": {"kind": "cover", "direction": "current_to_related", "uncertainty": "likely",
+                         "target": {"kind": "recording", "title": "Original song", "artist": "Original artist"}},
+        }),
+    }]
+    launch = Mock()
+    monkeypatch.setattr(owner, "_launch", launch)
+    monkeypatch.setattr(owner, "_composer_supported", lambda: True)
+    assert not owner.discoverMusicOrigin("other-session", "entry-a", "flow")
+    assert not owner.discoverMusicOrigin("session-a", "entry-a", "timeline")
+    launch.assert_not_called()
+    # Launch is mocked, so the real question-running flag remains false.
+    assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
+    action, request = launch.call_args.args
+    assert action == "question"
+    assert request["text"] == "Wat kun je vertellen over Original song — Original artist?"
+    assert request["selected"] == {"kind": "selected_entry", "session_id": "session-a", "entry_id": "entry-a"}
+    assert request["preserve_selection"] is True and request["selection_source"] == "flow"
+    launch.reset_mock()
+    owner._retained_flow[0]["state"] = "source_withdrawn"
+    assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
+    launch.assert_not_called()
 
 
 @pytest.mark.parametrize("confirmed_owner", [None, "another-profile"])

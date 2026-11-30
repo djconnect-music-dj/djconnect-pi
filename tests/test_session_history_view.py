@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from djconnect_pi.requested_moments import admitted_card
 from djconnect_pi.session_history_view import (
     conversation_entries,
     flow_contributions,
@@ -21,6 +22,54 @@ from djconnect_pi.session_transport import SessionError
 
 def timeline_fixture():
     return json.loads((Path(__file__).parent / 'fixtures/session_core/retention-v2-touch.json').read_text())['tail_window']
+
+
+@pytest.fixture
+def music_origin_payload():
+    return {
+        "schema_version": 1,
+        "subject": {"title": "Current track", "artist": "Current artist"},
+        "relation": {"kind": "sample", "direction": "related_to_current", "uncertainty": "possible",
+                     "target": {"kind": "recording", "title": "Related track", "artist": "Related artist"}},
+    }
+
+
+def test_music_origin_requested_card_and_history_share_the_typed_projection(music_origin_payload):
+    page = timeline_fixture()
+    session_id = page["session"]["session_id"]
+    row = next(row for row in page["entries"] if row["kind"] == "dj_moment")
+    row.update(archive_basis="public_music_origin_v1", moment_type="music_origin", title="Music origins",
+               music_origin=music_origin_payload)
+    page["entries"] = [row]
+    now = timestamp(row["retained_until"]) - 1
+    moment_id = row["moment_id"]
+    response = {"moment_id": moment_id, "result": {
+        "moment": {"moment_id": moment_id, "session_id": session_id, "type": "music_origin",
+                   "title": row["title"], "summary": row["summary"], "content": row["text"],
+                   "knowledge_intent": {"type": "music_origin_story"}, "music_origin": music_origin_payload},
+        "presentation_admission": {"contract_version": 1, "moment_id": moment_id, "owner_only": True,
+                                   "display_allowed": True, "expires_at": row["retained_until"],
+                                   "requires_spotify_attribution": False},
+    }}
+    card, _ = admitted_card(response, session_id, "music_origin", now)
+    history_page(page, session_id=session_id, now=now)
+    retained, = presented_history(page)["entries"]
+    assert retained["music_origin_display"] == card["music_origin_display"]
+    assert card["music_origin_display"]["relation_key"] == "music_origin_sample_related_to_current"
+    assert card["music_origin_display"]["uncertainty"] == "possible"
+    assert card["music_origin_display"]["has_original"] is False
+    assert history_page(page, session_id=session_id, now=now)["entries"][0]["current_display_allowed"] is False
+
+    music_origin_payload["relation"].update(kind="media_use", target={"kind": "media", "title": "Film", "artist": ""})
+    with pytest.raises(SessionError):
+        history_page(page, session_id=session_id, now=now)
+    with pytest.raises(SessionError):
+        admitted_card(response, session_id, "music_origin", now)
+
+    music_origin_payload["relation"]["direction"] = "current_to_related"
+    card, _ = admitted_card(response, session_id, "music_origin", now)
+    assert card["music_origin_display"]["relation_key"] == "music_origin_media_use_current_to_related"
+    assert card["music_origin_display"]["has_original"] is False
 
 
 def search_fixture():
