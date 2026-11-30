@@ -3968,6 +3968,7 @@ def test_output_name_metadata_keeps_confirmation_and_commands_bound_to_the_origi
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
     backend._set_backend_available(True)
     assert not backend.outputDeviceReported
     backend.playback = Playback(output_device_id="unnamed-active", output_device_active=True)
@@ -3979,40 +3980,90 @@ def test_output_name_metadata_keeps_confirmation_and_commands_bound_to_the_origi
     assert backend.outputDeviceReported and not backend.outputDeviceNameFromId
     backend._run = Mock()
     backend.client.command = Mock(return_value={"success": True})
-    backend._refresh_worker = Mock(return_value=True)
+    backend.djSession.transport.playback_status = Mock(return_value={"success": True, "playback": {
+        "device": {"id": "speaker-without-name", "active": True},
+    }})
     backend.setOutputChoice("speaker-without-name")
     backend.playback.output_device_details = ()
     assert backend.pendingOutputChoiceNameFromId
     backend._run.call_args.args[1]()
     backend.client.command.assert_called_once_with("set_output", value="speaker-without-name")
     assert backend.outputDevice == "Keuken" and backend.outputDeviceId == "speaker-current"
+    backend._run.call_args.kwargs["done"]()
+    assert backend.outputDeviceId == "speaker-without-name"
 
 
-@pytest.mark.parametrize("confirmed", [True, False])
-def test_backend_output_choice_sends_id_when_two_devices_have_the_same_name(tmp_path: Path, confirmed: bool) -> None:
+@pytest.mark.parametrize("outcome", [
+    "confirmed", "stale", "offline", "third_output", "rejected", "wrong_backend", "profile", "output_changed",
+])
+def test_backend_output_choice_confirms_the_exact_id_with_bounded_reads(tmp_path: Path, monkeypatch, outcome: str) -> None:
     ensure_app()
+    monkeypatch.setattr("djconnect_pi.app.OUTPUT_CONFIRMATION_DELAYS", (0, 0, 0))
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_revision = 4
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
     backend._set_backend_available(True)
     backend._run = Mock()
-    backend.playback = Playback(output_device="Other speaker", output_devices=("Speaker", "Speaker"), output_device_details=(
+    backend.playback = Playback(title="Playing track", uri="fixture:current", volume=27, volume_output_id="speaker-a",
+        output_device="Speaker", output_device_id="speaker-a", output_device_active=True,
+        output_devices=("Speaker", "Speaker"), output_device_details=(
         {"name": "Speaker", "value": "speaker-a"}, {"name": "Speaker", "value": "speaker-b"},
     ))
-    backend.client.command = Mock(return_value={"success": True})
-    backend._refresh_worker = Mock(return_value=confirmed)
+    backend.client.command = Mock(return_value={"success": outcome != "rejected"})
+    backend._refresh_worker = Mock()
+    transport = backend.djSession.transport
+    reads = 0
+
+    def observe(binding):
+        nonlocal reads
+        reads += 1
+        assert binding == transport.binding()
+        assert backend.pendingOutputChoiceName == "Speaker" and backend.outputDeviceId == "speaker-a"
+        backend.client.command.assert_called_once_with("set_output", value="speaker-b")
+        if outcome == "offline":
+            raise SessionError("offline")
+        active = "speaker-a"
+        if outcome == "third_output":
+            active = "unrelated-speaker"
+        elif outcome in {"confirmed", "profile", "output_changed"} and reads == 2:
+            active = "speaker-b"
+        return {
+            "success": True, "backend_available": True, "music_backend_available": True,
+            "music_backend": "music_assistant" if outcome == "wrong_backend" else "spotify_direct",
+            "music_backend_revision": 4, "music_backend_capabilities": {"supports_volume": True},
+            "playback": {"title": "Never replace playback here", "uri": "fixture:current", "volume_percent": 15,
+                         "devices": [{"id": "decoy", "name": "Decoy", "active": True}],
+                         "device": {"id": active, "name": "Speaker", "active": True,
+                                    "supports_volume": True, "is_restricted": False}},
+        }
+
+    transport.playback_status = Mock(side_effect=observe)
     backend.setOutputChoice("speaker-b")
-    assert backend.pendingOutputChoiceName == "Speaker" and backend.outputDevice == "Other speaker"
-    backend.setOutputChoice("speaker-a")
+    assert backend.pendingOutputChoiceName == "Speaker" and backend.outputDeviceId == "speaker-a"
+    backend.setOutputChoice("speaker-b")
     backend._run.assert_called_once()
-    backend._run.call_args.args[1]()
+    command = backend._run.call_args
+    command.args[1]()
     backend.client.command.assert_called_once_with("set_output", value="speaker-b")
-    backend._refresh_worker.assert_called_once()
-    assert backend.outputDevice == "Other speaker"
-    backend._run.call_args.kwargs["done"]()
+    backend._refresh_worker.assert_not_called()
+    assert backend.outputDeviceId == "speaker-a"
+    assert reads == {"confirmed": 2, "stale": 3, "rejected": 0, "profile": 2, "output_changed": 2}.get(outcome, 1)
+    if outcome == "profile":
+        backend.cfg.active_profile_id = "successor"
+        backend.profileChanged.emit()
+    if outcome == "output_changed":
+        backend._apply_playback(replace(backend.playback, output_device_id="successor-speaker"))
+    command.kwargs["done"]()
     assert not backend.pendingOutputChoiceName
-    assert backend.outputChoiceUnconfirmed is not confirmed
-    if not confirmed:
+    assert backend.outputDeviceId == {"confirmed": "speaker-b", "output_changed": "successor-speaker"}.get(outcome, "speaker-a")
+    assert backend.playback.title == "Playing track" and backend.outputDevice == "Speaker"
+    assert backend.volume == (15 if outcome == "confirmed" else 27)
+    assert backend.outputChoiceUnconfirmed is (outcome not in {"confirmed", "profile", "output_changed"})
+    if outcome == "stale":
         backend._apply_playback(Playback(output_device="Speaker", output_device_id="speaker-b", output_device_active=True))
         assert not backend.outputChoiceUnconfirmed
 

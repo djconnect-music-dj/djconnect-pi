@@ -15,7 +15,7 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.resources import files
 from itertools import islice
@@ -110,6 +110,7 @@ from .session_history_view import (
     retained_contribution_preview,
 )
 from .session_playback_control import (
+    OUTPUT_CONFIRMATION_DELAYS,
     REPEAT_NEXT,
     favorite_observation,
     output_display_name,
@@ -125,7 +126,7 @@ from .session_projection import (
     volume_observation,
 )
 from .session_projection import text as bounded_text
-from .session_transport import SessionError, session_profile_id
+from .session_transport import SessionBinding, SessionError, session_profile_id
 from .shared_settings import SettingsError
 from .system_info import log_raspberry_pi_system_info
 from .track_insight_clip import TrackInsightClip, clip_format
@@ -204,6 +205,16 @@ class _TrackInsightResult(dict):
         self.proof = proof
         self.manual = manual
         self.temporary_failure = temporary_failure
+
+
+@dataclass(frozen=True)
+class _OutputChoiceRequest:
+    output_id: str
+    name: str
+    name_from_id: bool
+    origin: str
+    owner_context: tuple
+    backend_scope: tuple[str, int]
 
 
 class DJConnectBackend(QObject):
@@ -301,7 +312,7 @@ class DJConnectBackend(QObject):
     _mediaListReady = Signal(str, object, object)
     _mediaArtworkReady = Signal(str, object, object)
     _outputDeviceRejected = Signal(str, str)
-    _outputChoiceFinished = Signal(object, bool)
+    _outputChoiceFinished = Signal(object, object)
     _controlOutputsFinished = Signal(object, object, bool)
     _backendAvailableReady = Signal(bool)
     _aboutMusicAvailabilityReady = Signal(object, object, float)
@@ -505,8 +516,11 @@ class DJConnectBackend(QObject):
                        self.demoModeChanged, self.settingsChanged):
             signal.connect(self._invalidate_playback_mode)
             signal.connect(self._invalidate_playback_seek)
+            signal.connect(self._invalidate_output_choice)
         self.playbackTrackChanged.connect(self._invalidate_playback_seek)
         self.backendAvailableChanged.connect(self._invalidate_playback_seek)
+        self.backendAvailableChanged.connect(self._invalidate_output_choice)
+        self.versionMismatchChanged.connect(self._invalidate_output_choice)
         self._statusReady.connect(self._set_status_text)
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
@@ -1352,11 +1366,11 @@ class DJConnectBackend(QObject):
 
     @Property(str, notify=outputDeviceChanged)
     def pendingOutputChoiceName(self) -> str:
-        return self._pending_output_choice[1] if self._pending_output_choice else ""
+        return self._pending_output_choice.name if self._pending_output_choice else ""
 
     @Property(bool, notify=outputDeviceChanged)
     def pendingOutputChoiceNameFromId(self) -> bool:
-        return bool(self._pending_output_choice and self._pending_output_choice[3])
+        return bool(self._pending_output_choice and self._pending_output_choice.name_from_id)
 
     @Property(bool, notify=outputDeviceChanged)
     def outputChoiceUnconfirmed(self) -> bool:
@@ -2233,6 +2247,7 @@ class DJConnectBackend(QObject):
                 self._track_insight_revision += 1
                 self._clear_track_insight()
         self._session_controller.setForeground(foreground)
+        self._invalidate_output_choice()
         if foreground:
             self.controlVolumeChanged.emit()
         else:
@@ -2755,21 +2770,55 @@ class DJConnectBackend(QObject):
                   done=lambda: self._controlOutputsFinished.emit(context, (inventory, active, output_revision), manual),
                   interactive=False)
 
-    def _read_active_control_output(self) -> Playback | None:
+    def _read_active_control_output(self, *, binding: SessionBinding | None = None,
+                                    backend_scope: tuple[str, int] | None = None) -> Playback | None:
         transport = self._session_controller.transport
         try:
-            data = transport.playback_status(transport.binding())
+            data = transport.playback_status(binding if binding is not None else transport.binding())
         except SessionError:
             return None
         if (not isinstance(data, dict) or data.get("success") is False or data.get("backend_available") is False
                 or data.get("music_backend_available") is False):
             return None
+        if backend_scope is not None:
+            backend, revision = backend_scope
+            reported_revision = data.get("music_backend_revision")
+            if (data.get("success") is not True
+                    or (backend and data.get("music_backend", backend) != backend)
+                    or ("music_backend_revision" in data and (
+                        type(reported_revision) is not int or (backend and reported_revision != revision)))):
+                return None
         snapshot = data.get("playback") if isinstance(data.get("playback"), dict) else data
         device = snapshot.get("device")
-        if (isinstance(device, dict) and device.get("active") is True
-                and device.get("cached") is not True and output_id(device.get("id"))):
-            return self.client.playback_from_status({"device": device})
-        return None
+        if (not isinstance(device, dict) or device.get("active") is not True
+                or device.get("cached") is True or not output_id(device.get("id"))):
+            return None
+        active = self.client.playback_from_status({"device": device})
+        if backend_scope is None:
+            return active
+        if device.get("cached", False) is not False or device.get("is_restricted", False) is not False:
+            return None
+        if data.get("backend_available") is True and data.get("music_backend_available") is True:
+            try:
+                volume = volume_observation(data, data.get("music_backend"))
+            except SessionError:
+                pass
+            else:
+                active.volume = volume["percent"]
+                active.volume_output_id = volume["output_id"]
+                active.uri = snapshot.get("uri") if isinstance(snapshot.get("uri"), str) else ""
+        return active
+
+    def _apply_control_output(self, active: Playback) -> None:
+        same_output = self.playback.output_device_id == active.output_device_id
+        observed_volume = (active.volume_output_id == active.output_device_id
+                           and active.uri and active.uri == self.playback.uri)
+        self._apply_playback(replace(self.playback,
+            output_device=active.output_device, output_device_id=active.output_device_id,
+            output_device_active=True, output_device_identifier_label=active.output_device_identifier_label,
+            volume=active.volume if observed_volume else self.playback.volume,
+            volume_output_id=active.volume_output_id if observed_volume else self.playback.volume_output_id if same_output else "",
+        ))
 
     @Slot(object, object, bool)
     def _finish_control_outputs(self, context, observations, manual: bool) -> None:
@@ -2785,11 +2834,7 @@ class DJConnectBackend(QObject):
             if (active is not None and output_revision == self._playback_output_revision
                     and self.backendAvailable and not self._pending_output_choice
                     and not (self._pending_output_device and time.monotonic() < self._pending_output_until)):
-                self._apply_playback(replace(self.playback,
-                    output_device=active.output_device, output_device_id=active.output_device_id,
-                    output_device_active=True, output_device_identifier_label=active.output_device_identifier_label,
-                    volume_output_id=self.playback.volume_output_id
-                    if self.playback.output_device_id == active.output_device_id else ""))
+                self._apply_control_output(active)
             if manual:
                 key = "session_output_updated" if inventory is not None else "session_output_unavailable"
                 self.showToastForContext(self.tr_key(key), "playback")
@@ -2808,35 +2853,67 @@ class DJConnectBackend(QObject):
                 or self._pending_output_choice or self.controlOutputsRefreshing
                 or output_value == self.playback.output_device_id):
             return
-        context = self._private_read_context()
-        request = (output_value, name, context, matches[0].get("name_from_id") is True)
+        request = _OutputChoiceRequest(output_value, name, matches[0].get("name_from_id") is True,
+                                       self.playback.output_device_id, self._private_read_context(),
+                                       (self.cfg.music_backend, self.cfg.music_backend_revision))
         self._pending_output_choice = request
         self._unconfirmed_output_choice = ""
-        confirmed = False
+        confirmed = None
         self.cancelControlVolume()
         self.cancelPlaybackSeek()
         self.outputDeviceChanged.emit()
 
         def worker() -> None:
             nonlocal confirmed
-            if (not self._session_controller._foreground or not self.controlAudioAvailable
-                    or self._pending_output_choice is not request
-                    or context != self._private_read_context()):
+            if not self._output_choice_current(request):
+                return
+            try:
+                binding = self._session_controller.transport.binding()
+            except SessionError:
                 return
             result = self.client.command("set_output", value=output_value)
             if result.get("success") is False:
                 return
-            if self._pending_output_choice is request and context == self._private_read_context():
-                confirmed = self._refresh_worker(ticket=context, expected_output=output_value) is True
+            for delay in OUTPUT_CONFIRMATION_DELAYS:
+                if delay:
+                    time.sleep(delay)
+                if not self._output_choice_current(request):
+                    return
+                active = self._read_active_control_output(binding=binding, backend_scope=request.backend_scope)
+                if active is None or not self._output_choice_current(request):
+                    return
+                if active.output_device_id == output_value:
+                    confirmed = active
+                    return
+                if request.origin and active.output_device_id != request.origin:
+                    return
 
         self._run(self.tr_key("output_device"), worker, done=lambda: self._outputChoiceFinished.emit(request, confirmed))
 
-    @Slot(object, bool)
-    def _finish_output_choice(self, request, confirmed: bool) -> None:
-        if self._pending_output_choice is request:
+    def _output_choice_current(self, request: _OutputChoiceRequest) -> bool:
+        return (self._pending_output_choice is request and self._session_controller._foreground
+                and self.controlAudioAvailable and request.owner_context == self._private_read_context()
+                and request.backend_scope == (self.cfg.music_backend, self.cfg.music_backend_revision)
+                and self.playback.output_device_id in {request.origin, request.output_id})
+
+    @Slot()
+    def _invalidate_output_choice(self) -> None:
+        request = self._pending_output_choice
+        if request and not self._output_choice_current(request):
             self._pending_output_choice = None
-            if not confirmed and request[2] == self._private_read_context():
-                self._unconfirmed_output_choice = request[0]
+            self.controlVolumeChanged.emit()
+            self.outputDeviceChanged.emit()
+
+    @Slot(object, object)
+    def _finish_output_choice(self, request: _OutputChoiceRequest, confirmed: Playback | None) -> None:
+        if self._pending_output_choice is request:
+            current = self._output_choice_current(request)
+            self._pending_output_choice = None
+            if current:
+                if confirmed is not None:
+                    self._apply_control_output(confirmed)
+                elif not (self.playback.output_device_active and self.playback.output_device_id == request.output_id):
+                    self._unconfirmed_output_choice = request.output_id
             self.controlVolumeChanged.emit()
             self.outputDeviceChanged.emit()
 
@@ -4176,7 +4253,7 @@ class DJConnectBackend(QObject):
         save_config(self.config_path, self.cfg)
         self._pairingReady.emit(True, self.tr_key("paired"))
 
-    def _refresh_worker(self, *, ticket=None, expected_output: str = "", seek_scope=None) -> bool | None:
+    def _refresh_worker(self, *, ticket=None, seek_scope=None) -> None:
         if ticket is not None and ticket != self._private_read_context():
             return
         version_context = self._version_recovery_context()
@@ -4242,10 +4319,6 @@ class DJConnectBackend(QObject):
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
             self._aboutMusicAvailabilityReady.emit(about_scope, music_available, about_started)
         _LOGGER.info("Refresh completed in %.0fms", _elapsed_ms(started))
-        if expected_output:
-            return (data.get("success") is not False and data.get("backend_available") is not False
-                    and playback.output_device_active and playback.output_device_id == expected_output)
-        return None
 
     def _command_worker(self, command: str, **payload: object) -> None:
         started = time.monotonic()
