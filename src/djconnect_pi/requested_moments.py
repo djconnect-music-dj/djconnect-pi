@@ -9,12 +9,18 @@ from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 from .i18n import normalize_language
 from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
+from .session_current_reply import moment_reference
 from .session_history_view import bulletin_display, sources, spotify_source
 from .session_live_impression_photo import (
     ImpressionImages,
     requested_photo_lease,
 )
-from .session_projection import requested_moment_provenance, text, timestamp
+from .session_projection import (
+    requested_moment_fingerprint,
+    requested_moment_provenance,
+    text,
+    timestamp,
+)
 from .session_transport import SessionError, identifier, private_scope_allowed
 
 READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
@@ -189,6 +195,7 @@ class RequestedMoments(QObject):
         if self._scope is None or self._scope != self._current_scope():
             return {}
         return {"state": self._state, "message": self._message, "subject": self._subject,
+                "dialogue_available": bool(self._card and self.dialogue_reference(self._scope[1], self._card["moment_id"])),
                 "outcome_unknown": self._state == "pending" and self._outcome_unknown,
                 "checking_status": self._state == "pending" and self._polling,
                 "choices": [
@@ -224,13 +231,20 @@ class RequestedMoments(QObject):
             return self._flow_reference
         return None
 
-    def content_delete_target(self, session_id, moment_id):
+    def current_card_target(self, session_id, moment_id):
         if (self._state == "accepted" and self._scope and self._scope[1] == session_id
                 and self._scope == self._current_scope() and self._card.get("moment_id") == moment_id
                 and not self._card_withdrawn() and not self._connection_offline()
                 and monotonic() < self._deadline and time() < self._card_expires_at):
             return self._scope, self._generation, self._operation
         return None
+
+    def dialogue_reference(self, session_id, moment_id):
+        if not self.current_card_target(session_id, moment_id) or not self._flow_reference:
+            return {}
+        selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id}
+        return moment_reference(self.owner._session, selected, now=self.owner._clock.now(),
+                                requested=(requested_moment_fingerprint(self._flow_reference[2]), self._card_expires_at))
 
     def _set_flow_reference(self, reference):
         if self._flow_reference != reference:

@@ -1,6 +1,7 @@
 """Closed, ephemeral Session projections. Historical rows never become live grants."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -80,6 +81,10 @@ def requested_moment_provenance(value):
         return None
     members = tuple(text(value.get(key), 512) for key in ("operation_id", "type_id", "subject_ref"))
     return members if all(members) else None
+
+
+def requested_moment_fingerprint(provenance):
+    return sha256(json.dumps(provenance, separators=(",", ":")).encode()).hexdigest()
 
 
 def settings_confirmation(moment):
@@ -313,7 +318,7 @@ def volume_observation(status, backend):
             "output_name": name if isinstance(name, str) and len(name) <= 256 else ""}
 
 
-def live_moments(session, now=None, *, spotify_attribution_available=False):
+def live_moments(session, now=None, *, spotify_attribution_available=False, requested=None):
     now = datetime.now(UTC).timestamp() if now is None else now
     if not session or session.get("runtime_state") != "active":
         return []
@@ -345,6 +350,8 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         ids.append(current_id)
     result = []
     for moment_id in dict.fromkeys(ids):
+        if requested is not None and requested[0] != moment_id:
+            continue
         matches = [a for a in authority.get("admissions", []) if isinstance(a, dict) and a.get("moment_id") == moment_id]
         moments = [m for m in snapshot.get("dj_moments", []) if isinstance(m, dict) and m.get("moment_id") == moment_id]
         if len(matches) != 1 or len(moments) != 1:
@@ -356,11 +363,18 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
             continue
         # Explicit requests belong to the request card and retained owner history.
         # A malformed non-null marker still prevents automatic resurfacing.
-        if (moment.get("session_id") != session_id or not text(moment.get("content"))
-                or moment.get("user_requested") is not None):
+        marker = moment.get("user_requested")
+        if moment.get("session_id") != session_id or not text(moment.get("content")):
+            continue
+        if requested is None and marker is not None:
+            continue
+        if requested is not None and requested_moment_fingerprint(requested_moment_provenance(marker)) != requested[1]:
             continue
         intent = moment.get("presentation_intent")
         if not isinstance(intent, dict) or not isinstance(intent.get("visibility"), str) or intent.get("visibility") not in {"owner_only", "session_shared", "public_broadcast"}:
+            continue
+        if requested is not None and (moment.get("visibility") != "owner_only"
+                or intent.get("visibility") != "owner_only" or grant.get("current_display_allowed") is not False):
             continue
         if "source_expires_at" not in grant or "display_expires_at" not in grant:
             continue

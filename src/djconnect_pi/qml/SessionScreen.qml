@@ -305,18 +305,28 @@ Item {
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
-        readonly property bool dialogueAvailable: !requestedResult && screen.state.composer_available
-            && typeof modelData.dialogue_deadline === "number" && liveSources.ready
+        readonly property bool dialogueAvailable: screen.state.composer_available && liveSources.ready
+            && (requestedResult ? screen.state.contribution_exploration && !!momentsPanel.detail.dialogue_available
+                : typeof modelData.dialogue_deadline === "number")
         readonly property bool canAsk: dialogueAvailable && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
+            if (requestedResult) {
+                tellMore()
+                return
+            }
             if (canAsk && screen.owner.selectMoment(screen.state.session_id, modelData.moment_id))
                 composerPanel.open()
         }
         function tellMore() {
             if (!canAsk) return
             screen.followQuestionReply = true
-            if (!screen.owner.exploreMoment(screen.state.session_id, modelData.moment_id))
+            const sent = requestedResult
+                ? screen.owner.exploreRequestedMoment(screen.state.session_id, modelData.moment_id)
+                : screen.owner.exploreMoment(screen.state.session_id, modelData.moment_id)
+            if (!sent)
                 screen.followQuestionReply = false
+            else if (requestedResult)
+                momentsPanel.close()
         }
         SessionFlowDelete {
             id: deleteAction
@@ -466,7 +476,7 @@ Item {
                 }
                 GlassButton {
                     objectName: "sessionMusicOriginDiscover"
-                    visible: liveCard.dialogueAvailable
+                    visible: !liveCard.requestedResult && liveCard.dialogueAvailable
                         && !!liveCard.musicOrigin.has_original
                     enabled: liveCard.canAsk
                     text: screen.tr("music_origin_discover")

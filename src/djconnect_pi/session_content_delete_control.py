@@ -55,7 +55,7 @@ class ContentDeleteControl(QObject):
         kind, sid, identifier = selected
         owner = self.owner
         if requested_card is not None:
-            return owner.requestedMoments.content_delete_target(sid, identifier) == requested_card
+            return owner.requestedMoments.current_card_target(sid, identifier) == requested_card
         if kind == "moment":
             return sid == owner._session.get("session_id") and any(
                 row.get("moment_id") == identifier for row in owner._moments
@@ -114,7 +114,7 @@ class ContentDeleteControl(QObject):
         if from_requested_card:
             if kind != "moment":
                 return False
-            requested_card = self.owner.requestedMoments.content_delete_target(session_id, identifier)
+            requested_card = self.owner.requestedMoments.current_card_target(session_id, identifier)
             if requested_card is None:
                 return False
         elif not self.admitted(selected):

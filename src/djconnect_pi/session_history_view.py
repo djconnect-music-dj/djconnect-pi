@@ -381,10 +381,11 @@ def _dialogue_deadline(raw, card, now):
     return None
 
 
-def live_presentations(session, *, now=None):
+def live_presentations(session, *, now=None, requested=None):
     now = datetime.now(UTC).timestamp() if now is None else now
     result = []
-    for card in live_moments(session, now=now, spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
+    for card in live_moments(session, now=now, requested=requested,
+                             spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
         try:
             card["display_sources"] = sources(raw)
@@ -407,6 +408,8 @@ def live_presentations(session, *, now=None):
         if impression := live_impression_moment(raw):
             card["live_impression_display"] = impression
         card["dialogue_deadline"] = _dialogue_deadline(raw, card, now)
+        if requested is not None and (card.get("music_origin_display") or card.get("live_impression_display")):
+            card["dialogue_deadline"] = timestamp(card["display_expires_at"])
         result.append(card)
     return result
 

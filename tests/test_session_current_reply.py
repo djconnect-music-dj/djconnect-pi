@@ -165,7 +165,8 @@ def test_temporary_reply_feedback_rechecks_scope_before_export(controller, chang
     backend.openFeedbackIssue.assert_not_called()
 
 
-def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller):
+@pytest.mark.parametrize("requested", [False, True])
+def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller, monkeypatch, requested):
     owner, backend = controller
     _, fixture, _ = setup_reply(owner)
     saved = owner.state["selection"]
@@ -179,14 +180,49 @@ def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller):
         "client_gesture_owner": "client", "maximum_agent_calls": 3,
     }
     backend.cfg.language = "en"
-    assert not owner.exploreMoment("old-session", "m1")
-    assert owner.exploreMoment("s1", "m1")
-    assert not owner.exploreMoment("s1", "m1")
+    explore = owner.exploreMoment
+    if requested:
+        monkeypatch.setattr("djconnect_pi.requested_moments.time", owner._clock.now)
+        moments = owner.requestedMoments
+        owner._caps["ask_dj_moments"] = {"available": True, "contract_version": 1, "owner_only": True,
+                                       "client_types": ["raspberry_pi"]}
+        moments._scope = moments._current_scope()
+        assert moments._scope
+        moments._state = "accepted"
+        moments._card = {"moment_id": "m1"}
+        moments._operation = "original-request"
+        moments._deadline = float("inf")
+        broadcast = owner._session["broadcast"]
+        moment = broadcast["dj_moments"][0]
+        grant = broadcast["native_delivery"]["admissions"][0]
+        moment.update(type="track", source_attribution={"provider": "MusicBrainz", "license": "CC0-1.0",
+                                                        "url": "https://musicbrainz.org/recording/fixture"})
+        grant["source_expires_at"] = grant["display_expires_at"]
+        grant["current_display_allowed"] = False
+        moments._card_expires_at = timestamp(grant["display_expires_at"])
+        moments._set_flow_reference(("m1", "", ("original-request", "recording_story", "original-recording")))
+        explore = owner.exploreRequestedMoment
+        assert not explore("s1", "m1")
+        moment["visibility"] = "owner_only"
+        moment["user_requested"] = {"contract_version": 1, "operation_id": "original-request",
+                                    "type_id": "recording_story", "subject_ref": "another-recording"}
+        assert not explore("s1", "m1")
+        moment["user_requested"]["subject_ref"] = "original-recording"
+        assert not owner.exploreMoment("s1", "m1")
+    assert not explore("old-session", "m1")
+    assert explore("s1", "m1")
+    assert not explore("s1", "m1")
+    if requested:
+        moments.close()
     backend.jobs.pop()()
     owner.transport.question.assert_called_once()
     assert owner.transport.question.call_args.args[1]["selected"] == saved
     assert owner.state["selection"] == saved
     assert owner.state["current_reply"]["text"] == fixture["body"]["text"]
+    if requested:
+        grant["active_flow_display_allowed"] = False
+        owner._expire()
+        assert not owner.state["current_reply"]
 
 
 def test_expired_headline_allows_only_a_new_question_from_the_qualified_flow_card(controller):

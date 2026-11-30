@@ -28,7 +28,12 @@ from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
 from .session_content_delete_control import ContentDeleteControl
-from .session_current_reply import current_reply, moment_reference, reply_valid
+from .session_current_reply import (
+    current_reply,
+    moment_reference,
+    refresh_moment_reference,
+    reply_valid,
+)
 from .session_forecast import ForecastReceiver, forecast_supported
 from .session_forecast_image import ForecastImages
 from .session_history_delete_control import HistoryDeleteControl
@@ -1211,7 +1216,7 @@ class SessionController(QObject):
             self._withdraw_question()
             self._question_status = "reference_unavailable"
             changed = True
-        if self._question_reference and self._question_reference != moment_reference(self._session, self._question_reference["selected"], now=now):
+        if self._question_reference and self._question_reference != refresh_moment_reference(self._session, self._question_reference, now=now):
             self._withdraw_question()
             changed = True
         self._moments = projected
@@ -1257,9 +1262,10 @@ class SessionController(QObject):
             return (bool(self._question_running) and self._foreground and self._composer_supported()
                 and self._pending_question_binding == self.transport.binding()
                 and self._pending_question.get("session_id") == self._session.get("session_id")
+                and (not self._connection_offline or not self._question_reference.get("requested"))
                 and (self._pending_question.get("preserve_selection") or self._selection_valid())
-                and (not self._question_reference or self._question_reference == moment_reference(
-                    self._session, self._question_reference["selected"], now=self._clock.now())))
+                and (not self._question_reference or self._question_reference == refresh_moment_reference(
+                    self._session, self._question_reference, now=self._clock.now())))
         except SessionError:
             return False
 
@@ -1575,6 +1581,11 @@ class SessionController(QObject):
         return self._explore_contribution({"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id})
 
     @Slot(str, str, result=bool)
+    def exploreRequestedMoment(self, session_id, moment_id):
+        reference = self._requested_moments.dialogue_reference(session_id, moment_id)
+        return bool(reference and self._explore_contribution(reference["selected"], live_reference=reference))
+
+    @Slot(str, str, result=bool)
     def exploreFlowEntry(self, session_id, entry_id):
         return self._explore_entry(session_id, entry_id, "flow")
 
@@ -1636,13 +1647,14 @@ class SessionController(QObject):
         return any(text(value).strip()
                    for value in (entry.get("text"), playback.get("title"), playback.get("artist"), playback.get("album")))
 
-    def _explore_contribution(self, selected, *, selection_source="", question=""):
+    def _explore_contribution(self, selected, *, selection_source="", question="", live_reference=None):
         if (self.busy or self._question_running or not self._foreground
                 or (not self._view_active and selection_source != "timeline")
                 or self.backend.demoMode or not self._composer_supported()):
             return False
         question = question or contribution_question(self._caps, self.backend.cfg.language)
-        live_reference = moment_reference(self._session, selected, now=self._clock.now())
+        if live_reference is None:
+            live_reference = moment_reference(self._session, selected, now=self._clock.now())
         if not question or (selected["kind"] == "selected_moment" and not live_reference):
             return False
         self._launch("question", {"text": question, "client_message_id": "pi-turn-" + uuid4().hex,
