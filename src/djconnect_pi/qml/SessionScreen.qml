@@ -4248,15 +4248,49 @@ Item {
                         wrapMode: Text.WordWrap
                         Accessible.role: Accessible.StatusBar
                     }
-                    Text {
+                    ColumnLayout {
                         objectName: "requestedMomentSubjectContext"
                         Layout.fillWidth: true
-                        visible: momentsPanel.detail.state === "choices" && !!text
-                        text: momentsPanel.detail.subject || ""
-                        color: BrandTheme.colors.muted
-                        font.pixelSize: 19
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
+                        visible: momentsPanel.detail.state === "choices" && subjectFacts.count > 0
+                        spacing: 6
+                        Repeater {
+                            id: subjectFacts
+                            model: {
+                                const context = momentsPanel.detail.subject_context || {}
+                                return [
+                                    {key: "artist", value: context.artist, icon: ""},
+                                    {key: "album", value: context.album, icon: "playlists"},
+                                    {key: "track_title", value: context.track_title, icon: "music"}
+                                ].filter(fact => !!fact.value)
+                            }
+                            RowLayout {
+                                id: factRow
+                                required property var modelData
+                                readonly property bool artist: modelData.key === "artist"
+                                Layout.fillWidth: true
+                                spacing: 8
+                                FeatureIcon {
+                                    visible: !!factRow.modelData.icon
+                                    iconName: factRow.modelData.icon
+                                    iconColor: BrandTheme.colors.muted
+                                    Layout.preferredWidth: 18
+                                    Layout.preferredHeight: 18
+                                    Layout.alignment: Qt.AlignTop
+                                    Accessible.ignored: true
+                                }
+                                Text {
+                                    objectName: "requestedMomentSubject-" + factRow.modelData.key
+                                    text: factRow.modelData.value
+                                    color: factRow.artist ? BrandTheme.colors.text : BrandTheme.colors.muted
+                                    font.bold: factRow.artist
+                                    font.pixelSize: factRow.artist ? 22 : 19
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                }
+                            }
+                        }
                     }
                     Text {
                         objectName: "requestedMomentNoChoices"

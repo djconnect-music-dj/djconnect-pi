@@ -269,8 +269,10 @@ def test_original_moment_can_be_accepted_while_cancellation_is_pending(controlle
 
 
 @pytest.mark.parametrize("context, expected", [
-    (None, ""),
-    ({"subject_ref": "current", "track_title": "Track", "album": "Album"}, "Track · Album"),
+    (None, {}),
+    ({"subject_ref": "current"}, {}),
+    ({"subject_ref": "current", "track_title": "Track", "album": "Album", "artist": " "},
+     {"album": "Album", "track_title": "Track"}),
     ({"subject_ref": "other", "track_title": "Verouderd"}, None),
     ({"track_title": "Geen referentie"}, None),
     ({"subject_ref": ["current"]}, None),

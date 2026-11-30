@@ -76,17 +76,17 @@ def catalogue(data, session, language):
         }
     context = data.get("subject_context")
     if context is None:
-        return choices, ""
+        return choices, {}
     if not isinstance(context, dict):
         raise SessionError("invalid")
     context_reference = identifier(context.get("subject_ref"))
     if any(row["subject_ref"] != context_reference for row in choices.values()):
         raise SessionError("invalid")
-    subject = " · ".join(
-        value for key in ("track_title", "artist", "album")
-        if (value := text(context.get(key), 512))
-    )
-    return choices, subject
+    subject_context = {
+        key: value for key in ("artist", "album", "track_title")
+        if (value := text(context.get(key), 512)).strip()
+    }
+    return choices, subject_context
 
 
 def admitted_card(data, session, moment_type, now):
@@ -158,7 +158,7 @@ class RequestedMoments(QObject):
         self._was_offline = self._connection_offline()
         self._epoch = ""
         self._choices = {}
-        self._subject = ""
+        self._subject_context = {}
         self._operation = ""
         self._selection = None
         self._state = ""
@@ -205,7 +205,7 @@ class RequestedMoments(QObject):
     def presentation(self):
         if self._scope is None or self._scope != self._current_scope():
             return {}
-        return {"state": self._state, "message": self._message, "subject": self._subject,
+        return {"state": self._state, "message": self._message, "subject_context": self._subject_context,
                 "can_reload_choices": self._state in RELOADABLE_STATES,
                 "dialogue_available": bool(self._card and self.dialogue_reference(self._scope[1], self._card["moment_id"])),
                 "outcome_unknown": self._state == "pending" and self._outcome_unknown,
@@ -301,8 +301,8 @@ class RequestedMoments(QObject):
             self._load_choices(self._scope)
 
     def _load_choices(self, scope):
-        self._epoch = self._subject = ""
-        self._choices = {}
+        self._epoch = ""
+        self._choices, self._subject_context = {}, {}
         self._return_to_catalogue("loading")
         binding, session, _ = scope
         transport = self.owner.transport
@@ -323,13 +323,13 @@ class RequestedMoments(QObject):
             if self._scope != scope or scope != self._current_scope():
                 raise SessionError("context_changed")
             response = transport.moments_read(binding, session)
-            choices, subject = catalogue(response, session, normalize_language(binding.language))
+            choices, subject_context = catalogue(response, session, normalize_language(binding.language))
             if "type_ids" in capability:
                 offered_types = capability["type_ids"]
                 if (not isinstance(offered_types, list) or len(offered_types) != len(choices)
                         or {identifier(type_id) for type_id in offered_types} != choices.keys()):
                     raise SessionError("invalid")
-            return epoch, choices, subject
+            return epoch, choices, subject_context
 
         self._submit("inventory", inventory)
 
@@ -374,11 +374,11 @@ class RequestedMoments(QObject):
         self._timer.stop()
         self._generation += 1
         self._scope = None
-        self._epoch = self._subject = self._operation = self._message = self._state = ""
+        self._epoch = self._operation = self._message = self._state = ""
         self._outcome_unknown = False
         self._manual_status_required = False
         self._selection = None
-        self._choices, self._card = {}, {}
+        self._choices, self._subject_context, self._card = {}, {}, {}
         self._accepted_entry_id = ""
         self._photos.show()
         self._set_flow_reference(None)
@@ -500,7 +500,7 @@ class RequestedMoments(QObject):
             if isinstance(value, SessionError):
                 self._state = value.category if value.category == "https_required" else "unavailable"
             else:
-                self._epoch, self._choices, self._subject = value
+                self._epoch, self._choices, self._subject_context = value
                 self._state = "choices"
             self.changed.emit()
         elif self._state == "cancelling" or (self._state == "pending" and job in {"request", "status"}):
