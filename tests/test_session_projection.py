@@ -77,7 +77,19 @@ def test_bulletin_links_preserve_producer_credit_only_during_admission():
     requested_card, deadline = admitted_card(requested, "s1", "dj_bulletin", 0)
     assert requested_card["flow_bulletin"]
     assert requested_card["bulletin_sources"] == card["bulletin_sources"]
+    assert not requested_card["private_bulletin_headlines"]
     assert deadline == timestamp(expiry)
+    moment["sources"] = [
+        {**first, "license": "private_feed_headlines_v1"},
+        {**second, "license": "private_feed_headline_v1"},
+    ]
+    moment["content"] = "CBS: First release\n\nCBS: Second release"
+    requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
+    assert requested_card["private_bulletin_headlines"]
+    moment["content"] += " (edited)"
+    requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
+    assert not requested_card["private_bulletin_headlines"]
+    moment["sources"] = [first, first, second]
     with pytest.raises(SessionError, match="invalid"):
         admitted_card(requested, "s1", "dj_bulletin", deadline)
     assert live_presentations(data, now=9999999999) == []

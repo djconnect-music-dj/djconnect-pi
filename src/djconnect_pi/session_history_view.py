@@ -456,7 +456,13 @@ def bulletin_display(raw, card, source_expires_at):
     )
     if not valid:
         return {}
-    return {"flow_bulletin": True, "occurred_at": raw["created_at"], "bulletin_sources": _bulletin_sources(references)}
+    private_headlines = (
+        visibility == "owner_only" and len(references) == 2
+        and all(source["license"] in {"private_feed_headlines_v1", "private_feed_headline_v1"} for source in references)
+        and card["body"] == "\n\n".join(f"{source['provider']}: {source['title']}" for source in references)
+    )
+    return {"flow_bulletin": True, "occurred_at": raw["created_at"],
+            "bulletin_sources": _bulletin_sources(references), "private_bulletin_headlines": private_headlines}
 
 
 def spotify_source(subject):
