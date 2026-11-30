@@ -5938,6 +5938,20 @@ def test_queued_discovery_consent_does_not_enable_music_dna_in_another_profile(t
     send.assert_not_called()
 
 
+def test_playback_notifies_compact_slider_of_updates_within_the_same_second(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._apply_playback(Playback(position_seconds=2, duration_seconds=3, progress_ms=2450, duration_ms=3800))
+    changed = Mock()
+    backend.progressChanged.connect(changed)
+
+    backend._apply_playback(Playback(position_seconds=2, duration_seconds=3, progress_ms=2800, duration_ms=3800))
+
+    changed.assert_called_once()
+    assert (backend.positionMilliseconds, backend.durationMilliseconds) == (2800, 3800)
+    assert (backend.positionSeconds, backend.durationSeconds, backend.progressLabel) == (2, 3, "0:02/0:03")
+
+
 @pytest.mark.parametrize("reported_device", ["speaker-a", "speaker-b"])
 @pytest.mark.parametrize(("mode", "target", "expected_delta"), [
     ("relative", 15_000, None),

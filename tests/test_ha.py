@@ -975,6 +975,26 @@ def test_playback_from_status_accepts_aliases() -> None:
     assert playback.output_devices == ("Slaapkamer R + Slaapkamer L",)
 
 
+@pytest.mark.parametrize(("timing", "position_seconds", "duration_seconds", "position_ms", "duration_ms"), [
+    ({"progress_ms": 2800, "duration_ms": 3800}, 2, 3, 2800, 3800),
+    ({"progress_ms": 0, "duration_ms": 750}, 0, 0, 0, 750),
+    ({"progress_ms": 0, "duration_ms": 0}, 0, 0, 0, 0),
+    ({"progress_seconds": "2", "duration_seconds": 3}, 2, 3, 2000, 3000),
+    ({"progress_ms": "2800", "duration_ms": "3800"}, 2, 3, 2000, 3000),
+    ({"progress_ms": "invalid", "progress_seconds": 2, "duration_ms": -8, "duration_seconds": 3},
+     2, 3, 2000, 3000),
+    ({"progress_ms": True, "progress_seconds": 2, "duration_ms": "3700", "duration_seconds": 4},
+     2, 4, 2000, 4000),
+])
+def test_playback_projects_exact_milliseconds_with_legacy_fallback(
+    timing, position_seconds, duration_seconds, position_ms, duration_ms,
+):
+    playback = HAClient(Config()).playback_from_status({"playback": timing})
+
+    assert (playback.position_seconds, playback.duration_seconds) == (position_seconds, duration_seconds)
+    assert (playback.position_milliseconds, playback.duration_milliseconds) == (position_ms, duration_ms)
+
+
 def test_playback_from_status_accepts_nested_spotify_images() -> None:
     playback = HAClient(Config()).playback_from_status(
         {

@@ -1788,7 +1788,7 @@ BrandWindow {
     readonly property bool compactPlaybackActionsAvailable: djconnect.demoMode
         || (djconnect.paired && djconnect.backendAvailable && !djconnect.versionMismatchVisible)
     readonly property bool playbackSeekActionsAvailable: compactPlaybackActionsAvailable
-        && djconnect.durationSeconds > 0 && !djconnect.busy && !djconnect.pendingOutputChoiceName.length
+        && djconnect.durationMilliseconds > 0 && !djconnect.busy && !djconnect.pendingOutputChoiceName.length
         && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.playbackSeekOutputKnown))
     readonly property bool playbackModeActionsAvailable: compactPlaybackActionsAvailable
         && !djconnect.busy && !djconnect.playbackModePending && !djconnect.pendingOutputChoiceName.length
@@ -1809,7 +1809,7 @@ BrandWindow {
         id: playbackPosition
         property bool controlPage: false
         objectName: controlPage ? "controlPlaybackPosition" : "nowPlaybackPosition"
-        visible: djconnect.hasTrackTitle && djconnect.durationSeconds > 0
+        visible: djconnect.hasTrackTitle && djconnect.durationMilliseconds > 0
         spacing: 10
         PlaybackSeekStepButton {
             objectName: "controlSeekBack"
@@ -1825,18 +1825,19 @@ BrandWindow {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
             from: 0
-            to: djconnect.durationSeconds
-            stepSize: 1
+            to: djconnect.durationMilliseconds
+            stepSize: 1000
             enabled: root.playbackSeekActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsSeek)
             Accessible.name: root.tr("session_playback_position")
             onEnabledChanged: if (!enabled && seekPointer && seekPointer.lease) djconnect.cancelPlaybackSeek()
+            onToChanged: if (seekPointer && seekPointer.lease) djconnect.cancelPlaybackSeek()
             onMoved: if (!seekPointer.pressed) {
                 const lease = djconnect.beginPlaybackSeek()
-                if (lease) djconnect.commitPlaybackSeek(lease, Math.round(value))
+                if (lease) djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))
             }
             Binding {
                 target: positionSlider; property: "value"
-                value: seekPointer.lease > 0 ? seekPointer.draftMs / 1000 : djconnect.positionSeconds
+                value: seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.positionMilliseconds
                 restoreMode: Binding.RestoreNone
             }
             background: Rectangle {
@@ -1874,8 +1875,8 @@ BrandWindow {
                     const travel = Math.max(1, positionSlider.availableWidth - positionSlider.handle.width)
                     const fraction = Math.max(0, Math.min(1, (x - inset) / travel))
                     const position = positionSlider.mirrored ? 1 - fraction : fraction
-                    // The slider uses seconds for keyboard input and milliseconds for touch.
-                    return Math.round(1000 * (positionSlider.from + position * (positionSlider.to - positionSlider.from)))
+                    // Keep the keyboard step separate from the touch position.
+                    return Math.round(positionSlider.from + position * (positionSlider.to - positionSlider.from))
                 }
                 onPressed: function(mouse) {
                     lease = djconnect.beginPlaybackSeek()

@@ -1284,6 +1284,14 @@ class DJConnectBackend(QObject):
     def durationSeconds(self) -> int:
         return self.playback.duration_seconds
 
+    @Property(int, notify=progressChanged)
+    def positionMilliseconds(self) -> int:
+        return self.playback.position_milliseconds
+
+    @Property(int, notify=progressChanged)
+    def durationMilliseconds(self) -> int:
+        return self.playback.duration_milliseconds
+
     @Property(bool, notify=settingsChanged)
     def musicBackendSupportsSeek(self) -> bool:
         return self.cfg.music_backend_capabilities.get("supports_seek") is True
@@ -2280,7 +2288,7 @@ class DJConnectBackend(QObject):
     def _playback_seek_context(self, playback: Playback) -> tuple | None:
         if (not self.paired or not session_profile_id(self.cfg) or not self.musicBackendAvailable
                 or self._pending_output_choice
-                or not self.musicBackendSupportsSeek or not playback.uri or playback.duration_seconds <= 0
+                or not self.musicBackendSupportsSeek or not playback.uri or playback.duration_milliseconds <= 0
                 or not output_id(playback.output_device_id)):
             return None
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
@@ -2337,7 +2345,7 @@ class DJConnectBackend(QObject):
             self._seek_playback(offset_ms=offset_ms)
 
     def _seek_playback(self, *, offset_ms: int = 0, target_ms: int | None = None) -> None:
-        if self.playback.duration_seconds <= 0:
+        if self.playback.duration_milliseconds <= 0:
             return
         if self._demo_mode:
             position = self.playback.position_seconds + offset_ms // 1000 if target_ms is None else target_ms // 1000
@@ -4934,6 +4942,8 @@ class DJConnectBackend(QObject):
         self.playback.is_favorite = self.playback.uri in self._demo_favorite_uris
         self.playback.position_seconds = 0
         self.playback.duration_seconds = int(track["duration"])
+        self.playback.progress_ms = None
+        self.playback.duration_ms = None
         self.playback.image_url = ""
         self.playback.is_playing = True
         self._clear_track_insight()
@@ -5138,7 +5148,9 @@ class DJConnectBackend(QObject):
             or output_confirmed
         ):
             self.outputDeviceChanged.emit()
-        if old.position_seconds != playback.position_seconds or old.duration_seconds != playback.duration_seconds:
+        if (old.position_seconds != playback.position_seconds or old.duration_seconds != playback.duration_seconds
+                or old.position_milliseconds != playback.position_milliseconds
+                or old.duration_milliseconds != playback.duration_milliseconds):
             self.progressChanged.emit()
         suppress_navigation = self._suppress_next_playback_navigation
         self._suppress_next_playback_navigation = False

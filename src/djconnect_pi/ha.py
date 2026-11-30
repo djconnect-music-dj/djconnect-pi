@@ -99,6 +99,7 @@ PROFILE_ERROR_CODES = {
     "invalid_request_context",
 }
 _AUTH_ERROR_CODES = {"unauthorized", "forbidden", "not_configured", "stale_pairing", "stale_token", "invalid_token"}
+_MAX_PLAYBACK_MILLISECONDS = 2**31 - 1
 
 
 @dataclass
@@ -123,6 +124,18 @@ class Playback:
     output_device_active: bool = False
     volume_output_id: str = ""
     output_device_identifier_label: str = ""
+    progress_ms: int | None = None
+    duration_ms: int | None = None
+
+    @property
+    def position_milliseconds(self) -> int:
+        return self.progress_ms if self.progress_ms is not None else min(
+            self.position_seconds * 1000, _MAX_PLAYBACK_MILLISECONDS)
+
+    @property
+    def duration_milliseconds(self) -> int:
+        return self.duration_ms if self.duration_ms is not None else min(
+            self.duration_seconds * 1000, _MAX_PLAYBACK_MILLISECONDS)
 
 
 @dataclass
@@ -724,6 +737,8 @@ class HAClient:
                 "track_duration",
                 "track_duration_seconds",
             ),
+            progress_ms=_playback_milliseconds(playback.get("progress_ms")),
+            duration_ms=_playback_milliseconds(playback.get("duration_ms")),
             output_device=output_device,
             output_device_id=device_id if isinstance(device_id, str) and device_id.strip() else "",
             output_device_active=isinstance(device, dict) and device.get("active") is True,
@@ -1026,16 +1041,27 @@ def _raise_unsupported_capability(data: dict[str, Any]) -> None:
     raise UnsupportedBackendCapability(message)
 
 
+def _playback_milliseconds(value: Any) -> int | None:
+    return value if type(value) is int and 0 <= value <= _MAX_PLAYBACK_MILLISECONDS else None
+
+
 def _seconds_from_playback(playback: dict[str, Any], *keys: str) -> int:
+    legacy_milliseconds = None
     for key in keys:
-        value = playback.get(key)
-        if value is None or value == "":
-            value = playback.get(f"{key}_ms")
-            if value is not None and value != "":
-                return max(0, int(float(value) / 1000))
-            continue
-        return max(0, int(float(value)))
-    return 0
+        for field, scale in ((key, 1), (f"{key}_ms", 1000)):
+            value = playback.get(field)
+            if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+                continue
+            try:
+                numeric = float(value)
+                seconds = int(numeric / scale)
+            except (ValueError, OverflowError):
+                continue
+            if scale == 1 or _playback_milliseconds(value) is not None:
+                return max(0, seconds)
+            if legacy_milliseconds is None and 0 <= numeric <= _MAX_PLAYBACK_MILLISECONDS:
+                legacy_milliseconds = seconds
+    return legacy_milliseconds if legacy_milliseconds is not None else 0
 
 
 def _image_url_from(item: dict[str, Any]) -> str:
