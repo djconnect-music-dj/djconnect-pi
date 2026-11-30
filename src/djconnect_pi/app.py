@@ -5792,17 +5792,25 @@ def main() -> None:
 
 
 def _format_logs_for_display(data: str, max_chars: int = 12000) -> str:
+    if max_chars <= 0:
+        return ""
     lines = data.splitlines()[-220:]
     formatted: list[str] = []
+    remaining = max_chars
     for line in reversed(lines):
         match = LOG_LINE_RE.match(line)
-        if not match:
-            formatted.append(line)
-            continue
-        level = LOG_LEVEL_SHORT.get(match.group("level"), match.group("level")[:3])
-        formatted.append(f"{match.group('time')} {level} {match.group('rest')}")
-    result = "\n".join(formatted)
-    return result[-max_chars:] if len(result) > max_chars else result
+        if match:
+            level = LOG_LEVEL_SHORT.get(match.group("level"), match.group("level")[:3])
+            line = f"{match.group('time')} {level} {match.group('rest')}"
+        if len(line) > remaining:
+            if not formatted:
+                formatted.append(line[:remaining])
+            break
+        formatted.append(line)
+        remaining -= len(line) + 1
+        if remaining < 0:
+            break
+    return "\n".join(formatted)
 
 
 def _read_tail_text(path: Path, max_bytes: int) -> str:

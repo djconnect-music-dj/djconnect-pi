@@ -249,7 +249,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "component RefreshIconButton" in main_qml
     assert main_qml.count("RefreshIconButton {") >= 7
     logs_qml = qml_root.joinpath("LogsView.qml").read_text(encoding="utf-8")
-    assert 'iconName: "refresh"' in logs_qml and "view.backend.refreshLogs()" in logs_qml
+    assert 'iconName: "refresh"' in logs_qml and "backend.refreshLogs()" in logs_qml
     assert main_qml.count('text: root.tr("refresh")') == 1
     assert main_qml.count("Layout.preferredHeight: 48") >= 2
     assert "anchors.topMargin: 16" in main_qml
@@ -395,9 +395,10 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "djconnect.clearAskDjHistory(root.askDjClearConfirmationRevision)" in main_qml
     assert "visible: djconnect.askDjBusy" in main_qml
     assert "enabled: !djconnect.askDjBusy" in main_qml
-    assert "root.askDjClearConfirmOpen && djconnect.askDjMessages.length === 0" in main_qml
+    assert "root.askDjClearConfirmOpen && messages.length === 0" in main_qml
     assert 'root.tr("ask_dj_readonly_hint")' not in ask_dj_block
-    assert "djconnect.sendAskDjAction(modelData.payload" in ask_dj_block
+    assert "djconnect.sendAskDjAction(payload)" in ask_dj_block
+    assert "djconnect.sendAskDjFollowupAction(pending.messageKey, actionIndex, payload)" in ask_dj_block
     assert 'objectName: "askDjChatBar"' in ask_dj_block
     assert "const question = askDjChatInput.text.trim()" in ask_dj_block
     assert "djconnect.sendAskDjQuestion(question)" in ask_dj_block
@@ -432,8 +433,9 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "modelData.items || []" in ask_dj_block
     assert "modelData.time ||" in ask_dj_block
     assert 'source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""' in ask_dj_block
-    assert 'text: modelData.isOutput ? root.tr("activate") : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))' in ask_dj_block
-    assert 'onClicked: djconnect.sendAskDjAction(modelData.payload || "{}")' in ask_dj_block
+    assert 'text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")' in ask_dj_block
+    assert 'modelData.isMedia ? root.tr("play_now")' in ask_dj_block
+    assert "onClicked: activateAction()" in ask_dj_block
     assert "requestAskDjIdleSuggestion" not in ask_dj_block
     assert "playAskDjAction" not in ask_dj_block
 

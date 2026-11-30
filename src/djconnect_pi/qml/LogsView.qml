@@ -14,6 +14,7 @@ Item {
     readonly property bool compact: width < 900
     readonly property int inset: compact ? 14 : 26
     readonly property var lines: backend.logsText ? backend.logsText.split("\n") : []
+    readonly property string newestLine: lines[0] || ""
     property bool searching: false
     property bool keyboardOpen: false
     property int matchIndex: -1
@@ -92,6 +93,30 @@ Item {
     function positionCurrentMatch() {
         if (visible && currentMatch) logRows.positionViewAtIndex(currentMatch.row, ListView.Contain)
     }
+    function positionLatest() {
+        if (visible && !query && lines.length) logRows.positionViewAtBeginning()
+    }
+    function refresh() {
+        const y = logRows.contentY
+        let index = logRows.indexAt(1, y)
+        if (index < 0) index = logRows.indexAt(1, y + logRows.spacing)
+        const top = query && logRows.itemAtIndex(index)
+        const anchor = top ? {line: lines[index], index: index, offset: top.y - y, query: query} : null
+        backend.refreshLogs()
+        if (anchor) Qt.callLater(restoreSearchReading, anchor)
+        else Qt.callLater(positionLatest)
+    }
+    function restoreSearchReading(anchor) {
+        if (!visible || query !== anchor.query || currentMatch || !lines.length || logRows.moving) return
+        const match = lines.indexOf(anchor.line)
+        const index = match >= 0 && match === lines.lastIndexOf(anchor.line)
+            ? match : Math.min(anchor.index, lines.length - 1)
+        logRows.positionViewAtIndex(index, ListView.Beginning)
+        logRows.forceLayout()
+        const row = logRows.itemAtIndex(index)
+        if (row) logRows.contentY = Math.max(logRows.originY, Math.min(row.y - anchor.offset,
+            logRows.originY + Math.max(0, logRows.contentHeight - logRows.height)))
+    }
     function showSearch(showKeyboard) {
         searching = true
         keyboardOpen = showKeyboard
@@ -114,7 +139,11 @@ Item {
         matchIndex = Math.min(previousIndex, matches.length - 1)
         Qt.callLater(positionCurrentMatch)
     }
-    onVisibleChanged: if (!visible) closeSearch()
+    onVisibleChanged: {
+        if (visible) Qt.callLater(positionLatest)
+        else closeSearch()
+    }
+    onNewestLineChanged: Qt.callLater(positionLatest)
     onLinesChanged: if (!lines.length && searching) closeSearch()
 
     Shortcut {
@@ -166,7 +195,7 @@ Item {
                         objectName: "logsRefresh"
                         iconName: "refresh"; Accessible.name: view.tr("refresh_logs")
                         background: Item {}
-                        onClicked: { view.backend.refreshLogs(); if (!view.currentMatch) logRows.positionViewAtBeginning() }
+                        onClicked: view.refresh()
                     }
                     LogAction {
                         objectName: "logsCopy"

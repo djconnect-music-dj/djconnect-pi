@@ -703,6 +703,25 @@ def test_log_display_uses_compact_touch_prefix() -> None:
     assert "2026-06-13" not in text
 
 
+@pytest.mark.parametrize(("capacity", "expected"), [
+    (30, "latest\nsecond\nlegacy"),
+    (13, "latest\nsecond"),
+    (12, "latest"),
+    (3, "lat"),
+    (0, ""),
+])
+def test_log_display_keeps_newest_records_at_whole_line_boundaries(capacity, expected):
+    assert _format_logs_for_display("legacy\nsecond\nlatest", max_chars=capacity) == expected
+
+
+def test_log_display_keeps_prefix_when_the_newest_record_alone_exceeds_the_budget():
+    newest = "2026-06-13 17:53:52,300 ERROR djconnect_pi.ha: Failed " + "A" * 20_000
+    result = _format_logs_for_display(f"older\n{newest}")
+    assert len(result) == 12_000
+    assert result.startswith("17:53:52 ERR djconnect_pi.ha: Failed ")
+    assert "older" not in result
+
+
 def test_log_tail_reader_caps_large_files(tmp_path: Path) -> None:
     log_file = tmp_path / "client.log"
     log_file.write_text("A" * 200 + "TAIL", encoding="utf-8")
