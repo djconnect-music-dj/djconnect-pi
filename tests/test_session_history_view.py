@@ -72,6 +72,44 @@ def test_music_origin_requested_card_and_history_share_the_typed_projection(musi
     assert card["music_origin_display"]["has_original"] is False
 
 
+def test_live_impression_history_keeps_original_narrative_when_event_cannot_be_displayed():
+    page = timeline_fixture()
+    session_id = page["session"]["session_id"]
+    row = next(row for row in page["entries"] if row["kind"] == "dj_moment")
+    event = {"event_id": "event-a", "artist": "Current artist", "venue": "The hall",
+             "city": "", "date": "2024-02-29", "date_precision": "day", "relationship": "same_artist"}
+    row.update(archive_basis="public_live_impression_v1", moment_type="live_impression",
+               title="Night at the hall", live_impression={"schema_version": 1, "event": event})
+    page["entries"] = [row]
+    now = timestamp(row["retained_until"]) - 1
+    moment_id = row["moment_id"]
+    response = {"moment_id": moment_id, "result": {
+        "moment": {"moment_id": moment_id, "session_id": session_id, "type": "live_impression",
+                   "title": row["title"], "summary": row["summary"], "content": row["text"], "actions": [],
+                   "knowledge_intent": {"type": "live_impression"}, "live_impression": row["live_impression"]},
+        "presentation_admission": {"contract_version": 1, "moment_id": moment_id, "owner_only": True,
+                                   "display_allowed": True, "expires_at": row["retained_until"],
+                                   "requires_spotify_attribution": False},
+    }}
+    card, _ = admitted_card(response, session_id, "live_impression", now)
+    history_page(page, session_id=session_id, now=now)
+    retained, = presented_history(page)["entries"]
+    assert retained["live_impression_display"] == card["live_impression_display"]
+    assert retained["live_impression_display"]["date"] == "2024-02-29"
+    assert retained["live_impression_display"]["lead"] == row["summary"]
+
+    event["date"] = "2025-02-29"
+    row["live_impression_display"] = {"artist": "Untrusted projection"}
+    history_page(page, session_id=session_id, now=now)
+    retained, = presented_history(page)["entries"]
+    assert "live_impression_display" not in retained
+    assert retained["text"] == row["text"]
+    assert retained["current_display_allowed"] is False
+    wrong_type = {**page, "entries": [{**row, "moment_type": "artist"}]}
+    with pytest.raises(SessionError):
+        history_page(wrong_type, session_id=session_id, now=now)
+
+
 def search_fixture():
     # Synthetic search envelope using an unchanged, producer-pinned retained row.
     tail = timeline_fixture()

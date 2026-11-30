@@ -7,6 +7,7 @@ from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
+from .live_impression import live_impression_event, live_impression_moment
 from .music_origin import music_origin, music_origin_moment
 from .session_projection import history_page, live_moments, safe_link, text, timestamp
 from .session_transport import SessionError, identifier
@@ -77,6 +78,12 @@ def presented_history(response):
             result["entries"][index] = {**{key: row[key] for key in keys if key in row}, "text": ""}
             continue
         row["historical_playback"] = historical_playback(row)
+        row.pop("live_impression_display", None)
+        if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_live_impression_v1"
+                and row.get("moment_type") == "live_impression"):
+            event = live_impression_event(row.get("live_impression"))
+            if event and (lead := text(row.get("summary"))):
+                row["live_impression_display"] = {**event, "lead": lead}
         row.pop("music_origin_display", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_music_origin_v1"
                 and row.get("moment_type") == "music_origin"):
@@ -368,6 +375,8 @@ def live_presentations(session, *, now=None):
             if not origin:
                 continue
             card["music_origin_display"] = origin
+        if impression := live_impression_moment(raw):
+            card["live_impression_display"] = impression
         result.append(card)
     return result
 

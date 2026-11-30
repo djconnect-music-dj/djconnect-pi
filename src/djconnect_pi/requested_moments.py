@@ -7,6 +7,7 @@ from uuid import uuid7
 from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
 from .i18n import normalize_language
+from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
 from .session_history_view import sources, spotify_source
 from .session_projection import text, timestamp
@@ -92,6 +93,8 @@ def admitted_card(data, session, moment_type, now):
         if not origin:
             raise SessionError("invalid")
         card["music_origin_display"] = origin
+    if impression := live_impression_moment(moment):
+        card["live_impression_display"] = impression
     return card, min(expiry, source_expiry if source_expiry is not None else expiry)
 
 

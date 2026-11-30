@@ -25,6 +25,11 @@ GlassCard {
     signal discoverOriginal(string sessionId, string entryId)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
+    readonly property var impression: entry.live_impression_display || ({})
+    readonly property bool hasNarrativeTitle: !!musicOrigin.relation_key || entry.archive_basis === "public_live_impression_v1"
+    property string expandedImpressionId: ""
+    readonly property bool impressionExpanded: expandedImpressionId.length > 0
+        && expandedImpressionId === entry.entry_id
     readonly property bool canAsk: !sourceWithdrawn && selectionAvailable && historySources.ready
     function askAboutEntry() {
         if (canAsk && !selectionBusy) askAbout(entry.session_id, entry.entry_id)
@@ -46,7 +51,7 @@ GlassCard {
         }
         Text {
             visible: !historyCard.settingsConfirmation
-            text: historyCard.sourceWithdrawn ? historyCard.translate("session_unavailable_contribution") : entry.kind === "playback_observed" ? historyCard.translate("session_history_playback") : entry.kind === "conversation_user" ? historyCard.translate("session_you") : entry.kind === "conversation_dj" ? historyCard.translate("session_dj") : entry.kind === "dj_silence" ? historyCard.translate("session_silence") : entry.kind === "dj_publication" ? historyCard.translate("session_unavailable_contribution") : (historyCard.musicOrigin.relation_key ? entry.title : entry.summary) || historyCard.translate("session_title")
+            text: historyCard.sourceWithdrawn ? historyCard.translate("session_unavailable_contribution") : entry.kind === "playback_observed" ? historyCard.translate("session_history_playback") : entry.kind === "conversation_user" ? historyCard.translate("session_you") : entry.kind === "conversation_dj" ? historyCard.translate("session_dj") : entry.kind === "dj_silence" ? historyCard.translate("session_silence") : entry.kind === "dj_publication" ? historyCard.translate("session_unavailable_contribution") : (historyCard.hasNarrativeTitle ? entry.title : entry.summary) || historyCard.translate("session_title")
             color: BrandTheme.colors.text; font.pixelSize: 24; font.bold: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
         }
         GlassButton {
@@ -69,6 +74,11 @@ GlassCard {
         origin: historyCard.musicOrigin
         translate: historyCard.translate
     }
+    LiveImpressionEvent {
+        visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
+        impression: historyCard.impression
+        translate: historyCard.translate
+    }
     RowLayout {
         visible: retainedBody.hasBody
         Layout.fillWidth: true
@@ -80,7 +90,7 @@ GlassCard {
         Text {
             id: retainedBody
             objectName: "sessionRetainedBody"
-            text: entry.text || ""
+            text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
             readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
                 && !historyCard.played.artist && !historyCard.played.album
             visible: hasBody
@@ -94,6 +104,14 @@ GlassCard {
                     ? historyCard.tellMore(entry.session_id, entry.entry_id) : historyCard.askAboutEntry()
             }
         }
+    }
+    GlassButton {
+        objectName: "sessionRetainedImpressionExpand"
+        visible: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
+        text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
+        wrapText: true
+        tertiary: true
+        onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
     }
     Text { visible: historySources.ready && text.length > 0; text: historyCard.played.title || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     Text { visible: historySources.ready && text.length > 0; text: historyCard.played.artist || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 23; wrapMode: Text.WordWrap; Layout.fillWidth: true }

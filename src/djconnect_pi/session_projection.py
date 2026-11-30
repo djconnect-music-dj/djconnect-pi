@@ -13,7 +13,7 @@ from .session_transport import SessionError, identifier, moment_insight_referenc
 HISTORY_KINDS = {"playback_observed", "dj_moment", "conversation_user", "conversation_dj", "dj_publication", "dj_silence"}
 ARCHIVE_BASES = {
     "cc0_normalized_fields_v1", "runtime_authored_direction_v1", "runtime_accepted_settings_v1",
-    "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1",
+    "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1", "public_live_impression_v1",
 }
 
 
@@ -367,6 +367,10 @@ def history_page(response, *, session_id=None, now=None):
             raise SessionError("invalid")
         if (row["kind"] == "dj_moment" and row["archive_basis"] == "public_music_origin_v1"
                 and (row.get("moment_type") != "music_origin" or not music_origin(row.get("music_origin"))
+                     or not all(text(row.get(key)).strip() for key in ("title", "summary", "text")))):
+            raise SessionError("invalid")
+        if (row["kind"] == "dj_moment" and row["archive_basis"] == "public_live_impression_v1"
+                and (row.get("moment_type") != "live_impression"
                      or not all(text(row.get(key)).strip() for key in ("title", "summary", "text")))):
             raise SessionError("invalid")
         if row["kind"] in {"dj_publication", "dj_silence"} and (row.get("text") is not None or row.get("speech_available") is not False):

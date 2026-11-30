@@ -214,6 +214,10 @@ Item {
         property alias bodyItem: momentBody
         property bool requestedResult: false
         readonly property var musicOrigin: modelData.music_origin_display || ({})
+        readonly property var impression: modelData.live_impression_display || ({})
+        property string expandedImpressionId: ""
+        readonly property bool impressionExpanded: expandedImpressionId.length > 0
+            && expandedImpressionId === modelData.moment_id
         readonly property bool canAsk: !requestedResult && screen.state.composer_available && liveSources.ready
             && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
@@ -275,6 +279,11 @@ Item {
             origin: liveCard.musicOrigin
             translate: screen.tr
         }
+        LiveImpressionEvent {
+            visible: liveSources.ready && !!liveCard.impression.lead
+            impression: liveCard.impression
+            translate: screen.tr
+        }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"
             visible: liveSources.ready && !!screen.owner.momentArtwork.source && modelData.current && screen.owner.momentArtwork.moment_id === modelData.moment_id && artworkSource.ready
@@ -333,13 +342,22 @@ Item {
                 Text {
                     id: momentBody
                     objectName: "sessionLiveMomentBody"
-                    text: modelData.body; textFormat: Text.PlainText
+                    text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
+                    textFormat: Text.PlainText
                     color: BrandTheme.colors.text; font.pixelSize: 23
                     wrapMode: Text.WordWrap; Layout.fillWidth: true
                     TapHandler {
                         enabled: liveCard.canAsk
                         onTapped: screen.state.contribution_exploration ? liveCard.tellMore() : liveCard.askAbout()
                     }
+                }
+                GlassButton {
+                    objectName: "sessionLiveImpressionExpand"
+                    visible: !!liveCard.impression.lead && liveCard.impression.lead !== modelData.body
+                    text: screen.tr(liveCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
+                    wrapText: true
+                    tertiary: true
+                    onClicked: liveCard.expandedImpressionId = liveCard.impressionExpanded ? "" : modelData.moment_id
                 }
                 GlassButton {
                     objectName: "sessionMusicOriginDiscover"
