@@ -138,6 +138,16 @@ Item {
     readonly property bool sessionControlsVisible: !historical && state.session_id.length > 0 && !state.owner_read_only
     property var owner: backend.djSession
     property var state: owner.screenState
+    readonly property int pendingSeekPosition: state.playback_control.pending_seek_position_ms ?? -1
+    readonly property string displayedPlaybackTime: pendingSeekPosition >= 0
+        ? playbackTimeLabel(pendingSeekPosition) : state.playback.time_label || ""
+    function playbackTimeLabel(position) {
+        function clock(milliseconds) {
+            const seconds = Math.floor(milliseconds / 1000)
+            return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+        }
+        return clock(position) + " / " + clock(state.playback.duration_ms || 0)
+    }
     readonly property bool connectionOffline: !backend.demoMode && (state.connection_offline || state.error === "offline")
     onConnectionOfflineChanged: {
         if (!connectionOffline) return
@@ -2588,7 +2598,7 @@ Item {
                             padding: 0
                             implicitHeight: 44
                             Accessible.name: screen.tr("session_playback_controls")
-                            Accessible.description: screen.state.playback.time_label || ""
+                            Accessible.description: screen.displayedPlaybackTime
                             Accessible.onPressAction: {
                                 if (progressButton.visible && progressButton.enabled && progressButton.transportEpoch > 0)
                                     progressButton.currentTrackClicked()
@@ -2611,7 +2621,7 @@ Item {
                                 Text {
                                     id: playbackTime
                                     objectName: "sessionPlaybackTime"
-                                    text: screen.state.playback.time_label || ""
+                                    text: screen.displayedPlaybackTime
                                     textFormat: Text.PlainText
                                     font.pixelSize: screen.compact ? 16 : 18
                                     font.features: ({ "tnum": 1 })
@@ -3428,7 +3438,8 @@ Item {
     }
     component SessionPlaybackPositionBar: ProgressBar {
         id: positionBar
-        value: screen.state.playback.progress || 0
+        value: screen.pendingSeekPosition >= 0 && screen.state.playback.duration_ms > 0
+            ? screen.pendingSeekPosition / screen.state.playback.duration_ms : screen.state.playback.progress || 0
         Accessible.ignored: true
         background: Rectangle { implicitHeight: 6; radius: 3; color: BrandTheme.colors.text; opacity: 0.18 }
         contentItem: Item {
@@ -3500,10 +3511,6 @@ Item {
             const first = [seekBackTransport, previousTransport, refreshTransport].find(button => button.visible && button.enabled)
             if (first) first.forceActiveFocus(Qt.PopupFocusReason)
         }
-        function playbackTime(milliseconds) {
-            const seconds = Math.floor(milliseconds / 1000)
-            return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
-        }
         Item { visible: transportControls.overArtwork; Layout.fillHeight: true }
         Text {
             objectName: "sessionTransportTrackTitle"
@@ -3548,7 +3555,8 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 Accessible.name: screen.tr("session_playback_position")
-                value: playbackPositionPointer.epoch > 0 ? playbackPositionPointer.draft : (screen.state.playback.position_ms || 0)
+                value: playbackPositionPointer.epoch > 0 ? playbackPositionPointer.draft
+                    : screen.pendingSeekPosition >= 0 ? screen.pendingSeekPosition : (screen.state.playback.position_ms || 0)
                 onMoved: if (!playbackPositionPointer.pressed)
                     screen.owner.setPlaybackPosition(screen.state.session_id, screen.state.playback.item_id,
                         transportEpoch, Math.round(value), outputId)
@@ -3593,9 +3601,7 @@ Item {
                 id: positionText
                 objectName: "sessionTransportPosition"
                 text: playbackPositionPointer.epoch > 0
-                    ? transportControls.playbackTime(playbackPositionPointer.draft) + " / "
-                        + transportControls.playbackTime(playbackPositionSlider.to)
-                    : screen.state.playback.time_label || ""
+                    ? screen.playbackTimeLabel(playbackPositionPointer.draft) : screen.displayedPlaybackTime
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted; font.pixelSize: 16; font.features: ({ "tnum": 1 })
                 Layout.alignment: Qt.AlignRight

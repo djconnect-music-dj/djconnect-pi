@@ -73,7 +73,7 @@ def test_closed_volume_keeps_a_short_display_sample_without_a_write_lease(contro
     elif withdrawal == "output":
         owner._session["broadcast"]["playback"]["target_name"] = "Replacement output"
     elif withdrawal == "output_identity":
-        owner.volume_output_changed()
+        owner.playback_output_changed()
     else:
         owner.setPlaybackControlsVisible(False)
     assert owner.state["playback_control"]["display_volume_percent"] is None
@@ -178,7 +178,7 @@ def test_local_withdrawal_cancels_queued_volume_before_owner_or_status_read(cont
     elif reason == "foreground": owner.setForeground(False)
     elif reason == "profile": backend.cfg.active_profile_id = "other"
     elif reason == "item": owner._session["broadcast"]["playback"]["item_id"] = "other"
-    elif reason == "output_identity": owner.volume_output_changed()
+    elif reason == "output_identity": owner.playback_output_changed()
     elif reason == "backend": backend.cfg.music_backend_revision += 1
     elif reason == "capability": backend.cfg.music_backend_capabilities["supports_volume"] = False
     else: owner.end(SID)
@@ -328,17 +328,17 @@ def test_confirmed_volume_rejection_only_hides_volume_on_the_observed_output(con
     assert not owner.state["playback_control"]["volume_supported"]
 
     backend.outputDeviceId = ""
-    owner.volume_output_changed()
+    owner.playback_output_changed()
     assert owner.readPlaybackVolume(SID, ITEM_ID)
     backend.jobs.pop()()
     assert not owner.state["playback_control"]["volume"]  # An older UI snapshot grants no lease.
     backend.outputDeviceId = device["id"]
-    owner.volume_output_changed()
+    owner.playback_output_changed()
     assert not owner.state["playback_control"]["volume_supported"]
 
     backend.outputDeviceId = "media_player.replacement"
     device.update(id=backend.outputDeviceId, entity_id=backend.outputDeviceId)
-    owner.volume_output_changed()
+    owner.playback_output_changed()
     assert owner.state["playback_control"]["volume_supported"]
     assert read_ready(owner, backend)["output_id"] == backend.outputDeviceId
     owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 20, provider)

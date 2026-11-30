@@ -603,8 +603,8 @@ class SessionController(QObject):
         if self._playback_control.overlay_observation_changed(uri, output_id):
             self.changed.emit()
 
-    def volume_output_changed(self):
-        if self._playback_control.volume_output_changed():
+    def playback_output_changed(self):
+        if self._playback_control.output_changed():
             self.changed.emit()
 
     def playback_volume_rejected(self, output):
@@ -2071,10 +2071,10 @@ class SessionController(QObject):
 
     @Slot()
     @Slot(bool)
-    def refresh(self, manual=False, *, playback_confirmation=False):
+    def refresh(self, manual=False, *, playback_confirmation=False, seek_confirmation=False):
         background = self._loaded or bool(self._error)
         self._launch("refresh", background=background, manual_refresh=manual,
-                     playback_confirmation=playback_confirmation)
+                     playback_confirmation=playback_confirmation, seek_confirmation=seek_confirmation)
 
     @Slot()
     def poll(self):
@@ -2554,7 +2554,8 @@ class SessionController(QObject):
         self._launch("open_entry", {"session_id": session_id, "entry_id": entry_id}, entry_guard=current)
         return self._running_action == "open_entry"
 
-    def _launch(self, action, value="", *, background=False, manual_refresh=False, playback_confirmation=False, entry_guard=None):
+    def _launch(self, action, value="", *, background=False, manual_refresh=False, playback_confirmation=False,
+                seek_confirmation=False, entry_guard=None):
         if not self._foreground or (action == "refresh" and not self._view_active):
             return
         if (self._artwork_prepare.running or self._playback_control.running or self._archive_delete.running or self._content_delete.running) and action != "end":
@@ -2639,6 +2640,8 @@ class SessionController(QObject):
             self._question_running = serial
         else:
             self._set_running(serial, action, background=background)
+        if seek_confirmation:
+            self._playback_control.start_seek_refresh(serial)
         if action in {"refresh", "start", "end"}:
             self._last_current_read = serial
         if action == "end":
@@ -2682,6 +2685,8 @@ class SessionController(QObject):
                 result["manual_runtime_refresh"] = True
             if playback_confirmation:
                 result["playback_confirmation"] = True
+            if seek_confirmation:
+                result["seek_confirmation"] = True
             if saved_revalidation:
                 result["manual_saved_refresh"] = manual_refresh
                 result["saved_read_deadline"] = saved_deadline
@@ -2962,7 +2967,11 @@ class SessionController(QObject):
                 self.changed.emit()
                 return
         else:
+            seek_admitted = not result.get("seek_confirmation") or self._playback_control.finish_seek_refresh(result["serial"])
             self._set_running()
+            if not seek_admitted:
+                self.changed.emit()
+                return
         try:
             if result["binding"] != self.transport.binding():
                 self.invalidate()

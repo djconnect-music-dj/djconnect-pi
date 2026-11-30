@@ -168,6 +168,7 @@ class PlaybackControl(QObject):
         self.overlay_revision = 0
         self._transport_context = None
         self._transport_epoch = 0
+        self._seek_refresh_serial = 0
         self.ready.connect(self.finish)
 
     def valid(self):
@@ -178,6 +179,8 @@ class PlaybackControl(QObject):
                     and self.owner._running_action not in {"start", "end"}
                     and request["binding"] == self.owner.transport.binding()
                     and request["reference"] == reference(self.owner)
+                    and (request["command"] != "seek_to"
+                         or request["value"][1] == getattr(self.owner.backend, "outputDeviceId", ""))
                     and (request["command"] != "save_current_track" or self.favorite_supported())
                     and (request["command"] not in VOLUME_COMMANDS or self.volume_supported())
                     and (request["command"] not in FAVORITE_COMMANDS or self.favorite_read_supported())
@@ -276,9 +279,11 @@ class PlaybackControl(QObject):
         if self.volume and not self.volume_valid():
             self.volume = None
             self.volume_status = ""
-        if self.request and not self.valid():
+        if self.request and (not self.valid()
+                or self._seek_refresh_serial and self._seek_refresh_serial != self.owner._running):
             self.request = None
             self.status = ""
+            self._seek_refresh_serial = 0
 
     def _clear_volume_display(self):
         self._volume_display = None
@@ -288,7 +293,10 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         self.owner.changed.emit()
 
-    def volume_output_changed(self):
+    def output_changed(self):
+        seek_request = self.request is not None and self.request["command"] == "seek_to"
+        if seek_request:
+            self.sync()
         volume_request = self.request is not None and self.request["command"] in VOLUME_COMMANDS
         had_volume = bool(self.volume or self._volume_display or self.volume_status or volume_request
                           or self._volume_rejection)
@@ -302,7 +310,7 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         if volume_request:
             self.request = None
-        return had_volume
+        return seek_request or had_volume
 
     def hide(self, *, reset=False, keep_volume_display=False):
         self._transport_context = None
@@ -316,6 +324,7 @@ class PlaybackControl(QObject):
         if not keep_volume_display:
             self._clear_volume_display()
         self.request = None
+        self._seek_refresh_serial = 0
         if reset:
             self.blocked = False
         self.status = "uncertain" if self.blocked else ""
@@ -353,6 +362,8 @@ class PlaybackControl(QObject):
                     or getattr(getattr(self.owner, "_archive_delete", None), "running", False))
         pending_command = self.request["command"] if self.running and self.request else ""
         sending = self.running and pending_command != "overlay_read" and self.valid()
+        seek_preview = (self.request["value"][0] if self.request and self.request["command"] == "seek_to"
+                        and (sending or self.status == "accepted") else -1)
         return {"available": available, "enabled": online_context is not None and not busy and not self.blocked,
                 "transport_epoch": self._transport_epoch if online_context is not None else 0,
                 "overlay_commands": overlay_commands,
@@ -368,6 +379,7 @@ class PlaybackControl(QObject):
                 "reading_favorite": bool(self.running and self.request and self.request["command"] == "favorite_read"),
                 "toggling_favorite": pending_command == "toggle_favorite",
                 "pending_command": pending_command,
+                "pending_seek_position_ms": seek_preview,
                 "volume_supported": self.volume_supported(),
                 "volume": {**self.volume["observation"], "lease": self.volume["serial"]} if self.volume_valid() else {},
                 "display_volume_percent": self._volume_display["percent"] if self._volume_display else None,
@@ -384,6 +396,7 @@ class PlaybackControl(QObject):
     def seek_to(self, session_id, item_id, transport_epoch, target_ms, expected_output):
         duration = session_playback(self.owner._session).get("duration_ms", 0)
         if (type(transport_epoch) is not int or transport_epoch <= 0 or not output_id(expected_output)
+                or expected_output != getattr(self.owner.backend, "outputDeviceId", "")
                 or type(target_ms) is not int or not 0 <= target_ms <= duration or duration <= 0):
             return False
         return self._start(session_id, item_id, "seek_to",
@@ -700,10 +713,29 @@ class PlaybackControl(QObject):
             self.status = ""
         else:
             self.status = "accepted"
+        confirm_seek = valid and not result.get("error") and not result.get("unchanged") and command == "seek_to"
+        if confirm_seek:
+            # Only the Runtime read associated with this seek can finish its preview.
+            self.owner.refresh(seek_confirmation=True)
+        if command == "seek_to" and not self._seek_refresh_serial:
+            self.request = None
         self.owner.changed.emit()
         # An independent owner read owns playback; never project the command response.
-        if valid and not result.get("error") and command not in OBSERVATION_COMMANDS:
+        if valid and not result.get("error") and command not in OBSERVATION_COMMANDS and not confirm_seek:
             self.owner.refresh()
+
+    def start_seek_refresh(self, serial):
+        self._seek_refresh_serial = serial
+
+    def finish_seek_refresh(self, serial):
+        if self._seek_refresh_serial != serial:
+            return False
+        valid = self.valid()
+        self._seek_refresh_serial = 0
+        self.request = None
+        if not valid:
+            self.status = ""
+        return valid
 
     def refresh(self):
         if self.running or self.owner.busy or self.owner.refreshing:

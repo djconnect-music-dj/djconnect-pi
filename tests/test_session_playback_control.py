@@ -154,6 +154,7 @@ def test_same_playback_change_fences_an_older_overlay_observation(controller):
 ])
 def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controller, output_id, progress_ms, offset):
     owner, backend = setup(controller)
+    backend.outputDeviceId = "speaker-id"
     caps = {"supports_seek": True}
     backend.cfg.music_backend_capabilities = caps
     owner._session["broadcast"]["playback"].update(
@@ -167,14 +168,64 @@ def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controll
     epoch = owner.state["playback_control"]["transport_epoch"]
     assert not owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch - 1, 60_000, "speaker-id")
     assert not owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 180_001, "speaker-id")
+    assert not owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 60_000, "other-id")
     assert owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 60_000, "speaker-id")
+    assert owner.state["playback_control"]["pending_seek_position_ms"] == 60_000
+    assert owner.state["playback"]["position_ms"] == 12_000
     backend.jobs.pop()()
     if offset is None:
         owner.transport.playback_seek_offset.assert_not_called()
+        assert owner.state["playback_control"]["pending_seek_position_ms"] == -1
         if progress_ms == 59_501:
             assert owner.state["playback_control"]["status"] == ""
     else:
         owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), offset)
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "failed", "speaker", "item", "session", "closed"])
+def test_session_seek_preview_ends_at_its_scoped_runtime_read(controller, outcome):
+    owner, backend = setup(controller)
+    backend.outputDeviceId = "speaker-id"
+    caps = {"supports_seek": True}
+    backend.cfg.music_backend_capabilities = caps
+    owner._session["broadcast"]["playback"].update(
+        target_name="Speaker", duration_ms=180_000, position_ms=12_000)
+    status = owner.transport.playback_status.return_value
+    status["music_backend_capabilities"] = caps
+    status["playback"].update(progress_ms=18_000, duration_ms=180_000,
+        device={"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    owner.transport.playback_seek_offset = Mock()
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    assert owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 0, "speaker-id")
+    backend.jobs.pop()()
+    assert owner.state["playback_control"]["pending_seek_position_ms"] == 0
+    assert owner.state["playback"]["position_ms"] == 12_000
+    assert owner.refreshing and len(backend.jobs) == 1
+    owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), -18_000)
+
+    readback = deepcopy(owner._session)
+    readback["broadcast"]["playback"]["position_ms"] = 120
+    owner.transport.active.side_effect = lambda *args, **kwargs: {"success": True, "session": readback}
+    if outcome == "failed":
+        owner._last_runtime_read = (owner.transport.binding(), owner._clock.now())
+        owner.transport.active.side_effect = SessionError("offline")
+    elif outcome == "speaker":
+        backend.outputDeviceId = "successor-speaker"
+        owner.playback_output_changed()
+    elif outcome == "item":
+        owner._session["broadcast"]["playback"]["item_id"] = "successor"
+    elif outcome == "session":
+        owner._session["session_id"] = "successor"
+        owner._session["broadcast"]["session"]["session_id"] = "successor"
+    elif outcome == "closed":
+        owner.cancelPlaybackIntent()
+    if outcome not in {"confirmed", "failed"}:
+        assert owner.state["playback_control"]["pending_seek_position_ms"] == -1
+
+    backend.jobs.pop()()
+    assert owner.state["playback_control"]["pending_seek_position_ms"] == -1
+    assert owner.state["playback"]["position_ms"] == (120 if outcome == "confirmed" else 12_000)
+    assert not backend.jobs
 
 
 @pytest.mark.parametrize("changed", ["item", "state", "profile", "backend_revision", "credential", "hidden"])
