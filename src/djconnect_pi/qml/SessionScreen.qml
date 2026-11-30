@@ -4399,6 +4399,12 @@ Item {
                             Layout.fillWidth: true
                             Accessible.selected: selectedMatch
                             background: GlassSurface { selected: searchMatch.selectedMatch }
+                            SessionContributionHeading {
+                                objectName: "sessionSearchMusicAnnouncement"
+                                visible: searchSources.ready && modelData.music_announcement_display === true
+                                label: screen.tr("session_music_announcement")
+                                iconName: "megaphone"
+                            }
                             Text { visible: searchSources.ready; text: modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Text { objectName: "sessionSearchHighlightedBody"; visible: searchSources.ready; text: modelData.highlighted_text || ""; textFormat: Text.StyledText; color: BrandTheme.colors.text; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Text {

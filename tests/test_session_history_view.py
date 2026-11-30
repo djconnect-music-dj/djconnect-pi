@@ -29,6 +29,27 @@ def retained_music_announcement_page():
     return json.loads(path.read_text())["retained_example"]["page"]
 
 
+@pytest.mark.parametrize("kind", ["music_announcement", "track"])
+def test_saved_announcement_search_preserves_validated_category_source_and_highlight(kind):
+    page = retained_music_announcement_page()
+    row = page["entries"][0]
+    query = row["text"].split()[0]
+    row.update(moment_type=kind, highlights=[{"start_utf16": 0, "length_utf16": len(query.encode("utf-16-le")) // 2}])
+    sid = row["session_id"]
+    now = timestamp(row["retained_until"]) - 1
+    response = {"success": True, "schema_version": 2, "history_contract_version": 2,
+                "session_id": sid, "query": query, "revision": page["revision"], "matches": [row],
+                "returned_count": 1, "total_count": 1, "complete": True, "next_cursor": None}
+    match, = search_page(response, sid, query, now=now)["matches"]
+    assert match.get("music_announcement_display", False) is (kind == "music_announcement")
+    assert match["text"] == row["text"] and match["highlighted_text"].startswith(f"<b><u>{query}</u></b>")
+    assert match["spotify_source_url"] == row["source_attribution"]["url"]
+    assert (match["session_id"], match["entry_id"]) == (sid, row["entry_id"])
+    row["state"] = "source_withdrawn"
+    with pytest.raises(SessionError, match="invalid"):
+        search_page(response, sid, query, now=now)
+
+
 def test_retained_music_announcement_keeps_its_original_copy_credit_and_deadline():
     page = retained_music_announcement_page()
     source = deepcopy(page["entries"][0])
