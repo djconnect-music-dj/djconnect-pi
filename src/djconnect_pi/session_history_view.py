@@ -414,15 +414,17 @@ def live_presentations(session, *, now=None, requested=None):
     return result
 
 
-def _bulletin_sources(references):
+def _bulletin_sources(references, private_headlines):
     """Project admitted producer references in order, with one link per destination."""
     by_url = {}
     for source in references:
         url = safe_link(source["url"])
+        headline = f"{source['provider']}: {source['title']}"
         by_url.setdefault(url, {
             "url": url,
-            "label": " · ".join((source["provider"], source["license"])),
-            "accessible_label": " · ".join((source["provider"], source["title"], source["license"])),
+            "label": headline if private_headlines else " · ".join((source["provider"], source["license"])),
+            "accessible_label": headline if private_headlines
+                else " · ".join((source["provider"], source["title"], source["license"])),
             "published_at": source["published_at"],
         })
     return list(by_url.values())
@@ -462,7 +464,8 @@ def bulletin_display(raw, card, source_expires_at):
         and card["body"] == "\n\n".join(f"{source['provider']}: {source['title']}" for source in references)
     )
     return {"flow_bulletin": True, "occurred_at": raw["created_at"],
-            "bulletin_sources": _bulletin_sources(references), "private_bulletin_headlines": private_headlines}
+            "bulletin_sources": _bulletin_sources(references, private_headlines),
+            "private_bulletin_headlines": private_headlines}
 
 
 def spotify_source(subject):

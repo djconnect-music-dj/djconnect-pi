@@ -7,6 +7,7 @@ ColumnLayout {
     id: attribution
     property var sources: []
     property var bulletinSources: []
+    property bool privateBulletinHeadlines: false
     property bool requiresSpotify: false
     property string spotifyURL: ""
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
@@ -45,7 +46,7 @@ ColumnLayout {
             required property var modelData
             objectName: "sessionBulletinSourceLink"
             text: modelData.label; textFormat: Text.PlainText
-            color: BrandTheme.colors.text; font.pixelSize: 16
+            color: BrandTheme.colors.text; font.pixelSize: attribution.privateBulletinHeadlines ? 23 : 16
             font.underline: activeFocus || hover.hovered
             wrapMode: Text.WrapAnywhere; verticalAlignment: Text.AlignVCenter
             Layout.fillWidth: true; Layout.minimumHeight: 44
@@ -54,11 +55,11 @@ ColumnLayout {
             Accessible.name: modelData.accessible_label
             Accessible.description: modelData.url
             Accessible.onPressAction: activate()
-            Keys.onReturnPressed: activate()
-            Keys.onSpacePressed: activate()
+            Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) activate() }
+            Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) activate() }
             HoverHandler { id: hover }
             TapHandler { onTapped: bulletinLink.activate() }
-            function activate() { Qt.openUrlExternally(modelData.url) }
+            function activate() { if (visible && enabled) Qt.openUrlExternally(modelData.url) }
         }
     }
     Repeater {

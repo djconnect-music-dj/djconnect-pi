@@ -462,6 +462,7 @@ Item {
                 Text {
                     id: momentBody
                     objectName: "sessionLiveMomentBody"
+                    visible: modelData.private_bulletin_headlines !== true
                     text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.text; font.pixelSize: 23
@@ -534,6 +535,7 @@ Item {
         SessionAttribution {
             id: liveSources
             bulletinSources: modelData.bulletin_sources || []
+            privateBulletinHeadlines: modelData.private_bulletin_headlines === true
             sources: bulletinSources.length ? [] : modelData.display_sources || []
             requiresSpotify: modelData.requires_spotify_attribution || false
             spotifyURL: modelData.spotify_source_url || ""

@@ -86,6 +86,10 @@ def test_bulletin_links_preserve_producer_credit_only_during_admission():
     moment["content"] = "CBS: First release\n\nCBS: Second release"
     requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
     assert requested_card["private_bulletin_headlines"]
+    assert [(row["label"], row["accessible_label"], row["url"]) for row in requested_card["bulletin_sources"]] == [
+        ("CBS: First release", "CBS: First release", first["url"]),
+        ("CBS: Second release", "CBS: Second release", second["url"]),
+    ]
     moment["content"] += " (edited)"
     requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
     assert not requested_card["private_bulletin_headlines"]
