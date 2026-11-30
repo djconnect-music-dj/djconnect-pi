@@ -10075,11 +10075,21 @@ BrandWindow {
         }
     }
 
-    Component.onCompleted: djconnect.edgeBackGesture.observe(root)
+    Component.onCompleted: {
+        djconnect.edgeBackGesture.observe(root)
+        djconnect.observeWindowKeyboard(root)
+    }
     onEdgeBackRouteChanged: djconnect.edgeBackGesture.cancel()
     Connections {
         target: djconnect.edgeBackGesture
         function onBackRequested(route) { root.navigateEdgeBack(route) }
+    }
+    Connections {
+        target: djconnect
+        function onKeyboardActivityRequested() {
+            if (root.active && !root.screenBlanked && !root.splashVisible)
+                root.recordActivity()
+        }
     }
 
     MouseArea {

@@ -28,6 +28,7 @@ from PySide6.QtCore import (
     QBuffer,
     QByteArray,
     QCoreApplication,
+    QEvent,
     QIODevice,
     QObject,
     QSaveFile,
@@ -274,6 +275,7 @@ class DJConnectBackend(QObject):
     localAudioDevicesChanged = Signal()
     gameHighScoresChanged = Signal()
     wakeScreenRequested = Signal()
+    keyboardActivityRequested = Signal()
     temporaryWakeRequested = Signal(int, bool)
     screenshotRequested = Signal()
     debugScreenRequested = Signal(str)
@@ -2182,6 +2184,15 @@ class DJConnectBackend(QObject):
             self.controlVolumeChanged.emit()
         else:
             self.cancelControlVolume()
+
+    @Slot(QObject)
+    def observeWindowKeyboard(self, window: QObject) -> None:
+        window.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.KeyPress:
+            self.keyboardActivityRequested.emit()
+        return False
 
     @Slot()
     @Slot(bool)
