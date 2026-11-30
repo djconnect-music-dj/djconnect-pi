@@ -158,6 +158,7 @@ class SessionController(QObject):
         self._demo_archives = {}
         self._flow_notification = None
         self._pending_question = {}
+        self._reply_feedback = None
         self._pending_question_binding = None
         self._current_reply = {}
         self._current_reply_binding = None
@@ -375,6 +376,7 @@ class SessionController(QObject):
             "started_at": text(session.get("started_at"), 64),
             "playback": self._demo_playback() if self.backend.demoMode else session_playback(session),
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
+            "reply_feedback_available": self._reply_feedback_scope() is not None,
             "moment_insight_offer": self.moment_insight_offer(),
             "artwork_prepare": self._artwork_prepare.snapshot(),
             "playback_control": self._playback_control.snapshot(),
@@ -859,6 +861,7 @@ class SessionController(QObject):
 
     def invalidate(self):
         self.closeMomentTrackInsight()
+        self._reply_feedback = None
         self._last_runtime_read = None
         self._connection_offline = False
         had_scope = self._bootstrap_binding is not None
@@ -920,6 +923,7 @@ class SessionController(QObject):
         self._music_canvas.sync()
         self._requested_moments.scope_changed()
         if not active:
+            self.clearReplyFeedback()
             self.closeMomentTrackInsight()
             self._contribution_wake_scope = None
             if self.refreshing:
@@ -1249,6 +1253,59 @@ class SessionController(QObject):
                      if row["session_id"] == session_id and row["entry_id"] == selected["entry_id"]
                      and row.get("state") != "source_withdrawn"
                      and (timestamp(row.get("retained_until")) or 0) > now), None)
+
+    def _reply_feedback_scope(self):
+        sid = self._session.get("session_id")
+        if (not sid or not self._foreground or not self._view_active or self.backend.demoMode
+                or self._session.get("runtime_state") != "active" or not self._loaded
+                or self._error or self._connection_offline or self._running_action in ("start", "end")
+                or not self._flow_window or not self._history_supported() or not private_scope_allowed(self)):
+            return None
+        try:
+            binding = self.transport.binding()
+            if private_binding_allowed(binding) and self._flow_window[:2] == (binding, sid):
+                return binding, sid
+        except SessionError:
+            pass
+        return None
+
+    def _feedback_reference(self, session_id, entry_id):
+        scope = self._reply_feedback_scope()
+        if not scope or scope[1] != session_id:
+            return None
+        row = self._entry_selection_row({"session_id": session_id, "entry_id": entry_id}, "flow")
+        if (not row or row.get("kind") != "conversation_dj" or row.get("role") != "assistant"
+                or row.get("input_type") not in ("text", "voice") or not text(row.get("turn_id"), 128)
+                or not text(row.get("text")).strip()):
+            return None
+        return (scope, entry_id, row["turn_id"], row["retained_until"], row["text"])
+
+    @Property(str, notify=changed)
+    def replyFeedbackAnswer(self):
+        selected = self._reply_feedback
+        if selected and selected == self._feedback_reference(selected[0][1], selected[1]):
+            return selected[-1]
+        return ""
+
+    @Slot(str, str, result=bool)
+    def beginReplyFeedback(self, session_id, entry_id):
+        self._reply_feedback = self._feedback_reference(session_id, entry_id)
+        self.changed.emit()
+        return self._reply_feedback is not None
+
+    @Slot()
+    def clearReplyFeedback(self):
+        if self._reply_feedback is not None:
+            self._reply_feedback = None
+            self.changed.emit()
+
+    @Slot(str, str, result=bool)
+    def copyReplyFeedback(self, note, edited_answer):
+        return bool(self.replyFeedbackAnswer and self.backend._copy_ask_dj_feedback(note, edited_answer.strip()))
+
+    @Slot(result=bool)
+    def openReplyFeedbackIssue(self):
+        return bool(self.replyFeedbackAnswer and self.backend.openFeedbackIssue("ask_dj"))
 
     def _selection_preview(self):
         if (self._selection.get("kind") != "selected_entry"

@@ -22,6 +22,25 @@ Item {
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
+    readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner
+        ? owner.replyFeedbackAnswer : ""
+    onReplyFeedbackAnswerChanged: if (!replyFeedbackAnswer) Qt.callLater(function() {
+        if (!screen.replyFeedbackAnswer && replyFeedbackPopup.opened) replyFeedbackPopup.close()
+    })
+    AskDjFeedbackPopup {
+        id: replyFeedbackPopup
+        objectName: "sessionReplyFeedbackPopup"
+        backend: screen.backend
+        translate: screen.tr
+        width: Math.min(screen.width - 40, 620)
+        answer: screen.replyFeedbackAnswer
+        onClosed: screen.owner.clearReplyFeedback()
+        onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
+        onIssueRequested: {
+            if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
+                screen.backend.showToastForContext(screen.tr("feedback_unavailable"), "connectivity")
+        }
+    }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
@@ -2508,6 +2527,11 @@ Item {
                             onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
                             selectionBusy: screen.owner.busy || screen.owner.questionBusy
                             explorationAvailable: screen.state.contribution_exploration
+                            feedbackAvailable: screen.liveViewOpen && !screen.showForecast && screen.state.reply_feedback_available
+                            onFeedbackRequested: (sessionId, entryId) => {
+                                if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
+                                    replyFeedbackPopup.open()
+                            }
                             deletionAvailable: !!screen.contentDeletion.available && !screen.showForecast
                             flowDeletionScope: screen.composerContext + "|" + modelData.entry_id
                             flowSurface: screen

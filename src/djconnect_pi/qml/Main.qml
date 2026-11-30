@@ -6238,115 +6238,19 @@ BrandWindow {
         readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy
             && !djconnect.askDjDestinationLoading && !djconnect.askDjDestinationUnavailable
 
-        GlassPopup {
+        AskDjFeedbackPopup {
             id: askDjFeedbackPopup
             objectName: "askDjFeedbackPopup"
-            anchors.centerIn: Overlay.overlay
             width: Math.min(askDjPanel.width - 40, 620)
-            modal: true
-            padding: 20
-            property Item keyboardTarget: null
-            property string originalAnswer: ""
-            onAboutToShow: {
-                originalAnswer = askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
-                answerText.text = originalAnswer
-            }
-            onClosed: {
-                askDjPanel.feedbackMessageId = ""
-                keyboardTarget = null
-                originalAnswer = ""
-                feedbackNote.clear()
-                answerText.clear()
-            }
-            contentItem: ColumnLayout {
-                spacing: 12
-                RowLayout {
-                    Layout.fillWidth: true
-                    Text {
-                        text: root.tr("ask_dj_feedback_title"); textFormat: Text.PlainText
-                        color: BrandTheme.colors.text; font.pixelSize: 24; font.bold: true
-                        wrapMode: Text.Wrap; Layout.fillWidth: true
-                    }
-                    RefreshIconButton {
-                        objectName: "askDjFeedbackRestoreAnswer"
-                        text: root.tr("ask_dj_feedback_restore_answer")
-                        visible: !askDjFeedbackPopup.keyboardTarget
-                        enabled: !!askDjPanel.feedbackAnswer && answerText.text !== askDjFeedbackPopup.originalAnswer
-                        onClicked: answerText.text = askDjFeedbackPopup.originalAnswer
-                    }
-                }
-                ScrollView {
-                    id: answerScroll
-                    visible: !!askDjPanel.feedbackAnswer
-                        && (!askDjFeedbackPopup.keyboardTarget || askDjFeedbackPopup.keyboardTarget === answerText)
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(56, Math.min(answerText.implicitHeight, askDjFeedbackPopup.keyboardTarget ? 112 : 180))
-                    contentWidth: availableWidth; clip: true
-                    TextArea {
-                        id: answerText
-                        objectName: "askDjFeedbackAnswer"
-                        width: answerScroll.availableWidth
-                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
-                        selectByMouse: true
-                        Accessible.name: root.tr("ask_dj_feedback_edit_answer")
-                        color: BrandTheme.colors.text; font.pixelSize: 20
-                        background: GlassSurface { radius: 18; interactive: true; focused: answerText.activeFocus }
-                        TapHandler { onTapped: askDjFeedbackPopup.keyboardTarget = answerText }
-                    }
-                }
-                Text {
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    text: root.tr("ask_dj_feedback_review"); textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted; font.pixelSize: 18
-                    wrapMode: Text.Wrap; Layout.fillWidth: true
-                }
-                TextField {
-                    id: feedbackNote
-                    objectName: "askDjFeedbackNote"
-                    visible: !!askDjPanel.feedbackAnswer
-                        && (!askDjFeedbackPopup.keyboardTarget || askDjFeedbackPopup.keyboardTarget === feedbackNote)
-                    placeholderText: root.tr("ask_dj_feedback_note_prompt")
-                    Accessible.name: placeholderText
-                    maximumLength: 1200
-                    selectByMouse: true
-                    background: GlassSurface { radius: 18; interactive: true; focused: feedbackNote.activeFocus }
-                    Layout.fillWidth: true
-                    Layout.minimumHeight: 48
-                    onAccepted: askDjFeedbackPopup.keyboardTarget = null
-                    TapHandler { onTapped: askDjFeedbackPopup.keyboardTarget = feedbackNote }
-                }
-                SearchKeyboardDock {
-                    visible: !!askDjFeedbackPopup.keyboardTarget
-                    Layout.fillWidth: true
-                    backend: djconnect
-                    target: askDjFeedbackPopup.keyboardTarget
-                    keyboardName: "askDjFeedbackNoteKeyboard"
-                    onSubmitted: askDjFeedbackPopup.keyboardTarget = null
-                    onDismissed: askDjFeedbackPopup.keyboardTarget = null
-                }
-                GlassButton {
-                    objectName: "askDjFeedbackCopy"
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    iconName: "copy"; text: root.tr(feedbackNote.text.trim().length ? "ask_dj_feedback_copy_with_note" : "ask_dj_feedback_copy")
-                    Layout.fillWidth: true
-                    enabled: !!askDjPanel.feedbackAnswer && !!(answerText.text.trim() || feedbackNote.text.trim())
-                    onClicked: djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, feedbackNote.text, answerText.text)
-                }
-                GlassButton {
-                    objectName: "askDjFeedbackOpenIssue"
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    iconName: "globe"; text: root.tr("feedback_open")
-                    Layout.fillWidth: true; enabled: !!askDjPanel.feedbackAnswer
-                    onClicked: {
-                        if (!djconnect.openFeedbackIssue("ask_dj"))
-                            djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
-                    }
-                }
-                GlassButton {
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    text: root.tr("close"); tertiary: true; Layout.fillWidth: true
-                    onClicked: askDjFeedbackPopup.close()
-                }
+            backend: djconnect
+            translate: root.tr
+            answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
+            onClosed: askDjPanel.feedbackMessageId = ""
+            onCopyRequested: (note, editedAnswer) =>
+                djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
+            onIssueRequested: {
+                if (!djconnect.openFeedbackIssue("ask_dj"))
+                    djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
             }
         }
 

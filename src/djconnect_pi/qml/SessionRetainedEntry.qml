@@ -12,6 +12,7 @@ GlassCard {
     property bool selectionAvailable: false
     property bool selectionBusy: false
     property bool explorationAvailable: false
+    property bool feedbackAvailable: false
     property bool musicOriginDiscoveryAvailable: false
     property bool savedPhotoAvailable: false
     property var savedPhoto: ({})
@@ -31,6 +32,7 @@ GlassCard {
     signal savedPhotoRequested(string sessionId, string entryId)
     signal savedPhotoDetailsRequested(Item frame)
     signal entryArtworkRequested(string sessionId, string entryId)
+    signal feedbackRequested(string sessionId, string entryId)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
@@ -80,6 +82,22 @@ GlassCard {
             ToolTip.text: Accessible.name
             ToolTip.visible: hovered
             onClicked: historyCard.askAboutEntry()
+        }
+        GlassButton {
+            objectName: "sessionReplyFeedback"
+            visible: historyCard.feedbackAvailable && historySources.ready && !historyCard.sourceWithdrawn
+                && entry.kind === "conversation_dj" && entry.role === "assistant" && !!entry.turn_id
+                && !!String(entry.text || "").trim()
+            iconName: "chat"
+            tertiary: true
+            padding: 0
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 44
+            Layout.alignment: Qt.AlignTop
+            Accessible.name: historyCard.translate("ask_dj_feedback_title")
+            ToolTip.text: Accessible.name
+            ToolTip.visible: hovered
+            onClicked: historyCard.feedbackRequested(entry.session_id, entry.entry_id)
         }
     }
     MusicOriginDetails {

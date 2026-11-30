@@ -1649,14 +1649,17 @@ class DJConnectBackend(QObject):
         for message in self._ask_dj_messages:
             if (message.get("id") == message_id and message.get("role") == "assistant"
                     and message.get("messageKind") not in {"system", "status"} and message.get("text")):
-                note = note.strip()[:1200]
-                answer = message["text"] if edited_answer is None else edited_answer.strip()
-                if not answer and not note:
-                    return
-                details = f"{self.tr_key('ask_dj_feedback_note')}:\n{note}" if note else ""
-                QGuiApplication.clipboard().setText("\n\n".join(part for part in (details, answer) if part))
-                self.showToastForContext(self.tr_key("copied"), "connectivity")
+                self._copy_ask_dj_feedback(note, message["text"] if edited_answer is None else edited_answer.strip())
                 return
+
+    def _copy_ask_dj_feedback(self, note, answer):
+        note = note.strip()[:1200]
+        if not answer and not note:
+            return False
+        details = f"{self.tr_key('ask_dj_feedback_note')}:\n{note}" if note else ""
+        QGuiApplication.clipboard().setText("\n\n".join(part for part in (details, answer) if part))
+        self.showToastForContext(self.tr_key("copied"), "connectivity")
+        return True
 
     @Slot()
     def openPrivacyStatement(self) -> None:

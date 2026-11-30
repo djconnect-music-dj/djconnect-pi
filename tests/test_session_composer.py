@@ -197,6 +197,59 @@ def test_history_moment_rows_never_become_current_conversation_bubbles(controlle
     assert owner.state['question_status'] == 'accepted'
 
 
+def load_flow_feedback_answer(owner, backend):
+    page = setup_composer(owner)
+    owner.refresh()
+    backend.jobs.pop()()
+    owner.poll()
+    backend.jobs.pop()()
+    owner.backend._copy_ask_dj_feedback = Mock(return_value=True)
+    owner.backend.openFeedbackIssue = Mock(return_value=True)
+    return page["entries"][1]
+
+
+def test_active_flow_feedback_copies_only_after_intent_and_opens_a_blank_draft(controller):
+    owner, backend = controller
+    row = load_flow_feedback_answer(owner, backend)
+    assert owner.screenState["reply_feedback_available"]
+    assert not owner.beginReplyFeedback("different-session", row["entry_id"])
+    assert owner.beginReplyFeedback(row["session_id"], row["entry_id"])
+    assert owner.replyFeedbackAnswer == row["text"]
+    backend._copy_ask_dj_feedback.assert_not_called()
+    backend.openFeedbackIssue.assert_not_called()
+    assert owner.copyReplyFeedback("details", "An edited excerpt")
+    backend._copy_ask_dj_feedback.assert_called_once_with("details", "An edited excerpt")
+    assert owner.openReplyFeedbackIssue()
+    backend.openFeedbackIssue.assert_called_once_with("ask_dj")
+    owner.clearReplyFeedback()
+    assert not owner.replyFeedbackAnswer and not owner.copyReplyFeedback("", "Old excerpt")
+
+
+@pytest.mark.parametrize("change", ["expired", "withdrawn", "changed_body", "owner", "view", "unavailable"])
+def test_flow_feedback_does_not_export_after_original_answer_loses_authority(controller, change):
+    owner, backend = controller
+    row = load_flow_feedback_answer(owner, backend)
+    assert owner.beginReplyFeedback(row["session_id"], row["entry_id"])
+    selected = next(entry for entry in owner._retained_flow if entry["entry_id"] == row["entry_id"])
+    if change == "expired":
+        selected["retained_until"] = "2020-01-01T00:00:00Z"
+    elif change == "withdrawn":
+        selected["state"] = "source_withdrawn"
+    elif change == "changed_body":
+        selected["text"] = "Another answer"
+    elif change == "owner":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "view":
+        owner.setViewActive(False)
+    elif change == "unavailable":
+        owner._connection_offline = True
+    assert not owner.replyFeedbackAnswer
+    assert not owner.copyReplyFeedback("", "A stale copy")
+    assert not owner.openReplyFeedbackIssue()
+    backend._copy_ask_dj_feedback.assert_not_called()
+    backend.openFeedbackIssue.assert_not_called()
+
+
 def test_large_draft_and_shared_or_guest_mapping_never_send(controller):
     owner, backend = controller
     setup_composer(owner)
