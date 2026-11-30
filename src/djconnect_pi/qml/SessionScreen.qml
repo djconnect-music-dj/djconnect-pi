@@ -1910,9 +1910,18 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
             }
+            Text {
+                objectName: "sessionForecastHandoffLoading"
+                visible: !!screen.state.forecast.handoff_pending
+                text: screen.tr("session_forecast_loading")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted; font.pixelSize: 23
+                wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
             Repeater {
                 objectName: "sessionForecastRows"
-                model: screen.state.forecast.sections
+                model: screen.state.forecast.handoff_pending
+                    ? (screen.state.forecast.previous_direction || []) : screen.state.forecast.sections
                 GlassCard {
                     required property var modelData
                     objectName: "sessionForecastSection-" + modelData.id
@@ -2067,7 +2076,7 @@ Item {
             }
             Item {
                 objectName: "sessionForecastEmpty"
-                visible: screen.state.forecast.sections.length === 0
+                visible: screen.state.forecast.sections.length === 0 && !screen.state.forecast.handoff_pending
                 Layout.fillWidth: true
                 implicitHeight: Math.max(screen.compact ? 160 : 360, forecastEmptyContent.implicitHeight + 24)
                 ColumnLayout {

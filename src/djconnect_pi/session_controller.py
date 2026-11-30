@@ -1144,9 +1144,11 @@ class SessionController(QObject):
         if revoked:
             return empty
         if not self.backend.demoMode:
-            forecast = self._forecast.snapshot(session_id=header["session_id"], playback=playback)
+            now = self._clock.now()
+            forecast = self._forecast.snapshot(
+                session_id=header["session_id"], playback=playback, owner_scope=self._forecast_owner_scope(), now=now)
             if (any(section["id"] == "current" for section in forecast["sections"])
-                    and (preview := self._horizon_preview.snapshot(self._horizon_scope(playback), self._clock.now()))):
+                    and (preview := self._horizon_preview.snapshot(self._horizon_scope(playback), now))):
                 forecast["up_next"] = preview
             return forecast
         if not header["forecast_supported"]:
@@ -1165,14 +1167,17 @@ class SessionController(QObject):
         )
         return {"state": "ready", "sections": sections, "demo": True}
 
+    def _forecast_owner_scope(self):
+        if owner := self._active_conversation_scope():
+            return owner, self._owner_epoch, self._view_epoch
+
     def _horizon_scope(self, playback):
         forecast_scope = self._forecast.scope
         if (forecast_scope is None or playback.get("state") != "playing"
                 or forecast_scope[-2:] != (playback.get("item_id"), playback.get("source_url"))):
             return None
-        owner = self._active_conversation_scope()
-        if owner is not None:
-            return owner, self._owner_epoch, self._view_epoch, forecast_scope
+        if owner := self._forecast_owner_scope():
+            return owner, forecast_scope
 
     def _expire_history_headers(self, now):
         expired = {row["session_id"] for row in self._sessions
@@ -1208,10 +1213,16 @@ class SessionController(QObject):
             return
         forecast = self._forecast
         header, _, revoked = self._runtime_header()
-        if (revoked or not header["forecast_supported"] or forecast.session_id != header["session_id"]
-                or not forecast.value.get("sections")):
+        if revoked or not header["forecast_supported"] or forecast.session_id != header["session_id"]:
             return
         now = self._clock.now()
+        if forecast.handoff_pending(self._forecast_owner_scope(), now):
+            if now >= self._forecast_refresh_after:
+                self._forecast_refresh_after = now + _FORECAST_REFRESH_LEAD_SECONDS
+                self.refresh()
+            return
+        if not forecast.value.get("sections"):
+            return
         target = (forecast.session_id, forecast.revision)
         if (target == self._forecast_refresh_attempt or now < self._forecast_refresh_after
                 or not 0 < forecast.deadline - now <= _FORECAST_REFRESH_LEAD_SECONDS):
@@ -1236,9 +1247,10 @@ class SessionController(QObject):
         idle_changed = self._observe_flow_idle(now)
         forecast_changed = self._forecast.expire(now) or self._forecast_dirty
         self._forecast_dirty = False
+        handoff_changed = self._forecast.expire_handoff(self._forecast_owner_scope(), now)
         horizon_changed = self._horizon_preview.expire(self._horizon_scope(session_playback(self._session)), now)
         changed = (headers_expired or forecast_changed or receipt_expired or idle_changed
-                   or horizon_changed or projected != self._moments or self._current_reply_dirty)
+                   or handoff_changed or horizon_changed or projected != self._moments or self._current_reply_dirty)
         self._current_reply_dirty = False
         if self._pending_question and not self._pending_question_valid():
             self._withdraw_question()
@@ -3195,7 +3207,8 @@ class SessionController(QObject):
                     self._playback_control.hide(reset=True)
                 self._moments = live_presentations(self._session, now=self._clock.now())
                 self._caps = result.get("capabilities", self._caps)
-                self._forecast.receive(self._session, self._caps, self._clock.now())
+                owner_scope = self._forecast_owner_scope() if result["view_epoch"] == self._view_epoch else None
+                self._forecast.receive(self._session, self._caps, self._clock.now(), owner_scope=owner_scope)
                 if result["view_epoch"] == self._view_epoch:
                     playback = session_playback(self._session)
                     self._horizon_preview.receive(
