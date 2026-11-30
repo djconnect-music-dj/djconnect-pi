@@ -312,7 +312,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "component PlaybackPositionControl: RowLayout" in main_qml
     assert main_qml.count("PlaybackPositionControl {") == 2
     assert "seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds" in main_qml
-    assert "playbackPosition.previewMs >= 0 ? playbackPosition.previewMs : djconnect.positionMilliseconds" in main_qml
+    assert "previewMs >= 0 ? previewMs : djconnect.compactPlaybackPositionMilliseconds" in main_qml
+    assert "value: playbackPosition.displayedPositionMs" in main_qml
     assert "djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))" in main_qml
     assert "djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))" in main_qml
     assert "djconnect.progressLabel" in main_qml

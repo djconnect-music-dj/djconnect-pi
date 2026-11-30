@@ -6107,6 +6107,90 @@ def test_playback_notifies_compact_slider_of_updates_within_the_same_second(tmp_
     assert (backend.positionSeconds, backend.durationSeconds, backend.progressLabel) == (2, 3, "0:02/0:03")
 
 
+@pytest.mark.parametrize("transition", [
+    "pause", "offline", "background", "speaker", "item", "profile", "backend", "expired", "duration",
+])
+def test_compact_progress_is_a_bounded_view_of_a_confirmed_playing_position(tmp_path, monkeypatch, transition):
+    ensure_app()
+    now = [100.0]
+    monkeypatch.setattr("djconnect_pi.app.time.monotonic", lambda: now[0])
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_revision = 3
+    backend.compactPlaybackProgressVisible = True
+    duration = 14_000 if transition == "duration" else 180_000
+    original = Playback(uri="fixture:track", output_device_id="speaker", output_device_active=True,
+                        is_playing=True, progress_ms=12_250, duration_ms=duration)
+    backend._apply_playback(original)
+    assert not backend._compact_progress_timer.isActive()  # A raw update is no independent timing receipt.
+    backend._compactProgressReady.emit(original, backend._about_music_scope(), now[0])
+    assert backend._compact_progress_timer.isActive()
+    now[0] += 1.25
+    assert backend.compactPlaybackPositionMilliseconds == 13_500
+    assert backend.positionMilliseconds == original.progress_ms == 12_250
+    if transition == "pause":
+        backend._apply_playback(replace(original, is_playing=False, progress_ms=13_200))
+    elif transition == "offline":
+        backend._set_backend_available(False)
+    elif transition == "background":
+        backend.setApplicationForeground(False)
+    elif transition == "speaker":
+        backend._apply_playback(replace(original, output_device_id="other-output"))
+    elif transition == "item":
+        backend._apply_playback(replace(original, uri="fixture:other"))
+    elif transition == "profile":
+        backend.cfg.active_profile_id = "other"
+        backend.profileChanged.emit()
+    elif transition == "backend":
+        backend.cfg.music_backend_revision += 1
+        backend.settingsChanged.emit()
+    else:
+        now[0] += 10
+        backend._sync_compact_playback_progress()
+    expected = {"pause": 13_200, "duration": 14_000, "expired": 18_250}.get(transition, 12_250)
+    assert backend.compactPlaybackPositionMilliseconds == expected
+    assert not backend._compact_progress_timer.isActive()
+    now[0] += 10
+    assert backend.compactPlaybackPositionMilliseconds == expected
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("playing", [True, False, "true"])
+def test_only_independent_typed_status_reanchors_compact_progress(tmp_path, monkeypatch, playing):
+    ensure_app()
+    now = [100.0]
+    monkeypatch.setattr("djconnect_pi.app.time.monotonic", lambda: now[0])
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
+    backend.client.status = Mock(return_value={})
+    status = {"success": True, "playback": {"uri": "fixture:track", "duration_ms": 180_000,
+        "progress_ms": 12_250, "is_playing": playing,
+        "device": {"id": "speaker", "name": "Kitchen", "active": True},
+        "devices": [{"id": "speaker", "name": "Kitchen", "active": True}],
+    }}
+    backend.client.command = Mock(return_value=status)
+    backend.compactPlaybackProgressVisible = True
+
+    backend._refresh_worker()
+    now[0] += 1.25
+    assert backend.compactPlaybackPositionMilliseconds == (13_500 if playing is True else 12_250)
+    status["playback"]["progress_ms"] = 12_750
+    backend._refresh_worker()
+    assert backend.compactPlaybackPositionMilliseconds == 12_750
+    now[0] += 2
+    assert backend.compactPlaybackPositionMilliseconds == (14_750 if playing is True else 12_750)
+    assert backend.positionMilliseconds == 12_750
+    assert backend.client.command.call_args_list == [call("status"), call("status")]
+    backend.shutdown()
+
+
 @pytest.mark.parametrize("reported_device", ["speaker-a", "speaker-b"])
 @pytest.mark.parametrize(("mode", "target", "expected_delta"), [
     ("relative", 15_000, None),

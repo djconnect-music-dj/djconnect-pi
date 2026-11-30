@@ -219,6 +219,9 @@ class _OutputChoiceRequest:
     backend_scope: tuple[str, int]
 
 
+COMPACT_PROGRESS_MAX_AGE_MS = 6000
+
+
 class DJConnectBackend(QObject):
     statusTextChanged = Signal()
     backendAvailableChanged = Signal()
@@ -244,6 +247,7 @@ class DJConnectBackend(QObject):
     playbackModePendingChanged = Signal()
     outputDeviceChanged = Signal()
     progressChanged = Signal()
+    compactPlaybackProgressChanged = Signal()
     playbackSeekCancelled = Signal()
     pairedChanged = Signal()
     busyChanged = Signal()
@@ -305,6 +309,7 @@ class DJConnectBackend(QObject):
     debugScreenRequested = Signal(str)
 
     _playbackReady = Signal(object)
+    _compactProgressReady = Signal(object, object, float)
     _playbackModeFinished = Signal(object, object)
     _statusReady = Signal(str)
     _pairingReady = Signal(bool, str)
@@ -495,6 +500,16 @@ class DJConnectBackend(QObject):
         self._session_controller.changed.connect(self._playback_seek_session_changed)
         self._control_volume_intent = None
         self._control_volume_pending = None
+        self._compact_progress_visible = False
+        self._compact_progress_anchor = None
+        self._compact_progress_timer = QTimer(self)
+        self._compact_progress_timer.setInterval(250)
+        self._compact_progress_timer.timeout.connect(self._sync_compact_playback_progress)
+        self._compactProgressReady.connect(self._anchor_compact_playback_progress)
+        self.progressChanged.connect(self.compactPlaybackProgressChanged.emit)
+        for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged, self.settingsChanged,
+                       self.backendAvailableChanged, self.versionMismatchChanged, self._session_controller.ownerScopeChanged):
+            signal.connect(self._sync_compact_playback_progress)
         self._pending_playback_mode: tuple[tuple, str, bool | str, bool | str] | None = None
         self._controlVolumeFinished.connect(self._finish_control_volume)
         self._session_controller.playbackVolumeRejectionChanged.connect(self.controlVolumeChanged.emit)
@@ -1316,6 +1331,56 @@ class DJConnectBackend(QObject):
     @Property(int, notify=progressChanged)
     def durationMilliseconds(self) -> int:
         return self.playback.duration_milliseconds
+
+    @Property(bool)
+    def compactPlaybackProgressVisible(self) -> bool:
+        return self._compact_progress_visible
+
+    @compactPlaybackProgressVisible.setter
+    def compactPlaybackProgressVisible(self, visible: bool) -> None:
+        self._compact_progress_visible = visible
+        self._sync_compact_playback_progress()
+
+    @Property(int, notify=compactPlaybackProgressChanged)
+    def compactPlaybackPositionMilliseconds(self) -> int:
+        anchor = self._compact_progress_anchor
+        duration = self.durationMilliseconds
+        position = min(self.positionMilliseconds, duration) if duration > 0 else self.positionMilliseconds
+        if anchor and anchor[0] == self._compact_progress_scope():
+            elapsed_ms = int(max(0, time.monotonic() - anchor[1]) * 1000)
+            return min(duration, position + min(elapsed_ms, COMPACT_PROGRESS_MAX_AGE_MS))
+        return position
+
+    def _compact_progress_scope(self):
+        playback = self.playback
+        if (self._shutting_down or self._demo_mode or not self._application_foreground or not self.controlAudioAvailable
+                or not playback.is_playing or not playback.uri or not playback.output_device_active
+                or not output_id(playback.output_device_id) or playback.progress_ms is None
+                or playback.duration_ms is None or playback.duration_ms <= 0):
+            return None
+        return (self._about_music_scope(), playback.uri, playback.output_device_id,
+                playback.progress_ms, playback.duration_ms)
+
+    @Slot(object, object, float)
+    def _anchor_compact_playback_progress(self, playback, scope, observed_at) -> None:
+        current = self._compact_progress_scope()
+        if self.playback is playback and current and current[0] == scope:
+            self._compact_progress_anchor = (current, observed_at)
+            self._sync_compact_playback_progress()
+
+    @Slot()
+    def _sync_compact_playback_progress(self) -> None:
+        anchor = self._compact_progress_anchor
+        if anchor and anchor[0] != self._compact_progress_scope():
+            self._compact_progress_anchor = anchor = None
+        if (self._compact_progress_visible and anchor
+                and time.monotonic() - anchor[1] < COMPACT_PROGRESS_MAX_AGE_MS / 1000
+                and self.compactPlaybackPositionMilliseconds < self.durationMilliseconds):
+            if not self._compact_progress_timer.isActive():
+                self._compact_progress_timer.start()
+        else:
+            self._compact_progress_timer.stop()
+        self.compactPlaybackProgressChanged.emit()
 
     @Property(int, notify=playbackSeekPreviewChanged)
     def pendingSeekPositionMilliseconds(self) -> int:
@@ -2269,6 +2334,7 @@ class DJConnectBackend(QObject):
                 self._track_insight_revision += 1
                 self._clear_track_insight()
         self._session_controller.setForeground(foreground)
+        self._sync_compact_playback_progress()
         self._invalidate_output_choice()
         self._invalidate_playback_mode()
         if foreground:
@@ -4371,6 +4437,7 @@ class DJConnectBackend(QObject):
         about_binding = self._private_read_context() if self.paired else None
         _LOGGER.debug("Refreshing playback status")
         data = self.client.command("status") if self.paired else self.client.status()
+        observed_at = time.monotonic()
         if ticket is not None and ticket != self._private_read_context():
             return
         about_scope = self._about_music_scope()
@@ -4424,6 +4491,15 @@ class DJConnectBackend(QObject):
               and data.get("music_backend_available") is not False and playback.progress_ms is not None):
             epoch, context = seek_scope
             self._seekPlaybackReady.emit(epoch, context, playback)
+        observed_playback = data.get("playback", data)
+        observed_device = observed_playback.get("device") if isinstance(observed_playback, dict) else None
+        if (about_binding is not None and about_binding == about_scope[0]
+                and data.get("success") is True and data.get("backend_available", True) is True
+                and data.get("music_backend_available", True) is True
+                and isinstance(observed_device, dict) and observed_device.get("cached", False) is False
+                and observed_playback.get("has_playback", True) is True
+                and observed_playback.get("is_playing", observed_playback.get("playing")) is True):
+            self._compactProgressReady.emit(playback, about_scope, observed_at)
         if about_binding is not None and about_binding == about_scope[0]:
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
             self._aboutMusicAvailabilityReady.emit(about_scope, music_available, about_started)
@@ -5319,6 +5395,8 @@ class DJConnectBackend(QObject):
         if self._playback_seek_context(old) != self._playback_seek_context(playback):
             self.cancelPlaybackSeek()
         self.playback = playback
+        if self._compact_progress_anchor:
+            self._sync_compact_playback_progress()
         if old_volume_context != self._control_volume_context(playback):
             self.cancelControlVolume()
         elif (old.output_device_id, old.output_device_active) != (playback.output_device_id, playback.output_device_active):
@@ -5907,6 +5985,7 @@ class DJConnectBackend(QObject):
 
     def _schedule_track_insight_expiry(self) -> None:
         self._track_insight_expiry_timer.stop()
+        self._compact_progress_timer.stop()
         if self._track_insight_deadline is not None:
             remaining_ms = 1000 * (self._track_insight_deadline - self._session_controller._clock.now())
             self._track_insight_expiry_timer.start(max(1, math.ceil(remaining_ms)))

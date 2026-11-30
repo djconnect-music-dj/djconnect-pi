@@ -1792,6 +1792,11 @@ BrandWindow {
     readonly property bool playbackSeekActionsAvailable: compactPlaybackActionsAvailable
         && djconnect.durationMilliseconds > 0 && !djconnect.busy && !djconnect.pendingOutputChoiceName.length
         && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.playbackSeekOutputKnown))
+    Binding {
+        target: djconnect
+        property: "compactPlaybackProgressVisible"
+        value: root.visible && !root.wallProfile && (root.activeScreen === "now" || root.activeScreen === "control")
+    }
     readonly property bool playbackModeActionsAvailable: compactPlaybackActionsAvailable
         && !djconnect.busy && !djconnect.playbackModePending && !djconnect.pendingOutputChoiceName.length
         && (djconnect.demoMode || djconnect.musicBackendAvailable)
@@ -1813,7 +1818,11 @@ BrandWindow {
         objectName: controlPage ? "controlPlaybackPosition" : "nowPlaybackPosition"
         visible: djconnect.hasTrackTitle && djconnect.durationMilliseconds > 0
         readonly property int previewMs: seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds
-        readonly property int previewSeconds: Math.floor(previewMs / 1000)
+        readonly property int displayedPositionMs: previewMs >= 0 ? previewMs : djconnect.compactPlaybackPositionMilliseconds
+        function playbackTime(milliseconds) {
+            const seconds = Math.floor(milliseconds / 1000)
+            return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+        }
         spacing: 10
         PlaybackSeekStepButton {
             objectName: "controlSeekBack"
@@ -1841,7 +1850,7 @@ BrandWindow {
             }
             Binding {
                 target: positionSlider; property: "value"
-                value: playbackPosition.previewMs >= 0 ? playbackPosition.previewMs : djconnect.positionMilliseconds
+                value: playbackPosition.displayedPositionMs
                 restoreMode: Binding.RestoreNone
             }
             background: Rectangle {
@@ -1899,10 +1908,8 @@ BrandWindow {
         }
         Text {
             objectName: playbackPosition.controlPage ? "controlPlaybackTime" : "nowPlaybackTime"
-            text: playbackPosition.previewMs >= 0
-                ? Math.floor(playbackPosition.previewSeconds / 60) + ":" + ("0" + playbackPosition.previewSeconds % 60).slice(-2)
-                    + " / " + djconnect.progressLabel.split("/")[1]
-                : djconnect.progressLabel.replace("/", " / ")
+            text: playbackPosition.playbackTime(playbackPosition.displayedPositionMs)
+                + " / " + playbackPosition.playbackTime(djconnect.durationMilliseconds)
             color: BrandTheme.colors.muted
             font.pixelSize: 18
         }
