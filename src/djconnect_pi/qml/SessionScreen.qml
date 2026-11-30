@@ -1458,7 +1458,8 @@ Item {
     Connections {
         target: screen.owner
         function onRefreshingChanged() {
-            if (!screen.owner.refreshing) screen.pullRefreshView = null
+            if (screen.owner.refreshing) forecastScroll.openingReadPending = false
+            else screen.pullRefreshView = null
         }
         function onFlowExpansionAboutToChange() {
             if (!screen.visible || screen.historical || screen.showForecast || screen.followingQuestion
@@ -1770,8 +1771,20 @@ Item {
         id: forecastScroll
         objectName: "sessionForecastScroll"
         visible: screen.showForecast
+        property bool openingReadPending: false
         readonly property bool canRefreshForecast: visible && screen.liveViewOpen && screen.backend.paired
             && !screen.backend.demoMode && !screen.owner.busy && !screen.owner.refreshing
+        function refreshOnOpen() {
+            if (!visible || !openingReadPending || !canRefreshForecast) return
+            openingReadPending = false
+            if (!screen.state.forecast.sections.length) screen.owner.refresh()
+        }
+        onVisibleChanged: {
+            openingReadPending = visible && screen.liveViewOpen && screen.backend.paired
+                && !screen.backend.demoMode && !screen.owner.refreshing && !screen.state.forecast.sections.length
+            refreshOnOpen()
+        }
+        onCanRefreshForecastChanged: if (openingReadPending) Qt.callLater(refreshOnOpen)
         anchors.top: modeSwitch.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
         anchors.margins: 20; anchors.bottomMargin: composerDock.visible ? composerDock.height + 144 : 132
@@ -1916,7 +1929,8 @@ Item {
                     }
                     Text {
                         objectName: "sessionForecastEmptyMessage"
-                        text: screen.tr(screen.owner.refreshing ? "session_forecast_loading" : "session_forecast_empty")
+                        text: screen.tr(screen.owner.refreshing || forecastScroll.openingReadPending
+                                        ? "session_forecast_loading" : "session_forecast_empty")
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.muted
                         font.pixelSize: 23
