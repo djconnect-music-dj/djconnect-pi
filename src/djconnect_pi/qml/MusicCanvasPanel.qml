@@ -375,6 +375,12 @@ GlassSheet {
                             Layout.fillWidth: true
                         }
                         CanvasText {
+                            objectName: "musicCanvasForgetTitle"
+                            visible: panel.confirmForget
+                            text: panel.tr("forget") + " — " + (panel.target.name || "")
+                            font.bold: true
+                        }
+                        CanvasText {
                             objectName: "musicCanvasForgetDetail"
                             visible: panel.confirmForget
                             text: panel.tr("forget_detail")
