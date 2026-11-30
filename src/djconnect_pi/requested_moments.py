@@ -305,7 +305,8 @@ class RequestedMoments(QObject):
 
         def inventory():
             context = transport.moments_context(binding)
-            if (context.get("success") is not True or not supports_moments(context.get("ask_dj_moments"))
+            capability = context.get("ask_dj_moments")
+            if (context.get("success") is not True or not supports_moments(capability)
                     or not isinstance(context.get("read_operations"), list)
                     or not all(operation in context["read_operations"] for operation in READ_OPERATIONS)
                     or not isinstance(context.get("http_operations"), list)
@@ -318,7 +319,13 @@ class RequestedMoments(QObject):
             if self._scope != scope or scope != self._current_scope():
                 raise SessionError("context_changed")
             response = transport.moments_read(binding, session)
-            return (epoch, *catalogue(response, session, normalize_language(binding.language)))
+            choices, subject = catalogue(response, session, normalize_language(binding.language))
+            if "type_ids" in capability:
+                offered_types = capability["type_ids"]
+                if (not isinstance(offered_types, list) or len(offered_types) != len(choices)
+                        or {identifier(type_id) for type_id in offered_types} != choices.keys()):
+                    raise SessionError("invalid")
+            return epoch, choices, subject
 
         self._submit("inventory", inventory)
 

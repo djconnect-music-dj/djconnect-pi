@@ -299,8 +299,14 @@ def test_requested_moment_context_must_identify_the_same_subject_as_the_entire_c
             catalogue(data, "session-a", "nl")
 
 
-@pytest.mark.parametrize("profile", ["personal", "household"])
-def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
+@pytest.mark.parametrize(("profile", "offer"), [
+    ("household", "legacy"),
+    ("personal", "match"),
+    ("personal", "mismatch"),
+    ("personal", "duplicate"),
+    ("personal", "malformed"),
+])
+def test_requested_moments_checks_the_offered_types_before_sending_one_original_choice(controller, profile, offer):
     owner, backend = controller
     if profile == "household":
         backend.cfg.active_profile_type = "household"
@@ -327,6 +333,11 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
             ("subject_evidence_unavailable", "capability_unavailable", "producer_unavailable"), start=2
         )
     ]
+    offered = [choice["type_id"] for choice in reversed([row, disabled, *hidden])]
+    if offer in {"mismatch", "duplicate", "malformed"}:
+        offered[0] = {"mismatch": "unknown-type", "duplicate": offered[-1], "malformed": {}}[offer]
+    if offer != "legacy":
+        capability["type_ids"] = offered
     owner.transport.moments_read = Mock(return_value={
         "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled, *hidden]})
     owner.transport.moments_action = Mock(side_effect=SessionError("uncertain"))
@@ -334,6 +345,13 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert control.open()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
+    if offer not in {"legacy", "match"}:
+        assert control.presentation["state"] == "unavailable"
+        assert control.presentation["choices"] == []
+        control.choose("recording_story")
+        assert not backend.jobs
+        owner.transport.moments_action.assert_not_called()
+        return
     assert owner.transport.private_scope_owner.call_count == (profile == "household")
     choices = control.presentation["choices"]
     assert [(choice["subject_title"], choice["subject_subtitle"]) for choice in choices] == [
