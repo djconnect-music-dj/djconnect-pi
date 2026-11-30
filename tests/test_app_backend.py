@@ -376,7 +376,8 @@ def test_discovery_play_closes_only_on_acknowledged_playback(tmp_path: Path, res
     accepted = not error_key
     assert completions == ([("rediscover", "recommendation")] if accepted else [])
     if not accepted:
-        assert backend.musicDiscoveryError == backend.t(error_key)
+        assert not backend.musicDiscoveryError
+        assert backend.musicDiscoveryActionError == {"sectionId": "rediscover", "itemId": "recommendation", "key": error_key}
     assert backend.musicDiscoveryPlayingId == ""
     assert backend.client.music_discovery_feed.call_count == int(accepted)
     assert backend._load_queue_worker.call_count == int(accepted)
@@ -492,7 +493,10 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     else:
         confirmed.assert_not_called()
         assert [item["title"] for item in backend.musicDiscoveryItems] == original_titles
-        assert backend.musicDiscoveryError == backend.t("music_discovery_feedback_failed")
+        assert not backend.musicDiscoveryError
+        assert backend.musicDiscoveryActionError == {
+            "sectionId": "daily", "itemId": "fixture-id", "key": "music_discovery_feedback_failed",
+        }
         backend.client.music_discovery_feed.assert_not_called()
 
 

@@ -5477,6 +5477,11 @@ BrandWindow {
                 return candidate.sectionId === selected.sectionId && candidate.discoveryItemId === selected.discoveryItemId
             }) : null
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
+            readonly property string actionError: {
+                const error = djconnect.musicDiscoveryActionError || ({})
+                return selected && error.sectionId === selected.sectionId && error.itemId === selected.discoveryItemId
+                    ? root.tr(error.key) : ""
+            }
             readonly property var qualityChips: {
                 if (!item) return []
                 const chips = []
@@ -5657,8 +5662,8 @@ BrandWindow {
 
                     Text {
                         objectName: "discoveryDetailError"
-                        visible: djconnect.musicDiscoveryError.length > 0
-                        text: djconnect.musicDiscoveryError
+                        visible: text.length > 0
+                        text: discoveryDetail.actionError
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.text
                         font.pixelSize: 17

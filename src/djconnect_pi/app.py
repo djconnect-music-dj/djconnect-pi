@@ -315,6 +315,7 @@ class DJConnectBackend(QObject):
     _musicDiscoveryReady = Signal(object)
     _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
+    _musicDiscoveryActionFailed = Signal(object, str, str, str)
     _trackInsightReady = Signal(object)
     _trackInsightRequestFinished = Signal(object)
 
@@ -389,6 +390,7 @@ class DJConnectBackend(QObject):
         self._music_discovery_items: list[dict[str, object]] = []
         self._music_discovery_empty_text = ""
         self._music_discovery_error = ""
+        self._music_discovery_action_error = {}
         self._music_discovery_dna_disabled = False
         self._music_discovery_loaded = False
         self._music_discovery_feed_deadline = None
@@ -530,6 +532,7 @@ class DJConnectBackend(QObject):
         self._musicDiscoveryReady.connect(self._apply_music_discovery_data)
         self._musicDiscoveryPlayConfirmed.connect(self._apply_music_discovery_play)
         self._musicDiscoveryFeedbackAccepted.connect(self._remove_music_discovery_item)
+        self._musicDiscoveryActionFailed.connect(self._apply_music_discovery_action_error)
         self._trackInsightReady.connect(self._apply_track_insight_data)
         self._trackInsightRequestFinished.connect(self._finish_track_insight_request)
         self._track_insight_expiry_timer = QTimer(self)
@@ -973,6 +976,10 @@ class DJConnectBackend(QObject):
     @Property(str, notify=musicDiscoveryChanged)
     def musicDiscoveryError(self) -> str:
         return self._music_discovery_error
+
+    @Property("QVariantMap", notify=musicDiscoveryChanged)
+    def musicDiscoveryActionError(self) -> dict[str, str]:
+        return self._music_discovery_action_error
 
     @Property(bool, notify=musicDiscoveryChanged)
     def musicDiscoveryDnaDisabled(self) -> bool:
@@ -3424,6 +3431,7 @@ class DJConnectBackend(QObject):
     def rejectMusicDiscoveryConsent(self) -> None:
         self._music_discovery_consent_rejected = True
         self._music_discovery_error = ""
+        self._music_discovery_action_error = {}
         self._music_discovery_empty_text = self.tr_key("music_discovery_requires_music_dna")
         self.musicDiscoveryChanged.emit()
 
@@ -3453,7 +3461,7 @@ class DJConnectBackend(QObject):
             self._play_demo_uri(item_id)
             self.musicDiscoveryPlayed.emit(section_id, item_id)
             return
-        self._music_discovery_error = ""
+        self._music_discovery_action_error = {}
         playing = (section_id, item_id)
         consent_epoch = self._music_discovery_consent_epoch
         self._music_discovery_playing = playing
@@ -3483,7 +3491,7 @@ class DJConnectBackend(QObject):
             return
         if not str(item.get("discovery_item_id") or item.get("id") or "").strip():
             return
-        self._music_discovery_error = ""
+        self._music_discovery_action_error = {}
         consent_epoch = self._music_discovery_consent_epoch
         self._set_music_discovery_busy(True)
         self._run(
@@ -4558,6 +4566,7 @@ class DJConnectBackend(QObject):
         if not self._discovery_action_current(ticket, consent_epoch):
             return
         item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
+        section_id = str(item.get("section_id") or "").strip()
         receipt_item = data.get("item")
         legacy_receipt = "played" not in data and "item" not in data
         acknowledged = (legacy_receipt or (data.get("played") is True and isinstance(receipt_item, dict)
@@ -4568,8 +4577,9 @@ class DJConnectBackend(QObject):
                 error_key = "music_discovery_play_unconfirmed"
             else:
                 error_key = "music_discovery_play_failed"
-            error = {"success": False, "error": error_key}
-            self._musicDiscoveryReady.emit(_DiscoveryReadResult(error, ticket, consent_epoch))
+            self._musicDiscoveryActionFailed.emit(
+                (ticket, consent_epoch), section_id, item_id, error_key,
+            )
             return
         self._apply_profile_context(data)
         if not self._discovery_action_current(ticket, consent_epoch):
@@ -4577,7 +4587,7 @@ class DJConnectBackend(QObject):
         self._persist_backend_summary()
         playback = self.client.playback_from_status(data) if _contains_playback_payload(data) else None
         self._musicDiscoveryPlayConfirmed.emit(
-            (ticket, consent_epoch), str(item.get("section_id") or ""), item_id,
+            (ticket, consent_epoch), section_id, item_id,
             playback if playback and (playback.uri or playback.title) else None,
         )
         # The acknowledgement can still carry the provider's previous playback.
@@ -4615,18 +4625,20 @@ class DJConnectBackend(QObject):
         if not self._discovery_action_current(ticket, consent_epoch):
             return
         item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
+        section_id = str(item.get("section_id") or "").strip()
         receipt_item = result.get("item")
         legacy_receipt = "feedback" not in result and "item" not in result
         acknowledged = (legacy_receipt or (result.get("feedback") == feedback and isinstance(receipt_item, dict)
                                            and receipt_item.get("id") == item_id))
         if result.get("success") is not True or not acknowledged:
-            error = {"success": False, "error": "music_discovery_feedback_failed"}
-            self._musicDiscoveryReady.emit(_DiscoveryReadResult(error, ticket, consent_epoch))
+            self._musicDiscoveryActionFailed.emit(
+                (ticket, consent_epoch), section_id, item_id, "music_discovery_feedback_failed",
+            )
             return
         self._persist_backend_summary()
         media_key = None if legacy_receipt else _discovery_media_key(receipt_item.get("uri"))
         self._musicDiscoveryFeedbackAccepted.emit(
-            (ticket, consent_epoch), str(item.get("section_id") or ""), item_id, media_key,
+            (ticket, consent_epoch), section_id, item_id, media_key,
         )
         self._music_discovery_feed_worker(ticket=ticket, consent_epoch=consent_epoch)
 
@@ -4641,6 +4653,12 @@ class DJConnectBackend(QObject):
                      or (media_key and item.get("_media_key") == media_key)))
         ])
         self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id)
+
+    @Slot(object, str, str, str)
+    def _apply_music_discovery_action_error(self, action_context, section_id: str, item_id: str, key: str) -> None:
+        if self._discovery_action_current(*action_context):
+            self._music_discovery_action_error = {"sectionId": section_id, "itemId": item_id, "key": key}
+            self.musicDiscoveryChanged.emit()
 
     def _supports_music_discovery_feedback(self) -> bool:
         try:
@@ -5206,6 +5224,7 @@ class DJConnectBackend(QObject):
         self._set_music_discovery_items([])
         self._music_discovery_empty_text = ""
         self._music_discovery_error = ""
+        self._music_discovery_action_error = {}
         self._music_discovery_dna_disabled = False
         self._music_discovery_loaded = False
         self._music_discovery_feed_deadline = None
@@ -5296,6 +5315,7 @@ class DJConnectBackend(QObject):
             self._music_discovery_feed_deadline = None
             self._music_discovery_feedback_supported = False
             self._music_discovery_error = ""
+            self._music_discovery_action_error = {}
             self._music_discovery_empty_text = ""
             self.musicDiscoveryChanged.emit()
         self._set_backend_available(True)
@@ -5317,12 +5337,6 @@ class DJConnectBackend(QObject):
             return
         manual = isinstance(data, _DiscoveryReadResult) and data.manual
         error = str(data.get("error") or "")
-        if data.get("success") is False and error in {
-            "music_discovery_play_failed", "music_discovery_play_unconfirmed", "music_discovery_feedback_failed",
-        }:
-            self._music_discovery_error = self.tr_key(error)
-            self.musicDiscoveryChanged.emit()
-            return
         if data.get("success") is False and error == "music_discovery_unavailable":
             self._music_discovery_error = self.tr_key("music_discovery_load_failed")
             self._set_backend_available(False)
@@ -5354,6 +5368,7 @@ class DJConnectBackend(QObject):
             self._set_music_discovery_items([])
             self._music_discovery_feedback_supported = False
             self._music_discovery_error = ""
+            self._music_discovery_action_error = {}
             self._music_discovery_empty_text = str(data.get("reason") or data.get("empty_text") or data.get("message") or self.tr_key("music_discovery_requires_music_dna"))
             self.musicDiscoveryChanged.emit()
             if manual:
