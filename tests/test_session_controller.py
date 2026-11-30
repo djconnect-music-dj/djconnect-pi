@@ -6,7 +6,7 @@ from PySide6.QtCore import QCoreApplication, QObject, Signal
 from shiboken6 import delete
 
 from djconnect_pi.music_origin import music_origin
-from djconnect_pi.requested_moments import confirmed_retention
+from djconnect_pi.requested_moments import catalogue, confirmed_retention
 from djconnect_pi.session_controller import SessionController
 from djconnect_pi.session_transport import SessionError
 
@@ -266,6 +266,37 @@ def test_original_moment_can_be_accepted_while_cancellation_is_pending(controlle
     assert not control.presentation and not control.photo
     assert not control._timer.isActive()
     owner.refresh.assert_called_once()
+
+
+@pytest.mark.parametrize("context, expected", [
+    (None, ""),
+    ({"subject_ref": "current", "track_title": "Track", "album": "Album"}, "Track · Album"),
+    ({"subject_ref": "other", "track_title": "Verouderd"}, None),
+    ({"track_title": "Geen referentie"}, None),
+    ({"subject_ref": ["current"]}, None),
+    ("ongeldige context", None),
+])
+def test_requested_moment_context_must_identify_the_same_subject_as_the_entire_catalogue(context, expected):
+    row = {"type_id": "recording_story", "moment_type": "track", "order": 0,
+           "available": True, "label": {"nl": "Opnameverhaal"}, "subject": {"subject_ref": "current"}}
+    hidden = {**row, "type_id": "album_story", "order": 1, "available": False,
+              "reason": "subject_evidence_unavailable"}
+    data = {"success": True, "contract_version": 1, "session_id": "session-a", "types": [row, hidden]}
+    if context is None:
+        data["types"] = [row, {**hidden, "subject": {"subject_ref": "other"}}]
+    else:
+        data["subject_context"] = context
+    if expected is None:
+        with pytest.raises(SessionError, match="invalid"):
+            catalogue(data, "session-a", "nl")
+    else:
+        choices, subject = catalogue(data, "session-a", "nl")
+        assert subject == expected and not choices["album_story"]["visible"]
+
+    if expected:
+        hidden["subject"] = {"subject_ref": "other"}
+        with pytest.raises(SessionError, match="invalid"):
+            catalogue(data, "session-a", "nl")
 
 
 @pytest.mark.parametrize("profile", ["personal", "household"])

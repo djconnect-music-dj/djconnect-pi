@@ -74,10 +74,17 @@ def catalogue(data, session, language):
             "pending_text": text(row.get("pending_text"), 1024),
         }
     context = data.get("subject_context")
+    if context is None:
+        return choices, ""
+    if not isinstance(context, dict):
+        raise SessionError("invalid")
+    context_reference = identifier(context.get("subject_ref"))
+    if any(row["subject_ref"] != context_reference for row in choices.values()):
+        raise SessionError("invalid")
     subject = " · ".join(
         value for key in ("track_title", "artist", "album")
         if (value := text(context.get(key), 512))
-    ) if isinstance(context, dict) else ""
+    )
     return choices, subject
 
 
