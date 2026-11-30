@@ -143,6 +143,54 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
     assert retained in [item["contribution"] for item in owner.flowRows]
 
 
+@pytest.mark.parametrize("authority_denied", [False, True])
+def test_accepted_moment_watches_only_the_original_operation_until_withdrawn(controller, monkeypatch, authority_denied):
+    owner, backend = controller
+    control = owner.requestedMoments
+    sid, mid, eid, operation = "session-a", "moment-a", "entry-a", "operation-a"
+    scope = (owner.transport.binding(), sid, 1)
+    elapsed = 0.0
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    monkeypatch.setattr("djconnect_pi.requested_moments.monotonic", lambda: elapsed)
+    owner.refresh = Mock()
+    owner.transport.moments_action = Mock()
+    control._scope = scope
+    control._operation = operation
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    receipt = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": operation,
+               "type_id": "recording_story", "moment_id": mid, "entry_id": eid}
+    accepted = {**receipt, "state": "accepted", "result": {
+        "moment": {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story"},
+        "entry_id": eid, "presentation_admission": {"contract_version": 1, "moment_id": mid,
+            "owner_only": True, "display_allowed": True, "expires_at": "2099-01-01T00:00:00Z",
+            "requires_spotify_attribution": False},
+    }}
+    withdrawn = {**receipt, "state": "accepted_result_unavailable", "result": None}
+    owner.transport.moments_read = Mock(side_effect=[
+        SessionError("offline"), {**withdrawn, "entry_id": "other-entry"}, accepted,
+        SessionError("denied") if authority_denied else withdrawn,
+    ])
+    control._apply_request(sid, "request", accepted)
+    assert not backend.jobs
+    original_deadline = control._deadline
+    for moment in (2, 4, 6):
+        elapsed = moment
+        control._tick()
+        control._tick()
+        assert len(backend.jobs) == 1
+        backend.jobs.pop(0)()
+        QCoreApplication.processEvents()
+        assert control.presentation["card"]["moment_id"] == mid
+        assert control._deadline == original_deadline
+    elapsed = 8
+    control._tick()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert not control.presentation and not control.photo
+    assert [call.args for call in owner.transport.moments_read.call_args_list] == [(scope[0], sid, operation)] * 4
+    owner.transport.moments_action.assert_not_called()
+
+
 @pytest.mark.parametrize("profile", ["personal", "household"])
 def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
     owner, backend = controller

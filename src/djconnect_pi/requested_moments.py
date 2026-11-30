@@ -21,6 +21,8 @@ READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
 TERMINAL_STATES = {"accepted", "accepted_result_unavailable", "cancelled", "denied",
                    "not_found", "temporarily_unavailable"}
+STATUS_INTERVAL = 2
+AUTHORITY_LOSS = {"denied", "unpaired", "context_changed", "profile_unavailable", "https_required"}
 
 
 def supports_moments(capability):
@@ -121,14 +123,16 @@ class RequestedMoments(QObject):
         self._state = ""
         self._message = ""
         self._card = {}
+        self._accepted_entry_id = ""
         self._flow_reference = None
         self._deadline = 0.0
         self._card_expires_at = 0.0
         self._card_expires_monotonic = 0.0
         self._held_remaining = None
+        self._next_status_read = 0.0
         self._photos = ImpressionImages(owner)
         self._photos.changed.connect(self.photoChanged.emit)
-        self._timer = QTimer(self, interval=2000)
+        self._timer = QTimer(self, interval=STATUS_INTERVAL * 1000)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
         self._polling = False
@@ -248,7 +252,7 @@ class RequestedMoments(QObject):
         self._selection = row
         self._state, self._message = "pending", row["pending_text"]
         self._deadline = monotonic() + 300
-        self._timer.start(2000)
+        self._timer.start(STATUS_INTERVAL * 1000)
         self.changed.emit()
         self._submit("request", lambda: self.owner.transport.moments_action(
             binding, session, epoch, operation, selection=row))
@@ -274,6 +278,7 @@ class RequestedMoments(QObject):
         self._epoch = self._subject = self._operation = self._message = self._state = ""
         self._selection = None
         self._choices, self._card = {}, {}
+        self._accepted_entry_id = ""
         self._photos.show()
         self._set_flow_reference(None)
         self._held_remaining = None
@@ -311,15 +316,37 @@ class RequestedMoments(QObject):
             self._set_flow_reference(None)
             self._held_remaining = None
             self.changed.emit()
-        elif self._state == "pending" and not self._polling:
-            binding, session, _ = self._scope
-            operation = self._operation
-            self._polling = True
-            self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation))
+        elif self._state == "pending":
+            self._read_status()
         elif self._card:
-            # Recheck absolute expiry during a hold, including wall-clock adjustments.
-            remaining = min(20, self._deadline - now, self._card_expires_at - time())
+            if now >= self._next_status_read and not self._polling:
+                self._next_status_read = now + STATUS_INTERVAL
+                self._read_status()
+            next_check = STATUS_INTERVAL if self._polling else self._next_status_read - now
+            remaining = min(next_check, self._deadline - now, self._card_expires_at - time())
             self._timer.start(max(1, ceil(remaining * 1000)))
+
+    def _read_status(self):
+        if self._polling:
+            return
+        binding, session, _ = self._scope
+        operation = self._operation
+        self._polling = True
+        self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation))
+
+    def _observe_accepted_status(self, session_id, value):
+        if isinstance(value, SessionError):
+            if value.category in AUTHORITY_LOSS:
+                self.close()
+            return
+        if (isinstance(value, dict) and value.get("success") is True
+                and type(value.get("contract_version")) is int and value["contract_version"] == 1
+                and value.get("session_id") == session_id and value.get("operation_id") == self._operation
+                and value.get("type_id") == self._selection["type_id"]
+                and value.get("moment_id") == self._card["moment_id"]
+                and (not self._accepted_entry_id or value.get("entry_id") == self._accepted_entry_id)
+                and value.get("state") == "accepted_result_unavailable" and value.get("result") is None):
+            self.close()
 
     @Slot(object, int, str, object)
     def _apply(self, scope, generation, job, value):
@@ -328,6 +355,9 @@ class RequestedMoments(QObject):
             return
         if job == "status":
             self._polling = False
+            if self._state == "accepted" and self._card:
+                self._observe_accepted_status(scope[1], value)
+                return
         if job == "inventory" and self._state == "loading":
             if isinstance(value, SessionError):
                 self._state = value.category if value.category == "https_required" else "unavailable"
@@ -349,7 +379,7 @@ class RequestedMoments(QObject):
                 self._state, self._message = "pending", ""
                 self.changed.emit()
             if not self._timer.isActive():
-                self._timer.start(2000)  # Read the original operation after an uncertain response.
+                self._timer.start(STATUS_INTERVAL * 1000)  # Read the original operation after an uncertain response.
             return
         self._timer.stop()
         self._state, self._message = state, text(value.get("message"), 1024)
@@ -365,14 +395,14 @@ class RequestedMoments(QObject):
                 self._card_expires_monotonic = elapsed + expiry - now
                 self._deadline = min(self._card_expires_monotonic, elapsed + 20)
                 self._held_remaining = None
-                self._timer.start(max(1, ceil((self._deadline - elapsed) * 1000)))
+                self._next_status_read = elapsed + STATUS_INTERVAL
+                self._timer.start(max(1, ceil(min(STATUS_INTERVAL, self._deadline - elapsed) * 1000)))
                 result = value["result"]
                 expected = (self._operation, self._selection["type_id"], self._selection["subject_ref"])
+                entry_id = text(result.get("entry_id"), 512)
+                self._accepted_entry_id = entry_id if entry_id == value.get("entry_id") else ""
                 if requested_moment_provenance(result["moment"].get("user_requested")) == expected:
-                    entry_id = text(result.get("entry_id"), 512)
-                    if entry_id != value.get("entry_id"):
-                        entry_id = ""
-                    reference = self._card["moment_id"], entry_id, expected
+                    reference = self._card["moment_id"], self._accepted_entry_id, expected
                 if self._card.get("live_impression_display"):
                     binding = self._scope[0]
                     lease = requested_photo_lease(result, session, self._card["moment_id"],

@@ -3788,7 +3788,12 @@ Item {
                 open()
             }
         }
-        onDetailChanged: if (opened && (!detail.state || detail.state === "expired")) close()
+        onDetailChanged: {
+            if (opened && (!detail.state || detail.state === "expired")) Qt.callLater(function() {
+                if (momentsPanel.opened && (!momentsPanel.detail.state || momentsPanel.detail.state === "expired"))
+                    momentsPanel.close()
+            })
+        }
         onClosed: {
             if (screen.requestedMoments) screen.requestedMoments.close()
             if (opener && opener.visible) opener.forceActiveFocus(Qt.PopupFocusReason)
@@ -3852,7 +3857,7 @@ Item {
                         visible: !!text
                         text: {
                             const detail = momentsPanel.detail
-                            if (detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
+                            if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
                             return detail.message || screen.tr(detail.state === "loading" ? "loading"
                                 : detail.state === "pending" ? "ask_moments_pending"
                                 : detail.state === "cancelling" ? "ask_moments_cancelling"
