@@ -177,7 +177,7 @@ class PlaybackControl(QObject):
     ready = Signal(object)
     volumeRejectionChanged = Signal()
     progressChanged = Signal()
-    artworkFeedbackChanged = Signal()
+    artworkPresentationChanged = Signal()
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -222,6 +222,11 @@ class PlaybackControl(QObject):
         self._artwork_feedback_timer = QTimer(self)
         self._artwork_feedback_timer.setSingleShot(True)
         self._artwork_feedback_timer.timeout.connect(self.clear_artwork_feedback)
+        self._artwork_skip = None
+        self._artwork_skip_serial = 0
+        self._artwork_skip_timer = QTimer(self)
+        self._artwork_skip_timer.setSingleShot(True)
+        self._artwork_skip_timer.timeout.connect(self._clear_artwork_skip)
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(250)
         self._progress_timer.timeout.connect(self.sync_progress)
@@ -466,7 +471,7 @@ class PlaybackControl(QObject):
         self.visible = bool(value)
         if not self.visible:
             self.hide()
-            self.clear_artwork_feedback()
+            self.clear_artwork_presentation()
         self.sync_progress()
 
     def _playback_output_scope(self):
@@ -643,9 +648,11 @@ class PlaybackControl(QObject):
         return feedback[1] if feedback and feedback[0] == self._artwork_feedback_scope() else ""
 
     @Slot()
-    def sync_artwork_feedback(self):
+    def sync_artwork_presentation(self):
         if self._artwork_feedback and not self.artwork_feedback():
             self.clear_artwork_feedback()
+        if self._artwork_skip and not self.artwork_resume_suppressed():
+            self._clear_artwork_skip()
 
     @Slot()
     def clear_artwork_feedback(self):
@@ -653,14 +660,70 @@ class PlaybackControl(QObject):
             return
         self._artwork_feedback = None
         self._artwork_feedback_timer.stop()
-        self.artworkFeedbackChanged.emit()
+        self.artworkPresentationChanged.emit()
 
     def _show_artwork_feedback(self, command):
         scope = self._artwork_feedback_scope()
         if scope is not None:
             self._artwork_feedback = (scope, command)
             self._artwork_feedback_timer.start(2000 if command == "pause" else 850)
-            self.artworkFeedbackChanged.emit()
+            self.artworkPresentationChanged.emit()
+
+    def _artwork_skip_scope(self):
+        backend = self.owner.backend
+        playback = getattr(backend, "playback", None)
+        session = self.owner._session
+        if (self.closed or not self.visible or not self.owner._view_active or not self.owner._foreground
+                or self.owner._connection_offline or backend.demoMode
+                or not getattr(backend, "backendAvailable", True)
+                or getattr(backend.cfg, "music_backend_available", None) is not True
+                or self.owner._running_action in {"start", "end"}
+                or session.get("runtime_state") != "active" or not private_scope_allowed(self.owner)
+                or getattr(playback, "output_device_active", None) is not True
+                or not output_id(playback.output_device_id)):
+            return None
+        try:
+            binding = self.owner.transport.binding()
+        except SessionError:
+            return None
+        # A skip may replace the track while the same Session and output remain active.
+        return (binding, self.owner._view_epoch, session["session_id"], playback.output_device_id,
+                getattr(backend.cfg, "music_backend", ""), getattr(backend.cfg, "music_backend_revision", 0))
+
+    def artwork_resume_suppressed(self):
+        return self._artwork_skip is not None and self._artwork_skip[1] == self._artwork_skip_scope()
+
+    def _begin_artwork_skip(self):
+        scope = self._artwork_skip_scope()
+        if scope is None:
+            return None
+        self._artwork_skip_serial += 1
+        ticket = self._artwork_skip_serial
+        self._artwork_skip = (ticket, scope)
+        # A missing callback cannot leave the cover in the transition indefinitely.
+        self._artwork_skip_timer.start(6000)
+        self.artworkPresentationChanged.emit()
+        return ticket
+
+    @Slot()
+    def _clear_artwork_skip(self):
+        if self._artwork_skip is None:
+            return
+        self._artwork_skip = None
+        self._artwork_skip_timer.stop()
+        self.artworkPresentationChanged.emit()
+
+    def clear_artwork_presentation(self):
+        self.clear_artwork_feedback()
+        self._clear_artwork_skip()
+
+    def _finish_artwork_skip(self, ticket, error):
+        if self._artwork_skip is None or self._artwork_skip[0] != ticket:
+            return
+        if not self.artwork_resume_suppressed() or error not in (None, "uncertain"):
+            self._clear_artwork_skip()
+        else:
+            self._artwork_skip_timer.start(3000)
 
     def artwork_command(self, session_id, item_id, command, transport_epoch, expected_output):
         scope = self._artwork_scope()
@@ -807,12 +870,19 @@ class PlaybackControl(QObject):
             self.status = ""
         request = deepcopy(self.request)
         self.running = True
+        artwork_skip_ticket = None
         if artwork_scope is not None:
             self._show_artwork_feedback(command)
+            if command in {"next", "previous"}:
+                artwork_skip_ticket = self._begin_artwork_skip()
+            else:
+                self._clear_artwork_skip()
         self.owner.changed.emit()
 
         def worker():
             result = {"artwork_command": True} if artwork_scope is not None else {}
+            if artwork_skip_ticket is not None:
+                result["artwork_skip_ticket"] = artwork_skip_ticket
             try:
                 playback, status, observed = self._fresh_playback(request, result)
                 # Existing global command semantics: no invented Session/item/output CAS fields.
@@ -1064,6 +1134,8 @@ class PlaybackControl(QObject):
         self.running = False
         if result.get("artwork_command") and result.get("error"):
             self.clear_artwork_feedback()
+        if "artwork_skip_ticket" in result:
+            self._finish_artwork_skip(result["artwork_skip_ticket"], result.get("error"))
         if command in PLAYBACK_MODE_COMMANDS and (not valid or result.get("error") or result.get("unchanged")):
             self._clear_mode_preview()
         elif command in PLAYBACK_MODE_COMMANDS and self._mode_preview:
@@ -1158,7 +1230,7 @@ class PlaybackControl(QObject):
     def shutdown(self):
         self.closed = True
         self.hide(reset=True)
-        self.clear_artwork_feedback()
+        self.clear_artwork_presentation()
         self._progress_timer.stop()
         if self.executor:
             self.executor.shutdown(wait=False, cancel_futures=True)

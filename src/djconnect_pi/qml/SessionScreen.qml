@@ -2587,6 +2587,7 @@ Item {
                             color: "#73000000"
                             visible: !!artworkPlayback.gestureScope && artworkPlayback.playPause === "play"
                                 && !artworkTap.pressed && !artworkPlayback.taps && !artworkCommandFeedback.visible
+                                && !screen.owner.artworkResumeSuppressed
                             FeatureIcon {
                                 anchors.centerIn: parent
                                 width: parent.width * 0.56

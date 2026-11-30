@@ -218,6 +218,50 @@ def test_artwork_pause_feedback_preserves_only_the_same_track_and_output(control
         assert not owner.artworkPlaybackFeedback
 
 
+@pytest.mark.parametrize("completion", ["accepted", "uncertain", "rejected", "expired", "output_changed", "new_track"])
+def test_artwork_skip_holds_only_resume_until_its_scoped_completion(controller, completion):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=False)
+    owner._session["broadcast"]["playback"].update(state="paused", target_name="Speaker")
+    owner.transport.playback_status.return_value["playback"].update(is_playing=False, device={
+        "id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    control = owner._playback_control
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "previous", epoch, "speaker-id")
+    assert owner.artworkResumeSuppressed and owner.artworkPlaybackFeedback == "previous"
+    assert control._artwork_skip_timer.interval() == 6000
+    if completion == "expired":
+        control._artwork_skip_timer.timeout.emit()
+        assert not owner.artworkResumeSuppressed
+    elif completion == "output_changed":
+        original = backend.playback
+        backend.playback = replace(original, output_device_id="speaker-secondary")
+        owner.changed.emit()
+        backend.playback = original
+        owner.changed.emit()
+        assert not owner.artworkResumeSuppressed
+    elif completion in {"uncertain", "rejected"}:
+        owner.transport.playback_command.side_effect = SessionError(
+            "uncertain" if completion == "uncertain" else "unavailable")
+    elif completion == "new_track":
+        def finish_after_track_change(*args, **kwargs):
+            uri = "spotify:track:another"
+            backend.playback = replace(backend.playback, uri=uri)
+            owner._session["broadcast"]["playback"]["item_id"] = sha256(uri.encode()).hexdigest()[:24]
+            owner.changed.emit()
+
+        owner.transport.playback_command.side_effect = finish_after_track_change
+    backend.jobs.pop(0)()
+    if completion in {"accepted", "uncertain", "new_track"}:
+        assert owner.artworkResumeSuppressed
+        assert control._artwork_skip_timer.interval() == 3000
+        control._artwork_skip_timer.timeout.emit()
+    assert not owner.artworkResumeSuppressed
+
+
 @pytest.mark.parametrize("change", ["none", "offline", "closed", "changed_track", "active_speaker"])
 def test_speaker_question_admits_live_choices_and_only_explicitly_sets_output(controller, change):
     owner, backend = setup(controller)

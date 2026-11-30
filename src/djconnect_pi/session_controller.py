@@ -119,7 +119,7 @@ class SessionController(QObject):
     refreshingChanged = Signal()
     connectionReadChanged = Signal()
     playbackArtworkChanged = Signal()
-    artworkPlaybackFeedbackChanged = Signal()
+    artworkPlaybackPresentationChanged = Signal()
     playbackProgressChanged = Signal()
     playbackVolumeRejectionChanged = Signal()
     retainedEntryArtworkChanged = Signal()
@@ -266,15 +266,15 @@ class SessionController(QObject):
         self.changed.connect(self._artwork_prepare.sync)
         self._playback_control = PlaybackControl(self)
         self._playback_control.progressChanged.connect(self.playbackProgressChanged.emit)
-        self._playback_control.artworkFeedbackChanged.connect(self.artworkPlaybackFeedbackChanged.emit)
+        self._playback_control.artworkPresentationChanged.connect(self.artworkPlaybackPresentationChanged.emit)
         self.changed.connect(self._playback_control.sync_progress)
-        self.changed.connect(self._playback_control.sync_artwork_feedback)
+        self.changed.connect(self._playback_control.sync_artwork_presentation)
         for attribute in ("playingChanged", "outputDeviceChanged", "trackInsightPlaybackItemChanged",
                           "backendAvailableChanged", "settingsChanged"):
             signal = getattr(self.backend, attribute, None)
             if signal is not None:
                 signal.connect(self._playback_control.sync_progress)
-                signal.connect(self._playback_control.sync_artwork_feedback)
+                signal.connect(self._playback_control.sync_artwork_presentation)
         self._playback_control.volumeRejectionChanged.connect(self.playbackVolumeRejectionChanged.emit)
         self.changed.connect(self._playback_control.sync)
         self._archive_delete = HistoryDeleteControl(self)
@@ -358,9 +358,13 @@ class SessionController(QObject):
     def displayedPlaybackPositionMilliseconds(self):
         return self._playback_control.progress_position()
 
-    @Property(str, notify=artworkPlaybackFeedbackChanged)
+    @Property(str, notify=artworkPlaybackPresentationChanged)
     def artworkPlaybackFeedback(self):
         return self._playback_control.artwork_feedback()
+
+    @Property(bool, notify=artworkPlaybackPresentationChanged)
+    def artworkResumeSuppressed(self):
+        return self._playback_control.artwork_resume_suppressed()
 
     @Property("QVariantList", notify=changed)
     def archiveRows(self):
@@ -1041,7 +1045,7 @@ class SessionController(QObject):
         self._music_canvas.sync()
         self._requested_moments.scope_changed()
         if not active:
-            self._playback_control.clear_artwork_feedback()
+            self._playback_control.clear_artwork_presentation()
             self._playback_control.cancel_speaker_choice()
             self._vibecast.clear_toolbar()
             self._visibility_notify.start()
@@ -3019,7 +3023,7 @@ class SessionController(QObject):
             return
         self._connection_offline = offline
         if offline:
-            self._playback_control.clear_artwork_feedback()
+            self._playback_control.clear_artwork_presentation()
             self._playback_control.cancel_speaker_choice()
             self._playback_control.hide(keep_volume_display=True)
             self._playback_control.sync_progress()
