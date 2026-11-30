@@ -237,7 +237,7 @@ class DJConnectBackend(QObject):
     _playbackSeekFinished = Signal(int)
     _seekPlaybackReady = Signal(int, object, object)
     controlVolumeChanged = Signal()
-    _controlVolumeFinished = Signal(object)
+    _controlVolumeFinished = Signal(object, object, object)
     shuffleChanged = Signal()
     repeatChanged = Signal()
     playbackModePendingChanged = Signal()
@@ -493,7 +493,7 @@ class DJConnectBackend(QObject):
         self._playback_seek_session_id = self._session_controller.runtimeHeader["session_id"]
         self._session_controller.changed.connect(self._playback_seek_session_changed)
         self._control_volume_intent = None
-        self._control_volume_pending = False
+        self._control_volume_pending = None
         self._pending_playback_mode: tuple[tuple, str, bool | str, bool | str] | None = None
         self._controlVolumeFinished.connect(self._finish_control_volume)
         self._session_controller.playbackVolumeRejectionChanged.connect(self.controlVolumeChanged.emit)
@@ -2534,6 +2534,18 @@ class DJConnectBackend(QObject):
         return (self._session_controller._foreground and not self._control_volume_pending
                 and self.controlAudioAvailable and self.controlVolumeKnown)
 
+    @Property(int, notify=controlVolumeChanged)
+    def controlVolumeIntentLease(self) -> int:
+        intent = self._control_volume_intent
+        if intent and self.controlVolumeAvailable and intent[1] == self._control_volume_context(self.playback):
+            return intent[0]
+        return 0
+
+    @Property(int, notify=controlVolumeChanged)
+    def pendingControlVolumePercent(self) -> int:
+        pending = self._control_volume_pending
+        return pending[2] if pending and self._control_volume_current(pending) else -1
+
     @Slot(result=int)
     def beginControlVolume(self) -> int:
         context = self._control_volume_context(self.playback)
@@ -2541,6 +2553,7 @@ class DJConnectBackend(QObject):
             return 0
         self._control_volume_serial += 1
         self._control_volume_intent = (self._control_volume_serial, context)
+        self.controlVolumeChanged.emit()
         return self._control_volume_serial
 
     @Slot()
@@ -2558,6 +2571,7 @@ class DJConnectBackend(QObject):
         if intent is None or lease != intent[0]:
             return
         self._control_volume_intent = None
+        self.controlVolumeChanged.emit()
         context = intent[1]
         value = max(0, min(60, value))
         if (not self.controlVolumeAvailable or context != self._control_volume_context(self.playback)
@@ -2571,60 +2585,78 @@ class DJConnectBackend(QObject):
             binding = transport.binding()
         except SessionError:
             return
-        self._control_volume_pending = True
+        pending = (lease, context, value)
+        self._control_volume_pending = pending
         self.controlVolumeChanged.emit()
-        rejection = None
-
-        def current() -> bool:
-            return (self._session_controller._foreground and self.controlAudioAvailable
-                    and lease == self._control_volume_serial
-                    and not self.controlVolumeRejected
-                    and context == self._control_volume_context(self.playback))
+        outcome = None
 
         def worker() -> None:
-            nonlocal rejection
-            if not current():
+            nonlocal outcome
+            if not self._control_volume_current(pending):
                 return
-            _, backend, revision, player, uri, output = context
             try:
-                status = transport.playback_status(binding)
-                observed = status.get("playback")
-                target = status.get("music_target_player")
-                if (not current() or status.get("music_backend") != backend
-                        or type(status.get("music_backend_revision")) is not int
-                        or status["music_backend_revision"] != revision
-                        or status.get("backend_available") is not True
-                        or status.get("music_backend_available") is not True
-                        or not isinstance(observed, dict) or observed.get("has_playback") is not True
-                        or observed.get("uri") != uri
-                        or (target.get("id", "") if isinstance(target, dict) else "") != player
-                        or volume_observation(status, backend)["output_id"] != output):
-                    return
-                if current():
-                    transport.playback_volume(binding, value, backend)
+                self._read_control_volume(binding, context)
+            except SessionError:
+                # Only the write can report the typed device rejection.
+                return
+            if not self._control_volume_current(pending):
+                return
+            try:
+                transport.playback_volume(binding, value, context[1])
             except SessionError as exc:
                 if exc.category == "volume_unsupported":
-                    rejection = (lease, context, binding)
+                    outcome = exc.category
                 return  # Never repeat a volume command with an uncertain outcome.
-            if current():
-                self._refresh_worker()
+            if self._control_volume_current(pending):
+                try:
+                    outcome = self._read_control_volume(binding, context)
+                except SessionError:
+                    pass
 
-        self._run(self.tr_key("vol"), worker, done=lambda: self._controlVolumeFinished.emit(rejection))
+        self._run(self.tr_key("vol"), worker, done=lambda: self._controlVolumeFinished.emit(pending, binding, outcome))
 
-    @Slot(object)
-    def _finish_control_volume(self, rejection) -> None:
-        if rejection is not None:
-            lease, context, binding = rejection
-            owner = self._session_controller
+    def _control_volume_current(self, pending) -> bool:
+        lease, context, _ = pending
+        return (not self._shutting_down and self._control_volume_pending is pending
+                and self._session_controller._foreground and self.controlAudioAvailable
+                and lease == self._control_volume_serial and not self.controlVolumeRejected
+                and context == self._control_volume_context(self.playback))
+
+    def _read_control_volume(self, binding: SessionBinding, context: tuple) -> int:
+        _, backend, revision, player, uri, output = context
+        status = self._session_controller.transport.playback_status(binding)
+        observed = status.get("playback")
+        target = status.get("music_target_player")
+        if (status.get("success", True) is not True
+                or status.get("music_backend") != backend or type(status.get("music_backend_revision")) is not int
+                or status["music_backend_revision"] != revision or status.get("backend_available") is not True
+                or status.get("music_backend_available") is not True
+                or not isinstance(observed, dict) or observed.get("has_playback") is not True or observed.get("uri") != uri
+                or (target.get("id", "") if isinstance(target, dict) else "") != player):
+            raise SessionError("context_changed")
+        volume = volume_observation(status, backend)
+        if volume["output_id"] != output:
+            raise SessionError("context_changed")
+        return volume["percent"]
+
+    @Slot(object, object, object)
+    def _finish_control_volume(self, pending, binding, outcome) -> None:
+        if self._control_volume_pending is not pending:
+            return
+        current = self._control_volume_current(pending)
+        self._control_volume_pending = None
+        owner = self._session_controller
+        if current:
             try:
-                valid_binding = binding == owner.transport.binding()
+                current = binding == owner.transport.binding()
             except SessionError:
-                valid_binding = False
-            if (valid_binding and lease == self._control_volume_serial
-                    and owner._foreground and self.controlAudioAvailable
-                    and context == self._control_volume_context(self.playback)):
-                owner.record_playback_volume_rejection(binding, context[1:3], context[-1])
-        self._control_volume_pending = False
+                current = False
+        if current and outcome == "volume_unsupported":
+            _, context, _ = pending
+            owner.record_playback_volume_rejection(binding, context[1:3], context[-1])
+        elif current and type(outcome) is int and self.playback.volume != outcome:
+            self.playback.volume = outcome
+            self.volumeChanged.emit()
         self.controlVolumeChanged.emit()
 
     @Slot(int)

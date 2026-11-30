@@ -2317,10 +2317,14 @@ BrandWindow {
             }
 
             RowLayout {
+                id: controlVolumeRow
                 Layout.fillWidth: true
                 Layout.preferredHeight: 74
                 spacing: 14
                 visible: !djconnect.controlVolumeRejected
+                readonly property int previewPercent: controlVolumePointer.lease > 0
+                    && controlVolumePointer.lease === djconnect.controlVolumeIntentLease
+                    ? controlVolumePointer.draft : djconnect.pendingControlVolumePercent
 
                 Text {
                     text: root.tr("vol")
@@ -2349,8 +2353,9 @@ BrandWindow {
                     Accessible.name: root.tr("vol")
                     onMoved: {
                         if (!controlVolumePointer.pressed) {
-                            var lease = djconnect.beginControlVolume()
-                            if (lease > 0) djconnect.commitControlVolume(lease, Math.round(value))
+                            const target = Math.round(value)
+                            const lease = djconnect.beginControlVolume()
+                            if (lease > 0) djconnect.commitControlVolume(lease, target)
                         }
                     }
                     MouseArea {
@@ -2389,7 +2394,7 @@ BrandWindow {
                     }
                     Binding {
                         target: controlVolumeSlider; property: "value"
-                        value: controlVolumePointer.lease > 0 ? controlVolumePointer.draft : Math.min(60, djconnect.volume)
+                        value: controlVolumeRow.previewPercent >= 0 ? controlVolumeRow.previewPercent : Math.min(60, djconnect.volume)
                         restoreMode: Binding.RestoreNone
                     }
                     background: Rectangle {
@@ -2434,8 +2439,9 @@ BrandWindow {
 
                 Text {
                     objectName: "controlVolumePercent"
-                    text: djconnect.controlVolumeKnown && (djconnect.demoMode || djconnect.backendAvailable)
-                        ? djconnect.volume + "%" : "–"
+                    text: controlVolumeRow.previewPercent >= 0 ? controlVolumeRow.previewPercent + "%"
+                        : djconnect.controlVolumeKnown && (djconnect.demoMode || djconnect.backendAvailable)
+                            ? djconnect.volume + "%" : "–"
                     color: BrandTheme.colors.text
                     font.pixelSize: 26
                     font.bold: true

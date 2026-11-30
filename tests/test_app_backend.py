@@ -6327,6 +6327,7 @@ def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, pha
 @pytest.mark.parametrize("transition", [
     "none", "speaker", "profile", "item", "foreground", "fresh_speaker", "offline", "provider", "version",
     "rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind", "session_rejection",
+    "readback", "zero_readback", "wrong_readback", "offline_readback", "late_readback",
 ])
 def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path, transition: str) -> None:
     ensure_app()
@@ -6355,7 +6356,21 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
             "active": True, "supports_volume": True, "is_restricted": False,
         }},
     }
-    transport.playback_status = Mock(return_value=status)
+    def observe(_binding):
+        if transport.playback_status.call_count == 2:
+            assert backend.pendingControlVolumePercent == 40
+            assert backend.volume == 25
+            if transition == "offline_readback":
+                raise SessionError("offline")
+            if transition == "wrong_readback":
+                return {**status, "playback": {**status["playback"],
+                    "device": {**status["playback"]["device"], "id": "speaker-b"}}}
+            if transition in {"readback", "zero_readback", "late_readback"}:
+                return {**status, "playback": {**status["playback"],
+                    "volume_percent": 0 if transition == "zero_readback" else 38}}
+        return status
+
+    transport.playback_status = Mock(side_effect=observe)
     error = ("uncertain" if transition == "uncertain" else "volume_unsupported"
              if transition.startswith("rejection") else "")
     transport.playback_volume = Mock(side_effect=SessionError(error) if error else None)
@@ -6366,10 +6381,12 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         return
     lease = backend.beginControlVolume()
     assert lease > 0
+    assert backend.controlVolumeIntentLease == lease
     backend.commitControlVolume(lease, 40)
     backend.commitControlVolume(lease, 41)
     backend._run.assert_called_once()
-    assert backend.volume == 25
+    assert backend.volume == 25 and backend.pendingControlVolumePercent == 40
+    assert backend.controlVolumeIntentLease == 0
     if transition == "speaker":
         backend._apply_playback(Playback(uri="fixture:a", volume=25, volume_output_id="speaker-b"))
         backend._apply_playback(Playback(uri="fixture:a", volume=25, volume_output_id="speaker-a"))
@@ -6401,18 +6418,24 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         backend._set_backend_available(True)
         assert backend.controlAudioAvailable
     backend._run.call_args.args[1]()
-    if transition in {"none", "rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind"}:
+    readback = {"none", "readback", "zero_readback", "wrong_readback", "offline_readback", "late_readback"}
+    if transition in readback | {"rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind"}:
         transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct")
     else:
         transport.playback_volume.assert_not_called()
     if transition in {"offline", "provider", "version"}:
         transport.playback_status.assert_not_called()
-    if transition == "rejection_after_handoff":
+    if transition in {"rejection_after_handoff", "late_readback"}:
         backend._apply_playback(Playback(uri="fixture:a", volume=25, volume_output_id="speaker-b",
                                          output_device_id="speaker-b"))
+        assert backend.pendingControlVolumePercent == -1
     if transition == "rejection_after_rebind":
         backend.cfg.device_token = "new-fixture"
     backend._run.call_args.kwargs["done"]()
+    assert backend.pendingControlVolumePercent == -1
+    assert backend.volume == {"readback": 38, "zero_readback": 0}.get(transition, 25)
+    if transition in readback:
+        assert transport.playback_status.call_count == 2
     if error:
         backend._refresh_worker.assert_not_called()
         assert backend.controlAudioAvailable
