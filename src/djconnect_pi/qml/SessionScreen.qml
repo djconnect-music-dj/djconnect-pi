@@ -1873,6 +1873,12 @@ Item {
                 id: horizonBanner
                 // Bundled Apple HorizonHero with its luminosity palettes pre-rendered for Pi.
                 readonly property string mood: MoodTheme.key(screen.state.mood)
+                readonly property bool animating: visible && forecastScroll.liveForecastVisible
+                    && screen.state.playback.state === "playing" && !screen.connectionOffline
+                    && GlassStyle.awake && !GlassStyle.reduceMotion && Qt.application.state === Qt.ApplicationActive
+                readonly property int motionExtent: screen.compact ? 2 : 4
+                property real phase: 0
+                onAnimatingChanged: if (!animating) phase = 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(96, Math.min(148, width * 0.155))
                 radius: 22
@@ -1880,11 +1886,26 @@ Item {
                                      MoodTheme.moodColor(mood, "gradientEnd"), 0.42)
                 border.color: "#55ffffff"
                 Accessible.ignored: true
-                Image {
+                Timer {
+                    interval: screen.lowMemoryProfile ? 80 : 33
+                    repeat: true
+                    running: horizonBanner.animating
+                    onTriggered: horizonBanner.phase = (horizonBanner.phase + 2 * Math.PI * interval / 9000) % (2 * Math.PI)
+                }
+                Item {
+                    id: horizonArtViewport
                     objectName: "sessionHorizonBanner"
+                    readonly property real motionOffset: horizonBanner.motionExtent * Math.sin(horizonBanner.phase)
                     anchors.fill: parent; anchors.margins: 8
-                    source: forecastScroll.visible ? "horizon-hero-" + horizonBanner.mood + ".png" : ""
+                    clip: true
                     Accessible.ignored: true
+                    Image {
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: parent.height + 2 * horizonBanner.motionExtent
+                        source: forecastScroll.visible ? "horizon-hero-" + horizonBanner.mood + ".png" : ""
+                        transform: Translate { y: horizonArtViewport.motionOffset }
+                    }
                 }
             }
             Text {
