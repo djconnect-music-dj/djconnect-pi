@@ -253,10 +253,20 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert submit.args[1:3] == ("session-a", "fixture-epoch")
     assert submit.kwargs["selection"]["subject_ref"] == "original-recording"
     assert submit.kwargs["selection"]["type_id"] == "recording_story"
+    assert control.presentation["outcome_unknown"]
+    owner.transport.moments_read.return_value = {
+        "success": True, "contract_version": 1, "state": "pending", "session_id": "session-a",
+        "operation_id": submit.args[3], "type_id": "recording_story", "pending_text": "De DJ werkt eraan.",
+    }
+    control.checkStatus()
+    control.checkStatus()
     control._tick()
+    assert len(backend.jobs) == 1 and control.presentation["checking_status"]
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
     assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
+    assert not control.presentation["outcome_unknown"] and control.presentation["message"] == "De DJ werkt eraan."
+    owner.transport.moments_action.assert_called_once()
     control.cancel()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()

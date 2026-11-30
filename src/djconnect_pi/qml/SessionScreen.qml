@@ -4163,11 +4163,13 @@ Item {
                         }
                     }
                     Text {
+                        objectName: "requestedMomentStatusMessage"
                         Layout.fillWidth: true
                         visible: !!text
                         text: {
                             const detail = momentsPanel.detail
                             if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
+                            if (detail.outcome_unknown) return screen.tr("ask_moments_outcome_unknown")
                             return detail.message || screen.tr(detail.state === "loading" ? "loading"
                                 : detail.state === "pending" ? "ask_moments_pending"
                                 : detail.state === "cancelling" ? "ask_moments_cancelling"
@@ -4214,6 +4216,15 @@ Item {
                 wrapText: true
                 Layout.fillWidth: true
                 onClicked: momentsPanel.manuallyHeldResult = checked ? "" : momentsPanel.resultId
+            }
+            GlassButton {
+                objectName: "checkRequestedMomentStatus"
+                visible: !!momentsPanel.detail.outcome_unknown
+                enabled: !momentsPanel.detail.checking_status
+                busy: !!momentsPanel.detail.checking_status
+                text: screen.tr("ask_moments_check_status")
+                Layout.fillWidth: true
+                onClicked: screen.requestedMoments.checkStatus()
             }
             GlassButton {
                 objectName: "cancelRequestedMoment"

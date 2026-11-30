@@ -19,7 +19,7 @@ from .session_transport import SessionError, identifier, private_scope_allowed
 
 READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
-TERMINAL_STATES = {"accepted", "accepted_result_unavailable", "cancelled", "denied",
+RESPONSE_STATES = {"pending", "accepted", "accepted_result_unavailable", "cancelled", "denied",
                    "not_found", "temporarily_unavailable"}
 STATUS_INTERVAL = 2
 AUTHORITY_LOSS = {"denied", "unpaired", "context_changed", "profile_unavailable", "https_required"}
@@ -139,6 +139,7 @@ class RequestedMoments(QObject):
         self._selection = None
         self._state = ""
         self._message = ""
+        self._outcome_unknown = False
         self._card = {}
         self._accepted_entry_id = ""
         self._flow_reference = None
@@ -180,6 +181,8 @@ class RequestedMoments(QObject):
         if self._scope is None or self._scope != self._current_scope():
             return {}
         return {"state": self._state, "message": self._message, "subject": self._subject,
+                "outcome_unknown": self._state == "pending" and self._outcome_unknown,
+                "checking_status": self._state == "pending" and self._polling,
                 "choices": [
                     {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
                     for row in self._choices.values()
@@ -290,11 +293,17 @@ class RequestedMoments(QObject):
             binding, session, epoch, cancel_id, cancel_id=original))
 
     @Slot()
+    def checkStatus(self):
+        if self._state == "pending" and self._outcome_unknown and self._operation:
+            self._tick()
+
+    @Slot()
     def close(self):
         self._timer.stop()
         self._generation += 1
         self._scope = None
         self._epoch = self._subject = self._operation = self._message = self._state = ""
+        self._outcome_unknown = False
         self._selection = None
         self._choices, self._card = {}, {}
         self._accepted_entry_id = ""
@@ -352,6 +361,8 @@ class RequestedMoments(QObject):
         operation = self._operation
         self._polling = True
         self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation))
+        if self._state == "pending" and self._outcome_unknown:
+            self.changed.emit()
 
     def _observe_accepted_status(self, session_id, value):
         if isinstance(value, SessionError):
@@ -372,6 +383,13 @@ class RequestedMoments(QObject):
         if (generation != self._generation or self._scope is None or scope != self._scope
                 or scope != self._current_scope()):
             return
+        if self._state in {"pending", "cancelling"}:
+            if monotonic() >= self._deadline:
+                self._tick()
+                return
+            if isinstance(value, SessionError) and value.category in AUTHORITY_LOSS:
+                self.close()
+                return
         if job == "status":
             self._polling = False
             if self._state == "accepted" and self._card:
@@ -389,16 +407,22 @@ class RequestedMoments(QObject):
 
     def _apply_request(self, session, job, value):
         state = value.get("state") if isinstance(value, dict) else None
-        if (not isinstance(state, str) or state not in TERMINAL_STATES
-                or type(value.get("contract_version")) is not int or value["contract_version"] != 1
-                or value.get("session_id") != session or value.get("operation_id") != self._operation
-                or not (value.get("type_id") == self._selection["type_id"]
-                        or (job == "cancel" and state == "cancelled"))):
-            if job == "cancel":
+        confirmed = (isinstance(state, str) and state in RESPONSE_STATES
+                     and type(value.get("contract_version")) is int and value["contract_version"] == 1
+                     and value.get("session_id") == session and value.get("operation_id") == self._operation
+                     and (state != "pending" or value.get("success") is True)
+                     and (value.get("type_id") == self._selection["type_id"]
+                          or (job == "cancel" and state == "cancelled")))
+        self._outcome_unknown = not confirmed
+        if not confirmed or state == "pending":
+            if confirmed:
+                self._state = state
+                self._message = text(value.get("pending_text"), 1024) or self._selection.get("pending_text", "")
+            elif job == "cancel":
                 self._state, self._message = "pending", ""
-                self.changed.emit()
             if not self._timer.isActive():
-                self._timer.start(STATUS_INTERVAL * 1000)  # Read the original operation after an uncertain response.
+                self._timer.start(STATUS_INTERVAL * 1000)
+            self.changed.emit()
             return
         self._timer.stop()
         self._state, self._message = state, text(value.get("message"), 1024)

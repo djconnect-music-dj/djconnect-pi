@@ -2351,6 +2351,14 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     ),
     "ask_moments_pending": ("The DJ is preparing your Moment.", "De DJ bereidt je Moment voor.",
         "Der DJ bereitet deinen Moment vor.", "Le DJ prépare votre Moment.", "El DJ está preparando tu Momento."),
+    "ask_moments_outcome_unknown": (
+        "The status of your request hasn’t been confirmed yet.", "De status van je aanvraag is nog niet bevestigd.",
+        "Der Status deiner Anfrage wurde noch nicht bestätigt.", "L’état de votre demande n’a pas encore été confirmé.",
+        "Aún no se ha confirmado el estado de tu solicitud.",
+    ),
+    "ask_moments_check_status": (
+        "Check again", "Opnieuw controleren", "Erneut prüfen", "Vérifier à nouveau", "Volver a comprobar",
+    ),
     "ask_moments_cancelling": ("Cancelling your request…", "Je aanvraag wordt geannuleerd…",
         "Deine Anfrage wird abgebrochen…", "Annulation de votre demande…", "Cancelando tu solicitud…"),
     "ask_moments_cancelled": ("Request cancelled.", "Aanvraag geannuleerd.",
