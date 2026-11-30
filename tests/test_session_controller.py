@@ -203,8 +203,10 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
         "http_operations": ["ask_dj/moments/request", "ask_dj/moments/cancel"]})
     row = {"type_id": "recording_story", "moment_type": "track", "order": 0,
            "available": True, "label": {"nl": "Opnameverhaal"},
-           "subject": {"subject_ref": "original-recording"}, "pending_text": "Even zoeken."}
+           "subject": {"subject_ref": "original-recording", "title": "Een opname", "subtitle": "Artiest"},
+           "pending_text": "Even zoeken."}
     disabled = {**row, "type_id": "album_story", "order": 1, "available": False,
+                "subject": {"subject_ref": "other-subject", "title": "Het album", "subtitle": 42},
                 "reason_labels": {"nl": "Geen gegevens."}}
     owner.transport.moments_read = Mock(return_value={
         "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled]})
@@ -214,7 +216,12 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
     assert owner.transport.private_scope_owner.call_count == (profile == "household")
-    assert control.presentation["choices"][1]["reason"] == "Geen gegevens."
+    choices = control.presentation["choices"]
+    assert [(choice["subject_title"], choice["subject_subtitle"]) for choice in choices] == [
+        ("Een opname", "Artiest"), ("Het album", ""),
+    ]
+    assert choices[1]["reason"] == "Geen gegevens."
+    assert all("subject_ref" not in choice for choice in choices)
     control.choose("album_story")
     assert not backend.jobs
     control.choose("recording_story")

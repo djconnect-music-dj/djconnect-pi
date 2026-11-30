@@ -4113,6 +4113,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         visible: momentsPanel.detail.state === "choices" && !!text
+                            && momentsPanel.detail.choices.some(row => !row.subject_title && !row.subject_subtitle)
                         text: momentsPanel.detail.subject || ""
                         color: BrandTheme.colors.muted
                         font.pixelSize: 19
@@ -4122,13 +4123,42 @@ Item {
                     Repeater {
                         model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
                         delegate: GlassButton {
+                            id: momentChoice
                             required property var modelData
+                            readonly property string reason: modelData.available ? ""
+                                : modelData.reason || screen.tr("ask_moments_unavailable")
                             objectName: "sessionRequestedMoment-" + modelData.type_id
                             Layout.fillWidth: true
-                            Layout.minimumHeight: 56
+                            implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
                             enabled: modelData.available
-                            text: modelData.title + (modelData.reason ? "\n" + modelData.reason : "")
-                            wrapText: true
+                            opacity: 1
+                            text: modelData.title
+                            Accessible.name: [text, modelData.subject_title, modelData.subject_subtitle, reason]
+                                .filter(line => !!line).join(", ")
+                            contentItem: ColumnLayout {
+                                spacing: 4
+                                Text {
+                                    text: momentChoice.text
+                                    textFormat: Text.PlainText
+                                    font: momentChoice.font
+                                    color: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                                Repeater {
+                                    model: [momentChoice.modelData.subject_title, momentChoice.modelData.subject_subtitle,
+                                            momentChoice.reason].filter(line => !!line)
+                                    delegate: Text {
+                                        required property string modelData
+                                        text: modelData
+                                        textFormat: Text.PlainText
+                                        font.pixelSize: 17
+                                        color: BrandTheme.colors.muted
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
                             onClicked: screen.requestedMoments.choose(modelData.type_id)
                         }
                     }

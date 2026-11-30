@@ -58,6 +58,8 @@ def catalogue(data, session, language):
         choices[kind] = {
             "type_id": kind, "moment_type": identifier(row.get("moment_type")),
             "subject_ref": identifier(reference.get("subject_ref")),
+            "subject_title": text(reference.get("title"), 512),
+            "subject_subtitle": text(reference.get("subtitle"), 512),
             "title": text(labels[language], 256), "available": row["available"],
             "reason": text(reason.get(language), 512) if isinstance(reason, dict) else "",
             "pending_text": text(row.get("pending_text"), 1024),
@@ -163,8 +165,10 @@ class RequestedMoments(QObject):
         if self._scope is None or self._scope != self._current_scope():
             return {}
         return {"state": self._state, "message": self._message, "subject": self._subject,
-                "choices": [{k: row[k] for k in ("type_id", "title", "available", "reason")}
-                            for row in self._choices.values()],
+                "choices": [
+                    {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
+                    for row in self._choices.values()
+                ],
                 "card": self._card}
 
     @Property("QVariantMap", notify=photoChanged)
