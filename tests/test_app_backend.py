@@ -3993,6 +3993,73 @@ def test_output_name_metadata_keeps_confirmation_and_commands_bound_to_the_origi
     assert backend.outputDeviceId == "speaker-without-name"
 
 
+@pytest.mark.parametrize(("direct", "rows", "expected"), [
+    ("", [{"id": "speaker", "name": "Kitchen"}, {"id": "other", "name": "Kitchen"}], "Kitchen"),
+    ("Unknown", [{"id": "speaker", "name": "Kitchen"}], "Kitchen"),
+    ("Living room", [{"id": "speaker", "name": "Kitchen"}], "Living room"),
+    ("", [{"id": "speaker", "name": "Kitchen", "cached": True}], None),
+    ("", [{"id": "Speaker", "name": "Kitchen"}], None),
+    ("", [{"id": "other", "name": "Kitchen"}], None),
+    ("", [{"id": "speaker"}, {"id": "other", "name": "Kitchen"}], None),
+    ("", [{"id": "speaker", "name": "Kitchen"}, {"id": "speaker", "name": "Office"}], None),
+    ("", [{"id": "speaker", "name": "Old", "cached": True}, {"id": "speaker", "name": "Kitchen"}], "Kitchen"),
+])
+def test_current_output_uses_only_a_unique_live_inventory_name(tmp_path, direct, rows, expected):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    playback = backend.client.playback_from_status({"playback": {
+        "device": {"id": "speaker", "name": direct, "active": True}, "devices": rows,
+    }})
+    backend._apply_playback(playback)
+    assert backend.currentOutputDisplayName == (expected or backend.t("playback_output_name_unavailable"))
+    assert backend.outputDeviceId == "speaker"
+    assert backend.playback is playback
+
+
+def test_session_output_name_reuses_only_current_playback_or_a_session_output_observation(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
+    backend.cfg.active_profile_type = "personal"
+    backend.cfg.active_profile_privacy_mode = "private"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_available = True
+    backend._apply_playback(backend.client.playback_from_status({"playback": {
+        "uri": "fixture:track", "device": {"id": "speaker", "active": True},
+        "devices": [{"id": "speaker", "name": "Kitchen"}],
+    }}))
+    owner = backend.djSession
+    item = backend.trackInsightPlaybackItemId
+    owner._session = {"session_id": "fixture-session", "runtime_state": "active", "broadcast": {
+        "session": {"session_id": "fixture-session"}, "playback": {"item_id": item, "state": "playing",
+            "title": "Fixture", "updated_at": "2026-11-30T12:00:00Z"},
+    }}
+    unknown = backend.t("playback_output_name_unavailable")
+    assert backend.sessionOutputDisplayName("Unknown", item, "", []) == "Kitchen"
+    assert backend.sessionOutputDisplayName("Unknown", "different-item", "", []) == unknown
+    assert backend.sessionOutputDisplayName("Unknown", item, "different-speaker", []) == unknown
+    assert backend.sessionOutputDisplayName("", item, "different-speaker", [
+        {"id": "different-speaker", "name": "Office"},
+    ]) == "Office"
+    assert backend.sessionOutputDisplayName("Direct", item, "different-speaker", [
+        {"id": "different-speaker", "name": "Office"},
+    ]) == "Direct"
+
+
+def test_current_output_preserves_a_direct_status_name_from_the_legacy_alias(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._apply_playback(backend.client.playback_from_status({"playback": {
+        "output_device": "Direct name", "device": {"id": "speaker", "active": True},
+        "devices": [{"id": "speaker", "name": "Inventory name"}],
+    }}))
+
+    assert backend.currentOutputDisplayName == "Direct name"
+
+
 @pytest.mark.parametrize("outcome", [
     "confirmed", "stale", "offline", "third_output", "rejected", "wrong_backend", "profile", "output_changed",
 ])

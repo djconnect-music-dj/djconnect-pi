@@ -1365,6 +1365,14 @@ class DJConnectBackend(QObject):
         )))
 
     @Property(str, notify=outputDeviceChanged)
+    def currentOutputDisplayName(self) -> str:
+        name = self.playback.output_device_status_name if not self._demo_mode else None
+        return output_display_name(self.outputDevice if name is None else name, self.outputDeviceReported,
+            self.outputDeviceNameFromId if name is None else False, self.cfg.language,
+            active_id=self.outputDeviceId if self.playback.output_device_active and not self._demo_mode else "",
+            choices=self.playback.output_device_details)
+
+    @Property(str, notify=outputDeviceChanged)
     def pendingOutputChoiceName(self) -> str:
         return self._pending_output_choice.name if self._pending_output_choice else ""
 
@@ -1783,6 +1791,16 @@ class DJConnectBackend(QObject):
     @Slot(str, bool, bool, result=str)
     def outputDisplayName(self, value: str, reported: bool, from_identifier: bool) -> str:
         return output_display_name(value, reported, from_identifier, self.cfg.language)
+
+    @Slot(str, str, str, "QVariantList", result=str)
+    def sessionOutputDisplayName(self, value: str, item_id: str, observed_id: str, choices: list) -> str:
+        current = session_playback_reference(self._session_controller)
+        matches_playback = (current and current[1] == item_id == self.trackInsightPlaybackItemId
+                            and self.playback.output_device_active)
+        active_id = observed_id or (self.outputDeviceId if matches_playback else "")
+        if not choices and matches_playback and active_id == self.outputDeviceId:
+            choices = self.playback.output_device_details
+        return output_display_name(value, bool(active_id), False, self.cfg.language, active_id=active_id, choices=choices)
 
     def tr_key(self, key: str, **values: object) -> str:
         return translate(self.cfg.language, key, **values)
@@ -2727,6 +2745,7 @@ class DJConnectBackend(QObject):
         if not value:
             self._playback_output_revision += 1
             self.playback.output_device = ""
+            self.playback.output_device_status_name = None
             self.cancelPlaybackSeek()
             self.outputDeviceChanged.emit()
             _LOGGER.info("User cleared output device selection from touch UI")
@@ -2816,6 +2835,7 @@ class DJConnectBackend(QObject):
         self._apply_playback(replace(self.playback,
             output_device=active.output_device, output_device_id=active.output_device_id,
             output_device_active=True, output_device_identifier_label=active.output_device_identifier_label,
+            output_device_status_name=active.output_device_status_name,
             volume=active.volume if observed_volume else self.playback.volume,
             volume_output_id=active.volume_output_id if observed_volume else self.playback.volume_output_id if same_output else "",
         ))
@@ -2921,6 +2941,7 @@ class DJConnectBackend(QObject):
         previous = self.playback.output_device
         self._playback_output_revision += 1
         self.playback.output_device = value
+        self.playback.output_device_status_name = None
         self._pending_output_device = value
         self._pending_output_until = time.monotonic() + 20
         self.cancelControlVolume()
@@ -5261,6 +5282,7 @@ class DJConnectBackend(QObject):
             or old.output_device_id != playback.output_device_id
             or old.output_device_active != playback.output_device_active
             or old.output_device_identifier_label != playback.output_device_identifier_label
+            or old.output_device_status_name != playback.output_device_status_name
             or old.output_devices != playback.output_devices
             or old.output_device_details != playback.output_device_details
             or output_confirmed

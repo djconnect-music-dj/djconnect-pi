@@ -367,8 +367,10 @@ BrandWindow {
         trVersion
         return djconnect.outputDisplayName(name || "", reported, !!fromIdentifier)
     }
-    readonly property string currentOutputDisplayName: outputDisplayName(djconnect.outputDevice,
-        djconnect.outputDeviceReported, djconnect.outputDeviceNameFromId)
+    readonly property string currentOutputDisplayName: {
+        trVersion
+        return djconnect.currentOutputDisplayName
+    }
     readonly property string pendingOutputDisplayName: outputDisplayName(djconnect.pendingOutputChoiceName,
         false, djconnect.pendingOutputChoiceNameFromId)
     readonly property var askDjMediaTypes: ({

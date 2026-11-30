@@ -22,9 +22,16 @@ Item {
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
     readonly property string playbackOutputDisplayName: {
+        backend.translationVersion
+        backend.outputDeviceChoices
+        backend.outputDeviceId
+        backend.trackInsightPlaybackItemId
         const control = state.playback_control || {}
-        const reported = !!(control.outputs || {}).origin || !!(control.volume || {}).output_id
-        return outputDisplayName((state.playback || {}).target_name, reported)
+        const playback = state.playback || {}
+        const outputs = control.outputs || {}
+        const outputId = outputs.origin || (control.volume || {}).output_id || ""
+        return backend.sessionOutputDisplayName(playback.target_name || "", playback.item_id || "",
+            outputId, outputs.choices || [])
     }
     function outputDisplayName(name, reported) {
         backend.translationVersion

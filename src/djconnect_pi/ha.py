@@ -126,6 +126,7 @@ class Playback:
     output_device_identifier_label: str = ""
     progress_ms: int | None = None
     duration_ms: int | None = None
+    output_device_status_name: str | None = None
 
     @property
     def position_milliseconds(self) -> int:
@@ -668,10 +669,16 @@ class HAClient:
         playback = data.get("playback") if isinstance(data.get("playback"), dict) else data
         device = playback.get("device")
         device_id = device.get("id") if isinstance(device, dict) else None
+        device_active = isinstance(device, dict) and device.get("active") is True
         output_device_source = _output_device_source(playback, data)
         output_device_details = _output_device_details(output_device_source)
         output_devices = [str(item["name"]) for item in output_device_details]
         reported_output = _output_device_name_source(playback, data)
+        device_name = None
+        if device_active:
+            device_name = next((name.strip() for name in (
+                device.get("name"), device.get("device_name"), device.get("label"), reported_output,
+            ) if isinstance(name, str) and name.strip()), "")
         output_device = _active_output_device(output_device_source, _output_device_name(reported_output))
         output_device_identifier_label = output_device if any(
             detail.get("name_from_id") and detail["name"] == output_device
@@ -741,8 +748,9 @@ class HAClient:
             duration_ms=_playback_milliseconds(playback.get("duration_ms")),
             output_device=output_device,
             output_device_id=device_id if isinstance(device_id, str) and device_id.strip() else "",
-            output_device_active=isinstance(device, dict) and device.get("active") is True,
+            output_device_active=device_active,
             output_device_identifier_label=output_device_identifier_label,
+            output_device_status_name=device_name,
             output_devices=tuple(output_devices),
             output_device_details=tuple(output_device_details),
             volume_output_id=volume_output_id,

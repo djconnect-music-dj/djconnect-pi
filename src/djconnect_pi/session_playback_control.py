@@ -105,13 +105,28 @@ def output_choices(payload, backend, revision, origin=None):
     return choices
 
 
-def output_display_name(value, reported, from_identifier, language):
-    name = value.strip()
-    if not reported and not name:
+def _named_output(value, from_identifier, active_id):
+    name = value.strip() if isinstance(value, str) else ""
+    if (from_identifier or name in {"Unknown", active_id}
+            or fullmatch("[0-9a-f]{32,}", name.replace("-", ""), IGNORECASE)):
         return ""
-    if not name or from_identifier or name == "Unknown" or fullmatch("[0-9a-f]{32,}", name.replace("-", ""), IGNORECASE):
-        return translate(language, "playback_output_name_unavailable")
     return name
+
+
+def output_display_name(value, reported, from_identifier, language, *, active_id="", choices=()):
+    name = _named_output(value, from_identifier, active_id)
+    if name:
+        return name
+    if output_id(active_id):
+        matching = [row for row in choices if isinstance(row, dict) and (row.get("id") or row.get("value")) == active_id
+                    and row.get("cached", False) is False]
+        if len(matching) == 1:
+            row = matching[0]
+            name = _named_output(row.get("name"), row.get("name_from_id") is True, active_id)
+            if name and len(name) <= 256 and not any(ord(char) < 32 or ord(char) == 127 for char in name):
+                return name
+    return translate(language, "playback_output_name_unavailable") if reported or (
+        isinstance(value, str) and value.strip()) else ""
 
 
 def sorted_output_choices(choices, language):
