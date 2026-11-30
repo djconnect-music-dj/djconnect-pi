@@ -2267,6 +2267,90 @@ def vibecast_sender(controller):
     return owner, backend, responses
 
 
+def attach_vibecast_observation(responses, *, revision=1, slot="live", expires=100):
+    display = {"display_id": "d" * 43, "share_id": "s" * 43, "connection_generation": 1}
+    status = {"version": 1, "observation_revision": revision, "displays": [display] if slot == "live" else [],
+              "screen_slot": {"version": 1, "state": slot}}
+    if slot in ("live", "reserved"):
+        status["screen_slot"]["display"] = {**display, "connection_generation": int(slot == "live")}
+    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=expires, live_display_status=status)
+    return status
+
+
+@pytest.mark.parametrize("change", [None, "reserved", "missing", "foreign_share", "contradiction", "duplicate"])
+def test_vibecast_toolbar_requires_a_consistent_live_display_readback(vibecast_sender, change):
+    owner, backend, responses = vibecast_sender
+    observation = attach_vibecast_observation(responses, slot="reserved" if change == "reserved" else "live")
+    if change == "missing":
+        responses["context"].pop("live_display_status")
+    elif change == "foreign_share":
+        observation["displays"][0]["share_id"] = "x" * 43
+        observation["screen_slot"]["display"]["share_id"] = "x" * 43
+    elif change == "contradiction":
+        observation["screen_slot"]["display"]["connection_generation"] = 2
+    elif change == "duplicate":
+        observation["displays"].append(observation["displays"][0].copy())
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["has_share"] and not state["has_display"]
+    assert state["display_active"] is (change is None)
+    owner.transport.display_owner.assert_called_once()
+
+
+def test_vibecast_toolbar_expires_and_rejects_old_readback(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, expires=1)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    clock[0] += 1
+    assert not owner.state["vibecast"]["display_active"]
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+    attach_vibecast_observation(responses, revision=2)
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    clock[0] += 3
+    assert not owner.state["vibecast"]["display_active"]
+
+
+@pytest.mark.parametrize("change", ["close", "profile", "session", "offline", "read_error", "no_display", "stop"])
+def test_vibecast_toolbar_withdraws_the_active_state(vibecast_sender, change):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    if change == "close":
+        owner.closeVibeCast()
+    elif change == "profile":
+        backend.cfg.active_profile_id = "profile-b"
+    elif change == "session":
+        owner._session["session_id"] = "other-session"
+    elif change == "offline":
+        owner._connection_offline = True
+        owner.changed.emit()
+        owner._connection_offline = False
+    elif change == "read_error":
+        owner.transport.display_owner.side_effect = SessionError("https_required")
+        owner.refreshVibeCast()
+        backend.jobs.pop()()
+    elif change == "no_display":
+        attach_vibecast_observation(responses, revision=2, slot="available")
+        owner.refreshVibeCast()
+        backend.jobs.pop()()
+    elif change == "stop":
+        attach_vibecast_observation(responses, revision=2)
+        assert owner.stopVibeCast()
+        backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+
+
 def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender):
     owner, backend, responses = vibecast_sender
     assert owner.openVibeCast()
@@ -2281,6 +2365,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert not owner.approveVibeCast()
     backend.jobs.pop()()
     approved = owner.transport.display_owner.call_args.args
+    assert not owner.state["vibecast"]["display_active"]
     assert approved[1] == "approve"
     assert approved[2] == {
         "session_id": "vibe-session", "issuer_epoch": "e" * 43, "claim_id": "c" * 43,

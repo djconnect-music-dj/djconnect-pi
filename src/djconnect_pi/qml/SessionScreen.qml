@@ -1636,7 +1636,12 @@ Item {
                     objectName: "sessionToolbarVibeCast"
                     visible: screen.sessionControlsVisible && !screen.showForecast && screen.state.vibecast.available
                     enabled: !screen.state.vibecast.busy
-                    iconName: "vibecast"; Accessible.name: "VibeCast"
+                    readonly property bool displayActive: !!screen.state.vibecast.display_active
+                    iconName: "vibecast"
+                    foregroundColor: displayActive ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
+                    Accessible.name: displayActive ? screen.tr("vibecast_display_active") : "VibeCast"
+                    ToolTip.text: Accessible.name
+                    ToolTip.visible: hovered
                     implicitWidth: 52; background: Item {}
                     onClicked: { if (screen.owner.openVibeCast()) vibeCastPanel.open() }
                 }
@@ -5267,7 +5272,9 @@ Item {
                 Layout.preferredHeight: Layout.preferredWidth
             }
             Text {
-                text: "VibeCast"; color: BrandTheme.colors.text
+                objectName: "sessionVibeCastTitle"
+                text: vibeCastPanel.sender.display_active ? screen.tr("vibecast_display_active") : "VibeCast"
+                color: BrandTheme.colors.text
                 font.pixelSize: 23; font.bold: true
                 Layout.alignment: Qt.AlignHCenter
             }

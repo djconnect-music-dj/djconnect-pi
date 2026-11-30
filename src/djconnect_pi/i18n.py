@@ -2583,6 +2583,7 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Cette session est partagée. Saisissez un code pour ajouter un écran.",
         "Esta sesión se está compartiendo. Introduce un código para añadir una pantalla.",
     ),
+    "vibecast_display_active": ("VibeCast is active", "VibeCast is actief", "VibeCast ist aktiv", "VibeCast est actif", "VibeCast está activo"),
     "vibecast_stopped": (
         "Sharing stopped. The DJ Session continues.",
         "Delen is gestopt. De DJ-sessie loopt door.",
