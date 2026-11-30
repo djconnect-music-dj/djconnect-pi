@@ -21,11 +21,6 @@ GlassSheet {
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
     function showCanvas() { if (controller && controller.open()) open() }
     function status(key) { return tr("state_" + key) }
-    function frameColor() {
-        const colors = {white: "#e7e6df", teak: "#c0ac91", walnut: "#6e4d36",
-                        sand_gold: "#bda279", terracotta: "#a56550"}
-        return colors[style.frame_finish] || colors.teak
-    }
     function selectScreen(id) {
         if (!controller.select(id)) return
         confirmForget = false
@@ -234,18 +229,18 @@ GlassSheet {
                                 return width / height
                             return panel.target.adapter === "switchbot" ? 3 / 4 : 16 / 9
                         }
-                        readonly property int frameInset: 8
+                        readonly property int frameInset: previewFrame.inset
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(panel.compact ? 280 : 500, panel.height * 0.43,
                             Math.max(0, width - 2 * frameInset) / screenRatio + 2 * frameInset)
                         visible: !!panel.target.preview_available
-                        Rectangle {
+                        MusicCanvasPreviewFrame {
+                            id: previewFrame
+                            switchBot: panel.target.adapter === "switchbot"
+                            finish: panel.style.frame_finish || ""
                             anchors.centerIn: parent
                             width: artwork.paintedWidth + 2 * previewArea.frameInset
                             height: artwork.paintedHeight + 2 * previewArea.frameInset
-                            color: panel.frameColor()
-                            radius: 2
-                            border.color: Qt.darker(color, 1.22)
                             visible: artwork.visible
                         }
                         Image {
