@@ -220,9 +220,9 @@ class MusicCanvas(QObject):
             "per_screen": snapshot.get("per_screen_composition_and_cadence") is True,
             "matte_size_available": snapshot.get("per_screen_matte_size") is True,
             "frame_available": snapshot.get("frame_matching_matte") is True,
-            "can_request_artwork": snapshot.get("manual_artwork_refresh") is True
-                and target.get("can_request_artwork") is True and self.requested_preview is None,
-            "artwork_pending": target.get("artwork_request_pending") is True or self.requested_preview is not None,
+            "artwork_available": snapshot.get("manual_artwork_refresh") is True,
+            "can_request_artwork": self.can_request_artwork(target),
+            "artwork_pending": self.artwork_pending(target),
             "needs_setup": target["state"] in {"discovered", "needs_setup", "canvas_manual_takeover"}
                 or not {"width", "height", "orientation"} <= target["screen"].keys(),
             "remote_cleanup": target.get("remote_cleanup") is True,
@@ -381,11 +381,18 @@ class MusicCanvas(QObject):
         styles[target["id"]] = {**presentation(prefs, target), **changes}
         self.mutate("update", {"patch": {"presentation_overrides": styles}})
 
+    def artwork_pending(self, target):
+        return target.get("artwork_request_pending") is True or self.requested_preview is not None
+
+    def can_request_artwork(self, target):
+        return (self.snapshot.get("manual_artwork_refresh") is True
+                and self.snapshot.get("image_generation_available") is True
+                and target.get("can_request_artwork") is True and not self.artwork_pending(target))
+
     @Slot()
     def newArtwork(self):
         target = self.current_target() if self.snapshot else None
-        if (target and self.snapshot.get("manual_artwork_refresh") is True
-                and target.get("can_request_artwork") is True and self.requested_preview is None):
+        if target and self.can_request_artwork(target):
             self.mutate("new_artwork", {"target_id": self.target_id})
 
     @Slot(str, str, str)

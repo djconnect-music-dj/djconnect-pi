@@ -22,7 +22,7 @@ def snapshot():
     return {
         "success": True, "contract_version": 1, "binding": "a" * 64, "revision": 4,
         "can_manage_devices": True, "per_screen_composition_and_cadence": True,
-        "per_screen_matte_size": True, "frame_matching_matte": True,
+        "per_screen_matte_size": True, "frame_matching_matte": True, "image_generation_available": True,
         "preferences": {
             "enabled": True, "selected_targets": ["tv", "frame"], "composition": "central",
             "matte": "matching", "cadence": "1800", "cadence_overrides": {"frame": "900"},
@@ -394,6 +394,47 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.flush()
     assert not panel.state["notice"] and not panel.state["can_manage"]
     assert panel.state["can_open_screen"] and panel.state["can_edit"]
+
+
+def test_new_artwork_requires_an_offered_provider_available_screen_without_a_pending_request(canvas):
+    panel, owner = canvas
+    target = owner.document["targets"][0]
+    target.update(can_request_artwork=True, artwork_request_pending=False)
+    owner.document["image_generation_available"] = False
+    assert panel.select("tv")
+    owner.flush()
+    assert not panel.state["target"]["artwork_available"]
+    panel.newArtwork()
+
+    owner.document["manual_artwork_refresh"] = True
+    panel.refresh()
+    owner.flush()
+    assert panel.state["target"]["artwork_available"] and not panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+
+    owner.document["image_generation_available"] = True
+    target["can_request_artwork"] = False
+    panel.refresh()
+    owner.flush()
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+
+    target.update(can_request_artwork=True, artwork_request_pending=True)
+    panel.refresh()
+    owner.flush()
+    assert panel.state["target"]["artwork_pending"] and not panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+    assert all(kind == "read" for kind, _ in owner.calls)
+
+    target["artwork_request_pending"] = False
+    panel.refresh()
+    owner.flush()
+    assert panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+    panel.newArtwork()
+    assert len(owner.tasks) == 1
+    owner.flush()
+    assert [kind for kind, _ in owner.calls].count("new_artwork") == 1
 
 
 def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):

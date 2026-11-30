@@ -261,12 +261,12 @@ GlassSheet {
                     }
                     GlassButton {
                         objectName: "musicCanvasNewArtwork"
-                        visible: !!panel.target.can_request_artwork || !!panel.target.artwork_pending
+                        visible: !!panel.target.artwork_available
                         Layout.fillWidth: true
                         text: panel.tr("new_artwork")
                         iconName: "image"
                         busy: !!panel.target.artwork_pending
-                        enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork && !busy
+                        enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
                         onClicked: panel.controller.newArtwork()
                     }
 
