@@ -185,10 +185,9 @@ class RequestedMoments(QObject):
                     or not all(operation in context["http_operations"] for operation in ACTION_OPERATIONS)):
                 raise SessionError("unavailable")
             epoch = identifier(context.get("operation_epoch"))
-            if household_moments_candidate(binding):
-                # Match the owner confirmation used by the Apple client.
-                if transport.private_scope_owner(binding) != binding.profile_id:
-                    raise SessionError("denied")
+            # Match the owner confirmation used by the Apple client.
+            if household_moments_candidate(binding) and transport.private_scope_owner(binding) != binding.profile_id:
+                raise SessionError("denied")
             if self._scope != scope or scope != self._current_scope():
                 raise SessionError("context_changed")
             response = transport.moments_read(binding, session)
