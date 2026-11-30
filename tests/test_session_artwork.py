@@ -15,6 +15,7 @@ from djconnect_pi.session_artwork import ArtworkGate, artwork_lease, fetch_artwo
 from djconnect_pi.session_forecast_image import decode_pixels
 from djconnect_pi.session_history_view import live_presentations
 from djconnect_pi.session_projection import timestamp
+from djconnect_pi.session_retained_artwork import retained_thumbnail_lease
 from djconnect_pi.session_transport import SessionBinding
 
 pytest_plugins=['test_session_controller']
@@ -22,6 +23,74 @@ ROOT=Path(__file__).parent/'fixtures/session_core'
 MEDIA=json.loads((ROOT/'artwork-transport-v1.json').read_text())
 NATIVE=json.loads((ROOT/'native-expressive-snapshots.json').read_text())
 PIXELS=(ROOT/'forecast-test-pixels.png').read_bytes()
+
+
+def thumbnail_entry(example):
+    projection = deepcopy(MEDIA["examples"][example]["projection"])
+    art = projection["artwork"]
+    return {"kind": "playback_observed", "session_id": projection["session_id"], "entry_id": projection["entry_id"],
+            "historical_view_only": True, "current_display_allowed": False, "retained_until": "2099-01-01T00:00:00Z",
+            "playback": {"provider": "Spotify", "coverage": "observed_playing_not_full_listen",
+                         "source_url": art["source_url"], "album_uri": art["subject"]["album_uri"]},
+            "session_media": projection}
+
+
+@pytest.mark.parametrize(("example", "audience", "wrong_audience"), [
+    ("playback_cover", "active_flow", "historical"),
+    ("older_entry_refresh", "historical", "active_flow"),
+])
+def test_prepared_playback_thumbnail_is_bound_to_its_original_entry_and_audience(example, audience, wrong_audience):
+    entry = thumbnail_entry(example)
+    art = entry["session_media"]["artwork"]
+    expiry = timestamp(art["expires_at"])
+    lease = retained_thumbnail_lease(entry, audience, "nl", expiry - 1)
+    assert lease["deadline"] == expiry and lease["path"] == art["url"]
+    assert lease["source_url"] == entry["playback"]["source_url"] and lease["alt"] == art["alt_text"]["nl"]
+    assert retained_thumbnail_lease(entry, audience, "nl", expiry) is None
+    assert retained_thumbnail_lease(entry, audience, "nl", expiry - 1, session_deadline=expiry - 2) is None
+    assert retained_thumbnail_lease(entry, wrong_audience, "nl", expiry - 1) is None
+    entry["state"] = "source_withdrawn"
+    assert retained_thumbnail_lease(entry, audience, "nl", expiry - 1) is None
+
+
+def test_retained_thumbnail_rejects_other_entry_track_and_edition():
+    entry = thumbnail_entry("playback_cover")
+    art = entry["session_media"]["artwork"]
+    now = timestamp(art["expires_at"]) - 1
+    for position, key, value in [
+        ("session_media", "entry_id", "different-entry"),
+        ("playback", "source_url", "https://open.spotify.com/track/ZZZZZZZZZZZZZZZZZZZZZZ"),
+        ("playback", "album_uri", "spotify:album:ZZZZZZZZZZZZZZZZZZZZZZ"),
+    ]:
+        candidate = deepcopy(entry)
+        candidate[position][key] = value
+        assert retained_thumbnail_lease(candidate, "active_flow", "nl", now) is None
+
+
+def test_queued_retained_thumbnail_cannot_publish_after_owner_replaces_the_grant(controller):
+    owner, _ = controller
+    collection = owner._retained_playback_artwork
+    entry = thumbnail_entry("playback_cover")
+    sid, eid = entry["session_id"], entry["entry_id"]
+    art = entry["session_media"]["artwork"]
+    now = timestamp(art["expires_at"]) - 1
+    owner._clock = ExpiryClock(lambda: now, lambda: 0)
+    owner._caps = {"capabilities": {"session_artwork": True, "session_conversation_history": True},
+                   "contract_versions": {"session_artwork": 1, "session_history_entries": 2}}
+    owner._session = {"session_id": sid, "runtime_state": "active"}
+    owner._retained_flow = [entry]
+    queued = []
+    collection.executor.shutdown()
+    collection.executor = SimpleNamespace(submit=queued.append, shutdown=lambda **_kwargs: None)
+    owner.observeRetainedPlaybackArtwork("flow", sid, [eid])
+    assert len(queued) == 1
+    image = collection.images[("flow", sid, eid)]
+    checked = Mock(side_effect=lambda _binding, _lease, allowed: "pixels" if allowed() else "")
+    image.fetch = checked
+    owner._retained_flow = [{**entry, "state": "source_withdrawn"}]
+    queued.pop()()
+    checked.assert_called_once()
+    assert owner.retainedPlaybackArtwork == {}
 
 
 def frame(language='nl', kind='artist_story'):

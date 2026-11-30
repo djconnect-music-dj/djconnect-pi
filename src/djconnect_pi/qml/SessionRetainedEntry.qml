@@ -17,6 +17,7 @@ GlassCard {
     property var savedPhoto: ({})
     property bool compactPhoto: false
     property bool lowMemoryPhoto: false
+    property var playbackArtwork: ({})
     property bool deletionAvailable: false
     property string flowDeletionScope: ""
     property Item flowSurface: null
@@ -156,9 +157,32 @@ GlassCard {
         tertiary: true
         onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
     }
-    Text { visible: historySources.ready && text.length > 0; text: historyCard.played.title || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-    Text { visible: historySources.ready && text.length > 0; text: historyCard.played.artist || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 23; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-    Text { visible: historySources.ready && text.length > 0; text: historyCard.played.album || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    RowLayout {
+        visible: historySources.ready && !!(historyCard.played.title || historyCard.played.artist || historyCard.played.album)
+        Layout.fillWidth: true
+        spacing: 14
+        Image {
+            objectName: "sessionRetainedPlaybackCover"
+            readonly property bool authorized: !historyCard.sourceWithdrawn && historySources.ready
+                && !!historyCard.playbackArtwork.source && historyCard.playbackArtwork.source_url === entry.spotify_source_url
+            visible: authorized && status === Image.Ready
+            source: authorized ? historyCard.playbackArtwork.source : ""
+            cache: false
+            smooth: true
+            fillMode: Image.PreserveAspectFit
+            Layout.preferredWidth: 100
+            Layout.preferredHeight: 100
+            Layout.alignment: Qt.AlignTop
+            Accessible.name: visible ? historyCard.playbackArtwork.alt : ""
+            Accessible.role: Accessible.Graphic
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Text { visible: text.length > 0; text: historyCard.played.title || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Text { visible: text.length > 0; text: historyCard.played.artist || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 23; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Text { visible: text.length > 0; text: historyCard.played.album || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        }
+    }
     GlassButton {
         objectName: "sessionRetainedMusicOriginDiscover"
         visible: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.has_original

@@ -21,6 +21,7 @@ Item {
     readonly property var requestedMoments: owner ? owner.requestedMoments : null
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
+    readonly property var retainedPlaybackArtwork: owner ? owner.retainedPlaybackArtwork : ({})
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
@@ -38,6 +39,9 @@ Item {
             && selectedPhoto.entry_id === photoEntry.entry.entry_id ? selectedPhoto : ({})
         compactPhoto: screen.compact
         lowMemoryPhoto: screen.lowMemoryProfile
+        readonly property var thumbnail: screen.retainedPlaybackArtwork[entry.entry_id] || ({})
+        playbackArtwork: thumbnail.view === sourceView && thumbnail.session_id === entry.session_id
+            && thumbnail.revision === (entry.session_media || {}).revision ? thumbnail : ({})
         onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
         onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
     }
@@ -503,6 +507,9 @@ Item {
     }
     function syncSavedImpressionView() {
         if (owner) owner.setSavedImpressionView(historyViewOpen ? "timeline" : liveViewOpen && !showForecast ? "flow" : "")
+        if (owner && !historyViewOpen && (!liveViewOpen || showForecast))
+            owner.observeRetainedPlaybackArtwork("", "", [])
+        else retainedCoverVisibility.start()
     }
     function refreshFromPull(view) {
         owner.refresh(true)
@@ -1792,6 +1799,36 @@ Item {
         clip: true; contentWidth: availableWidth
         contentHeight: historyContent.implicitHeight + (screen.historical ? 0 : dockClearance)
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        onContentHeightChanged: retainedCoverVisibility.start()
+        onHeightChanged: retainedCoverVisibility.start()
+        Connections {
+            target: historyScroll.contentItem
+            function onContentYChanged() { retainedCoverVisibility.start() }
+        }
+        Timer {
+            id: retainedCoverVisibility
+            interval: 60
+            onTriggered: {
+                if (!screen.owner) return
+                const timeline = screen.historyViewOpen
+                if (!timeline && (!screen.liveViewOpen || screen.showForecast)) return
+                const sid = timeline ? (screen.state.timeline.session || {}).session_id || "" : screen.state.session_id
+                const rows = timeline ? historyRows : conversationRows
+                const flick = historyScroll.contentItem
+                const candidates = []
+                for (let i = 0; flick && i < rows.count; ++i) {
+                    const delegate = rows.itemAt(i)
+                    const card = timeline ? delegate : (delegate ? delegate.item : null)
+                    const entry = card ? card.entry : null
+                    if (!entry || entry.session_id !== sid || entry.kind !== "playback_observed"
+                            || !entry.session_media || (entry.session_media.artwork || {}).state !== "ready") continue
+                    const position = card.mapToItem(flick, 0, 0).y
+                    if (card.visible && position < flick.height && position + card.height > 0)
+                        candidates.push(entry.entry_id)
+                }
+                screen.owner.observeRetainedPlaybackArtwork(timeline ? "timeline" : "flow", sid, candidates)
+            }
+        }
         Binding {
             target: historyScroll.contentItem
             property: "flickableDirection"
@@ -2440,6 +2477,8 @@ Item {
             Repeater {
                 id: conversationRows
                 objectName: "sessionConversationRows"
+                onItemAdded: retainedCoverVisibility.start()
+                onItemRemoved: retainedCoverVisibility.start()
                 // Presentation only: canonical owner/model order remains ascending.
                 model: !screen.historical ? screen.displayedFlow : []
                 Loader {
@@ -2647,6 +2686,8 @@ Item {
             Repeater {
                 id: historyRows
                 objectName: "sessionHistoryRows"
+                onItemAdded: retainedCoverVisibility.start()
+                onItemRemoved: retainedCoverVisibility.start()
                 model: screen.historical ? (screen.state.timeline.entries || []) : []
                 PhotoRetainedEntry {
                     sourceView: "timeline"

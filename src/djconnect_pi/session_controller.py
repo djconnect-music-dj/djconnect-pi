@@ -62,6 +62,7 @@ from .session_projection import (
     timestamp,
     track_insight_verified_credit,
 )
+from .session_retained_artwork import RetainedPlaybackArtwork
 from .session_transport import (
     SessionBinding,
     SessionError,
@@ -97,6 +98,7 @@ class SessionController(QObject):
     refreshingChanged = Signal()
     connectionReadChanged = Signal()
     playbackArtworkChanged = Signal()
+    retainedPlaybackArtworkChanged = Signal()
     forecastImageChanged = Signal()
     forecastImageAboutToChange = Signal()
     artworkChanged = Signal()
@@ -218,6 +220,11 @@ class SessionController(QObject):
         self._playback_artwork = PlaybackArtwork(self)
         self._playback_artwork.changed.connect(self.playbackArtworkChanged.emit)
         self.changed.connect(self._playback_artwork.sync)
+        self._retained_playback_artwork = RetainedPlaybackArtwork(self)
+        self._retained_playback_artwork.changed.connect(self.retainedPlaybackArtworkChanged.emit)
+        self._retained_playback_artwork.changed.connect(self.artworkChanged.emit)
+        self._retained_playback_artwork.aboutToChange.connect(self.artworkAboutToChange.emit)
+        self.changed.connect(self._retained_playback_artwork.sync)
         self._artwork_prepare = ArtworkPreparation(self)
         self.changed.connect(self._artwork_prepare.sync)
         self._playback_control = PlaybackControl(self)
@@ -477,6 +484,14 @@ class SessionController(QObject):
     @Slot(bool)
     def setPlaybackArtworkVisible(self, visible):
         self._playback_artwork.set_visible(visible)
+
+    @Property("QVariantMap", notify=retainedPlaybackArtworkChanged)
+    def retainedPlaybackArtwork(self):
+        return self._retained_playback_artwork.snapshot()
+
+    @Slot(str, str, "QVariantList")
+    def observeRetainedPlaybackArtwork(self, view, session_id, entry_ids):
+        self._retained_playback_artwork.observe(view, session_id, entry_ids)
 
     @Property("QVariantMap", notify=forecastImageChanged)
     def forecastImage(self):
@@ -775,6 +790,7 @@ class SessionController(QObject):
         self._forecast_images.shutdown()
         self._moment_images.shutdown()
         self._playback_artwork.shutdown()
+        self._retained_playback_artwork.shutdown()
         self._artwork_prepare.shutdown()
         self._playback_control.shutdown()
         self._archive_delete.shutdown()
