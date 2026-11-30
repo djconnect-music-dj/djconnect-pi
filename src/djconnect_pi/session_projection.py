@@ -7,12 +7,13 @@ from functools import lru_cache
 from itertools import pairwise
 from urllib.parse import urlsplit
 
+from .music_origin import music_origin
 from .session_transport import SessionError, identifier, moment_insight_reference
 
 HISTORY_KINDS = {"playback_observed", "dj_moment", "conversation_user", "conversation_dj", "dj_publication", "dj_silence"}
 ARCHIVE_BASES = {
     "cc0_normalized_fields_v1", "runtime_authored_direction_v1", "runtime_accepted_settings_v1",
-    "owner_metadata_narration_v1", "public_artist_narration_v1",
+    "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1",
 }
 
 
@@ -363,6 +364,10 @@ def history_page(response, *, session_id=None, now=None):
             identifier(row.get("turn_id"))
             identifier(row.get("origin_message_id"))
         if row["kind"] == "dj_moment" and (not isinstance(row.get("archive_basis"), str) or row["archive_basis"] not in ARCHIVE_BASES):
+            raise SessionError("invalid")
+        if (row["kind"] == "dj_moment" and row["archive_basis"] == "public_music_origin_v1"
+                and (row.get("moment_type") != "music_origin" or not music_origin(row.get("music_origin"))
+                     or not all(text(row.get(key)).strip() for key in ("title", "summary", "text")))):
             raise SessionError("invalid")
         if row["kind"] in {"dj_publication", "dj_silence"} and (row.get("text") is not None or row.get("speech_available") is not False):
             raise SessionError("invalid")

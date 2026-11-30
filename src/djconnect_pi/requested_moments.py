@@ -7,6 +7,7 @@ from uuid import uuid7
 from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
 from .i18n import normalize_language
+from .music_origin import music_origin_moment
 from .session_history_view import sources, spotify_source
 from .session_projection import text, timestamp
 from .session_transport import SessionError, identifier, private_scope_allowed
@@ -86,6 +87,11 @@ def admitted_card(data, session, moment_type, now):
         "display_sources": sources(moment), "requires_spotify_attribution": grant["requires_spotify_attribution"],
         "spotify_source_url": spotify_source({**moment, "requires_spotify_attribution": grant["requires_spotify_attribution"]}),
     }
+    if moment_type == "music_origin":
+        origin = music_origin_moment(moment)
+        if not origin:
+            raise SessionError("invalid")
+        card["music_origin_display"] = origin
     return card, min(expiry, source_expiry if source_expiry is not None else expiry)
 
 

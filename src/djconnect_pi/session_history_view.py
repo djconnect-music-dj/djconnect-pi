@@ -7,6 +7,7 @@ from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
+from .music_origin import music_origin, music_origin_moment
 from .session_projection import history_page, live_moments, safe_link, text, timestamp
 from .session_transport import SessionError, identifier
 
@@ -76,6 +77,10 @@ def presented_history(response):
             result["entries"][index] = {**{key: row[key] for key in keys if key in row}, "text": ""}
             continue
         row["historical_playback"] = historical_playback(row)
+        row.pop("music_origin_display", None)
+        if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_music_origin_v1"
+                and row.get("moment_type") == "music_origin"):
+            row["music_origin_display"] = music_origin(row.get("music_origin"))
         row["display_sources"] = sources(row)
         if type(row.get("requires_spotify_attribution", False)) is not bool:
             raise SessionError("invalid")
@@ -358,6 +363,11 @@ def live_presentations(session, *, now=None):
                 continue
             card.update(flow_bulletin=True, occurred_at=raw["created_at"],
                         bulletin_sources=_bulletin_sources(raw["sources"]))
+        if raw.get("type") == "music_origin":
+            origin = music_origin_moment(raw)
+            if not origin:
+                continue
+            card["music_origin_display"] = origin
         result.append(card)
     return result
 

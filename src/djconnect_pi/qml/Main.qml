@@ -7878,6 +7878,12 @@ BrandWindow {
                 onSuggestionChosen: entryId => djconnect.selectAskDjSuggestion(entryId, askDjPanel.draftEditRevision)
             }
 
+            Text {
+                visible: !askDjPanel.searchOpen
+                text: root.tr("ask_dj_accuracy_notice")
+                Layout.fillWidth: true; Layout.leftMargin: 16
+                color: BrandTheme.colors.muted; font.pixelSize: 15; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+            }
             GlassSurface {
                 objectName: "askDjChatBar"
                 visible: !askDjPanel.searchOpen
