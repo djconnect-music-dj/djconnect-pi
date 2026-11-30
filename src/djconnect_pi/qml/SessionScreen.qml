@@ -4233,14 +4233,14 @@ Item {
                         Accessible.role: Accessible.StatusBar
                     }
                     Text {
+                        objectName: "requestedMomentSubjectContext"
                         Layout.fillWidth: true
                         visible: momentsPanel.detail.state === "choices" && !!text
-                            && momentsPanel.detail.choices.some(row => !row.subject_title && !row.subject_subtitle)
                         text: momentsPanel.detail.subject || ""
                         color: BrandTheme.colors.muted
                         font.pixelSize: 19
                         textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
                     Repeater {
                         model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
