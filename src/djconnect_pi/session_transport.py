@@ -415,6 +415,11 @@ class SessionTransport:
                     if code in {"device_not_mapped", "profile_required", "invalid_profile", "profile_access_denied"}:
                         raise SessionError("profile_unavailable")
                     raise SessionError("conflict")
+                if (method == "POST" and route == "command" and body.get("command") == "set_volume"
+                        and response.status_code == 200 and data.get("success") is False
+                        and data.get("error_scope") == "command" and data.get("command") == "set_volume"
+                        and code == "unsupported_backend_capability" and data.get("capability") == "supports_volume"):
+                    raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
                 direct_insight = method == "POST" and route == "track_insight" and response.status_code == 200
                 if response.status_code >= 400 or data.get("success", direct_insight) is not True:

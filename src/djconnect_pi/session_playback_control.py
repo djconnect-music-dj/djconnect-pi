@@ -151,6 +151,7 @@ class PlaybackControl(QObject):
         self.volume = None
         self.volume_serial = 0
         self.volume_status = ""
+        self._volume_rejection = None
         self._volume_display = None
         self._volume_display_timer = QTimer(self)
         self._volume_display_timer.setSingleShot(True)
@@ -197,8 +198,20 @@ class PlaybackControl(QObject):
         return isinstance(caps, dict) and caps.get("supports_favorites") is True
 
     def volume_supported(self):
-        caps = getattr(self.owner.backend.cfg, "music_backend_capabilities", {})
-        return isinstance(caps, dict) and caps.get("supports_volume") is True
+        cfg = self.owner.backend.cfg
+        caps = getattr(cfg, "music_backend_capabilities", {})
+        if not isinstance(caps, dict) or caps.get("supports_volume") is not True:
+            return False
+        if self._volume_rejection is None:
+            return True
+        try:
+            binding = self.owner.transport.binding()
+        except SessionError:
+            return False
+        return self._volume_rejection != (
+            binding, (cfg.music_backend, cfg.music_backend_revision),
+            getattr(self.owner.backend, "outputDeviceId", ""),
+        )
 
     def volume_valid(self):
         try:
@@ -258,7 +271,12 @@ class PlaybackControl(QObject):
 
     def volume_output_changed(self):
         volume_request = self.request is not None and self.request["command"] in VOLUME_COMMANDS
-        had_volume = bool(self.volume or self._volume_display or self.volume_status or volume_request)
+        had_volume = bool(self.volume or self._volume_display or self.volume_status or volume_request
+                          or self._volume_rejection)
+        if self._volume_rejection:
+            current_output = getattr(self.owner.backend, "outputDeviceId", "")
+            if output_id(current_output) and current_output != self._volume_rejection[2]:
+                self._volume_rejection = None
         self.volume = None
         self.volume_status = ""
         self._clear_volume_display()
@@ -425,6 +443,8 @@ class PlaybackControl(QObject):
         except SessionError:
             return False
         self.request = {"binding": binding, "reference": current, "command": command}
+        if command == "volume_read":
+            self.request["rejected_output"] = self._volume_rejection
         if command == "set_volume":
             self.request.update(value=value, volume=deepcopy(self.volume["observation"]))
         if command == "set_favorite":
@@ -533,6 +553,8 @@ class PlaybackControl(QObject):
                 elif command in VOLUME_COMMANDS:
                     observation = volume_observation(status, request["reference"][4])
                     if command == "volume_read":
+                        if request["rejected_output"] == (binding, request["reference"][4:6], observation["output_id"]):
+                            raise SessionError("volume_unsupported")
                         result["volume"] = observation
                     else:
                         previous = request["volume"]
@@ -647,6 +669,10 @@ class PlaybackControl(QObject):
                 self._volume_display = {"context": (self.request["reference"], self.request["binding"]),
                                         "percent": result["volume"]["percent"]}
                 self._volume_display_timer.start()
+        elif command == "set_volume" and result.get("error") == "volume_unsupported":
+            self._volume_rejection = (self.request["binding"], self.request["reference"][4:6],
+                                      self.request["volume"]["output_id"])
+            self.status = ""
         elif result.get("error"):
             self.blocked = True
             self.status = "uncertain"
