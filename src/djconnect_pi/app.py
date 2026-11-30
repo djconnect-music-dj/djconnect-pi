@@ -2322,21 +2322,25 @@ class DJConnectBackend(QObject):
 
     @Slot(int, int)
     def commitPlaybackSeek(self, lease: int, target_seconds: int) -> None:
+        self.commitPlaybackSeekMilliseconds(lease, target_seconds * 1000)
+
+    @Slot(int, int)
+    def commitPlaybackSeekMilliseconds(self, lease: int, target_ms: int) -> None:
         if not lease or self._playback_seek_gesture != (lease, self._seek_gesture_context()):
             return
         self.cancelPlaybackSeek()
-        self._seek_playback(target_seconds=target_seconds)
+        self._seek_playback(target_ms=target_ms)
 
     @Slot(int)
     def seekPlayback(self, offset_ms: int) -> None:
         if offset_ms in (-15000, 15000):
             self._seek_playback(offset_ms=offset_ms)
 
-    def _seek_playback(self, *, offset_ms: int = 0, target_seconds: int | None = None) -> None:
+    def _seek_playback(self, *, offset_ms: int = 0, target_ms: int | None = None) -> None:
         if self.playback.duration_seconds <= 0:
             return
         if self._demo_mode:
-            position = self.playback.position_seconds + offset_ms // 1000 if target_seconds is None else target_seconds
+            position = self.playback.position_seconds + offset_ms // 1000 if target_ms is None else target_ms // 1000
             self.playback.position_seconds = max(0, min(self.playback.duration_seconds - 1, position))
             self.progressChanged.emit()
             self.djSession.demo_playback_changed()
@@ -2378,7 +2382,7 @@ class DJConnectBackend(QObject):
                         or device.get("is_restricted") is not False or device.get("id") != output):
                     report_unconfirmed()
                     return
-                if target_seconds is None:
+                if target_ms is None:
                     transport.playback_adjustment(binding, "seek_relative", offset_ms)
                 else:
                     progress = observed.get("progress_ms")
@@ -2386,7 +2390,7 @@ class DJConnectBackend(QObject):
                     if type(progress) is not int or type(duration) is not int or not 0 <= progress <= duration or duration <= 0:
                         report_unconfirmed()
                         return
-                    delta = max(0, min(duration, target_seconds * 1000)) - progress
+                    delta = max(0, min(duration, target_ms)) - progress
                     if abs(delta) < 500:
                         return
                     transport.playback_seek_offset(binding, delta)
@@ -2396,7 +2400,7 @@ class DJConnectBackend(QObject):
             if current():
                 self._refresh_worker()
 
-        label = "session_playback_position" if target_seconds is not None else "seek_back_15" if offset_ms < 0 else "seek_forward_15"
+        label = "session_playback_position" if target_ms is not None else "seek_back_15" if offset_ms < 0 else "seek_forward_15"
         self._run(self.tr_key(label), worker)
 
     def _control_volume_context(self, playback: Playback) -> tuple | None:

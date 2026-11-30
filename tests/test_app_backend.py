@@ -5939,10 +5939,16 @@ def test_queued_discovery_consent_does_not_enable_music_dna_in_another_profile(t
 
 
 @pytest.mark.parametrize("reported_device", ["speaker-a", "speaker-b"])
-@pytest.mark.parametrize("mode", ["relative", "position"])
+@pytest.mark.parametrize(("mode", "target", "expected_delta"), [
+    ("relative", 15_000, None),
+    ("seconds", 40, 21_875),
+    ("milliseconds", 18_824, 699),
+    ("milliseconds", 18_625, 500),
+    ("milliseconds", 18_624, None),
+])
 @pytest.mark.parametrize("playing", [True, False])
 def test_now_playing_seek_requires_the_same_observed_output(
-    tmp_path: Path, reported_device: str, mode: str, playing: bool,
+    tmp_path: Path, reported_device: str, mode: str, target: int, expected_delta: int | None, playing: bool,
 ) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -5971,18 +5977,22 @@ def test_now_playing_seek_requires_the_same_observed_output(
     })
     transport.playback_adjustment = Mock()
     transport.playback_seek_offset = Mock()
-    if mode == "position":
-        backend.commitPlaybackSeek(backend.beginPlaybackSeek(), 40)
+    if mode == "seconds":
+        backend.commitPlaybackSeek(backend.beginPlaybackSeek(), target)
+    elif mode == "milliseconds":
+        backend.commitPlaybackSeekMilliseconds(backend.beginPlaybackSeek(), target)
     else:
-        backend.seekPlayback(15000)
+        backend.seekPlayback(target)
     backend._run.assert_called_once()
     backend._run.call_args.args[1]()
     if reported_device == "speaker-a":
-        if mode == "position":
-            transport.playback_seek_offset.assert_called_once_with(transport.binding(), 21875)
+        if expected_delta is not None:
+            transport.playback_seek_offset.assert_called_once_with(transport.binding(), expected_delta)
         else:
-            transport.playback_adjustment.assert_called_once_with(transport.binding(), "seek_relative", 15000)
-        backend._refresh_worker.assert_called_once()
+            transport.playback_seek_offset.assert_not_called()
+        if mode == "relative":
+            transport.playback_adjustment.assert_called_once_with(transport.binding(), "seek_relative", target)
+        assert backend._refresh_worker.call_count == int(mode == "relative" or expected_delta is not None)
         assert not notifications
     else:
         transport.playback_adjustment.assert_not_called()
@@ -6035,7 +6045,7 @@ def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, pha
     if phase == "held":
         observe("successor")
         cancelled.assert_called_once()
-    backend.commitPlaybackSeek(gesture, 40)
+    backend.commitPlaybackSeekMilliseconds(gesture, 40_000)
     if phase == "held":
         backend._run.assert_not_called()
     else:

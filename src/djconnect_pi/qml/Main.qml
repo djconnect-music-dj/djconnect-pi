@@ -1836,7 +1836,7 @@ BrandWindow {
             }
             Binding {
                 target: positionSlider; property: "value"
-                value: seekPointer.lease > 0 ? seekPointer.draft : djconnect.positionSeconds
+                value: seekPointer.lease > 0 ? seekPointer.draftMs / 1000 : djconnect.positionSeconds
                 restoreMode: Binding.RestoreNone
             }
             background: Rectangle {
@@ -1863,7 +1863,8 @@ BrandWindow {
                 id: seekPointer
                 anchors.fill: parent
                 property int lease: 0
-                property int draft: 0
+                property int draftMs: 0
+                readonly property int draftSeconds: Math.floor(draftMs / 1000)
                 Connections {
                     target: djconnect
                     function onPlaybackSeekCancelled() { seekPointer.lease = 0 }
@@ -1871,17 +1872,20 @@ BrandWindow {
                 function targetAt(x) {
                     const inset = positionSlider.leftPadding + positionSlider.handle.width / 2
                     const travel = Math.max(1, positionSlider.availableWidth - positionSlider.handle.width)
-                    return Math.round(positionSlider.valueAt(Math.max(0, Math.min(1, (x - inset) / travel))))
+                    const fraction = Math.max(0, Math.min(1, (x - inset) / travel))
+                    const position = positionSlider.mirrored ? 1 - fraction : fraction
+                    // The slider uses seconds for keyboard input and milliseconds for touch.
+                    return Math.round(1000 * (positionSlider.from + position * (positionSlider.to - positionSlider.from)))
                 }
                 onPressed: function(mouse) {
                     lease = djconnect.beginPlaybackSeek()
-                    draft = targetAt(mouse.x)
+                    draftMs = targetAt(mouse.x)
                 }
-                onPositionChanged: function(mouse) { if (lease) draft = targetAt(mouse.x) }
+                onPositionChanged: function(mouse) { if (lease) draftMs = targetAt(mouse.x) }
                 onReleased: function(mouse) {
                     const ticket = lease
                     lease = 0
-                    if (ticket) djconnect.commitPlaybackSeek(ticket, targetAt(mouse.x))
+                    if (ticket) djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))
                 }
                 onCanceled: {
                     if (lease) djconnect.cancelPlaybackSeek()
@@ -1892,7 +1896,7 @@ BrandWindow {
         Text {
             objectName: playbackPosition.controlPage ? "controlPlaybackTime" : "nowPlaybackTime"
             text: seekPointer.lease > 0
-                ? Math.floor(seekPointer.draft / 60) + ":" + ("0" + seekPointer.draft % 60).slice(-2)
+                ? Math.floor(seekPointer.draftSeconds / 60) + ":" + ("0" + seekPointer.draftSeconds % 60).slice(-2)
                     + " / " + djconnect.progressLabel.split("/")[1]
                 : djconnect.progressLabel.replace("/", " / ")
             color: BrandTheme.colors.muted
