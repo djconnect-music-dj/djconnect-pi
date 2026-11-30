@@ -138,18 +138,11 @@ Item {
                         Layout.fillWidth: true
                         onClicked: if (checked && !page.fontLicense) page.fontLicense = page.backend.bundledFontLicense()
                     }
-                    TextArea {
+                    SelectableNotice {
                         objectName: "legalFontLicenseText"
                         visible: fontLicenseDisclosure.checked
                         text: visible ? (page.fontLicense || page.tr("legal_license_unavailable")) : ""
-                        textFormat: TextEdit.PlainText
-                        readOnly: true
-                        selectByMouse: true
-                        wrapMode: TextEdit.Wrap
-                        color: BrandTheme.colors.text
                         font.pixelSize: 17
-                        background: Item {}
-                        Layout.fillWidth: true
                     }
                 }
             }
