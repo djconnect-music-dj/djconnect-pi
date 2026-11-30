@@ -550,7 +550,7 @@ class SessionTransport:
         return self._request(binding, "POST", "session/media/prepare", {
             "contract_version": 1, "session_id": sid, "targets": [{"moment_id": mid}]}, timeout=24.0)
 
-    def prepare_reply_artwork(self, binding, session_id, entry_id):
+    def prepare_retained_artwork(self, binding, session_id, entry_id):
         if not private_binding_allowed(binding) or any(
                 not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) is None
                 for value in (session_id, entry_id)):

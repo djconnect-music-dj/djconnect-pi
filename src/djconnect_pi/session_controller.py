@@ -494,7 +494,7 @@ class SessionController(QObject):
         self._retained_entry_artwork.observe(view, session_id, entry_ids)
 
     @Slot(str, str, str, result=bool)
-    def prepareRetainedReplyArtwork(self, view, session_id, entry_id):
+    def prepareRetainedEntryArtwork(self, view, session_id, entry_id):
         return self._retained_entry_artwork.preparation.start((view, session_id, entry_id))
 
     @Property("QVariantMap", notify=forecastImageChanged)

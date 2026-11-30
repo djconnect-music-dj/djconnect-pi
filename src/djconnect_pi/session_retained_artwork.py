@@ -76,15 +76,27 @@ def retained_artwork_lease(entry, audience, language, now, session_deadline=None
     return None
 
 
-def _playback_thumbnail_matches(entry, art, subject_type, source_url, album, audience):
+def _spotify_playback_observation(entry):
     observation = entry.get("playback")
-    return (audience != "reply" and entry.get("kind") == "playback_observed" and isinstance(observation, dict)
-            and observation.get("provider") == "Spotify" and observation.get("source_url") == source_url
+    if (entry.get("kind") == "playback_observed" and isinstance(observation, dict)
+            and observation.get("provider") == "Spotify"
             and observation.get("coverage") == "observed_playing_not_full_listen"
+            and re.fullmatch(r"https://open\.spotify\.com/track/[A-Za-z0-9]{22}", text(observation.get("source_url"), 64))):
+        return observation
+    return {}
+
+
+def _playback_thumbnail_matches(entry, art, subject_type, source_url, album, audience):
+    observation = _spotify_playback_observation(entry)
+    original_album = observation.get("album_uri")
+    return (audience != "reply" and observation.get("source_url") == source_url
             and subject_type == "track" and art.get("role") == "playback_thumbnail"
             and art.get("edition_basis") in ("original_bound", "provider_resolved_now")
             and (album or art["edition_basis"] == "provider_resolved_now")
-            and observation.get("album_uri") in (None, "", album) and art.get(audience + "_display_allowed") is True)
+            and (not original_album or original_album == album and art["edition_basis"] == "original_bound")
+            and (audience != "historical" or (art.get("current_display_allowed") is False
+                                               and art.get("active_flow_display_allowed") is False))
+            and art.get(audience + "_display_allowed") is True)
 
 
 class RetainedEntryImage(ForecastImages):
@@ -109,7 +121,7 @@ class RetainedEntryImage(ForecastImages):
                 "view": self.target[0], "session_id": self.target[1], "revision": self.desired["revision"]}
 
 
-class ReplyArtworkPreparation(ForecastImages):
+class RetainedArtworkPreparation(ForecastImages):
     def __init__(self, collection):
         super().__init__(collection.owner, executor=collection.executor)
         self.collection = collection
@@ -120,13 +132,18 @@ class ReplyArtworkPreparation(ForecastImages):
     def reference(self, target):
         binding, entry, audience, session_deadline = self.collection.context(target)
         capability = self.owner._caps.get("session_artwork")
-        if (not entry or entry.get("kind") != "conversation_dj" or entry.get("role") != "assistant"
-                or not isinstance(capability, dict) or capability.get("captured_reply_subjects") is not True
+        if (not entry or not isinstance(capability, dict)
                 or type(capability.get("contract_version")) is not int or capability["contract_version"] != 1
                 or capability.get("explicit_prepare") is not True or capability.get("owner_only") is not True
                 or capability.get("image_requires_device_auth") is not True
-                or entry.get("historical_view_only") is not True or entry.get("current_display_allowed") is not False
-                or not text(entry.get("text")).strip()):
+                or entry.get("historical_view_only") is not True or entry.get("current_display_allowed") is not False):
+            return None, None
+        if entry.get("kind") == "conversation_dj":
+            if (capability.get("captured_reply_subjects") is not True or entry.get("role") != "assistant"
+                    or not text(entry.get("text")).strip()):
+                return None, None
+        elif (audience != "historical" or not re.fullmatch(r"spotify:album:[A-Za-z0-9]{22}",
+                text(_spotify_playback_observation(entry).get("album_uri"), 36))):
             return None, None
         retained = timestamp(entry.get("retained_until"))
         if retained is None:
@@ -195,7 +212,7 @@ class ReplyArtworkPreparation(ForecastImages):
         if not allowed():
             return None
         _view, sid, entry_id = lease["target"]
-        response = self.owner.transport.prepare_reply_artwork(binding, sid, entry_id)
+        response = self.owner.transport.prepare_retained_artwork(binding, sid, entry_id)
         if (not allowed() or not isinstance(response, dict) or response.get("success") is not True
                 or type(response.get("contract_version")) is not int or response["contract_version"] != 1):
             return None
@@ -246,7 +263,7 @@ class RetainedEntryArtwork(QObject):
         self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="djconnect-retained-artwork")
         self.closed = False
         self.view = ""
-        self.preparation = ReplyArtworkPreparation(self)
+        self.preparation = RetainedArtworkPreparation(self)
         self.preparation.changed.connect(self.changed.emit)
         self.preparation.aboutToChange.connect(self.aboutToChange.emit)
 

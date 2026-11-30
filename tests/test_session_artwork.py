@@ -43,9 +43,8 @@ def captured_reply_entry():
             "text": "A retained answer", "retained_until": "2099-01-01T00:00:00Z", "session_media": media}
 
 
-def setup_reply_preparation(owner):
+def setup_retained_preparation(owner, entry, view):
     collection = owner._retained_entry_artwork
-    entry = captured_reply_entry()
     media = entry.pop("session_media")
     sid, eid = entry["session_id"], entry["entry_id"]
     host = SimpleNamespace(wall=timestamp(media["artwork"]["captured_at"]) + 1)
@@ -55,31 +54,88 @@ def setup_reply_preparation(owner):
                    "contract_versions": {"session_artwork": 1, "session_history_entries": 2, "captured_reply_artwork": 1},
                    "session_artwork": {"contract_version": 1, "captured_reply_subjects": True, "explicit_prepare": True,
                                        "owner_only": True, "image_requires_device_auth": True}}
-    owner._session = {"session_id": sid, "runtime_state": "active"}
-    owner._retained_flow = [entry]
+    if view == "flow":
+        owner._session = {"session_id": sid, "runtime_state": "active"}
+        owner._retained_flow = [entry]
+    else:
+        owner._timeline = {"session": {"session_id": sid, "lifecycle_status": "ENDED", "read_only": True},
+                           "entries": [entry]}
     response = {"success": True, "contract_version": 1, "session_media": [media]}
-    owner.transport.prepare_reply_artwork = Mock(return_value=response)
+    owner.transport.prepare_retained_artwork = Mock(return_value=response)
     queued = []
     collection.executor.shutdown()
     collection.executor = SimpleNamespace(submit=queued.append, shutdown=lambda **_kwargs: None)
     collection.preparation.executor = collection.executor
-    owner.observeRetainedEntryArtwork("flow", sid, [eid])
+    owner.observeRetainedEntryArtwork(view, sid, [eid])
     return sid, eid, response, host, queued
+
+
+def setup_reply_preparation(owner):
+    return setup_retained_preparation(owner, captured_reply_entry(), "flow")
+
+
+def test_saved_playback_prepares_the_original_historical_cover_without_reply_capability(controller):
+    owner, _ = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    sid, eid, response, host, queued = setup_retained_preparation(owner, entry, "timeline")
+    owner._caps["capabilities"]["captured_reply_artwork"] = False
+    owner._caps["session_artwork"]["captured_reply_subjects"] = False
+    assert owner.retainedEntryArtwork[eid]["can_prepare"] and not queued
+    assert not owner.prepareRetainedEntryArtwork("flow", sid, eid)
+    assert owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else ""):
+        queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
+    artwork = owner.retainedEntryArtwork[eid]
+    assert artwork["source"] == "pixels" and artwork["role"] == "playback_thumbnail"
+    assert artwork["source_url"] == entry["playback"]["source_url"]
+    host.wall = timestamp(response["session_media"][0]["artwork"]["expires_at"])
+    assert not owner.retainedEntryArtwork[eid].get("source")
+    assert owner._timeline["entries"][0] == entry and not queued
+
+
+def test_saved_playback_without_original_album_never_queues_preparation(controller):
+    owner, _ = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    entry["playback"]["album_uri"] = ""
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    assert not owner.retainedEntryArtwork
+    assert not owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    assert not queued
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("historical_display_allowed", False), ("edition_basis", "provider_resolved_now"),
+    ("current_display_allowed", True), ("active_flow_display_allowed", True),
+    ("subject", {"provider": "spotify", "type": "track", "uri": "spotify:track:" + "A" * 22,
+                 "album_uri": "spotify:album:" + "Z" * 22}),
+])
+def test_saved_playback_never_fetches_a_replacement_cover(field, value, controller):
+    owner, _ = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    sid, eid, response, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    response["session_media"][0]["artwork"][field] = value
+    assert owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork") as fetch:
+        queued.pop()()
+    fetch.assert_not_called()
+    assert owner.retainedEntryArtwork[eid]["status"] == "unavailable" and not queued
+    assert owner._timeline["entries"][0] == entry
 
 
 def test_retained_reply_preparation_sends_only_the_exact_entry_after_a_tap(controller):
     owner, _ = controller
     sid, eid, response, host, queued = setup_reply_preparation(owner)
     assert not queued and owner.retainedEntryArtwork[eid]["can_prepare"]
-    owner.transport.prepare_reply_artwork.assert_not_called()
-    assert owner.prepareRetainedReplyArtwork("flow", sid, eid)
+    owner.transport.prepare_retained_artwork.assert_not_called()
+    assert owner.prepareRetainedEntryArtwork("flow", sid, eid)
     assert owner.retainedEntryArtwork[eid]["status"] == "loading"
-    assert not owner.prepareRetainedReplyArtwork("flow", sid, eid)
+    assert not owner.prepareRetainedEntryArtwork("flow", sid, eid)
     with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else ""):
         queued.pop()()
-    owner.transport.prepare_reply_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
+    owner.transport.prepare_retained_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
     assert owner.retainedEntryArtwork[eid]["source"] == "pixels"
-    assert not owner.prepareRetainedReplyArtwork("flow", sid, eid)
+    assert not owner.prepareRetainedEntryArtwork("flow", sid, eid)
     assert owner._retained_flow[0]["text"] == "A retained answer" and "session_media" not in owner._retained_flow[0]
     host.wall = timestamp(response["session_media"][0]["artwork"]["expires_at"])
     assert not owner.retainedEntryArtwork[eid].get("source")
@@ -90,7 +146,7 @@ def test_retained_reply_preparation_sends_only_the_exact_entry_after_a_tap(contr
 def test_pending_reply_preparation_is_withdrawn_before_queued_post(controller, change):
     owner, backend = controller
     sid, eid, _, _, queued = setup_reply_preparation(owner)
-    assert owner.prepareRetainedReplyArtwork("flow", sid, eid)
+    assert owner.prepareRetainedEntryArtwork("flow", sid, eid)
     if change == "view":
         owner.setSavedImpressionView("timeline")
         owner.observeRetainedEntryArtwork("flow", sid, [eid])
@@ -101,7 +157,7 @@ def test_pending_reply_preparation_is_withdrawn_before_queued_post(controller, c
     else:
         owner._caps["session_artwork"]["captured_reply_subjects"] = False
     queued.pop()()
-    owner.transport.prepare_reply_artwork.assert_not_called()
+    owner.transport.prepare_retained_artwork.assert_not_called()
     assert not owner.retainedEntryArtwork.get(eid, {}).get("source")
 
 
@@ -109,7 +165,7 @@ def test_reply_preparation_rejects_wrong_target_and_preserves_text(controller):
     owner, _ = controller
     sid, eid, response, _, queued = setup_reply_preparation(owner)
     response["session_media"][0]["entry_id"] = "unrelated-answer"
-    assert owner.prepareRetainedReplyArtwork("flow", sid, eid)
+    assert owner.prepareRetainedEntryArtwork("flow", sid, eid)
     with patch("djconnect_pi.session_retained_artwork.fetch_artwork") as fetch:
         queued.pop()()
     fetch.assert_not_called()
@@ -125,20 +181,20 @@ def test_reply_preparation_does_not_fetch_when_row_is_withdrawn_during_prepare(c
         owner._retained_flow = [{**owner._retained_flow[0], "state": "source_withdrawn"}]
         return response
 
-    owner.transport.prepare_reply_artwork.side_effect = withdraw
-    assert owner.prepareRetainedReplyArtwork("flow", sid, eid)
+    owner.transport.prepare_retained_artwork.side_effect = withdraw
+    assert owner.prepareRetainedEntryArtwork("flow", sid, eid)
     with patch("djconnect_pi.session_retained_artwork.fetch_artwork") as fetch:
         queued.pop()()
-    owner.transport.prepare_reply_artwork.assert_called_once()
+    owner.transport.prepare_retained_artwork.assert_called_once()
     fetch.assert_not_called()
     assert not owner.retainedEntryArtwork.get(eid, {}).get("source")
 
 
-def test_reply_media_transport_uses_version_one_entry_shape(controller):
+def test_retained_media_transport_uses_version_one_entry_shape(controller):
     owner, _ = controller
     binding = owner.transport.binding()
     with patch.object(owner.transport, "_request", return_value={}) as request:
-        owner.transport.prepare_reply_artwork(binding, "session-a", "entry-b")
+        owner.transport.prepare_retained_artwork(binding, "session-a", "entry-b")
         request.assert_called_once_with(binding, "POST", "session/media/prepare",
             {"contract_version": 1, "session_id": "session-a", "targets": [{"entry_id": "entry-b"}]},
             isolated=True, timeout=(5, 22))

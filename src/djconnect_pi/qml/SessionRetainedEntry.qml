@@ -30,7 +30,7 @@ GlassCard {
     signal discoverOriginal(string sessionId, string entryId)
     signal savedPhotoRequested(string sessionId, string entryId)
     signal savedPhotoDetailsRequested(Item frame)
-    signal replyArtworkRequested(string sessionId, string entryId)
+    signal entryArtworkRequested(string sessionId, string entryId)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
@@ -211,16 +211,16 @@ GlassCard {
         }
     }
     GlassButton {
-        objectName: "sessionRetainedReplyArtworkLoad"
+        objectName: "sessionRetainedEntryArtworkLoad"
         visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.can_prepare === true
         enabled: !historyCard.entryArtwork.prepare_busy
         text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
         wrapText: true
         tertiary: true
-        onClicked: historyCard.replyArtworkRequested(entry.session_id, entry.entry_id)
+        onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
     }
     Text {
-        objectName: "sessionRetainedReplyArtworkStatus"
+        objectName: "sessionRetainedEntryArtworkStatus"
         visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.status === "unavailable"
         text: historyCard.translate("session_artwork_unavailable")
         textFormat: Text.PlainText
