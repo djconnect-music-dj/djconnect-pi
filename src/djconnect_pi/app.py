@@ -113,6 +113,7 @@ from .session_playback_control import (
     MODE_CONFIRMATION_DELAY,
     OUTPUT_CONFIRMATION_DELAYS,
     REPEAT_NEXT,
+    VOLUME_CONFIRMATION_DELAY,
     favorite_observation,
     output_display_name,
     output_id,
@@ -2595,7 +2596,7 @@ class DJConnectBackend(QObject):
             if not self._control_volume_current(pending):
                 return
             try:
-                self._read_control_volume(binding, context)
+                previous = self._read_control_volume(binding, context)
             except SessionError:
                 # Only the write can report the typed device rejection.
                 return
@@ -2609,7 +2610,15 @@ class DJConnectBackend(QObject):
                 return  # Never repeat a volume command with an uncertain outcome.
             if self._control_volume_current(pending):
                 try:
-                    outcome = self._read_control_volume(binding, context)
+                    observed = self._read_control_volume(binding, context)
+                    if observed == previous and observed != value:
+                        if not self._control_volume_current(pending):
+                            return
+                        time.sleep(VOLUME_CONFIRMATION_DELAY)
+                        if not self._control_volume_current(pending):
+                            return
+                        observed = self._read_control_volume(binding, context)
+                    outcome = observed
                 except SessionError:
                     pass
 
