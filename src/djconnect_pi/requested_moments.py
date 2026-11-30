@@ -24,6 +24,12 @@ def supports_moments(capability):
             and isinstance(capability.get("client_types"), list) and "raspberry_pi" in capability["client_types"])
 
 
+def household_moments_candidate(binding):
+    return (not binding.private_session and binding.profile_type == "household"
+            and binding.privacy_mode == "shared" and bool(binding.profile_id)
+            and binding.profile_id == binding.resolved_profile_id)
+
+
 def catalogue(data, session, language):
     rows = data.get("types")
     if (data.get("success") is not True or type(data.get("contract_version")) is not int
@@ -112,11 +118,14 @@ class RequestedMoments(QObject):
     def _current_scope(self):
         owner = self.owner
         if (not owner._foreground or not owner._view_active or owner.backend.demoMode
-                or owner._session.get("runtime_state") != "active" or not private_scope_allowed(owner)
+                or owner._session.get("runtime_state") != "active"
                 or not supports_moments(owner._caps.get("ask_dj_moments"))):
             return None
         try:
-            return owner.transport.binding(), identifier(owner._session.get("session_id")), owner._view_epoch
+            binding = owner.transport.binding()
+            if not (private_scope_allowed(owner) or household_moments_candidate(binding)):
+                return None
+            return binding, identifier(owner._session.get("session_id")), owner._view_epoch
         except SessionError:
             return None
 
@@ -176,6 +185,10 @@ class RequestedMoments(QObject):
                     or not all(operation in context["http_operations"] for operation in ACTION_OPERATIONS)):
                 raise SessionError("unavailable")
             epoch = identifier(context.get("operation_epoch"))
+            if household_moments_candidate(binding):
+                # Match the owner confirmation used by the Apple client.
+                if transport.private_scope_owner(binding) != binding.profile_id:
+                    raise SessionError("denied")
             if self._scope != scope or scope != self._current_scope():
                 raise SessionError("context_changed")
             response = transport.moments_read(binding, session)

@@ -61,8 +61,13 @@ def test_runtime_header_matches_full_state_and_withdraws_old_owner(controller):
     assert header == {key: owner.state[key] for key in header}
 
 
-def test_requested_moments_sends_one_original_choice_and_reads_status(controller):
+@pytest.mark.parametrize("profile", ["personal", "household"])
+def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
     owner, backend = controller
+    if profile == "household":
+        backend.cfg.active_profile_type = "household"
+        backend.cfg.active_profile_privacy_mode = "shared"
+        owner.transport.private_scope_owner.return_value = "profile-a"
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
     capability = {"available": True, "contract_version": 1, "owner_only": True,
                   "client_types": ["ios", "raspberry_pi"]}
@@ -83,6 +88,7 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert control.open()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
+    assert owner.transport.private_scope_owner.call_count == (profile == "household")
     assert control.presentation["choices"][1]["reason"] == "Geen gegevens."
     control.choose("album_story")
     assert not backend.jobs
@@ -126,6 +132,30 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert control.presentation["card"]["moment_id"] == "moment-a"
     owner.setViewActive(False)
     assert not control.available and not control.presentation
+
+
+@pytest.mark.parametrize("confirmed_owner", [None, "another-profile"])
+def test_requested_moments_requires_confirmed_household_owner(controller, confirmed_owner):
+    owner, backend = controller
+    backend.cfg.active_profile_type = "household"
+    backend.cfg.active_profile_privacy_mode = "shared"
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    capability = {"available": True, "contract_version": 1, "owner_only": True,
+                  "client_types": ["raspberry_pi"]}
+    owner._caps = {"ask_dj_moments": capability}
+    owner.transport.private_scope_owner.return_value = confirmed_owner
+    owner.transport.moments_context = Mock(return_value={
+        "success": True, "ask_dj_moments": capability, "operation_epoch": "fixture-epoch",
+        "read_operations": ["ask_dj/moments", "ask_dj/moments/status"],
+        "http_operations": ["ask_dj/moments/request", "ask_dj/moments/cancel"],
+    })
+    owner.transport.moments_read = Mock()
+    control = owner.requestedMoments
+    assert control.open()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "unavailable"
+    owner.transport.moments_read.assert_not_called()
 
 
 def test_moment_insight_offer_requires_capability_and_live_private_session(controller):
