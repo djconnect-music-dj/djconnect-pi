@@ -184,6 +184,49 @@ def test_canvas_reserves_preview_only_for_an_explicit_offer_on_the_selected_targ
     assert all(kind != "preview" for kind, _ in owner.calls)
 
 
+@pytest.mark.parametrize("waiting_for", ["none", "revision", "server_request", "local_request"])
+def test_preview_failure_only_preserves_the_previous_image_during_replacement(canvas, monkeypatch, waiting_for):
+    panel, owner = canvas
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    owner.document["manual_artwork_refresh"] = True
+    target = owner.document["targets"][0]
+    target.update(preview_available=True, can_request_artwork=True)
+    assert panel.select("tv")
+    owner.flush()
+    assert panel.previewSource == image
+
+    def fail_preview(binding, action, payload):
+        if action == "preview":
+            raise SessionError("unavailable")
+        return owner.call(binding, action, payload)
+
+    owner.transport.music_canvas = fail_preview
+    if waiting_for == "server_request":
+        target["artwork_request_pending"] = True
+    elif waiting_for == "local_request":
+        panel.newArtwork()
+        target.update(artwork_request_pending=True, artwork_preview_revision="a" * 64)
+        owner.flush()
+        target["artwork_request_pending"] = False
+    elif waiting_for == "revision":
+        target["artwork_preview_revision"] = "a" * 64
+    panel.refresh()
+    owner.flush()
+
+    assert panel.state["target"]["preview_available"]
+    assert panel.previewSource.isEmpty() is (waiting_for == "none")
+    assert panel.state["target"]["can_request_artwork"] is (waiting_for == "none")
+
+    owner.transport.music_canvas = owner.call
+    target["artwork_request_pending"] = False
+    panel.refresh()
+    owner.flush()
+    panel.reportPreviewRendered(panel.previewSource, True)
+    assert not panel.previewSource.isEmpty() and panel.state["target"]["can_request_artwork"]
+    assert [kind for kind, _ in owner.calls].count("new_artwork") == (waiting_for == "local_request")
+
+
 def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(canvas):
     panel, owner = canvas
     panel.select("frame")

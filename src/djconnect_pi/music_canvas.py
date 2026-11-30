@@ -291,10 +291,13 @@ class MusicCanvas(QObject):
         self.close()
 
     def clear_preview(self):
+        self.shown_artwork_revision = None
+        self.drop_preview_image()
+
+    def drop_preview_image(self):
         self.preview_key = None
         self.preview_read = None
         self.preview_render = None
-        self.shown_artwork_revision = None
         if not self.preview.isEmpty():
             self.preview = QUrl()
             self.previewChanged.emit()
@@ -591,6 +594,9 @@ class MusicCanvas(QObject):
             return
         self.preview_read = None
         if preview is None:
+            target = self.current_target()
+            if target is not None and not self.artwork_pending(target):
+                self.drop_preview_image()
             return
         key = ticket[0]
         self.preview_render = None
@@ -624,4 +630,4 @@ class MusicCanvas(QObject):
                 self.refresh()
         else:
             # Poll the preview again without replaying the original operation.
-            self.clear_preview()
+            self.drop_preview_image()
