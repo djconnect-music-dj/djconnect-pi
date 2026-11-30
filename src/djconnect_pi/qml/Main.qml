@@ -3781,6 +3781,7 @@ BrandWindow {
         onCanAutoRequestAnalysisChanged: if (canAutoRequestAnalysis) Qt.callLater(requestInsightIfVisible)
         onAutoInsightKeyChanged: {
             if (insightSharePopup) insightSharePopup.close()
+            requestedInsightKey = ""
             renewalDelay = 3000
             Qt.callLater(requestInsightIfVisible)
         }

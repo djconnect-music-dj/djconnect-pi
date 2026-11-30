@@ -311,7 +311,7 @@ class DJConnectBackend(QObject):
     _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
     _trackInsightReady = Signal(object)
-    _trackInsightRequestFinished = Signal()
+    _trackInsightRequestFinished = Signal(object)
 
     def __init__(self, config_path: Path) -> None:
         super().__init__()
@@ -392,7 +392,7 @@ class DJConnectBackend(QObject):
         self._music_discovery_consent_rejected = False
         self._music_discovery_consent_epoch = 0
         self._track_insight_title = ""
-        self._track_insight_loading = False
+        self._track_insight_request: tuple | None = None
         self._track_insight_audio_notice = False
         self._track_insight_verified_credit: dict[str, str] = {}
         self._track_insight_artist = ""
@@ -877,7 +877,7 @@ class DJConnectBackend(QObject):
 
     @Property(bool, notify=trackInsightLoadingChanged)
     def trackInsightLoading(self) -> bool:
-        return self._track_insight_loading
+        return self._track_insight_request is not None
 
     @Property("QVariantList", notify=askDjHelpChanged)
     def askDjHelpSections(self) -> list:
@@ -2195,26 +2195,27 @@ class DJConnectBackend(QObject):
             self._show_demo_track_insight()
             return
         self._sync_config_from_disk()
-        if self._demo_mode or not self.paired or self._track_insight_loading or not self._application_foreground:
+        if self._demo_mode or not self.paired or not self._application_foreground:
+            return
+        scope = self._track_insight_scope()
+        if self._track_insight_request == scope or (self._track_insight_result_scope == scope and not manual):
             return
         _LOGGER.info("User requested Track Insight for current track")
-        scope = self._track_insight_scope()
-        if self._track_insight_result_scope == scope and not manual:
-            return
         if self._track_insight_result_scope is not None and self._track_insight_result_scope != scope:
             self._clear_track_insight()
         playback = deepcopy(self.playback)
         if manual:
             self.showToastForContext(self.tr_key("refreshing"), "trackinsight")
-        self._track_insight_loading = True
+        self._track_insight_request = scope
         self.trackInsightLoadingChanged.emit()
         self._run(self.tr_key("track_insight"), lambda: self._track_insight_worker(playback, scope, force_refresh=manual),
-                  done=self._trackInsightRequestFinished.emit, interactive=False)
+                  done=lambda: self._trackInsightRequestFinished.emit(scope), interactive=False)
 
-    @Slot()
-    def _finish_track_insight_request(self) -> None:
-        self._track_insight_loading = False
-        self.trackInsightLoadingChanged.emit()
+    @Slot(object)
+    def _finish_track_insight_request(self, scope: tuple) -> None:
+        if self._track_insight_request is scope:
+            self._track_insight_request = None
+            self.trackInsightLoadingChanged.emit()
 
     def _playback_seek_context(self, playback: Playback) -> tuple | None:
         if (not self.paired or not session_profile_id(self.cfg) or not self.musicBackendAvailable
@@ -4372,7 +4373,9 @@ class DJConnectBackend(QObject):
             self._apply_profile_context(data)
             self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch):
-            raise
+            if self._application_foreground and scope == self._track_insight_scope():
+                raise
+            return
         except (DJConnectError, SessionError, requests.RequestException) as exc:
             _LOGGER.warning("Track Insight unavailable; showing retry state: %s", exc.__class__.__name__)
             data = {"success": False, "error": "transient"}
@@ -5508,6 +5511,9 @@ class DJConnectBackend(QObject):
             self._clear_track_insight()
 
     def _clear_track_insight(self, *, error: str = "", retryable: bool = False, notify: bool = False) -> None:
+        request = self._track_insight_request
+        if request is not None and request != self._track_insight_scope():
+            self._finish_track_insight_request(request)
         changed = any(
             (
                 self._track_insight_title,

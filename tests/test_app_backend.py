@@ -4081,6 +4081,37 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     assert backend.askDjBusy and not backend.trackInsightLoading
 
 
+def test_track_insight_starts_for_new_track_before_old_request_finishes(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    backend.client.track_insight = Mock(return_value={
+        "track": {"title": "Track B"}, "analysis": {"summary": "New track analysis."},
+    })
+
+    backend._apply_playback(Playback(title="Track A", uri="fixture:a", is_playing=True))
+    backend.openTrackInsight()
+    original = backend._run.call_args
+    backend._apply_playback(Playback(title="Track B", uri="fixture:b", is_playing=True))
+    backend.openTrackInsight()
+    backend.openTrackInsight()
+    assert backend._run.call_count == 2
+    current = backend._run.call_args
+
+    original.args[1]()
+    original.kwargs["done"]()
+    backend.client.track_insight.assert_not_called()
+    assert backend.trackInsightLoading
+
+    current.args[1]()
+    current.kwargs["done"]()
+    assert backend.trackInsightTitle == "Track B"
+    assert not backend.trackInsightLoading
+
+
 @pytest.mark.parametrize("explicit", [False, True])
 def test_backend_track_insight_auto_open_requires_playing_track(tmp_path: Path, explicit: bool) -> None:
     ensure_app()
