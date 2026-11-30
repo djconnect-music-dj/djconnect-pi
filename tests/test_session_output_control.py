@@ -6,7 +6,11 @@ import pytest
 import requests
 from test_session_playback_control import ITEM_ID, setup
 
-from djconnect_pi.session_playback_control import output_choices
+from djconnect_pi.session_playback_control import (
+    output_choices,
+    output_display_name,
+    sorted_output_choices,
+)
 from djconnect_pi.session_transport import SessionError
 
 pytest_plugins = ["test_session_controller", "test_session_transport"]
@@ -61,6 +65,26 @@ def test_output_choices_sort_names_naturally_with_stable_id_ties(controller):
 
     assert [row["id"] for row in state["choices"]] == ["another-output", "selected-output", "original-output"]
     assert state["origin"] == "original-output"
+
+
+@pytest.mark.parametrize("language,expected", [
+    ("nl", ["a", "z", "speaker-2", "speaker-10", "cached"]),
+    ("fr", ["speaker-2", "speaker-10", "a", "z", "cached"]),
+])
+def test_output_order_uses_localized_visible_names_and_preserves_cached_group(language, expected):
+    rows = [
+        {"id": "z", "name": "0" * 36},
+        {"id": "speaker-10", "name": "Nico 10"},
+        {"id": "cached", "name": "AAA", "cached": True},
+        {"id": "speaker-2", "name": "Nico 2"},
+        {"id": "a", "name": "id-from-backend", "name_from_id": True},
+    ]
+    ordered = sorted_output_choices(rows, language)
+    assert [row["id"] for row in ordered] == expected
+    assert all(row in rows for row in ordered)
+    assert output_display_name(rows[0]["name"], True, False, language) == output_display_name(
+        rows[-1]["name"], True, True, language
+    )
 
 
 @pytest.mark.parametrize("queued", [False, True])

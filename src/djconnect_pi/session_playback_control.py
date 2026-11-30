@@ -2,9 +2,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
+from re import IGNORECASE, fullmatch
 
 from PySide6.QtCore import QCollator, QLocale, QObject, QTimer, Signal, Slot
 
+from .i18n import normalize_language, translate
 from .session_projection import active_session, session_playback, volume_observation
 from .session_transport import SessionError, private_scope_allowed
 
@@ -101,11 +103,22 @@ def output_choices(payload, backend, revision, origin):
     return choices
 
 
+def output_display_name(value, reported, from_identifier, language):
+    name = value.strip()
+    if not reported and not name:
+        return ""
+    if not name or from_identifier or name == "Unknown" or fullmatch("[0-9a-f]{32,}", name.replace("-", ""), IGNORECASE):
+        return translate(language, "playback_output_name_unavailable")
+    return name
+
+
 def sorted_output_choices(choices, language):
-    collator = QCollator(QLocale(language))
+    collator = QCollator(QLocale(normalize_language(language)))
     collator.setNumericMode(True)
     return sorted(choices, key=lambda row: (
-        row.get("cached") is True, collator.sortKey(row["name"]), row.get("id") or row.get("value") or "",
+        row.get("cached") is True,
+        collator.sortKey(output_display_name(row["name"], True, row.get("name_from_id") is True, language)),
+        row.get("id") or row.get("value") or "",
     ))
 
 

@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 import "ForecastGuidance.js" as ForecastGuidance
 import "MoodTheme.js" as MoodTheme
-import "OutputName.js" as OutputName
 
 Item {
     id: screen
@@ -28,7 +27,8 @@ Item {
         return outputDisplayName((state.playback || {}).target_name, reported)
     }
     function outputDisplayName(name, reported) {
-        return OutputName.displayName(name, reported, false, tr("playback_output_name_unavailable"))
+        backend.translationVersion
+        return backend.outputDisplayName(name || "", reported, false)
     }
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner

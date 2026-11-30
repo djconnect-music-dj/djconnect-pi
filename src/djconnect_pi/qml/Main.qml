@@ -5,7 +5,6 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import "MoodTheme.js" as MoodTheme
-import "OutputName.js" as OutputName
 
 BrandWindow {
     id: root
@@ -364,10 +363,14 @@ BrandWindow {
         root.musicDnaClearConfirmOpen = false
     }
 
-    readonly property string currentOutputDisplayName: OutputName.displayName(djconnect.outputDevice,
-        djconnect.outputDeviceReported, djconnect.outputDeviceNameFromId, tr("playback_output_name_unavailable"))
-    readonly property string pendingOutputDisplayName: OutputName.displayName(djconnect.pendingOutputChoiceName,
-        false, djconnect.pendingOutputChoiceNameFromId, tr("playback_output_name_unavailable"))
+    function outputDisplayName(name, reported, fromIdentifier) {
+        trVersion
+        return djconnect.outputDisplayName(name || "", reported, !!fromIdentifier)
+    }
+    readonly property string currentOutputDisplayName: outputDisplayName(djconnect.outputDevice,
+        djconnect.outputDeviceReported, djconnect.outputDeviceNameFromId)
+    readonly property string pendingOutputDisplayName: outputDisplayName(djconnect.pendingOutputChoiceName,
+        false, djconnect.pendingOutputChoiceNameFromId)
     readonly property var askDjMediaTypes: ({
         track: {label: "music_discovery_kind_track", icon: "music"},
         album: {label: "music_discovery_kind_album", icon: "image"},
@@ -2458,8 +2461,7 @@ BrandWindow {
                         return ((choice && choice.value) || (choice && choice.name) || "").toString()
                     }
                     function visibleChoiceName(choice) {
-                        return OutputName.displayName(choiceName(choice), true, choice && choice.name_from_id === true,
-                            root.tr("playback_output_name_unavailable"))
+                        return root.outputDisplayName(choiceName(choice), true, choice && choice.name_from_id === true)
                     }
                     function displayName(index) {
                         if (index <= 0) return choiceName(deviceChoices[index])

@@ -112,6 +112,7 @@ from .session_history_view import (
 from .session_playback_control import (
     REPEAT_NEXT,
     favorite_observation,
+    output_display_name,
     output_id,
     sorted_output_choices,
 )
@@ -1744,6 +1745,10 @@ class DJConnectBackend(QObject):
     @Slot(str, result=str)
     def t(self, key: str) -> str:
         return self.tr_key(key)
+
+    @Slot(str, bool, bool, result=str)
+    def outputDisplayName(self, value: str, reported: bool, from_identifier: bool) -> str:
+        return output_display_name(value, reported, from_identifier, self.cfg.language)
 
     def tr_key(self, key: str, **values: object) -> str:
         return translate(self.cfg.language, key, **values)
