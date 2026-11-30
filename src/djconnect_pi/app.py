@@ -5960,7 +5960,7 @@ def _parse_queue_snapshot(data: dict[str, object]) -> list[dict[str, object]] | 
     return compact_adjacent_tracks([
         {**parsed, "sourceIndex": source_index}
         for source_index, item in enumerate(raw_items[:100])
-        if isinstance(item, dict) and (parsed := _queue_item(item, context_uri))
+        if (parsed := _queue_item(item, context_uri))
     ])
 
 
@@ -6009,7 +6009,11 @@ def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
     }
 
 
-def _queue_item(item: dict[str, object], queue_context_uri: str = "") -> dict[str, object] | None:
+def _queue_item(item: object, queue_context_uri: str = "") -> dict[str, object] | None:
+    if isinstance(item, str) and item.strip():
+        item = {"title": item}
+    if not isinstance(item, dict):
+        return None
     title = str(item.get("title") or item.get("name") or item.get("display_title") or item.get("track_name") or "")
     artist, album = queue_artist_and_album(item)
     uri = queue_track_uri(item)

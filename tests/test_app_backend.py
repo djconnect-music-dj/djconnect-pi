@@ -2748,6 +2748,21 @@ def test_queue_parser_keeps_provider_artist_lists_and_album_aliases() -> None:
     ]
 
 
+def test_queue_parser_keeps_title_only_rows_without_inventing_playback_targets() -> None:
+    queue = parse_queue_items({"queue": [
+        "Spoken introduction", "spotify:track:title-only", None, " ",
+        {"display_title": "Track", "uri": "spotify:track:fixture"},
+        {"track_name": "Encore"},
+    ]})
+    assert [(item["title"], item["sourceIndex"]) for item in queue] == [
+        ("Spoken introduction", 0), ("spotify:track:title-only", 1), ("Track", 4), ("Encore", 5),
+    ]
+    assert media_item_payload("play_context_at", queue[0]) == {}
+    assert media_item_payload("play_context_at", queue[1]) == {}
+    assert media_item_payload("play_context_at", queue[2])["value"]["index"] == 4
+    assert parse_queue_items({"queue": ["Placeholder"] * 4}) == []
+
+
 def test_queue_parser_accepts_nested_items_and_preserves_container_context() -> None:
     queue = parse_queue_items(
         {
