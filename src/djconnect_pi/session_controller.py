@@ -119,6 +119,7 @@ class SessionController(QObject):
     refreshingChanged = Signal()
     connectionReadChanged = Signal()
     playbackArtworkChanged = Signal()
+    playbackProgressChanged = Signal()
     playbackVolumeRejectionChanged = Signal()
     retainedEntryArtworkChanged = Signal()
     forecastImageChanged = Signal()
@@ -263,6 +264,13 @@ class SessionController(QObject):
         self._artwork_prepare = ArtworkPreparation(self)
         self.changed.connect(self._artwork_prepare.sync)
         self._playback_control = PlaybackControl(self)
+        self._playback_control.progressChanged.connect(self.playbackProgressChanged.emit)
+        self.changed.connect(self._playback_control.sync_progress)
+        for attribute in ("playingChanged", "outputDeviceChanged", "trackInsightPlaybackItemChanged",
+                          "backendAvailableChanged", "settingsChanged"):
+            signal = getattr(self.backend, attribute, None)
+            if signal is not None:
+                signal.connect(self._playback_control.sync_progress)
         self._playback_control.volumeRejectionChanged.connect(self.playbackVolumeRejectionChanged.emit)
         self.changed.connect(self._playback_control.sync)
         self._archive_delete = HistoryDeleteControl(self)
@@ -341,6 +349,10 @@ class SessionController(QObject):
     @Property("QVariantMap", notify=changed)
     def screenState(self):
         return self._state(full_snapshot=False)
+
+    @Property(int, notify=playbackProgressChanged)
+    def displayedPlaybackPositionMilliseconds(self):
+        return self._playback_control.progress_position()
 
     @Property("QVariantList", notify=changed)
     def archiveRows(self):
@@ -991,6 +1003,7 @@ class SessionController(QObject):
         if self._view_active == active:
             return
         self._view_active = active
+        self._playback_control.sync_progress()
         self._music_canvas.sync()
         self._requested_moments.scope_changed()
         if not active:
@@ -2694,9 +2707,15 @@ class SessionController(QObject):
             if action in {"history", "history_refresh"} and value.get("manual_refresh"):
                 result["manual_archive_refresh"] = True
             def read_active(*, isolated=False):
+                output = self._playback_control.progress_read_scope()
                 try:
                     response = self.transport.active(binding, isolated=True) if isolated else self.transport.active(binding)
-                    return active_session(response)
+                    observed_at = monotonic()
+                    observed_utc = self._clock.now()
+                    session = active_session(response)
+                    if output and output == self._playback_control.progress_read_scope():
+                        result["playback_timing"] = (output, observed_at, observed_utc)
+                    return session
                 except SessionError as exc:
                     if exc.category == "invalid":
                         result["invalid_active_read"] = True
@@ -2951,6 +2970,7 @@ class SessionController(QObject):
         self._connection_offline = offline
         if offline:
             self._playback_control.hide(keep_volume_display=True)
+            self._playback_control.sync_progress()
 
     @Slot(object)
     def _apply(self, result):
@@ -3244,6 +3264,9 @@ class SessionController(QObject):
                     self._withdraw_question()
                 self._loaded = True
                 self._session = self._without_withdrawn_moments(incoming_session)
+                same_view = result["view_epoch"] == self._view_epoch
+                self._playback_control.record_progress(
+                    result["binding"], result.get("playback_timing") if same_view else None)
                 if result.get("playback_confirmation") and result["view_epoch"] == self._view_epoch:
                     self._playback_control.hide(reset=True)
                 self._moments = live_presentations(self._session, now=self._clock.now())

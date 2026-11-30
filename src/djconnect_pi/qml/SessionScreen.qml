@@ -146,8 +146,11 @@ Item {
     property var owner: backend.djSession
     property var state: owner.screenState
     readonly property int pendingSeekPosition: state.playback_control.pending_seek_position_ms ?? -1
-    readonly property string displayedPlaybackTime: pendingSeekPosition >= 0
-        ? playbackTimeLabel(pendingSeekPosition) : state.playback.time_label || ""
+    readonly property int displayedPlaybackPosition: pendingSeekPosition >= 0 ? pendingSeekPosition
+        : owner.displayedPlaybackPositionMilliseconds >= 0 ? owner.displayedPlaybackPositionMilliseconds
+        : state.playback.position_ms ?? -1
+    readonly property string displayedPlaybackTime: displayedPlaybackPosition >= 0
+        ? playbackTimeLabel(displayedPlaybackPosition) : state.playback.time_label || ""
     function playbackTimeLabel(position) {
         function clock(milliseconds) {
             const seconds = Math.floor(milliseconds / 1000)
@@ -3450,8 +3453,8 @@ Item {
     }
     component SessionPlaybackPositionBar: ProgressBar {
         id: positionBar
-        value: screen.pendingSeekPosition >= 0 && screen.state.playback.duration_ms > 0
-            ? screen.pendingSeekPosition / screen.state.playback.duration_ms : screen.state.playback.progress || 0
+        value: screen.displayedPlaybackPosition >= 0 && screen.state.playback.duration_ms > 0
+            ? screen.displayedPlaybackPosition / screen.state.playback.duration_ms : screen.state.playback.progress || 0
         Accessible.ignored: true
         background: Rectangle { implicitHeight: 6; radius: 3; color: BrandTheme.colors.text; opacity: 0.18 }
         contentItem: Item {
@@ -3569,7 +3572,7 @@ Item {
                 Layout.preferredHeight: 44
                 Accessible.name: screen.tr("session_playback_position")
                 value: playbackPositionPointer.epoch > 0 ? playbackPositionPointer.draft
-                    : screen.pendingSeekPosition >= 0 ? screen.pendingSeekPosition : (screen.state.playback.position_ms || 0)
+                    : Math.max(0, screen.displayedPlaybackPosition)
                 onMoved: if (!playbackPositionPointer.pressed)
                     screen.owner.setPlaybackPosition(screen.state.session_id, screen.state.playback.item_id,
                         transportEpoch, Math.round(value), outputId)

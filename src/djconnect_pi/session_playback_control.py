@@ -3,12 +3,18 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from hashlib import sha256
 from re import IGNORECASE, fullmatch
-from time import sleep
+from time import monotonic, sleep
 
 from PySide6.QtCore import QCollator, QLocale, QObject, QTimer, Signal, Slot
 
+from .config import effective_session_refresh_seconds
 from .i18n import normalize_language, translate
-from .session_projection import active_session, session_playback, volume_observation
+from .session_projection import (
+    active_session,
+    session_playback,
+    timestamp,
+    volume_observation,
+)
 from .session_transport import SessionError, private_scope_allowed
 
 OVERLAY_CAPABILITIES = {
@@ -158,6 +164,7 @@ def reference(owner):
 class PlaybackControl(QObject):
     ready = Signal(object)
     volumeRejectionChanged = Signal()
+    progressChanged = Signal()
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -194,6 +201,12 @@ class PlaybackControl(QObject):
         self._transport_context = None
         self._transport_epoch = 0
         self._seek_refresh_serial = 0
+        self._progress_anchor = None
+        self._progress_output = None
+        self._progress_output_epoch = 0
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setInterval(250)
+        self._progress_timer.timeout.connect(self.sync_progress)
         self.ready.connect(self.finish)
 
     def valid(self):
@@ -379,6 +392,85 @@ class PlaybackControl(QObject):
         self.visible = bool(value)
         if not self.visible:
             self.hide()
+        self.sync_progress()
+
+    def _progress_output_scope(self):
+        backend = self.owner.backend
+        playback = getattr(backend, "playback", None)
+        if (playback is None or playback.is_playing is not True or playback.output_device_active is not True
+                or not output_id(playback.output_device_id)
+                or not isinstance(playback.uri, str) or not playback.uri.strip()):
+            return None
+        item = sha256(playback.uri.strip().encode()).hexdigest()[:24]
+        return (playback.output_device_id, playback.output_device, playback.output_device_status_name, item,
+                getattr(backend.cfg, "music_backend", ""), getattr(backend.cfg, "music_backend_revision", 0))
+
+    def progress_read_scope(self):
+        output = self._progress_output_scope()
+        return (output, self._progress_output_epoch) if output else None
+
+    def _progress_scope(self):
+        if (self.closed or not self.visible or not self.owner._view_active or self.owner._connection_offline
+                or not getattr(self.owner.backend, "backendAvailable", True)):
+            return None
+        current = reference(self.owner)
+        output = self.progress_read_scope()
+        playback = session_playback(self.owner._session)
+        if current is None or output is None or current[2] != "playing" or "position_ms" not in playback:
+            return None
+        device_id, name, status_name, item, provider, revision = output[0]
+        if (current[1] != item or current[4:6] != (provider, revision)
+                or not current[6] or current[6] not in (device_id, name, status_name)):
+            return None
+        try:
+            binding = self.owner.transport.binding()
+        except SessionError:
+            return None
+        return binding, current, output, playback["position_ms"], playback["duration_ms"]
+
+    def record_progress(self, binding, receipt):
+        self._progress_anchor = None
+        if receipt is None:
+            return
+        scope = self._progress_scope()
+        if scope is None or (binding, receipt[0]) != (scope[0], scope[2]):
+            return
+        _, observed_at, observed_utc = receipt
+        updated_at = timestamp(self.owner._session["broadcast"]["playback"].get("updated_at"))
+        age = observed_utc - updated_at
+        if -2 <= age < self._progress_max_age():
+            # Core stamps the position when it publishes it. Repeated reads of
+            # that position keep the original deadline, even if a reply is slow.
+            self._progress_anchor = (scope, observed_at - max(0, age))
+
+    def _progress_max_age(self):
+        return min(effective_session_refresh_seconds(self.owner.backend.cfg) + 1, 16)
+
+    def progress_position(self):
+        anchor = self._progress_anchor
+        if not anchor or anchor[0] != self._progress_scope():
+            return -1
+        position, duration = anchor[0][-2:]
+        elapsed_ms = int(min(max(0, monotonic() - anchor[1]), self._progress_max_age()) * 1000)
+        return min(duration, position + elapsed_ms)
+
+    @Slot()
+    def sync_progress(self):
+        output = self._progress_output_scope()
+        if output != self._progress_output:
+            self._progress_output = output
+            self._progress_output_epoch += 1
+        position = self.progress_position()
+        anchor = self._progress_anchor
+        if position < 0:
+            self._progress_anchor = None
+        if (position >= 0 and position < anchor[0][-1]
+                and monotonic() - anchor[1] < self._progress_max_age()):
+            if not self._progress_timer.isActive():
+                self._progress_timer.start()
+        else:
+            self._progress_timer.stop()
+        self.progressChanged.emit()
 
     def snapshot(self):
         self.sync()
@@ -906,5 +998,6 @@ class PlaybackControl(QObject):
     def shutdown(self):
         self.closed = True
         self.hide(reset=True)
+        self._progress_timer.stop()
         if self.executor:
             self.executor.shutdown(wait=False, cancel_futures=True)

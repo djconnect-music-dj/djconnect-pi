@@ -1,5 +1,7 @@
 """Actual controller with held explicit command jobs; no HA/player effects."""
 from copy import deepcopy
+from dataclasses import replace
+from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -7,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 
+from djconnect_pi.ha import Playback
 from djconnect_pi.session_transport import SessionError, SessionTransport
 
 pytest_plugins = ["test_session_controller"]
@@ -32,6 +35,103 @@ def setup(controller):
     owner.transport.playback_command = Mock(return_value={"success": True, "playback": {"title": "Never imported"}})
     owner.setPlaybackControlsVisible(True)
     return owner, backend
+
+
+def test_session_progress_uses_only_fresh_matching_runtime_observations(controller, monkeypatch):
+    owner, backend = setup(controller)
+    elapsed = 0.0
+    utc = 1_800_000_000.0
+    monkeypatch.setattr(owner._clock, "now", lambda: utc + elapsed)
+    monkeypatch.setattr("djconnect_pi.session_controller.monotonic", lambda: 100 + elapsed)
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: 100 + elapsed)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    owner.setViewActive(True)
+    sample = owner._session["broadcast"]["playback"]
+
+    def update(position, *, duration=180_000, age=0, state="playing"):
+        sample.update(state=state, position_ms=position, duration_ms=duration, target_name="Speaker",
+                      updated_at=datetime.fromtimestamp(utc + elapsed - age, UTC).isoformat())
+
+    def refresh():
+        owner.refresh()
+        backend.jobs.pop(0)()
+
+    update(12_000)
+    owner.transport.active.side_effect = lambda *args, **kw: {
+        "success": True, "session": {"session_id": "synthetic-session", "runtime_state": "active",
+                                    "broadcast": {"session": {"session_id": "synthetic-session"},
+                                                  "playback": deepcopy(sample)}}}
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    refresh()
+    elapsed += 1.25
+    assert owner.displayedPlaybackPositionMilliseconds == 13_250
+    assert owner.screenState["playback"]["position_ms"] == 12_000
+    elapsed += 3
+    refresh()  # A repeat of the same timestamp leaves its deadline in place.
+    elapsed += 2
+    owner._playback_control.sync_progress()
+    assert owner.displayedPlaybackPositionMilliseconds == 18_000
+    assert not owner._playback_control._progress_timer.isActive()
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+
+    update(19_000, duration=20_000)
+    refresh()
+    elapsed += 1.25
+    owner._playback_control.sync_progress()
+    assert owner.displayedPlaybackPositionMilliseconds == 20_000
+    assert not owner._playback_control._progress_timer.isActive()
+    update(18_500)
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == 18_500
+    update(18_800, state="paused")
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    assert owner.screenState["playback"]["position_ms"] == 18_800
+
+    update(19_000)
+    refresh()
+    owner._set_connection_offline(True)
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    owner._set_connection_offline(False)
+    assert not owner._playback_control._progress_timer.isActive()
+    refresh()
+    original = backend.playback
+    ongoing = owner.transport.active.side_effect
+
+    def change_output_during_read(*args, **kwargs):
+        backend.playback = replace(original, output_device_id="different-id")
+        owner.changed.emit()
+        return ongoing(*args, **kwargs)
+
+    owner.transport.active.side_effect = change_output_during_read
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    backend.playback = original
+    owner.changed.emit()
+    owner.transport.active.side_effect = ongoing
+    update(19_000, age=-60)
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    update(19_000)
+    refresh()
+    assert owner._playback_control._progress_timer.isActive()
+
+    def bounce_output_during_read(*args, **kwargs):
+        response = change_output_during_read(*args, **kwargs)
+        backend.playback = original
+        owner.changed.emit()
+        return response
+
+    owner.transport.active.side_effect = bounce_output_during_read
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    owner.transport.active.side_effect = ongoing
+    refresh()
+    owner.setViewActive(False)
+    owner.setViewActive(True)
+    assert owner.displayedPlaybackPositionMilliseconds == -1
 
 
 @pytest.mark.parametrize("command", ["pause", "next", "previous", "save_current_track", "play"])
