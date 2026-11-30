@@ -1,5 +1,7 @@
 """Queue presentation shared by the touch client and client API daemon."""
 
+import re
+
 
 def _display_name(item: dict[str, object], keys: tuple[str, ...]) -> str:
     for key in keys:
@@ -20,32 +22,49 @@ def queue_artist_and_album(item: dict[str, object]) -> tuple[str, str]:
     return artist, album
 
 
+def queue_track_uri(item: dict[str, object]) -> str:
+    for key in ("uri", "track_uri"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    value = item.get("id")
+    if isinstance(value, str):
+        value = value.strip()
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:\S+", value):
+            return value
+    return ""
+
+
+def queue_duration_ms(item: dict[str, object]) -> int | None:
+    value = item.get("duration_ms")
+    return value if type(value) is int and value >= 0 else None
+
+
 def compact_adjacent_tracks(items: list[dict[str, object]]) -> list[dict[str, object]]:
     compacted = []
     previous = None
     signatures = set()
     for item in items:
+        uri = str(item.get("uri") or "").strip()
         signature = (
-            str(item.get("uri") or "").strip().casefold(),
+            uri,
             str(item.get("title") or "").strip().casefold(),
             str(item.get("subtitle") or "").strip().casefold(),
         )
         signatures.add(signature)
-        uri = signature[0]
         index = item.get("index")
-        position = (item.get("contextUri"), index) if uri and type(index) is int and index >= 0 else None
+        position = index if type(index) is int and index >= 0 else None
         key = (
             signature,
             str(item.get("album") or "").strip().casefold(),
             str(item.get("imageUrl") or "").strip(),
+            item.get("contextUri"),
+            queue_duration_ms(item),
             position,
         )
         if not uri or key != previous:
             compacted.append(item)
         previous = key
-    # Keep an actionable row if the provider supplied a queue position.
-    if len(items) > 1 and len(compacted) == 1 and position is None:
-        return []
     if len(items) >= 4 and len(signatures) == 1 and not any(signature[0] for signature in signatures):
         return []
     return compacted

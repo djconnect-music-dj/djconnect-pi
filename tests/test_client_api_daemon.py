@@ -11,7 +11,7 @@ from djconnect_pi.config import Config, save_config
 from djconnect_pi.ha import HAClient
 
 
-def test_client_api_daemon_queue_parser_hides_repeated_current_track() -> None:
+def test_client_api_daemon_compacts_playable_repeats_and_keeps_original_positions() -> None:
     queue = client_api_daemon._parse_queue_items(
         {
             "queue": [
@@ -26,11 +26,39 @@ def test_client_api_daemon_queue_parser_hides_repeated_current_track() -> None:
         }
     )
 
-    assert queue == []
+    assert len(queue) == 1
+    assert queue[0]["uri"] == "spotify:track:mind-games" and queue[0]["sourceIndex"] == 0
     positioned = client_api_daemon._parse_queue_items({"queue": [
         {"title": "Mind Games", "uri": "spotify:track:mind-games", "index": 9},
     ] * 5})
     assert [item["index"] for item in positioned] == [9]
+
+
+def test_client_api_daemon_queue_treats_duration_as_an_identity_difference():
+    track = {"title": "Track", "uri": "spotify:track:Track", "duration_ms": 120000}
+    entries = client_api_daemon._parse_queue_items({"queue": [track, track, {**track, "duration_ms": 120001}]})
+    assert [(row["sourceIndex"], row["duration_ms"]) for row in entries] == [(0, 120000), (2, 120001)]
+
+
+def test_client_api_daemon_queue_keeps_opaque_placeholders_unplayable():
+    entries = client_api_daemon._parse_queue_items({"queue": [
+        {"title": "Current playback", "uri": "", "id": f"provider-{index}"} for index in range(4)
+    ]})
+    assert entries == []
+
+
+def test_portal_queue_read_preserves_source_position_after_compaction(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="synthetic"))
+    track = {"title": "Track", "uri": "spotify:track:fixture"}
+    client = Mock(spec=HAClient)
+    client.command.side_effect = lambda command, **_: {"queue": [None, track, track]} if command == "queue" else {}
+    client.playback_from_status.side_effect = HAClient(Config()).playback_from_status
+    client.diagnostics.return_value = {}
+    monkeypatch.setattr(client_api_daemon, "HAClient", Mock(return_value=client))
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+    state = ClientAPIDaemon(path)._portal_state({"queue"})
+    assert [(row["uri"], row["sourceIndex"]) for row in state["queue"]] == [("spotify:track:fixture", 1)]
 
 
 def test_client_api_daemon_queue_parser_accepts_nested_artist_contract() -> None:

@@ -142,6 +142,7 @@ def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     assert "function mediaPayload(command,item)" in html
     assert "value.context_uri=context" in html
     assert "value.offset_uri=uri" in html
+    assert "item.index>=0?item.index:item.sourceIndex" in "".join(html.split())
     assert "itemHtml(i,'play_context_at')" in html
     assert "itemHtml(i,'start_queue_item')" not in html
     assert "selectOutput(this.value)" in html

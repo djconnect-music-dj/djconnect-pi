@@ -85,7 +85,12 @@ from .ha import (
 from .i18n import LANGUAGES, normalize_language, translate
 from .logging_config import clear_log_files, setup_logging
 from .navigation_gesture import EdgeBackGesture
-from .queue_projection import compact_adjacent_tracks, queue_artist_and_album
+from .queue_projection import (
+    compact_adjacent_tracks,
+    queue_artist_and_album,
+    queue_duration_ms,
+    queue_track_uri,
+)
 from .session_controller import SessionController
 from .session_history_view import (
     ask_dj_history_matches,
@@ -5858,10 +5863,11 @@ def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
 def _queue_item(item: dict[str, object], queue_context_uri: str = "") -> dict[str, object] | None:
     title = str(item.get("title") or item.get("name") or item.get("display_title") or item.get("track_name") or "")
     artist, album = queue_artist_and_album(item)
-    uri = str(item.get("uri") or item.get("id") or item.get("track_uri") or "")
+    uri = queue_track_uri(item)
     context_uri = str(item.get("context_uri") or item.get("contextUri") or item.get("queue_context") or item.get("queueContext") or queue_context_uri)
     index = item.get("index")
     image_url = _queue_image_url_from(item)
+    duration = queue_duration_ms(item)
     return {
         "title": title,
         "subtitle": artist,
@@ -5872,6 +5878,7 @@ def _queue_item(item: dict[str, object], queue_context_uri: str = "") -> dict[st
         "tint": "#38bdf8",
         "contextUri": context_uri,
         "index": index if type(index) is int and index >= 0 else None,
+        **({"duration_ms": duration} if duration is not None else {}),
     }
 
 

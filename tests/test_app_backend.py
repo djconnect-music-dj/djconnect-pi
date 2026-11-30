@@ -2337,6 +2337,7 @@ def test_queue_parser_renders_artist_album_identity_and_artwork_aliases() -> Non
             "contextUri": "",
             "index": None,
             "sourceIndex": 0,
+            "duration_ms": 388000,
         }
     ]
 
@@ -2534,7 +2535,7 @@ def test_queue_parser_limits_to_100_items_and_accepts_nullable_fields() -> None:
     assert queue[-1]["title"] == "Track 99"
 
 
-def test_queue_parser_treats_repeated_current_track_as_empty_queue() -> None:
+def test_queue_parser_keeps_first_playable_provider_repeat_without_an_explicit_position() -> None:
     queue = parse_queue_items(
         {
             "queue": [
@@ -2549,7 +2550,9 @@ def test_queue_parser_treats_repeated_current_track_as_empty_queue() -> None:
         }
     )
 
-    assert queue == []
+    assert len(queue) == 1
+    assert queue[0]["sourceIndex"] == 0 and queue[0]["index"] is None
+    assert media_item_payload("play_context_at", queue[0])["value"]["index"] == 0
 
 
 def test_queue_parser_compacts_adjacent_duplicates_and_keeps_later_repeats() -> None:
@@ -2587,12 +2590,25 @@ def test_queue_play_uses_the_original_source_index_after_compaction():
 
 def test_queue_parser_recognizes_repeated_placeholders_with_different_artwork():
     queue = parse_queue_items({"queue": [
-        {"title": "Repeat", "artist": "Artist", "image_url": f"https://example.test/{index}.jpg"}
+        {"title": "Repeat", "artist": "Artist", "uri": "", "id": f"provider-row-{index}",
+         "image_url": f"https://example.test/{index}.jpg"}
         for index in range(4)
     ]})
     assert queue == []
     short = parse_queue_items({"queue": [{"title": "Repeat", "artist": "Artist"}] * 2})
     assert [item["title"] for item in short] == ["Repeat", "Repeat"]
+
+
+@pytest.mark.parametrize("variant", [
+    {"duration_ms": 120001},
+    {"uri": "spotify:track:abc"},
+    {"context_uri": "spotify:playlist:another"},
+])
+def test_queue_parser_keeps_adjacent_rows_with_distinct_provider_identity(variant):
+    original = {"title": "Same title", "uri": "spotify:track:AbC", "duration_ms": 120000}
+    rows = parse_queue_items({"queue": [original, {**original, **variant}]})
+    assert [row["sourceIndex"] for row in rows] == [0, 1]
+    assert media_item_payload("play_context_at", rows[1])["value"]["index"] == 1
 
 
 @pytest.mark.parametrize("kind", ["queue", "playlists"])

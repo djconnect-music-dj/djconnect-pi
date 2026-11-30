@@ -361,7 +361,8 @@ function mediaPayload(command, item) {{
   const value = {{uri:uri}};
   if (item.title) value.title = item.title;
   if (item.artist || item.subtitle) value.artist = item.artist || item.subtitle;
-  if (Number.isInteger(item.index)) value.index = item.index;
+  const index = Number.isInteger(item.index) && item.index >= 0 ? item.index : item.sourceIndex;
+  if (Number.isInteger(index) && index >= 0) value.index = index;
   const context = item.context_uri || item.contextUri || item.queue_context || item.queueContext || '';
   if (context) {{
     value.context_uri = context;

@@ -29,7 +29,12 @@ from .ha import (
 )
 from .i18n import translate
 from .logging_config import setup_logging
-from .queue_projection import compact_adjacent_tracks, queue_artist_and_album
+from .queue_projection import (
+    compact_adjacent_tracks,
+    queue_artist_and_album,
+    queue_duration_ms,
+    queue_track_uri,
+)
 from .system_info import log_raspberry_pi_system_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -356,7 +361,11 @@ def _parse_queue_items(data: dict[str, object]) -> list[dict[str, object]]:
         raw_items = None
     if not isinstance(raw_items, list):
         return []
-    return compact_adjacent_tracks([parsed for item in raw_items[:100] if isinstance(item, dict) and (parsed := _queue_item(item, context_uri))])
+    return compact_adjacent_tracks([
+        {**parsed, "sourceIndex": source_index}
+        for source_index, item in enumerate(raw_items[:100])
+        if isinstance(item, dict) and (parsed := _queue_item(item, context_uri))
+    ])
 
 
 def _parse_playlist_items(data: dict[str, object]) -> list[dict[str, object]]:
@@ -411,10 +420,11 @@ def _media_item_value(item: dict[str, object], *keys: str) -> str:
 def _queue_item(item: dict[str, object], queue_context_uri: str = "") -> dict[str, object] | None:
     title = str(item.get("title") or item.get("name") or item.get("display_title") or item.get("track_name") or "")
     artist, album = queue_artist_and_album(item)
-    uri = str(item.get("uri") or item.get("id") or item.get("track_uri") or "")
+    uri = queue_track_uri(item)
     context_uri = str(item.get("context_uri") or item.get("contextUri") or item.get("queue_context") or item.get("queueContext") or queue_context_uri)
     index = item.get("index")
     image_url = str(item.get("album_image_url") or item.get("image_url") or item.get("thumbnail_url") or item.get("imageUrl") or "")
+    duration = queue_duration_ms(item)
     return {
         "title": title,
         "subtitle": artist,
@@ -424,7 +434,8 @@ def _queue_item(item: dict[str, object], queue_context_uri: str = "") -> dict[st
         "imageUrl": image_url,
         "tint": "#38bdf8",
         "contextUri": context_uri,
-        "index": index if isinstance(index, int) else None,
+        "index": index if type(index) is int and index >= 0 else None,
+        **({"duration_ms": duration} if duration is not None else {}),
     }
 
 
