@@ -236,8 +236,9 @@ Item {
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
-        readonly property bool canAsk: !requestedResult && screen.state.composer_available && liveSources.ready
-            && !screen.owner.busy && !screen.owner.questionBusy
+        readonly property bool dialogueAvailable: !requestedResult && screen.state.composer_available
+            && typeof modelData.dialogue_deadline === "number" && liveSources.ready
+        readonly property bool canAsk: dialogueAvailable && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
             if (canAsk && screen.owner.selectMoment(screen.state.session_id, modelData.moment_id))
                 composerPanel.open()
@@ -279,7 +280,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionLiveAskAbout"
-                visible: !liveCard.requestedResult && screen.state.composer_available
+                visible: liveCard.dialogueAvailable
                 enabled: liveCard.canAsk
                 iconName: "chat"
                 tertiary: true
@@ -388,7 +389,7 @@ Item {
                 }
                 GlassButton {
                     objectName: "sessionMusicOriginDiscover"
-                    visible: !liveCard.requestedResult && liveSources.ready && screen.state.composer_available
+                    visible: liveCard.dialogueAvailable
                         && !!liveCard.musicOrigin.has_original
                     enabled: liveCard.canAsk
                     text: screen.tr("music_origin_discover")
@@ -399,7 +400,7 @@ Item {
                 }
                 GlassButton {
                     objectName: "sessionMomentTellMore"
-                    visible: !liveCard.requestedResult && liveSources.ready && screen.state.contribution_exploration
+                    visible: liveCard.dialogueAvailable && screen.state.contribution_exploration
                     enabled: liveCard.canAsk
                     text: screen.tr("ask_dj_tell_more")
                     tertiary: true

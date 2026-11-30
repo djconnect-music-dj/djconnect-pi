@@ -3,7 +3,6 @@ import hashlib
 import json
 
 from .session_history_view import accepted_question, live_presentations, sources
-from .session_projection import timestamp
 from .session_transport import SessionError
 
 
@@ -13,12 +12,12 @@ def moment_reference(session, selected, *, now):
     moment = next((m for m in live_presentations(session, now=now) if m["moment_id"] == selected.get("moment_id")), None)
     if not moment:
         return {}
-    deadlines = [timestamp(moment.get(k)) for k in ("source_expires_at", "display_expires_at") if moment.get(k) is not None]
-    if not deadlines or any(value is None or value <= now for value in deadlines):
+    deadline = moment["dialogue_deadline"]
+    if deadline is None or deadline <= now:
         return {}
     style = {key: session.get(key) for key in ("selected_mood", "selected_presence", "dj_persona", "persona_revision")}
     signature = hashlib.sha256(json.dumps([moment, style, session.get("broadcast", {}).get("native_delivery", {}).get("revision")], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    return {"signature": signature, "deadline": min(deadlines), "selected": selected,
+    return {"signature": signature, "deadline": deadline, "selected": selected,
         "requires_spotify_attribution": moment["requires_spotify_attribution"], "spotify_source_url": moment.get("spotify_source_url", "")}
 
 

@@ -1,6 +1,7 @@
 """Read-only search/navigation and attribution presentation over Core history2."""
 import re
 from copy import deepcopy
+from datetime import UTC, datetime
 from html import escape
 from importlib.resources import files
 from unicodedata import normalize
@@ -357,7 +358,23 @@ def opened_entry(response, session_id, entry_id, *, now=None):
     return response
 
 
+def _dialogue_deadline(raw, card, now):
+    source = timestamp(card["source_expires_at"])
+    display = timestamp(card["display_expires_at"])
+    if card["current"]:
+        return min(display, source) if source is not None else display
+    # The Flow grant can outlive the headline. Core admits selected public
+    # credits while the original qualified source still exists.
+    if (source is not None and now < source and raw.get("type") in ("artist", "track", "album", "genre")
+            and card["source_provider"] in ("MusicBrainz", "Wikidata") and card["source_license"] == "CC0-1.0"
+            and card["source_links"] and urlsplit(card["source_links"][0]).hostname in (
+                "musicbrainz.org", "wikidata.org", "www.wikidata.org")):
+        return source
+    return None
+
+
 def live_presentations(session, *, now=None):
+    now = datetime.now(UTC).timestamp() if now is None else now
     result = []
     for card in live_moments(session, now=now, spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
@@ -380,6 +397,7 @@ def live_presentations(session, *, now=None):
             card["music_origin_display"] = origin
         if impression := live_impression_moment(raw):
             card["live_impression_display"] = impression
+        card["dialogue_deadline"] = _dialogue_deadline(raw, card, now)
         result.append(card)
     return result
 

@@ -73,6 +73,56 @@ def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller):
     assert owner.state["current_reply"]["text"] == fixture["body"]["text"]
 
 
+def test_expired_headline_allows_only_a_new_question_from_the_qualified_flow_card(controller):
+    from test_session_native_producer import producer_frame
+
+    from djconnect_pi.expiry_clock import ExpiryClock
+
+    owner, backend = controller
+    host, fixture, _ = setup_reply(owner)
+    session, before_deadline = producer_frame("formation", "nl", "home_dj", 1)
+    authority = session["broadcast"]["native_delivery"]
+    moment_id = authority["current_moment_id"]
+    session_id = session["session_id"]
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment_id)
+    host.wall = before_deadline
+    owner._clock = ExpiryClock(lambda: host.wall, lambda: host.tick)
+    owner._session = session
+    owner.transport.active.return_value = {"success": True, "session": session}
+    backend.cfg.language = "en"
+    key = "ask_dj_contextual_exploration"
+    owner._caps["capabilities"][key] = True
+    owner._caps["contract_versions"][key] = 1
+    owner._caps[key] = {
+        "version": 1, "operation": "ask_dj/message", "context": ["selected_entry", "selected_moment"],
+        "generic_questions": {"en": "Tell me more"}, "attribute_required": False, "effect": "informational",
+        "subject_authority": "qualified_selected_public_context", "unqualified_context": "existing_source_unavailable_response",
+        "client_gesture_owner": "client", "maximum_agent_calls": 3,
+    }
+    assert owner.selectMoment(session_id, moment_id)
+    send(owner, backend)
+    assert owner.state["current_reply"]["text"] == fixture["body"]["text"]
+    assert owner.selectMoment(session_id, moment_id)
+
+    host.tick = 1
+    assert not owner.sendQuestion("An older headline draft")
+    assert not backend.jobs and not owner.state["current_reply"]
+    assert owner.exploreMoment(session_id, moment_id)
+    backend.jobs.pop()()
+    reply = owner.state["current_reply"]
+    assert reply["text"] == fixture["body"]["text"] and reply["question_text"] == "Tell me more"
+    assert reply["reference"]["deadline"] == timestamp(grant["source_expires_at"])
+    assert not owner.state["conversation"]
+    owner.transport.timeline.assert_not_called()
+    owner.transport.question.reset_mock()
+
+    assert owner.exploreMoment(session_id, moment_id)
+    host.tick = timestamp(grant["source_expires_at"]) - before_deadline
+    backend.jobs.pop()()
+    owner.transport.question.assert_not_called()
+    assert not owner.exploreMoment(session_id, moment_id) and not owner.state["current_reply"]
+
+
 @pytest.mark.parametrize("mutation", ["revision", "style", "expiry", "withdrawal", "foreground", "new_question", "end"])
 def test_current_reply_does_not_survive_source_or_scope_withdrawal(controller, mutation):
     owner, backend = controller

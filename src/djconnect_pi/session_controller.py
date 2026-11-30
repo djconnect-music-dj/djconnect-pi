@@ -162,6 +162,7 @@ class SessionController(QObject):
         self._current_reply_dirty = False
         self._question_reference = {}
         self._selection = {}
+        self._selected_moment_reference = {}
         self._selection_source = "timeline"
         self._question_status = ""
         self._question_receipt = {}
@@ -832,6 +833,7 @@ class SessionController(QObject):
         self._question_receipt = {}
         self._question_status = ""
         self._selection = {}
+        self._selected_moment_reference = {}
         self._reconcile_question = False
 
     def invalidate(self):
@@ -1193,7 +1195,8 @@ class SessionController(QObject):
             return True
         selected = self._selection
         if selected["kind"] == "selected_moment":
-            return bool(moment_reference(self._session, selected, now=self._clock.now()))
+            return (bool(self._selected_moment_reference) and self._selected_moment_reference
+                    == moment_reference(self._session, selected, now=self._clock.now()))
         return self._entry_selection_valid(selected, self._selection_source)
 
     def ask_dj_session_destination(self):
@@ -1249,17 +1252,17 @@ class SessionController(QObject):
     def clearSelection(self):
         if self._selection:
             self._selection = {}
+            self._selected_moment_reference = {}
             self.changed.emit()
 
     @Slot(str, str, result=bool)
     def selectMoment(self, session_id, moment_id):
         self._history_selection_dirty = False
-        self._selection = {"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id}
-        valid = self._selection_valid()
-        if not valid:
-            self._selection = {}
+        selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id}
+        self._selected_moment_reference = moment_reference(self._session, selected, now=self._clock.now())
+        self._selection = selected if self._selected_moment_reference else {}
         self.changed.emit()
-        return valid
+        return bool(self._selection)
 
     @Slot(str, str, result=bool)
     def selectEntry(self, session_id, entry_id):
@@ -1304,7 +1307,8 @@ class SessionController(QObject):
             return False
         request = {"text": body.strip(), "client_message_id": "pi-turn-" + uuid4().hex,
             "session_id": self._session["session_id"], "selected": deepcopy(self._selection)}
-        request["live_reference"] = moment_reference(self._session, request["selected"], now=self._clock.now())
+        if request["selected"].get("kind") == "selected_moment":
+            request["live_reference"] = self._selected_moment_reference
         self._launch("question", request)
         return bool(self._question_running)
 
