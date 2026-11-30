@@ -493,6 +493,10 @@ class SessionController(QObject):
     def observeRetainedEntryArtwork(self, view, session_id, entry_ids):
         self._retained_entry_artwork.observe(view, session_id, entry_ids)
 
+    @Slot(str, str, str, result=bool)
+    def prepareRetainedReplyArtwork(self, view, session_id, entry_id):
+        return self._retained_entry_artwork.preparation.start((view, session_id, entry_id))
+
     @Property("QVariantMap", notify=forecastImageChanged)
     def forecastImage(self):
         return self._forecast_images.snapshot()
@@ -516,6 +520,7 @@ class SessionController(QObject):
     @Slot(str)
     def setSavedImpressionView(self, view):
         self._saved_impression_images.set_view(view)
+        self._retained_entry_artwork.set_view(view)
 
     @Slot(str, str, result=bool)
     def showSavedImpressionPhoto(self, session_id, entry_id):

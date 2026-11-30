@@ -41,7 +41,10 @@ Item {
         lowMemoryPhoto: screen.lowMemoryProfile
         readonly property var artwork: screen.retainedEntryArtwork[entry.entry_id] || ({})
         entryArtwork: artwork.view === sourceView && artwork.session_id === entry.session_id
-            && artwork.revision === (entry.session_media || {}).revision ? artwork : ({})
+            && (artwork.can_prepare === true || artwork.explicit === true
+                || artwork.revision === (entry.session_media || {}).revision) ? artwork : ({})
+        onReplyArtworkRequested: (sessionId, entryId) =>
+            screen.owner.prepareRetainedReplyArtwork(sourceView, sessionId, entryId)
         onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
         onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
     }
@@ -1820,8 +1823,10 @@ Item {
                     const delegate = rows.itemAt(i)
                     const card = timeline ? delegate : (delegate ? delegate.item : null)
                     const entry = card ? card.entry : null
-                    if (!entry || entry.session_id !== sid || !["playback_observed", "conversation_dj"].includes(entry.kind)
-                            || !entry.session_media || (entry.session_media.artwork || {}).state !== "ready") continue
+                    if (!entry || entry.session_id !== sid) continue
+                    const media = (entry.session_media || {}).artwork || {}
+                    if (entry.kind !== "conversation_dj"
+                            && (entry.kind !== "playback_observed" || media.state !== "ready")) continue
                     const position = card.mapToItem(flick, 0, 0).y
                     if (card.visible && position < flick.height && position + card.height > 0)
                         candidates.push(entry.entry_id)
