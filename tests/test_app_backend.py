@@ -6054,6 +6054,7 @@ def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, pha
 
 @pytest.mark.parametrize("transition", [
     "none", "speaker", "profile", "item", "foreground", "fresh_speaker", "offline", "provider", "version",
+    "rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind", "session_rejection",
 ])
 def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path, transition: str) -> None:
     ensure_app()
@@ -6083,7 +6084,14 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         }},
     }
     transport.playback_status = Mock(return_value=status)
-    transport.playback_volume = Mock()
+    error = ("uncertain" if transition == "uncertain" else "volume_unsupported"
+             if transition.startswith("rejection") else "")
+    transport.playback_volume = Mock(side_effect=SessionError(error) if error else None)
+    if transition == "session_rejection":
+        backend.djSession.record_playback_volume_rejection(transport.binding(), ("spotify_direct", 3), "speaker-a")
+        assert backend.controlVolumeRejected and not backend.controlVolumeAvailable
+        assert backend.beginControlVolume() == 0
+        return
     lease = backend.beginControlVolume()
     assert lease > 0
     backend.commitControlVolume(lease, 40)
@@ -6121,12 +6129,24 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         backend._set_backend_available(True)
         assert backend.controlAudioAvailable
     backend._run.call_args.args[1]()
-    if transition == "none":
+    if transition in {"none", "rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind"}:
         transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct")
     else:
         transport.playback_volume.assert_not_called()
     if transition in {"offline", "provider", "version"}:
         transport.playback_status.assert_not_called()
+    if transition == "rejection_after_handoff":
+        backend._apply_playback(Playback(uri="fixture:a", volume=25, volume_output_id="speaker-b",
+                                         output_device_id="speaker-b"))
+    if transition == "rejection_after_rebind":
+        backend.cfg.device_token = "new-fixture"
+    backend._run.call_args.kwargs["done"]()
+    if error:
+        backend._refresh_worker.assert_not_called()
+        assert backend.controlAudioAvailable
+        assert backend.controlVolumeRejected is (transition == "rejection")
+        assert backend.djSession._playback_control.volume_supported() is (transition != "rejection")
+        assert backend.controlVolumeAvailable is (transition != "rejection")
 
 
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])

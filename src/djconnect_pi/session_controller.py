@@ -119,6 +119,7 @@ class SessionController(QObject):
     refreshingChanged = Signal()
     connectionReadChanged = Signal()
     playbackArtworkChanged = Signal()
+    playbackVolumeRejectionChanged = Signal()
     retainedEntryArtworkChanged = Signal()
     forecastImageChanged = Signal()
     horizonArtworkChanged = Signal()
@@ -262,6 +263,7 @@ class SessionController(QObject):
         self._artwork_prepare = ArtworkPreparation(self)
         self.changed.connect(self._artwork_prepare.sync)
         self._playback_control = PlaybackControl(self)
+        self._playback_control.volumeRejectionChanged.connect(self.playbackVolumeRejectionChanged.emit)
         self.changed.connect(self._playback_control.sync)
         self._archive_delete = HistoryDeleteControl(self)
         self.changed.connect(self._archive_delete.sync)
@@ -604,6 +606,13 @@ class SessionController(QObject):
     def volume_output_changed(self):
         if self._playback_control.volume_output_changed():
             self.changed.emit()
+
+    def playback_volume_rejected(self, output):
+        return self._playback_control.volume_rejected(output)
+
+    def record_playback_volume_rejection(self, binding, backend_scope, output):
+        self._playback_control.record_volume_rejection(binding, backend_scope, output)
+        self.changed.emit()
 
     @Slot(str, str, int, str, result=bool)
     def readPlaybackOverlay(self, session_id, item_id, transport_epoch, expected_output):

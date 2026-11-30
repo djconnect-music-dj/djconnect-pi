@@ -2312,6 +2312,7 @@ BrandWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 74
                 spacing: 14
+                visible: !djconnect.controlVolumeRejected
 
                 Text {
                     text: root.tr("vol")

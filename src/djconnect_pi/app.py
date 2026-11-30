@@ -222,7 +222,7 @@ class DJConnectBackend(QObject):
     _favoriteRemovalFinished = Signal(object, str)
     volumeChanged = Signal()
     controlVolumeChanged = Signal()
-    _controlVolumeFinished = Signal()
+    _controlVolumeFinished = Signal(object)
     shuffleChanged = Signal()
     repeatChanged = Signal()
     playbackModePendingChanged = Signal()
@@ -478,6 +478,7 @@ class DJConnectBackend(QObject):
         self._control_volume_pending = False
         self._pending_playback_mode: tuple[tuple, str, bool | str] | None = None
         self._controlVolumeFinished.connect(self._finish_control_volume)
+        self._session_controller.playbackVolumeRejectionChanged.connect(self.controlVolumeChanged.emit)
         for signal in (self.settingsChanged, self.pairedChanged, self.backendAvailableChanged, self.versionMismatchChanged):
             signal.connect(self._control_audio_availability_changed)
         self.profileChanged.connect(self.cancelControlVolume)
@@ -2415,7 +2416,12 @@ class DJConnectBackend(QObject):
 
     @Property(bool, notify=controlVolumeChanged)
     def controlVolumeKnown(self) -> bool:
-        return self._control_volume_context(self.playback) is not None
+        return self._control_volume_context(self.playback) is not None and not self.controlVolumeRejected
+
+    @Property(bool, notify=controlVolumeChanged)
+    def controlVolumeRejected(self) -> bool:
+        return not self._demo_mode and self._session_controller.playback_volume_rejected(
+            self.playback.volume_output_id or self.playback.output_device_id)
 
     @Property(bool, notify=controlVolumeChanged)
     def controlAudioAvailable(self) -> bool:
@@ -2473,13 +2479,16 @@ class DJConnectBackend(QObject):
             return
         self._control_volume_pending = True
         self.controlVolumeChanged.emit()
+        rejection = None
 
         def current() -> bool:
             return (self._session_controller._foreground and self.controlAudioAvailable
                     and lease == self._control_volume_serial
+                    and not self.controlVolumeRejected
                     and context == self._control_volume_context(self.playback))
 
         def worker() -> None:
+            nonlocal rejection
             if not current():
                 return
             _, backend, revision, player, uri, output = context
@@ -2499,15 +2508,28 @@ class DJConnectBackend(QObject):
                     return
                 if current():
                     transport.playback_volume(binding, value, backend)
-            except SessionError:
+            except SessionError as exc:
+                if exc.category == "volume_unsupported":
+                    rejection = (lease, context, binding)
                 return  # Never repeat a volume command with an uncertain outcome.
             if current():
                 self._refresh_worker()
 
-        self._run(self.tr_key("vol"), worker, done=self._controlVolumeFinished.emit)
+        self._run(self.tr_key("vol"), worker, done=lambda: self._controlVolumeFinished.emit(rejection))
 
-    @Slot()
-    def _finish_control_volume(self) -> None:
+    @Slot(object)
+    def _finish_control_volume(self, rejection) -> None:
+        if rejection is not None:
+            lease, context, binding = rejection
+            owner = self._session_controller
+            try:
+                valid_binding = binding == owner.transport.binding()
+            except SessionError:
+                valid_binding = False
+            if (valid_binding and lease == self._control_volume_serial
+                    and owner._foreground and self.controlAudioAvailable
+                    and context == self._control_volume_context(self.playback)):
+                owner.record_playback_volume_rejection(binding, context[1:3], context[-1])
         self._control_volume_pending = False
         self.controlVolumeChanged.emit()
 
