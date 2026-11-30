@@ -4448,8 +4448,18 @@ Item {
                 }
                 onAccepted: screen.submitQuestion()
                 TapHandler { onTapped: composerPanel.keyboardVisible = true }
+                Keys.onPressed: function(event) {
+                    if (inputMethodComposing || (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
+                    const modifiers = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier | Qt.ShiftModifier)
+                    event.accepted = true
+                    if (modifiers === Qt.ShiftModifier)
+                        composerKeyboard.insertKey("\n")
+                    else if ((!modifiers || modifiers === Qt.ControlModifier) && !event.isAutoRepeat)
+                        screen.submitQuestion()
+                }
             }
             TouchKeyboard {
+                id: composerKeyboard
                 objectName: "sessionComposerKeyboard"
                 visible: composerPanel.keyboardVisible && !composerPanel.examplesOpen
                 docked: true
