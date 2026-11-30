@@ -31,6 +31,7 @@ PLAYBACK_MODE_COMMANDS = frozenset({"shuffle", "repeat"})
 OBSERVED_OVERLAY_COMMANDS = PLAYBACK_MODE_COMMANDS | {"toggle_favorite"}
 OBSERVATION_COMMANDS = frozenset({"volume_read", "favorite_read", "outputs_read", "overlay_read"})
 OUTPUT_CONFIRMATION_DELAYS = (0, 0.35, 0.70)
+MODE_CONFIRMATION_DELAY = 0.35
 
 
 def favorite_observation(status, backend):
@@ -536,6 +537,7 @@ class PlaybackControl(QObject):
                 self._mode_preview = {
                     "context": (current, binding), "output_id": mode_output, "command": command,
                     "target": not previous if command == "shuffle" else REPEAT_NEXT[previous],
+                    "previous": previous, "accepted": False,
                 }
                 self._mode_preview_timer.start()
         if command == "volume_read":
@@ -550,6 +552,9 @@ class PlaybackControl(QObject):
             self.request["value"] = value
         if command == "overlay_read":
             self.request["overlay_revision"] = self.overlay_revision
+            preview = self._mode_preview
+            if preview and preview["accepted"] and preview["output_id"] == value:
+                self.request["mode_readback"] = preview["command"], preview["previous"]
         if command in OBSERVED_OVERLAY_COMMANDS or command == "set_output":
             self.overlay_revision += 1
             if command not in PLAYBACK_MODE_COMMANDS:
@@ -570,58 +575,13 @@ class PlaybackControl(QObject):
         def worker():
             result = {}
             try:
-                if not self.valid() or self.request != request:
-                    raise SessionError("context_changed")
-                fresh = active_session(self.owner.transport.active(binding, isolated=True))
-                if not self.valid() or self.request != request:
-                    raise SessionError("context_changed")
-                if fresh.get("session_id") != request["reference"][0] or fresh.get("runtime_state") != "active":
-                    result["withdraw_session"] = True
-                    raise SessionError("context_changed")
-                playback = session_playback(fresh)
-                if (playback.get("item_id"), playback.get("state"), playback.get("source_url")) != request["reference"][1:4]:
-                    raise SessionError("context_changed")
-                # Resolve current owner backend/capabilities; persisted UI metadata grants no write.
-                status = self.owner.transport.playback_status(binding)
-                if not self.valid() or self.request != request:
-                    raise SessionError("context_changed")
-                caps = status.get("music_backend_capabilities")
-                observed = status.get("playback")
-                identity = observed.get("uri") if isinstance(observed, dict) else None
-                if (not isinstance(identity, str) or not 1 <= len(identity) <= 2048
-                        or observed.get("has_playback") is not True
-                        or type(observed.get("is_playing")) is not bool
-                        or observed["is_playing"] != (request["reference"][2] == "playing")
-                        or sha256(identity.strip().encode()).hexdigest()[:24] != request["reference"][1]):
-                    raise SessionError("context_changed")
-                if (status.get("music_backend") != request["reference"][4]
-                        or type(status.get("music_backend_revision")) is not int
-                        or status["music_backend_revision"] != request["reference"][5]
-                        or status.get("music_backend_available") is not True
-                        or status.get("backend_available") is not True
-                        or command == "save_current_track" and (not isinstance(caps, dict) or caps.get("supports_favorites") is not True)):
-                    raise SessionError("unavailable")
+                playback, status, observed = self._fresh_playback(request, result)
                 # Existing global command semantics: no invented Session/item/output CAS fields.
                 if command in OVERLAY_CAPABILITIES:
                     if self._run_overlay_adjustment(binding, request, playback, status, observed) is False:
                         result["unchanged"] = True
                 elif command == "overlay_read":
-                    device = self._overlay_device(request, playback, observed)
-                    if device["id"] != request["value"]:
-                        raise SessionError("context_changed")
-                    overlay_state = {}
-                    if isinstance(caps, dict):
-                        shuffle = observed.get("shuffle")
-                        repeat = observed.get("repeat_state")
-                        if caps.get("supports_shuffle") is True and type(shuffle) is bool:
-                            overlay_state["shuffle"] = shuffle
-                        if caps.get("supports_repeat") is True and isinstance(repeat, str) and repeat in REPEAT_NEXT:
-                            overlay_state["repeat"] = repeat
-                    try:
-                        overlay_state["toggle_favorite"] = favorite_observation(status, request["reference"][4])
-                    except SessionError:
-                        pass
-                    result["overlay_state"] = overlay_state
+                    result["overlay_state"] = self._read_overlay(request, result, playback, status, observed)
                 elif command in OUTPUT_COMMANDS:
                     origin = output_origin(status, request["reference"][4])
                     if command == "set_output" and origin != request["origin"]:
@@ -675,6 +635,72 @@ class PlaybackControl(QObject):
             self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="djconnect-playback-intent")
         self.executor.submit(worker)
         return True
+
+    def _fresh_playback(self, request, result):
+        binding = request["binding"]
+        expected = request["reference"]
+        if not self.valid() or self.request != request:
+            raise SessionError("context_changed")
+        fresh = active_session(self.owner.transport.active(binding, isolated=True))
+        if not self.valid() or self.request != request:
+            raise SessionError("context_changed")
+        if fresh.get("session_id") != expected[0] or fresh.get("runtime_state") != "active":
+            result["withdraw_session"] = True
+            raise SessionError("context_changed")
+        playback = session_playback(fresh)
+        if (playback.get("item_id"), playback.get("state"), playback.get("source_url")) != expected[1:4]:
+            raise SessionError("context_changed")
+        # Resolve current owner backend/capabilities; persisted UI metadata grants no write.
+        status = self.owner.transport.playback_status(binding)
+        if not self.valid() or self.request != request:
+            raise SessionError("context_changed")
+        caps = status.get("music_backend_capabilities")
+        observed = status.get("playback")
+        identity = observed.get("uri") if isinstance(observed, dict) else None
+        if (not isinstance(identity, str) or not 1 <= len(identity) <= 2048
+                or observed.get("has_playback") is not True
+                or type(observed.get("is_playing")) is not bool
+                or observed["is_playing"] != (expected[2] == "playing")
+                or sha256(identity.strip().encode()).hexdigest()[:24] != expected[1]):
+            raise SessionError("context_changed")
+        if (status.get("music_backend") != expected[4]
+                or type(status.get("music_backend_revision")) is not int or status["music_backend_revision"] != expected[5]
+                or status.get("music_backend_available") is not True or status.get("backend_available") is not True
+                or request["command"] == "save_current_track"
+                and (not isinstance(caps, dict) or caps.get("supports_favorites") is not True)):
+            raise SessionError("unavailable")
+        return playback, status, observed
+
+    def _overlay_observation(self, request, playback, status, observed):
+        if self._overlay_device(request, playback, observed)["id"] != request["value"]:
+            raise SessionError("context_changed")
+        state = {}
+        caps = status.get("music_backend_capabilities")
+        if isinstance(caps, dict):
+            shuffle = observed.get("shuffle")
+            repeat = observed.get("repeat_state")
+            if caps.get("supports_shuffle") is True and type(shuffle) is bool:
+                state["shuffle"] = shuffle
+            if caps.get("supports_repeat") is True and isinstance(repeat, str) and repeat in REPEAT_NEXT:
+                state["repeat"] = repeat
+        try:
+            state["toggle_favorite"] = favorite_observation(status, request["reference"][4])
+        except SessionError:
+            pass
+        return state
+
+    def _read_overlay(self, request, result, playback, status, observed):
+        state = self._overlay_observation(request, playback, status, observed)
+        if "mode_readback" not in request or self._mode_preview is None:
+            return state
+        mode, previous = request["mode_readback"]
+        if state.get(mode) != previous:
+            return state
+        sleep(MODE_CONFIRMATION_DELAY)
+        if self._mode_preview is None or request["overlay_revision"] != self.overlay_revision:
+            return state
+        playback, status, observed = self._fresh_playback(request, result)
+        return self._overlay_observation(request, playback, status, observed)
 
     def _confirm_output(self, binding, request):
         for delay in OUTPUT_CONFIRMATION_DELAYS:
@@ -761,6 +787,8 @@ class PlaybackControl(QObject):
         self.running = False
         if command in PLAYBACK_MODE_COMMANDS and (not valid or result.get("error") or result.get("unchanged")):
             self._clear_mode_preview()
+        elif command in PLAYBACK_MODE_COMMANDS and self._mode_preview:
+            self._mode_preview["accepted"] = True
         if not valid:
             self.request = None
             self.status = ""

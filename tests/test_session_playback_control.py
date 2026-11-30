@@ -145,8 +145,12 @@ def test_same_playback_change_fences_an_older_overlay_observation(controller):
 
 
 @pytest.mark.parametrize("command", ["repeat", "shuffle"])
-@pytest.mark.parametrize("outcome", ["confirmed", "stale_mode", "wrong_output", "close", "expired", "failed"])
-def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, command, outcome):
+@pytest.mark.parametrize("outcome", [
+    "confirmed", "delayed", "still_old", "read_offline", "read_scope", "unreported",
+    "stale_mode", "wrong_output", "close", "expired", "failed",
+])
+def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, monkeypatch, command, outcome):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.MODE_CONFIRMATION_DELAY", 0)
     owner, backend = setup(controller)
     caps = {"supports_repeat": True, "supports_shuffle": True}
     backend.cfg.music_backend_capabilities = caps
@@ -180,24 +184,49 @@ def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, comman
         owner._playback_control._expire_mode_preview()
     backend.jobs.pop()()
     playback = owner.state["playback_control"]
-    assert playback["overlay_preview"] == ({command: target} if outcome == "confirmed" else {})
+    readback = {"confirmed", "delayed", "still_old", "read_offline", "read_scope", "unreported"}
+    assert playback["overlay_preview"] == ({command: target} if outcome in readback else {})
     assert playback["overlay_state"] == ({} if outcome == "close" else before)
 
-    if outcome in {"confirmed", "expired", "failed"}:
+    if outcome in readback | {"expired", "failed"}:
         owner.transport.playback_adjustment.assert_called_once_with(owner.transport.binding(), "set_" + command, target)
     else:
         owner.transport.playback_adjustment.assert_not_called()
-    if outcome == "confirmed":
+    if outcome in readback:
         assert len(backend.jobs) == 1
         backend.jobs.pop()()  # Independent Runtime read.
         assert owner.state["playback_control"]["overlay_preview"] == {command: target}
-        status["playback"]["repeat_state" if command == "repeat" else "shuffle"] = target
+        field = "repeat_state" if command == "repeat" else "shuffle"
+        reads = 0
+
+        def verify(_binding):
+            nonlocal reads
+            reads += 1
+            assert owner.state["playback_control"]["overlay_preview"] == {command: target}
+            if outcome == "confirmed" or (outcome == "delayed" and reads == 2):
+                status["playback"][field] = target
+            elif outcome == "unreported":
+                status["playback"].pop(field)
+            elif outcome == "read_offline" and reads == 2:
+                raise SessionError("offline")
+            elif outcome == "read_scope" and reads == 2:
+                backend.outputDeviceId = "other-output"
+                owner.playback_output_changed()
+                status["playback"][field] = target
+            return status
+
+        owner.transport.playback_status.side_effect = verify
         epoch = owner.state["playback_control"]["transport_epoch"]
         assert owner.readPlaybackOverlay("synthetic-session", ITEM_ID, epoch, backend.outputDeviceId)
         backend.jobs.pop()()
         playback = owner.state["playback_control"]
         assert not playback["overlay_preview"]
-        assert playback["overlay_state"] == {**before, command: target}
+        assert reads == (1 if outcome in {"confirmed", "unreported"} else 2)
+        expected = {**before, command: target} if outcome in {"confirmed", "delayed"} else before
+        if outcome == "unreported":
+            expected.pop(command)
+        assert playback["overlay_state"] == ({} if outcome == "read_scope" else expected)
+        owner.transport.playback_adjustment.assert_called_once()
 
 
 @pytest.mark.parametrize(("output_id", "progress_ms", "offset"), [
