@@ -23,16 +23,29 @@ RESERVED_SUFFIXES = {"local", "localhost", "internal", "invalid", "test", "examp
 
 
 @dataclass(frozen=True)
+class DisplayObservation:
+    revision: int
+    active: bool
+    deadline: float
+    stop_target: tuple[str, str, int] | None
+
+
+@dataclass(frozen=True)
 class DisplayContext:
     entry_url: str
     issuer_epoch: str
     share: tuple[str, int] | None
     share_deadline: float = field(default=math.inf, compare=False)
     display_receipt: tuple[str, float] | None = field(default=None, compare=False)
-    live_observation: tuple[int, bool, float] | None = field(default=None, compare=False)
+    live_observation: DisplayObservation | None = field(default=None, compare=False)
+    advertises_live_status: bool = field(default=False, compare=False)
 
     def can_disconnect(self):
         return self.display_receipt is not None and time.monotonic() < self.display_receipt[1]
+
+    def live_stop_target(self):
+        observation = self.live_observation
+        return observation.stop_target if observation and time.monotonic() < observation.deadline else None
 
 
 def display_entry_url(data):
@@ -121,7 +134,7 @@ def live_display_observation(data, share, deadline):
                 return None
     except SessionError:
         return None
-    return revision, bool(identities), deadline
+    return DisplayObservation(revision, bool(identities), deadline, identities[0] if len(identities) == 1 else None)
 
 
 class VibeCastSender(QObject):
@@ -182,6 +195,9 @@ class VibeCastSender(QObject):
     def snapshot(self):
         basis = self.basis()
         current = self.visible and self.scope == basis
+        display_active = (current and not self.running and not self.owner._connection_offline
+                          and time.monotonic() < self._active_display_until)
+        can_stop_live = bool(display_active and self.context and self.context.live_stop_target())
         return {
             "available": basis is not None,
             "open": current,
@@ -189,8 +205,11 @@ class VibeCastSender(QObject):
             "status": self.status if current else "",
             "has_display": current and self.context is not None and self.context.can_disconnect(),
             "has_share": current and self.context is not None and self.context.share is not None,
-            "display_active": current and not self.running and not self.owner._connection_offline
-                and time.monotonic() < self._active_display_until,
+            "display_active": display_active,
+            "can_stop_live_display": can_stop_live,
+            "can_disconnect_display": can_stop_live or bool(
+                current and not self.owner._connection_offline and self.context
+                and not self.context.advertises_live_status and self.context.can_disconnect()),
         }
 
     def open(self):
@@ -224,17 +243,17 @@ class VibeCastSender(QObject):
         self._clear_display_status()
         if self.context is None or self.context.live_observation is None or self.owner._connection_offline:
             return
-        revision, active, deadline = self.context.live_observation
+        observation = self.context.live_observation
         issuer = self.context.issuer_epoch
         previous = self._display_status_revision
-        if previous and previous[0] == issuer and revision <= previous[1]:
+        if previous and previous[0] == issuer and observation.revision <= previous[1]:
             return
-        self._display_status_revision = (issuer, revision)
+        self._display_status_revision = (issuer, observation.revision)
         if status in ("failed", "lookup_failed", "uncertain", "stopped", "display_stopped", "sharing"):
             return
-        remaining = math.ceil((deadline - time.monotonic()) * 1000)
-        if active and remaining > 0:
-            self._active_display_until = deadline
+        remaining = math.ceil((observation.deadline - time.monotonic()) * 1000)
+        if observation.active and remaining > 0:
+            self._active_display_until = observation.deadline
             self._display_status_timer.start(remaining)
 
     def shutdown(self):
@@ -253,8 +272,12 @@ class VibeCastSender(QObject):
             return False
         if action == "revoke" and (context is None or context.share is None):
             return False
-        if action == "disconnect" and (context is None or not context.can_disconnect()):
-            return False
+        if action == "disconnect":
+            state = self.snapshot()
+            if not state["can_disconnect_display"] or self.status == "confirm":
+                return False
+            if state["can_stop_live_display"]:
+                action = "disconnect_live"
         self._claim_timer.stop()
         self.claim = None  # Approval consumes the local confirmation before dispatch.
         scope, epoch = self.scope, self.epoch
@@ -263,15 +286,18 @@ class VibeCastSender(QObject):
         self.owner.changed.emit()
 
         def current():
-            return self.visible and self.epoch == epoch and self.basis() == scope
+            return (self.visible and self.epoch == epoch and self.basis() == scope
+                    and (action != "disconnect_live" or not self.owner._connection_offline))
 
         def worker():
             result, status = None, "failed"
             write_attempted = False
+            stop_revision_floor = None
 
-            def mark_write_attempt():
-                nonlocal write_attempted
+            def mark_write_attempt(revision_floor):
+                nonlocal write_attempted, stop_revision_floor
                 write_attempted = True
+                stop_revision_floor = revision_floor
 
             try:
                 if current():
@@ -283,7 +309,7 @@ class VibeCastSender(QObject):
                     status = "https_required"
             with self._lock:
                 if not self.closed:
-                    self.ready.emit((epoch, action, status, result))
+                    self.ready.emit((epoch, action, status, result, stop_revision_floor))
 
         self.owner.backend._session_executor.submit(worker)
         return True
@@ -291,11 +317,11 @@ class VibeCastSender(QObject):
     def perform(self, action, code, context, claim, scope, current, mark_write_attempt):
         binding, session_id, *_ = scope
 
-        def call(route, payload):
+        def call(route, payload, *, revision_floor=None):
             if not current():
                 raise SessionError("context_changed")
             if route in {"approve", "revoke"}:
-                mark_write_attempt()
+                mark_write_attempt(revision_floor)
             data = self.owner.transport.display_owner(binding, route, payload)
             if not current() or data.get("success") is not True or type(data.get("contract_version")) is not int or data["contract_version"] != 1:
                 raise SessionError("context_changed")
@@ -313,7 +339,7 @@ class VibeCastSender(QObject):
                 deadline = requested + duration(data, "expires_in", 28800)
             observation = live_display_observation(data, share, min(deadline, requested + DISPLAY_STATUS_SECONDS))
             return DisplayContext(display_entry_url(data), opaque(data, "issuer_epoch"), share, deadline,
-                                  live_observation=observation)
+                                  live_observation=observation, advertises_live_status="live_display_status" in data)
 
         if action == "context":
             fresh = fresh_context()
@@ -337,13 +363,30 @@ class VibeCastSender(QObject):
             claim = payload, start + duration(data, "expires_in", 120)
             return "confirm", (fresh, claim)
         if fresh.share != context.share:
+            if action == "disconnect_live":
+                raise SessionError("context_changed")
             # Another sender may have ended or replaced the share. A new
             # user action is required for the newly observed state.
             return "share_changed", fresh
+        if action == "disconnect_live":
+            observed, rechecked = context.live_observation, fresh.live_observation
+            target = context.live_stop_target()
+            if (not target or not rechecked or rechecked.revision < observed.revision
+                    or fresh.live_stop_target() != target):
+                raise SessionError("context_changed")
+            display_id, share_id, connection_generation = target
+            data = call("revoke", {
+                "session_id": session_id, "share_id": share_id, "display_id": display_id,
+                "issuer_epoch": fresh.issuer_epoch, "connection_generation": connection_generation,
+            }, revision_floor=(fresh.issuer_epoch, rechecked.revision))
+            revision = data.get("observation_revision")
+            if type(revision) is not int or not rechecked.revision < revision <= 2**53 - 1:
+                raise SessionError("invalid")
+            return "display_stopped", replace(fresh, live_observation=DisplayObservation(revision, False, 0, None))
         if action in {"revoke", "disconnect"}:
             payload = {"session_id": session_id, "share_id": context.share[0]}
             if action == "disconnect":
-                if not context.can_disconnect() or time.monotonic() >= fresh.share_deadline:
+                if fresh.advertises_live_status or not context.can_disconnect() or time.monotonic() >= fresh.share_deadline:
                     raise SessionError("unavailable")
                 payload["display_id"] = context.display_receipt[0]
             call("revoke", payload)
@@ -375,10 +418,12 @@ class VibeCastSender(QObject):
 
     @Slot(object)
     def finish(self, reply):
-        epoch, action, status, result = reply
+        epoch, action, status, result, stop_revision_floor = reply
         self.running = False
         self.sync()
         if self.visible and self.epoch == epoch:
+            if stop_revision_floor is not None:
+                self._display_status_revision = stop_revision_floor
             self.status = status
             self._receipt_timer.stop()
             if action == "resolve":

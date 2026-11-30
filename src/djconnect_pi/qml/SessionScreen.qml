@@ -5397,9 +5397,10 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastDisconnect"
-                visible: vibeCastPanel.sender.has_display && !vibeCastPanel.sender.busy
+                visible: vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
                     && vibeCastPanel.sender.status !== "confirm"
-                text: screen.tr("vibecast_disconnect_display")
+                text: screen.tr(vibeCastPanel.sender.can_stop_live_display
+                    ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
                 Layout.fillWidth: true
                 onClicked: screen.owner.disconnectVibeCastDisplay()
             }

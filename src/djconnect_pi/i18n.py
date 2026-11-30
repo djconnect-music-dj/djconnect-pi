@@ -2565,6 +2565,10 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Déconnecter le dernier écran ajouté",
         "Desconectar la última pantalla añadida",
     ),
+    "vibecast_disconnect_active_display": (
+        "Disconnect this display", "Koppel dit scherm los", "Diesen Bildschirm trennen",
+        "Déconnecter cet écran", "Desconectar esta pantalla",
+    ),
     "vibecast_display_stopped": (
         "Display disconnected. The DJ Session continues.",
         "Scherm losgekoppeld. De DJ-sessie loopt door.",

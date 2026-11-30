@@ -631,3 +631,40 @@ def test_display_owner_uses_closed_device_identity_and_never_retries(transport):
     with pytest.raises(SessionError, match="invalid"):
         client.display_owner(client.binding(), "resolve", {"code": "012345", "profile_id": "foreign"})
     request.assert_called_once()
+
+
+@pytest.mark.parametrize("target", [
+    {},
+    {"display_id": "d" * 43},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 7},
+])
+def test_display_transport_serializes_only_the_supported_revoke_shapes(transport, target):
+    client, cfg, request, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    response.json.return_value = {"success": True, "contract_version": 1, "observation_revision": 8}
+    payload = {"session_id": "session", "share_id": "s" * 43, **target}
+    assert client.display_owner(client.binding(), "revoke", payload)["observation_revision"] == 8
+    request.assert_called_once()
+    args, kwargs = request.call_args
+    assert args == ("POST", "https://fixture.invalid/api/djconnect/v1/display/owner/revoke")
+    assert kwargs["json"] == {
+        "contract_version": 1, "identity": {"device_id": cfg.device_id, "client_type": "raspberry_pi"}, **payload,
+    }
+    assert kwargs["allow_redirects"] is False and "X-DJConnect-Profile-ID" not in kwargs["headers"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"display_id": "d" * 43, "connection_generation": 7},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43},
+    {"issuer_epoch": "e" * 43, "connection_generation": 7},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": True},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 0},
+    {"display_id": "d" * 43, "issuer_epoch": "broken", "connection_generation": 7},
+    {"display_id": "d" * 43, "profile_id": "foreign"},
+])
+def test_display_transport_rejects_partial_or_invalid_target_fences(transport, payload):
+    client, cfg, request, _ = transport
+    cfg.ha_url = "https://fixture.invalid"
+    with pytest.raises(SessionError, match="invalid"):
+        client.display_owner(client.binding(), "revoke", {"session_id": "session", "share_id": "s" * 43, **payload})
+    request.assert_not_called()

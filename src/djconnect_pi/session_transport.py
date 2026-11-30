@@ -243,12 +243,22 @@ class SessionTransport:
             isolated = True
         if display_owner:
             shapes = {
-                "display/owner/context": {"session_id"},
-                "display/owner/resolve": {"code"},
-                "display/owner/approve": {"session_id", "issuer_epoch", "claim_id", "browser_generation", "code", "share"},
-                "display/owner/revoke": {"session_id", "share_id"},
+                "display/owner/context": ({"session_id"},),
+                "display/owner/resolve": ({"code"},),
+                "display/owner/approve": ({"session_id", "issuer_epoch", "claim_id", "browser_generation", "code", "share"},),
+                "display/owner/revoke": (
+                    {"session_id", "share_id"},
+                    {"session_id", "share_id", "display_id"},
+                    {"session_id", "share_id", "display_id", "issuer_epoch", "connection_generation"},
+                ),
             }
-            if method != "POST" or not isinstance(payload, dict) or set(payload) != shapes.get(route):
+            if method != "POST" or not isinstance(payload, dict) or set(payload) not in shapes.get(route, ()):
+                raise SessionError("invalid")
+            if "connection_generation" in payload and (
+                    type(payload["connection_generation"]) is not int
+                    or not 1 <= payload["connection_generation"] <= 2**53 - 1
+                    or any(not isinstance(payload[key], str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", payload[key])
+                           for key in ("issuer_epoch", "share_id", "display_id"))):
                 raise SessionError("invalid")
             isolated = True
         if isolated:
