@@ -82,6 +82,18 @@ def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_ex
             "width": width, "height": height, "alt": photo["alt"], "credit": photo["credit"]}
 
 
+def photo_was_withdrawn(row, session_id, entry_id, photo_id):
+    if (not isinstance(row, dict) or type(row.get("schema_version")) is not int or row["schema_version"] != 3
+            or row.get("session_id") != session_id or row.get("entry_id") != entry_id
+            or row.get("photo_id") != photo_id or "moment_id" in row):
+        return False
+    artwork = row.get("artwork")
+    return (isinstance(artwork, dict) and artwork.get("state") == "withdrawn"
+            and artwork.get("reason") == "source_withdrawn" and artwork.get("url") is None
+            and all(artwork.get(key) is False for key in (
+                "current_display_allowed", "active_flow_display_allowed", "historical_display_allowed")))
+
+
 def flow_photo_lease(session, language, now):
     if session.get("runtime_state") != "active":
         return None
@@ -151,12 +163,14 @@ class SavedImpressionImages(ForecastImages):
         self.asset_deadline = None
         self.was_available = False
         self.view = ""
+        self.withdrawn = False
 
     def set_view(self, view):
         if view not in ("flow", "timeline", "") or view == self.view:
             return
         self.view = view
         self.visible = bool(view)
+        self.withdrawn = False
         self._set_lease(None, None)
         self.sync()
         self.changed.emit()
@@ -208,6 +222,7 @@ class SavedImpressionImages(ForecastImages):
 
     def sync(self):
         if self.desired and not self._valid(self.generation):
+            self.withdrawn = False
             self._set_lease(None, None)
         available = self.available()
         if self.was_available != available:
@@ -227,9 +242,14 @@ class SavedImpressionImages(ForecastImages):
     def select(self, session_id, entry_id):
         if self.closed or self.running:
             return False
-        if self.public and self.desired["reference"]["entry_id"] == entry_id and self.desired["session_id"] == session_id:
-            self._set_lease(None, None)
-            return True
+        same_target = (self.desired and self.desired["reference"]["entry_id"] == entry_id
+                       and self.desired["session_id"] == session_id)
+        if same_target and self._valid(self.generation):
+            if self.withdrawn:
+                return False
+            if self.public:
+                self._set_lease(None, None)
+                return True
         try:
             binding = self.owner.transport.binding()
             reference = self.reference(session_id, entry_id, binding)
@@ -239,6 +259,7 @@ class SavedImpressionImages(ForecastImages):
             return False
         self._set_lease(None, None)
         self.asset_deadline = None
+        self.withdrawn = False
         deadline = min(reference["retained_deadline"], self.owner._clock.now() + 300)
         self._set_lease(binding, {"session_id": session_id, "reference": reference, "deadline": deadline})
         self.changed.emit()
@@ -254,6 +275,8 @@ class SavedImpressionImages(ForecastImages):
         if (not allowed() or reply.get("success") is not True or type(reply.get("contract_version")) is not int
                 or reply["contract_version"] != 3 or not isinstance(rows, list) or len(rows) != 1):
             return None
+        if photo_was_withdrawn(rows[0], sid, eid, photo["photo_id"]):
+            return "withdrawn"
         asset = prepared_photo_lease(photo, rows, sid, ("entry_id", eid), reference["audience"], self.owner._clock.now(),
                                      reference["retained_deadline"])
         if not asset:
@@ -268,6 +291,11 @@ class SavedImpressionImages(ForecastImages):
 
     @Slot(object)
     def _finish(self, result):
+        generation, outcome = result
+        if outcome == "withdrawn":
+            if self._valid(generation):
+                self.withdrawn = True
+            result = generation, None
         super()._finish(result)
         self.changed.emit()
 
@@ -276,6 +304,7 @@ class SavedImpressionImages(ForecastImages):
         if self.desired and self._valid(self.generation):
             photo = dict(self.public)
             reference = self.desired["reference"]
+            status = "withdrawn" if self.withdrawn else "ready" if photo else "loading" if self.running else "unavailable"
             return {**output, "session_id": reference["session_id"], "entry_id": reference["entry_id"],
-                    "status": "ready" if photo else "loading" if self.running else "unavailable", **photo}
+                    "status": status, **photo}
         return output

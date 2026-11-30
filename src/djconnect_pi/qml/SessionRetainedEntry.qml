@@ -94,16 +94,20 @@ GlassCard {
         objectName: "sessionSavedImpressionPhotoAction"
         visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
             && !!historyCard.impression.lead && !!((entry.live_impression || {}).photos || []).length
+            && historyCard.savedPhoto.status !== "withdrawn"
         enabled: historyCard.savedPhoto.status !== "loading"
         text: historyCard.translate(historyCard.savedPhoto.status === "ready" ? "close"
-            : historyCard.savedPhoto.status === "loading" ? "loading" : "live_impression_view_photo")
+            : historyCard.savedPhoto.status === "loading" ? "loading"
+            : historyCard.savedPhoto.status === "unavailable" ? "live_impression_retry_photo" : "live_impression_view_photo")
         tertiary: true
         wrapText: true
         onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id)
     }
     Text {
-        visible: historyCard.savedPhoto.status === "unavailable"
-        text: historyCard.translate("live_impression_photo_unavailable")
+        objectName: "sessionSavedImpressionPhotoStatus"
+        visible: historyCard.savedPhoto.status === "unavailable" || historyCard.savedPhoto.status === "withdrawn"
+        text: historyCard.translate(historyCard.savedPhoto.status === "withdrawn"
+            ? "live_impression_photo_withdrawn" : "live_impression_photo_unavailable")
         textFormat: Text.PlainText
         color: BrandTheme.colors.muted
         wrapMode: Text.Wrap

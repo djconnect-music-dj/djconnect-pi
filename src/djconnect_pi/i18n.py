@@ -2279,6 +2279,12 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
         "Das Foto ist vorübergehend nicht verfügbar.", "La photo est temporairement indisponible.",
         "La foto no está disponible temporalmente.",
     ),
+    "live_impression_photo_withdrawn": (
+        "This photo can no longer be displayed.", "Deze foto mag niet meer worden getoond.",
+        "Dieses Foto darf nicht mehr angezeigt werden.", "Cette photo ne peut plus être affichée.",
+        "Esta foto ya no se puede mostrar.",
+    ),
+    "live_impression_retry_photo": ("Retry", "Opnieuw", "Erneut versuchen", "Réessayer", "Volver a intentar"),
     "music_origin_label": ("Music origins", "Muzikale herkomst", "Musikalische Herkunft", "Origines musicales", "Origen musical"),
     "music_origin_likely": ("Likely:", "Waarschijnlijk:", "Wahrscheinlich:", "Probablement :", "Probablemente:"),
     "music_origin_possible": ("Possibly:", "Mogelijk:", "Möglicherweise:", "Peut-être :", "Posiblemente:"),

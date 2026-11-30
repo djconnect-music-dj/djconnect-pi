@@ -6,6 +6,7 @@ import pytest
 from djconnect_pi.session_live_impression_photo import (
     flow_photo_lease,
     original_photo,
+    photo_was_withdrawn,
     prepared_photo_lease,
     requested_photo_lease,
 )
@@ -119,6 +120,19 @@ def test_retained_photo_accepts_only_the_exact_entry_and_audience(prepared_photo
     media["artwork"]["active_flow_display_allowed"] = True
     assert prepared_photo_lease(input_photo, rows, "session-a", ("entry_id", "entry-a"), "historical",
                                 now, deadline) is None
+
+
+def test_only_a_closed_receipt_for_the_original_photo_confirms_withdrawal():
+    receipt = {"schema_version": 3, "session_id": "session-a", "entry_id": "entry-a", "photo_id": "photo-a",
+               "artwork": {"state": "withdrawn", "reason": "source_withdrawn", "current_display_allowed": False,
+                           "active_flow_display_allowed": False, "historical_display_allowed": False}}
+    assert photo_was_withdrawn(receipt, "session-a", "entry-a", "photo-a")
+    assert not photo_was_withdrawn(receipt, "session-a", "entry-a", "other-photo")
+    assert not photo_was_withdrawn({**receipt, "moment_id": "moment-a"}, "session-a", "entry-a", "photo-a")
+    assert not photo_was_withdrawn({**receipt, "artwork": {**receipt["artwork"], "state": "unavailable"}},
+                                   "session-a", "entry-a", "photo-a")
+    receipt["artwork"]["historical_display_allowed"] = True
+    assert not photo_was_withdrawn(receipt, "session-a", "entry-a", "photo-a")
 
 
 def test_saved_photo_prepare_requires_an_authorized_profile_and_closed_target():
