@@ -195,11 +195,12 @@ class _DiscoveryReadResult(_ProfileReadResult):
 class _TrackInsightResult(dict):
     """Track Insight delivery scope captured before dispatch, outside the wire payload."""
 
-    def __init__(self, data, scope, proof=None, *, manual: bool = False):
+    def __init__(self, data, scope, proof=None, *, manual: bool = False, temporary_failure: bool = False):
         super().__init__(data)
         self.scope = scope
         self.proof = proof
         self.manual = manual
+        self.temporary_failure = temporary_failure
 
 
 class DJConnectBackend(QObject):
@@ -4422,6 +4423,7 @@ class DJConnectBackend(QObject):
         if not self._application_foreground or scope != self._track_insight_scope():
             return
         proof = None
+        temporary_failure = False
         try:
             current_mode = self._uses_current_track_insight()
             if self._needs_track_insight_capabilities():
@@ -4440,6 +4442,7 @@ class DJConnectBackend(QObject):
                     data = self.client.current_track_insight(force_refresh=force_refresh)
                     if data.get("success") is False:
                         data = {"success": False, "error": data.get("error") or "current_track_unavailable"}
+                        temporary_failure = data["error"] == "rate_limited"
                     else:
                         proof = _current_track_insight_proof(data.get("subject"), playback.uri, requested_at, clock.now())
                         if proof is None:
@@ -4457,7 +4460,14 @@ class DJConnectBackend(QObject):
         except (DJConnectError, SessionError, requests.RequestException) as exc:
             _LOGGER.warning("Track Insight unavailable; showing retry state: %s", exc.__class__.__name__)
             data = {"success": False, "error": "transient"}
-        self._trackInsightReady.emit(_TrackInsightResult(data, scope, proof, manual=force_refresh))
+            temporary_failure = (
+                isinstance(exc, SessionError) and exc.category == "offline"
+                or isinstance(exc, (requests.Timeout, requests.ConnectionError))
+                and not isinstance(exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError))
+            )
+        self._trackInsightReady.emit(_TrackInsightResult(
+            data, scope, proof, manual=force_refresh, temporary_failure=temporary_failure,
+        ))
 
     def _music_dna_profile_worker(self, *, ticket=None, manual: bool = False) -> None:
         current = self._private_read_context()
@@ -5456,6 +5466,14 @@ class DJConnectBackend(QObject):
             return
         manual = isinstance(data, _TrackInsightResult) and data.manual
         error = str(data.get("error") or "").strip()
+        if (error in {"transient", "rate_limited"} and isinstance(data, _TrackInsightResult) and data.temporary_failure
+                and self.paired and not self._version_mismatch_visible and self._track_insight_result_scope == scope
+                and self._track_insight_deadline is not None
+                and self._session_controller._clock.now() < self._track_insight_deadline):
+            if manual:
+                key = "track_insight_rate_limited" if error == "rate_limited" else "track_insight_retry"
+                self._show_toast(self.tr_key(key), 2200, "trackinsight")
+            return
         if error in ("no_track_playing", "current_track_unavailable"):
             self._clear_track_insight(error=self.tr_key("track_insight_no_track"),
                                       retryable=error == "current_track_unavailable", notify=manual)

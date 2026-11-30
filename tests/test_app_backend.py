@@ -4510,7 +4510,8 @@ def test_current_track_insight_proof_uses_exact_recording_and_the_original_short
         assert _current_track_insight_proof({**subject, **invalid}, recording, 100, 115) is None
 
 
-def test_qualified_track_insight_clears_at_expiry_and_rejects_replayed_observation(tmp_path: Path) -> None:
+@pytest.mark.parametrize("failure", [None, "timeout", "rate_limit", "forbidden", "wrong_track", "expired_timeout"])
+def test_qualified_track_insight_clears_at_expiry_and_rejects_replayed_observation(tmp_path: Path, failure: str | None) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     owner = backend.djSession
@@ -4539,6 +4540,31 @@ def test_qualified_track_insight_clears_at_expiry_and_rejects_replayed_observati
     backend._track_insight_worker(backend.playback, backend._track_insight_scope(), force_refresh=False)
     assert backend.trackInsightTitle == "Track" and backend.trackInsightText
     owner.transport.track_insight_capabilities.assert_called_once_with(owner.transport.binding())
+
+    if failure:
+        original_deadline = backend._track_insight_deadline
+        original_response = backend.client.current_track_insight.return_value
+        owner._clock.now.return_value = original_deadline if failure == "expired_timeout" else original_deadline - 1
+        if failure in {"timeout", "expired_timeout"}:
+            backend.client.current_track_insight.side_effect = requests.Timeout("fixture")
+        elif failure == "rate_limit":
+            backend.client.current_track_insight.return_value = {"success": False, "error": "rate_limited"}
+        elif failure == "forbidden":
+            backend.client.current_track_insight.side_effect = ProfileContextError("invalid_profile", "fixture")
+        else:
+            backend.client.current_track_insight.return_value = {**original_response, "subject": {
+                **original_response["subject"], "media_identity": "spotify:track:" + "b" * 22,
+            }}
+        backend._track_insight_worker(backend.playback, backend._track_insight_scope(), force_refresh=True)
+        if failure not in {"timeout", "rate_limit"}:
+            assert not backend.trackInsightText and not backend.trackInsightShareText
+            assert backend._track_insight_deadline is None
+            return
+        assert backend.trackInsightText == "Qualified analysis"
+        assert backend._track_insight_deadline == original_deadline
+        assert not backend.trackInsightError and backend.trackInsightShareText
+        backend.client.current_track_insight.side_effect = None
+        backend.client.current_track_insight.return_value = original_response
 
     with patch("djconnect_pi.app.QGuiApplication.clipboard") as clipboard:
         assert backend.copyTrackInsight()
