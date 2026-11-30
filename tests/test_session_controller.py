@@ -260,6 +260,23 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert control.presentation["state"] == "choices"
     assert not control._timer.isActive()
     owner.transport.moments_action.assert_not_called()
+    owner.transport.moments_action.side_effect = SessionError("choice_expired")
+    control.choose("recording_story")
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choice_expired"
+    assert not control.presentation["outcome_unknown"] and not control._timer.isActive()
+    control.checkStatus()
+    control.choose("recording_story")
+    assert not backend.jobs
+    control.reloadChoices()
+    assert control.presentation["state"] == "loading"
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choices"
+    owner.transport.moments_action.assert_called_once()
+    owner.transport.moments_action.reset_mock()
+    owner.transport.moments_action.side_effect = SessionError("uncertain")
     control.choose("recording_story")
     control.choose("recording_story")
     assert len(backend.jobs) == 1 and control.presentation["state"] == "pending"

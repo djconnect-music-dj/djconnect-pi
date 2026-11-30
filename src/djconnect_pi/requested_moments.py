@@ -252,6 +252,16 @@ class RequestedMoments(QObject):
         if scope is None or self._scope is not None:
             return False
         self._scope = scope
+        self._load_choices(scope)
+        return True
+
+    @Slot()
+    def reloadChoices(self):
+        if (self._state == "choice_expired" and self._scope == self._current_scope()
+                and not self._connection_offline()):
+            self._load_choices(self._scope)
+
+    def _load_choices(self, scope):
         self._state = "loading"
         self.changed.emit()
         binding, session, _ = scope
@@ -275,7 +285,6 @@ class RequestedMoments(QObject):
             return (epoch, *catalogue(response, session, normalize_language(binding.language)))
 
         self._submit("inventory", inventory)
-        return True
 
     @Slot(str)
     def choose(self, type_id):
@@ -394,6 +403,16 @@ class RequestedMoments(QObject):
                 and value.get("state") == "accepted_result_unavailable" and value.get("result") is None):
             self.close()
 
+    def _return_to_catalogue(self, state):
+        # Ignore queued status reads for the request that Core never started.
+        self._generation += 1
+        self._polling = self._outcome_unknown = False
+        self._operation = self._message = ""
+        self._selection = None
+        self._state = state
+        self._timer.stop()
+        self.changed.emit()
+
     @Slot(object, int, str, object)
     def _apply(self, scope, generation, job, value):
         if (generation != self._generation or self._scope is None or scope != self._scope
@@ -401,20 +420,16 @@ class RequestedMoments(QObject):
             return
         if value is _WRITE_NOT_SENT:
             if job == "request" and self._state in {"pending", "cancelling"}:
-                # Discard any queued status read for the operation we never sent.
-                self._generation += 1
-                self._polling = self._outcome_unknown = False
-                self._operation = self._message = ""
-                self._selection = None
-                self._state = "choices"
-                self._timer.stop()
-                self.changed.emit()
+                self._return_to_catalogue("choices")
             elif job == "cancel" and self._state == "cancelling":
                 self._state = "pending"
                 self._timer.start(STATUS_INTERVAL * 1000)
                 self.changed.emit()
             return
         if self._state in {"pending", "cancelling"}:
+            if job == "request" and isinstance(value, SessionError) and value.category == "choice_expired":
+                self._return_to_catalogue("choice_expired")
+                return
             if monotonic() >= self._deadline:
                 self._tick()
                 return

@@ -2361,6 +2361,13 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "ask_moments_check_status": (
         "Check again", "Opnieuw controleren", "Erneut prüfen", "Vérifier à nouveau", "Volver a comprobar",
     ),
+    "ask_moments_choice_expired": (
+        "This choice has expired.", "Deze keuze is verlopen.", "Diese Auswahl ist abgelaufen.",
+        "Ce choix a expiré.", "Esta opción ha caducado.",
+    ),
+    "ask_moments_refresh_choices": (
+        "Refresh choices", "Keuzes vernieuwen", "Auswahl neu laden", "Actualiser les choix", "Actualizar opciones",
+    ),
     "ask_moments_cancelling": ("Cancelling your request…", "Je aanvraag wordt geannuleerd…",
         "Deine Anfrage wird abgebrochen…", "Annulation de votre demande…", "Cancelando tu solicitud…"),
     "ask_moments_cancelled": ("Request cancelled.", "Aanvraag geannuleerd.",

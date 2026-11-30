@@ -89,6 +89,25 @@ def test_moments_hybrid_envelope_uses_only_paired_identity_and_original_subject(
     }
 
 
+def test_moments_expired_choice_only_applies_to_the_original_request_conflict(transport):
+    client, cfg, _, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    binding = client.binding()
+    operation = str(uuid7())
+    choice = {"type_id": "artist_story", "subject_ref": "original-subject"}
+    response.status_code = 409
+    response.json.return_value = {"success": False, "error": "moment_request_subject_expired"}
+    with pytest.raises(SessionError, match="^choice_expired$"):
+        client.moments_action(binding, "session-a", "epoch-a", operation, selection=choice)
+    with pytest.raises(SessionError, match="^unavailable$"):
+        client.moments_read(binding, "session-a", operation)
+    with pytest.raises(SessionError, match="^unavailable$"):
+        client.moments_action(binding, "session-a", "epoch-a", str(uuid7()), cancel_id=operation)
+    response.json.return_value["error"] = "operation_unknown"
+    with pytest.raises(SessionError, match="^unavailable$"):
+        client.moments_action(binding, "session-a", "epoch-a", operation, selection=choice)
+
+
 @pytest.mark.parametrize(("overrides", "status", "error"), [
     ({}, 200, ""),
     ({"mode": "current"}, 200, "invalid"),

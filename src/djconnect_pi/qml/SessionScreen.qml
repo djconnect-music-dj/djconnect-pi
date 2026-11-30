@@ -4198,7 +4198,8 @@ Item {
                         objectName: "requestedMomentOfflineMessage"
                         Layout.fillWidth: true
                         visible: screen.connectionOffline
-                            && (momentsPanel.detail.state === "choices" || momentsPanel.pending)
+                            && (momentsPanel.detail.state === "choices" || momentsPanel.pending
+                                || momentsPanel.detail.state === "choice_expired")
                         text: screen.tr("session_connection_offline")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 19
@@ -4281,6 +4282,7 @@ Item {
                                     : detail.state === "pending" ? "ask_moments_pending"
                                     : detail.state === "cancelling" ? "ask_moments_cancelling"
                                     : detail.state === "cancelled" ? "ask_moments_cancelled"
+                                    : detail.state === "choice_expired" ? "ask_moments_choice_expired"
                                     : detail.state === "accepted_result_unavailable" ? "ask_moments_card_unavailable"
                                     : detail.state === "https_required" ? "ask_moments_secure_connection"
                                     : "ask_moments_unavailable")
@@ -4324,6 +4326,14 @@ Item {
                 wrapText: true
                 Layout.fillWidth: true
                 onClicked: momentsPanel.manuallyHeldResult = checked ? "" : momentsPanel.resultId
+            }
+            GlassButton {
+                objectName: "refreshRequestedMomentChoices"
+                visible: momentsPanel.detail.state === "choice_expired"
+                enabled: !screen.connectionOffline
+                text: screen.tr("ask_moments_refresh_choices")
+                Layout.fillWidth: true
+                onClicked: screen.requestedMoments.reloadChoices()
             }
             GlassButton {
                 objectName: "checkRequestedMomentStatus"

@@ -379,6 +379,10 @@ class SessionTransport:
                 if hybrid_moments:
                     if response.status_code == 426:
                         raise SessionError("https_required")
+                    if (route == "transport/operation" and body["operation"] == "ask_dj/moments/request"
+                            and response.status_code == 409 and data.get("success") is False
+                            and code == "moment_request_subject_expired"):
+                        raise SessionError("choice_expired")
                     if response.status_code in (200, 202) or (
                         route != "transport/context" and type(data.get("contract_version")) is int
                         and data["contract_version"] == 1 and isinstance(data.get("state"), str)
