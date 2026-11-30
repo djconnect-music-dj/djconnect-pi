@@ -1971,6 +1971,7 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "Revisa la respuesta y decide qué pegar en la incidencia de GitHub.",
     ),
     "session_connection_offline": ("DJ Session is offline", "DJ-sessie is offline", "DJ-Session ist offline", "Session DJ hors ligne", "Sesión DJ sin conexión"),
+    "session_connection_retry": ("Retry connection", "Opnieuw verbinden", "Erneut verbinden", "Se reconnecter", "Volver a conectar"),
     "session_connection_retrying": ("Reconnecting to the DJ Session", "Opnieuw verbinden met de DJ-sessie", "Verbindung zur DJ-Session wird wiederhergestellt", "Reconnexion à la session DJ", "Reconectando con la sesión DJ"),
     "music_backend_available_state": ("Available", "Beschikbaar", "Verfügbar", "Disponible", "Disponible"),
     "music_backend_unavailable_state": ("Unavailable", "Niet beschikbaar", "Nicht verfügbar", "Indisponible", "No disponible"),

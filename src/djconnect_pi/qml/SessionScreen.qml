@@ -5174,16 +5174,20 @@ Item {
                 }
             }
             GlassButton {
-                visible: screen.idleWelcome && !screen.compact && screen.backend.paired && !screen.backend.demoMode
-                    && !screen.pairingRecoveryNeeded
-                enabled: !screen.owner.busy
+                objectName: "sessionConnectionRetry"
+                visible: !screen.historical && screen.backend.paired && !screen.backend.demoMode
+                    && !screen.pairingRecoveryNeeded && (screen.connectionOffline || (screen.idleWelcome && !screen.compact))
+                enabled: !screen.owner.busy && !screen.owner.connectionReadInFlight
                 iconName: "refresh"
-                text: screen.tr("refresh")
+                text: screen.tr(screen.connectionOffline ? "session_connection_retry" : "refresh")
                 Layout.fillWidth: true
                 onClicked: {
-                    connectionInfo.close()
-                    screen.owner.refresh()
-                    screen.backend.pollSharedSettings()
+                    if (screen.connectionOffline) screen.owner.refresh()
+                    else {
+                        connectionInfo.close()
+                        screen.owner.refresh()
+                        screen.backend.pollSharedSettings()
+                    }
                 }
             }
             GlassButton {
