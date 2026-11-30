@@ -15,6 +15,7 @@ GlassSheet {
     ].includes(target.status)
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})
+    readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
     property bool confirmForget: false
     property var input: null
 
@@ -23,8 +24,6 @@ GlassSheet {
     function status(key) { return tr("state_" + key) }
     function selectScreen(id) {
         if (!controller.select(id)) return
-        confirmForget = false
-        cleanup.checked = false
         widthInput.clear()
         heightInput.clear()
         orientation.currentIndex = 0
@@ -35,6 +34,10 @@ GlassSheet {
     onClosed: {
         input = null
         if (controller && controller.opened) controller.close()
+    }
+    onForgettableTargetIdChanged: {
+        confirmForget = false
+        if (cleanup) cleanup.checked = false
     }
     Connections {
         target: panel.controller
@@ -354,21 +357,30 @@ GlassSheet {
                     }
 
                     ColumnLayout {
-                        visible: !!panel.state.can_manage
+                        visible: !!panel.forgettableTargetId
                         enabled: !!panel.state.can_edit
                         Layout.fillWidth: true
                         spacing: 8
+                        CanvasText {
+                            objectName: "musicCanvasSharedWarning"
+                            visible: !!panel.target.shared
+                            text: panel.tr("shared_warning")
+                            color: BrandTheme.colors.muted
+                        }
                         BrandSwitch {
                             id: cleanup
+                            objectName: "musicCanvasCleanupRemote"
                             visible: !!panel.target.remote_cleanup && !panel.target.forgetting
                             text: panel.tr("cleanup_remote")
                             Layout.fillWidth: true
                         }
                         CanvasText {
+                            objectName: "musicCanvasForgetDetail"
                             visible: panel.confirmForget
-                            text: panel.tr("forget_detail") + (panel.target.shared ? " " + panel.tr("shared_warning") : "")
+                            text: panel.tr("forget_detail")
                         }
                         GlassButton {
+                            objectName: "musicCanvasForget"
                             Layout.fillWidth: true
                             text: panel.tr(panel.target.allow_remaining || panel.target.forgetting ? "forget_anyway" : "forget")
                             wrapText: true
@@ -381,6 +393,7 @@ GlassSheet {
                             }
                         }
                         GlassButton {
+                            objectName: "musicCanvasCancelForget"
                             visible: panel.confirmForget
                             Layout.fillWidth: true
                             text: panel.tr("cancel")
