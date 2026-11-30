@@ -284,7 +284,8 @@ BrandWindow {
         }
     }
     function showTrackArtwork(fromSession, automatic) {
-        if (!trackArtworkViewOpen) return
+        if (!trackArtworkViewOpen || !(fromSession ? sharedSessionScreen.trackArtworkAvailable : djconnect.hasTrackTitle))
+            return
         // An open Qt popup owns input focus, including throughout its transition.
         if (automatic && (Overlay.overlay.visible || (trackArtworkOpen && !trackArtworkDismissTimer.running)))
             return
@@ -10097,20 +10098,10 @@ BrandWindow {
         acceptedButtons: Qt.AllButtons
         propagateComposedEvents: true
         z: 199
+        enabled: !root.screenBlanked
         onPressed: function(mouse) {
-            if (root.screenBlanked) {
-                mouse.accepted = true
-                return
-            }
             root.recordActivity()
             mouse.accepted = false
-        }
-        onClicked: function(mouse) {
-            if (root.screenBlanked) {
-                root.wakeDisplay()
-                if (mouse.button === Qt.LeftButton)
-                    root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)
-            }
         }
     }
 
@@ -10122,5 +10113,31 @@ BrandWindow {
         z: 200
 
         Behavior on opacity { NumberAnimation { duration: 450 } }
+    }
+
+    Popup {
+        id: screenWakeOverlay
+        parent: Overlay.overlay
+        popupType: Popup.Item
+        x: 0; y: 0; z: 1000
+        width: parent ? parent.width : 0
+        height: parent ? parent.height : 0
+        padding: 0
+        modal: true
+        dim: false
+        closePolicy: Popup.NoAutoClose
+        visible: root.screenBlanked
+        background: Rectangle { color: "#000000" }
+        contentItem: MouseArea {
+            acceptedButtons: Qt.AllButtons
+            onClicked: function(mouse) {
+                root.wakeDisplay()
+                if (mouse.button === Qt.LeftButton)
+                    Qt.callLater(function() {
+                        if (!root.screenBlanked)
+                            root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)
+                    })
+            }
+        }
     }
 }

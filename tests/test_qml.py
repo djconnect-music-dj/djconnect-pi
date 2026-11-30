@@ -693,13 +693,16 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     assert "djconnect.saveWindowScreenshot(root)" in screenshot_handler
     assert "grabToImage" not in screenshot_handler
     assert "z: -1000" in main_qml
-    activity_catcher = main_qml[main_qml.rindex("MouseArea {") : main_qml.index("Rectangle {\n        anchors.fill: parent\n        color: \"#000000\"")]
+    blackout = main_qml.index("Rectangle {\n        anchors.fill: parent\n        color: \"#000000\"")
+    activity_catcher = main_qml[main_qml.rindex("MouseArea {", 0, blackout) : blackout]
     assert "z: 199" in activity_catcher
-    assert "if (root.screenBlanked)" in activity_catcher
-    wake_tap = activity_catcher[activity_catcher.index("onClicked: function(mouse)"):]
-    assert "root.wakeDisplay()" in wake_tap
-    assert "root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)" in wake_tap
-    assert "mouse.accepted = true" in activity_catcher
+    assert "enabled: !root.screenBlanked" in activity_catcher
+    wake_overlay = main_qml[main_qml.index("id: screenWakeOverlay"):]
+    assert "parent: Overlay.overlay" in wake_overlay
+    assert "visible: root.screenBlanked" in wake_overlay
+    assert "closePolicy: Popup.NoAutoClose" in wake_overlay
+    assert "root.wakeDisplay()" in wake_overlay
+    assert "root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)" in wake_overlay
     assert "root.recordActivity()" in activity_catcher
     assert "mouse.accepted = false" in activity_catcher
     assert "color: root.color" in main_qml
