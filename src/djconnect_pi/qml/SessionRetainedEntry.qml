@@ -47,6 +47,11 @@ GlassCard {
         && ["dj_moment", "playback_observed", "conversation_dj"].includes(entry.kind)
         && [entry.text, played.title, played.artist, played.album].some(value => !!String(value || "").trim())
     Layout.fillWidth: true
+    SessionContributionHeading {
+        visible: !historyCard.sourceWithdrawn && historySources.ready && entry.music_announcement_display === true
+        iconName: "megaphone"
+        label: historyCard.translate("session_music_announcement")
+    }
     RowLayout {
         visible: historySources.ready
         Layout.fillWidth: true

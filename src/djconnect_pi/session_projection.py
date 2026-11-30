@@ -119,10 +119,8 @@ def _matches_current_playback(moment, snapshot):
     return bool(item_id) and moment.get("playback_item_id") == item_id
 
 
-def _music_announcement_source(moment, playback):
-    if not isinstance(playback, dict) or playback.get("state") != "playing":
-        return ""
-    metadata = moment.get("music_announcement")
+def music_announcement_track_url(subject):
+    metadata = subject.get("music_announcement")
     if (not isinstance(metadata, dict) or type(metadata.get("schema_version")) is not int
             or metadata["schema_version"] != 1 or metadata.get("automatic_deadline_seconds") != 12):
         return ""
@@ -137,20 +135,29 @@ def _music_announcement_source(moment, playback):
             or any(not text(metadata.get(key), 2000).strip()
                    or len(metadata[key].encode(errors="surrogatepass")) > 2000 for key in ("title", "artist"))):
         return ""
+    source_url = "https://open.spotify.com/track/" + media_uri.removeprefix("spotify:track:")
+    generation = subject.get("generation_metadata")
+    if (not isinstance(generation, dict) or generation.get("context_source") != "track_start_announcement"
+            or generation.get("occurrence_id") != occurrence or generation.get("realization") != realization
+            or subject.get("source_attribution") != {"provider": "Spotify", "license": "Spotify-Policy", "url": source_url}):
+        return ""
+    return source_url
+
+
+def _music_announcement_source(moment, playback):
+    if not isinstance(playback, dict) or playback.get("state") != "playing":
+        return ""
+    source_url = music_announcement_track_url(moment)
+    if not source_url:
+        return ""
     # Core exposes a recording URI on the announcement and its digest on both
     # the playback observation and the bound Moment.
-    item_id = sha256(media_uri.encode("ascii")).hexdigest()[:24]
-    source_url = "https://open.spotify.com/track/" + media_uri.removeprefix("spotify:track:")
+    item_id = sha256(moment["music_announcement"]["media_uri"].encode("ascii")).hexdigest()[:24]
+    knowledge = moment.get("knowledge_intent")
     if (playback.get("item_id") != item_id or moment.get("playback_item_id") != item_id
             or playback.get("source_url") != source_url or timestamp(moment.get("created_at")) is None
             or not text(moment.get("content"), 4000) or moment.get("actions") != [] or moment.get("artwork") is not None
             or moment.get("source_references") != ["spotify_playback_status"]
-            or moment.get("source_attribution") != {"provider": "Spotify", "license": "Spotify-Policy", "url": source_url}):
-        return ""
-    generation = moment.get("generation_metadata")
-    knowledge = moment.get("knowledge_intent")
-    if (not isinstance(generation, dict) or generation.get("context_source") != "track_start_announcement"
-            or generation.get("occurrence_id") != occurrence or generation.get("realization") != realization
             or not isinstance(knowledge, dict) or knowledge.get("type") != "track_context"):
         return ""
     return source_url

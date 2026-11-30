@@ -331,5 +331,165 @@
         "playback_item_id": "02e3d582594577327c335fc0"
       }
     }
-  ]
+  ],
+  "retained_example": {
+    "source": "examples/client_contracts/music_announcement_v1/actual-ha-wire-live-impression-20261119-requested-moments-20261120.json",
+    "source_sha256": "8a69b965f660e9f66baab3116621788e9faea7b0cdf84b2408201d0682a54df0",
+    "path": [
+      "receipt",
+      "requests",
+      47,
+      "body"
+    ],
+    "row_index": 1,
+    "page": {
+      "success": true,
+      "schema_version": 2,
+      "session": {
+        "session_id": "session-1d6ae551360141b5a56b3c192b1233d8",
+        "lifecycle_status": "ENDED",
+        "created_at": "2026-11-20T18:27:37.523482+00:00",
+        "started_at": "2026-11-20T18:27:37.525882+00:00",
+        "ended_at": "2026-11-20T18:27:38.074179+00:00",
+        "interrupted_at": "",
+        "revision": "41:ENDED:0:1:d3c017c845f77e04:retention:1:0:delete:42482366ec961b0c285ec0fd0d4cbc45a9c9d7c4b65630d044a508b361c1e83b",
+        "summary": {
+          "schema_version": "djconnect-session-history-summary/1",
+          "session_revision": "41:ENDED:0:1:d3c017c845f77e04:retention:1:0:delete:42482366ec961b0c285ec0fd0d4cbc45a9c9d7c4b65630d044a508b361c1e83b",
+          "state": "final",
+          "as_of": "2026-11-20T18:27:38.086664+00:00",
+          "tracks_observed": {
+            "value": 20,
+            "basis": "accepted_playback_observed_entries",
+            "coverage": "complete",
+            "state": "final",
+            "revision": "41:ENDED:0:1:d3c017c845f77e04:retention:1:0:delete:42482366ec961b0c285ec0fd0d4cbc45a9c9d7c4b65630d044a508b361c1e83b",
+            "as_of": "2026-11-20T18:27:38.086664+00:00",
+            "observation_scope": "stage_1_media_identity_changes_not_occurrences"
+          },
+          "moments_published": {
+            "value": 20,
+            "basis": "semantic_publication_commit",
+            "coverage": "complete",
+            "state": "final",
+            "revision": "41:ENDED:0:1:d3c017c845f77e04:retention:1:0:delete:42482366ec961b0c285ec0fd0d4cbc45a9c9d7c4b65630d044a508b361c1e83b",
+            "as_of": "2026-11-20T18:27:38.086664+00:00"
+          },
+          "mood": {
+            "value": "energy",
+            "basis": "confirmed_symbolic_mood_elapsed_intervals",
+            "coverage": "complete",
+            "state": "final",
+            "revision": "41:ENDED:0:1:d3c017c845f77e04:retention:1:0:delete:42482366ec961b0c285ec0fd0d4cbc45a9c9d7c4b65630d044a508b361c1e83b",
+            "as_of": "2026-11-20T18:27:38.086664+00:00"
+          }
+        },
+        "read_only": true,
+        "history_coverage": "saved_entries_only_no_retrospective_observations"
+      },
+      "entries": [
+        {
+          "entry_id": "entry-62343bbea8af5bc4818df64a37445817",
+          "session_id": "session-1d6ae551360141b5a56b3c192b1233d8",
+          "order": 2,
+          "kind": "dj_moment",
+          "occurred_at": "2026-11-20T18:27:37.532874+00:00",
+          "retained_until": "2027-02-18T18:27:38.074179+00:00",
+          "historical_view_only": true,
+          "current_display_allowed": false,
+          "archive_basis": "owner_metadata_narration_v1",
+          "generation_metadata": {
+            "context_source": "track_start_announcement",
+            "occurrence_id": "occurrence-96372dbb8bd74fbd8586353d3a53293b",
+            "realization": "generated"
+          },
+          "locale": "nl",
+          "moment_id": "moment-7c01c750d9414309af485b5b5487c911",
+          "moment_type": "music_announcement",
+          "mood": "energy",
+          "music_announcement": {
+            "album_uri": "spotify:album:ZZZZZZZZZZZZZZZZZZZZZZ",
+            "artist": "Synthetic performer",
+            "automatic_deadline_seconds": 12.0,
+            "media_uri": "spotify:track:AAAAAAAAAAAAAAAAAAAAAA",
+            "occurrence_id": "occurrence-96372dbb8bd74fbd8586353d3a53293b",
+            "realization": "generated",
+            "schema_version": 1,
+            "title": "Synthetic recording"
+          },
+          "persona": "home_dj",
+          "persona_revision": 0,
+          "provider": "Spotify",
+          "source_attribution": {
+            "license": "Spotify-Policy",
+            "provider": "Spotify",
+            "url": "https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "summary": "Synthetic recording — Synthetic performer",
+          "text": "Synthetic performer — Synthetic recording. Geef dit moment even alle ruimte.",
+          "session_media": {
+            "schema_version": 1,
+            "session_id": "session-1d6ae551360141b5a56b3c192b1233d8",
+            "entry_id": "entry-62343bbea8af5bc4818df64a37445817",
+            "revision": "not_prepared",
+            "artwork": {
+              "state": "unavailable",
+              "reason": "not_prepared",
+              "current_display_allowed": false,
+              "active_flow_display_allowed": false,
+              "historical_display_allowed": false
+            }
+          },
+          "session_speech": {
+            "schema_version": 1,
+            "reference": {
+              "session_id": "session-1d6ae551360141b5a56b3c192b1233d8",
+              "entry_id": "entry-62343bbea8af5bc4818df64a37445817"
+            },
+            "source_kind": "retained_dj_contribution",
+            "source_id": "entry-62343bbea8af5bc4818df64a37445817",
+            "session_id": "session-1d6ae551360141b5a56b3c192b1233d8",
+            "text_revision": "051fcfa4e25917a912b9c14b",
+            "presentation_revision": "04239e6c2195bd4776db129e",
+            "persona": "home_dj",
+            "persona_revision": 0,
+            "mood": "energy",
+            "locale": "nl",
+            "segments": [
+              {
+                "ordinal": 1,
+                "speaker_role": "dj",
+                "text": "Synthetic performer — Synthetic recording. Geef dit moment even alle ruimte."
+              }
+            ],
+            "style_basis": "accepted_contribution",
+            "state": "available",
+            "reason": null,
+            "manual_allowed": true,
+            "autoplay_eligible": false,
+            "processors": [
+              "local_on_device",
+              "ha_configured"
+            ],
+            "processor_qualification_required": true,
+            "expires_at": "2027-02-18T18:27:38.074179+00:00",
+            "source_expires_at": "2027-02-18T18:27:38.074179+00:00",
+            "attribution": [
+              {
+                "license": "Spotify-Policy",
+                "provider": "Spotify",
+                "url": "https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
+              }
+            ],
+            "cache_policy": "private,no-store",
+            "moment_type": "music_announcement"
+          }
+        }
+      ],
+      "revision": "41:ENDED:0:1:d3c017c845f77e04:retention:1:0:delete:42482366ec961b0c285ec0fd0d4cbc45a9c9d7c4b65630d044a508b361c1e83b",
+      "next_cursor": null,
+      "coverage": "saved_entries_only",
+      "history_contract_version": 2
+    }
+  }
 }

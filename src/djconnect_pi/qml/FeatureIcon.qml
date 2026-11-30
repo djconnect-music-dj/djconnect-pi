@@ -307,6 +307,13 @@ Canvas {
                 roundRect(9, 15, 5, 6, 1)
                 line(18, 15, 23, 15)
                 line(18, 21, 23, 21)
+            } else if (iconName === "megaphone") {
+                ctx.beginPath()
+                ctx.moveTo(px(5), py(12)); ctx.lineTo(px(12), py(12)); ctx.lineTo(px(22), py(7))
+                ctx.lineTo(px(22), py(25)); ctx.lineTo(px(12), py(20)); ctx.lineTo(px(5), py(20))
+                ctx.closePath(); ctx.stroke()
+                line(9, 20, 12, 26)
+                line(26, 12, 28, 10); line(26, 16, 29, 16); line(26, 20, 28, 22)
             } else if (iconName === "lock") {
                 ctx.beginPath()
                 ctx.arc(px(16), py(12), 6 * s / 32, Math.PI, Math.PI * 2)

@@ -13,6 +13,7 @@ from .music_origin import music_origin, music_origin_moment
 from .session_projection import (
     history_page,
     live_moments,
+    music_announcement_track_url,
     safe_link,
     settings_confirmation,
     text,
@@ -86,6 +87,7 @@ def presented_history(response):
             result["entries"][index] = {**{key: row[key] for key in keys if key in row}, "text": ""}
             continue
         row["historical_playback"] = historical_playback(row)
+        row.pop("music_announcement_display", None)
         row.pop("live_impression_display", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_live_impression_v1"
                 and row.get("moment_type") == "live_impression"):
@@ -108,7 +110,13 @@ def presented_history(response):
         if isinstance(playback, dict):
             spotify = spotify or urlsplit(safe_link(playback.get("source_url"))).hostname == "open.spotify.com"
         row["requires_spotify_attribution"] = row.get("requires_spotify_attribution") is True or spotify
-        row["spotify_source_url"] = spotify_source(row)
+        if row.get("kind") == "dj_moment" and row.get("moment_type") == "music_announcement":
+            track_url = music_announcement_track_url(row)
+            if row.get("archive_basis") != "owner_metadata_narration_v1" or not track_url:
+                raise SessionError("invalid")
+            row.update(music_announcement_display=True, requires_spotify_attribution=True, spotify_source_url=track_url)
+        else:
+            row["spotify_source_url"] = spotify_source(row)
     return result
 
 

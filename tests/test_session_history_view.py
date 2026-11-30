@@ -24,6 +24,50 @@ def timeline_fixture():
     return json.loads((Path(__file__).parent / 'fixtures/session_core/retention-v2-touch.json').read_text())['tail_window']
 
 
+def retained_music_announcement_page():
+    path = Path(__file__).parent / "fixtures/session_core/music-announcement-moment-v1.json"
+    return json.loads(path.read_text())["retained_example"]["page"]
+
+
+def test_retained_music_announcement_keeps_its_original_copy_credit_and_deadline():
+    page = retained_music_announcement_page()
+    source = deepcopy(page["entries"][0])
+    deadline = timestamp(source["retained_until"])
+    session_id = page["session"]["session_id"]
+    shown, = presented_history(history_page(page, session_id=session_id, now=deadline - 1))["entries"]
+    assert shown["music_announcement_display"] is True
+    assert shown["spotify_source_url"] == source["source_attribution"]["url"]
+    assert shown["requires_spotify_attribution"] is True
+    for field in ("text", "summary", "retained_until", "current_display_allowed", "session_media", "session_speech"):
+        assert shown[field] == source[field]
+    assert page["entries"] == [source]
+    with pytest.raises(SessionError, match="unavailable"):
+        history_page(page, session_id=session_id, now=deadline)
+
+
+def test_old_track_and_withdrawn_entries_do_not_inherit_the_announcement_heading():
+    page = retained_music_announcement_page()
+    row = page["entries"][0]
+    row.update(moment_type="track", music_announcement_display=True)
+    assert "music_announcement_display" not in presented_history(page)["entries"][0]
+    row.update(moment_type="music_announcement", state="source_withdrawn")
+    withdrawn, = presented_history(page)["entries"]
+    assert "music_announcement_display" not in withdrawn and "spotify_source_url" not in withdrawn
+    assert withdrawn["text"] == ""
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("source_attribution", None),
+    ("source_attribution", {"provider": "Spotify", "license": "Spotify-Policy", "url": "https://open.spotify.com/track/BBBBBBBBBBBBBBBBBBBBBB"}),
+    ("archive_basis", "cc0_normalized_fields_v1"),
+])
+def test_retained_music_announcement_cannot_borrow_other_source_or_retention_authority(field, value):
+    page = retained_music_announcement_page()
+    page["entries"][0][field] = value
+    with pytest.raises(SessionError, match="invalid"):
+        presented_history(page)
+
+
 @pytest.fixture
 def music_origin_payload():
     return {
