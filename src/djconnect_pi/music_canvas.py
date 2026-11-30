@@ -127,7 +127,7 @@ class MusicCanvas(QObject):
         self.scope = None
         self.snapshot = None
         self.pending = None
-        self.busy = False
+        self._activity = None
         self.notice = ""
         self.target_id = ""
         self.preview = QUrl()
@@ -174,10 +174,14 @@ class MusicCanvas(QObject):
     def previewSource(self):
         return self.preview
 
+    @property
+    def busy(self):
+        return self._activity is not None
+
     @Property("QVariantMap", notify=changed)
     def state(self):
         result = {"busy": self.busy, "notice": self.notice, "loaded": self.snapshot is not None,
-                  "offline": self.owner._connection_offline}
+                  "offline": self.owner._connection_offline, "can_navigate": self.can_navigate()}
         if self.snapshot is None:
             return result
         snapshot = self.snapshot
@@ -264,7 +268,7 @@ class MusicCanvas(QObject):
         self.scope = self.snapshot = None
         self.snapshot_connection = None
         self.target_id = self.notice = self.cleanup_failed = ""
-        self.busy = False
+        self._activity = None
         self.requested_preview = None
         self.clear_preview()
         self.changed.emit()
@@ -281,15 +285,21 @@ class MusicCanvas(QObject):
             self.preview = QUrl()
             self.previewChanged.emit()
 
-    @Slot(str)
+    def can_navigate(self):
+        return (self.snapshot is not None and self.scope is not None and self.basis() == self.scope
+                and self._activity != "change")
+
+    @Slot(str, result=bool)
     def select(self, target_id):
-        if self.busy or self.snapshot is None or self.target_id == target_id:
-            return
+        if (not self.can_navigate() or self.target_id == target_id
+                or (target_id and not any(target["id"] == target_id for target in self.snapshot["targets"]))):
+            return False
         self.target_id = target_id
         self.requested_preview = None
         self.clear_preview()
         self.changed.emit()
         self.refresh()
+        return True
 
     @Slot()
     def refresh(self):
@@ -414,7 +424,7 @@ class MusicCanvas(QObject):
         scope, generation = self.scope, self.generation
         write_connection = self.connection_generation
         binding = scope[0]
-        self.busy = True
+        self._activity = "read" if action == "read" and pending is None else "change"
         self.changed.emit()
 
         def call(kind, body):
@@ -481,7 +491,7 @@ class MusicCanvas(QObject):
         generation, scope, pending, unresolved, notice, snapshot, read_connection, keep_snapshot = result
         if self.closed or generation != self.generation or self.scope != scope or self.basis() != scope:
             return
-        self.busy = False
+        self._activity = None
         if pending and not unresolved:
             self.pending = None
         if notice:

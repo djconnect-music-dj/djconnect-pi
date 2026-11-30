@@ -112,6 +112,45 @@ def test_canvas_displays_only_known_screen_states_without_triggering_effects(can
             assert translate(language, key + "_help") != key + "_help"
 
 
+def test_canvas_can_change_pages_during_a_passive_read_without_a_stale_preview(canvas, monkeypatch):
+    panel, owner = canvas
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    for index, target in enumerate(owner.document["targets"]):
+        target.update(preview_available=True, preview_revision=str(index + 1) * 64)
+    assert panel.select("tv")
+    owner.tasks.pop(0)()  # The first target's preview is queued.
+    panel.refresh()
+    assert panel.state["busy"] and panel.state["can_navigate"] and not panel.state["can_edit"]
+    assert panel.select("")
+    assert panel.select("frame")
+    assert not panel.select("unknown-target")
+    assert panel.state["target"]["id"] == "frame" and panel.previewSource.isEmpty()
+    panel.setChoice("matte", "frame")
+    assert len(owner.tasks) == 2  # Stale preview plus the already pending snapshot.
+    owner.flush()
+    assert panel.state["target"]["id"] == "frame" and panel.previewSource == image
+    assert [(kind, payload) for kind, payload in owner.calls if kind != "read"] == [
+        ("preview", {"target_id": "frame"}),
+    ]
+
+
+def test_canvas_navigation_stays_locked_during_change_and_after_scope_loss(canvas):
+    panel, owner = canvas
+    panel.toggleTarget("tv")
+    assert panel.state["busy"] and not panel.state["can_navigate"]
+    assert not panel.select("frame")
+    owner.flush()
+    assert panel.state["can_navigate"]
+    panel.refresh()
+    owner._owner_epoch += 1
+    assert not panel.state["can_navigate"]
+    assert not panel.select("frame")
+    owner.changed.emit()
+    owner.flush()
+    assert not panel.opened and not panel.state["can_navigate"]
+
+
 def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(canvas):
     panel, owner = canvas
     panel.select("frame")

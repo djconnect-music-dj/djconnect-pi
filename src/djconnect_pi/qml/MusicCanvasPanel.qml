@@ -27,13 +27,13 @@ GlassSheet {
         return colors[style.frame_finish] || colors.teak
     }
     function selectScreen(id) {
+        if (!controller.select(id)) return
         confirmForget = false
         cleanup.checked = false
         widthInput.clear()
         heightInput.clear()
         orientation.currentIndex = 0
         input = null
-        controller.select(id)
         scroller.contentY = 0
     }
 
@@ -94,11 +94,12 @@ GlassSheet {
             Layout.fillWidth: true
             Layout.margins: 12
             GlassButton {
+                objectName: "musicCanvasBack"
                 visible: !!panel.target.id
                 iconName: "back"
                 Accessible.name: panel.tr("screens")
                 implicitWidth: 52
-                enabled: !panel.state.busy
+                enabled: !!panel.state.can_navigate
                 onClicked: panel.selectScreen("")
             }
             CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
@@ -182,7 +183,7 @@ GlassSheet {
                             implicitHeight: panel.compact ? 56 : 68
                             wrapText: true
                             textAlignment: Text.AlignLeft
-                            enabled: !panel.state.busy
+                            enabled: !!panel.state.can_navigate
                             onClicked: panel.selectScreen(parent.modelData.id)
                         }
                     }
