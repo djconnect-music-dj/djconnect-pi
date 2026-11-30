@@ -12,7 +12,6 @@ from .music_origin import music_origin, music_origin_moment
 from .session_projection import (
     history_page,
     live_moments,
-    requested_moment_provenance,
     safe_link,
     text,
     timestamp,
@@ -384,8 +383,6 @@ def live_presentations(session, *, now=None):
             card["music_origin_display"] = origin
         if impression := live_impression_moment(raw):
             card["live_impression_display"] = impression
-        if provenance := requested_moment_provenance(raw.get("user_requested")):
-            card["request_provenance"] = list(provenance)
         result.append(card)
     return result
 

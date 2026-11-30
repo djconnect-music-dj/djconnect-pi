@@ -116,8 +116,6 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
               "user_requested": provenance}
     retained = {"session_id": sid, "entry_id": eid, "moment_id": mid, "kind": "dj_moment", "user_requested": provenance}
     other = {**retained, "session_id": "other-session"}
-    owner._moments = [{"moment_id": mid, "current": True,
-                       "request_provenance": ["operation-a", "recording_story", "original-track"]}]
     owner._retained_flow = [retained, other]
     owner._timeline = {"entries": [retained]}
     response = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": "operation-a",
@@ -127,12 +125,9 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
                     "expires_at": "2099-01-01T00:00:00Z", "requires_spotify_attribution": False,
                 }}}
     control._apply_request(sid, "request", response)
-    assert owner.screenState["moments"] == []
     assert [item["contribution"] for item in owner.flowRows] == [other]
     assert owner.screenState["timeline"]["entries"] == [retained]
     control.close()
-    assert owner.screenState["moments"] == owner._moments
-    owner._moments = []
     assert retained in [item["contribution"] for item in owner.flowRows]
 
     # A different receipt alias cannot hide an unrelated retained entry.

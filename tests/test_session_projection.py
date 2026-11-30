@@ -81,6 +81,31 @@ def test_current_grant_expires_independently_of_historical_permission():
     assert live_moments(data,now=0)==[]
 
 
+@pytest.mark.parametrize("provenance", [
+    {"contract_version": 1, "operation_id": "operation-a", "type_id": "live_impression", "subject_ref": "subject-a"},
+    {"unexpected": True},
+])
+def test_explicit_request_does_not_become_a_native_contribution_on_an_older_snapshot(provenance):
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["session"] = {"session_id": "s1", "runtime_state": "active"}
+    wire["native_delivery"]["current_silence_moment_id"] = None
+    moment = wire["dj_moments"][0]
+    moment["user_requested"] = provenance
+    assert session_current_idle(data)
+    assert live_moments(data, now=0) == []
+    wire["native_delivery"]["current_moment_id"] = None
+    assert live_moments(data, now=0) == []
+
+    wire["native_delivery"]["current_moment_id"] = "m1"
+    moment["session_id"] = "other-session"
+    assert not session_current_idle(data)
+    moment["session_id"] = "s1"
+    moment["user_requested"] = None
+    assert not session_current_idle(data)
+    assert live_moments(data, now=0)[0]["current"]
+
+
 def test_track_insight_navigation_requires_the_original_live_track_and_source():
     data = live_fixture()
     wire = data["broadcast"]

@@ -110,7 +110,7 @@ def active_session(response):
 
 
 def session_current_idle(session):
-    """Confirmed absence of both current native references, for presentation only."""
+    """The compact listening header when no automatic contribution can be shown."""
     if not session or session.get("runtime_state") != "active":
         return False
     snapshot = session.get("broadcast")
@@ -119,14 +119,23 @@ def session_current_idle(session):
     runtime = snapshot.get("session")
     authority = snapshot.get("native_delivery")
     session_id = session.get("session_id")
-    return (bool(text(session_id, 256)) and isinstance(runtime, dict)
-            and runtime.get("session_id") == session_id and runtime.get("runtime_state") == "active"
-            and isinstance(authority, dict) and type(authority.get("schema_version")) is int
-            and authority["schema_version"] == 1 and authority.get("session_id") == session_id
-            and authority.get("revocation_scope") == "session"
-            and bool(text(authority.get("revision"), 256).strip())
-            and authority.get("current_moment_id", False) is None
-            and authority.get("current_silence_moment_id", False) is None)
+    if (not text(session_id, 256) or not isinstance(runtime, dict)
+            or runtime.get("session_id") != session_id or runtime.get("runtime_state") != "active"
+            or not isinstance(authority, dict) or type(authority.get("schema_version")) is not int
+            or authority["schema_version"] != 1 or authority.get("session_id") != session_id
+            or authority.get("revocation_scope") != "session"
+            or not text(authority.get("revision"), 256).strip()
+            or authority.get("current_silence_moment_id", False) is not None):
+        return False
+    current_id = authority.get("current_moment_id", False)
+    if current_id is None:
+        return True
+    moments = snapshot.get("dj_moments")
+    if not text(current_id, 512) or not isinstance(moments, list) or len(moments) > 512:
+        return False
+    matches = [moment for moment in moments if isinstance(moment, dict) and moment.get("moment_id") == current_id]
+    return (len(matches) == 1 and matches[0].get("session_id") == session_id
+            and matches[0].get("user_requested") is not None)
 
 
 def session_playback(session):
@@ -235,7 +244,10 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         current = moment_id == current_id
         if grant.get("qualification") != "qualified" or grant.get("executable_actions") != [] or grant.get("current_display_allowed" if current else "active_flow_display_allowed") is not True:
             continue
-        if moment.get("session_id") != session_id or not text(moment.get("content")):
+        # Explicit requests belong to the request card and retained owner history.
+        # A malformed non-null marker still prevents automatic resurfacing.
+        if (moment.get("session_id") != session_id or not text(moment.get("content"))
+                or moment.get("user_requested") is not None):
             continue
         intent = moment.get("presentation_intent")
         if not isinstance(intent, dict) or not isinstance(intent.get("visibility"), str) or intent.get("visibility") not in {"owner_only", "session_shared", "public_broadcast"}:
