@@ -18,6 +18,8 @@ from .session_projection import (
 )
 from .session_transport import SessionError, private_scope_allowed
 
+ARTWORK_STATUS_MAX_AGE_SECONDS = 6
+
 OVERLAY_CAPABILITIES = {
     "seek_back_15": "supports_seek",
     "seek_forward_15": "supports_seek",
@@ -222,6 +224,13 @@ class PlaybackControl(QObject):
         self._artwork_feedback_timer = QTimer(self)
         self._artwork_feedback_timer.setSingleShot(True)
         self._artwork_feedback_timer.timeout.connect(self.clear_artwork_feedback)
+        self._artwork_status_context = None
+        self._artwork_status_epoch = 0
+        self._artwork_status_started = float("-inf")
+        self._artwork_status = None
+        self._artwork_status_timer = QTimer(self)
+        self._artwork_status_timer.setSingleShot(True)
+        self._artwork_status_timer.timeout.connect(self._clear_artwork_status)
         self._artwork_skip = None
         self._artwork_skip_serial = 0
         self._artwork_skip_timer = QTimer(self)
@@ -239,7 +248,7 @@ class PlaybackControl(QObject):
                     and not self.owner._connection_offline
                     and self.owner._running_action not in {"start", "end"}
                     and request["binding"] == self.owner.transport.binding()
-                    and request["reference"] == reference(self.owner)
+                    and self._matching_reference(request, reference(self.owner))
                     and ("artwork_scope" not in request or request["artwork_scope"] == self._artwork_scope())
                     and ("speaker_scope" not in request or request["speaker_scope"] == self.speaker_scope())
                     and (request["command"] != "seek_to"
@@ -253,6 +262,13 @@ class PlaybackControl(QObject):
                          or request["command"] in self.overlay_commands()))
         except (SessionError, AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             return False
+
+    @staticmethod
+    def _matching_reference(request, current):
+        expected = request["reference"]
+        if "artwork_playing" not in request:
+            return current == expected
+        return current is not None and current[:2] == expected[:2] and current[3:] == expected[3:]
 
     def overlay_commands(self):
         cfg = self.owner.backend.cfg
@@ -473,6 +489,7 @@ class PlaybackControl(QObject):
             self.hide()
             self.clear_artwork_presentation()
         self.sync_progress()
+        self.sync_artwork_presentation()
 
     def _playback_output_scope(self):
         backend = self.owner.backend
@@ -649,6 +666,12 @@ class PlaybackControl(QObject):
 
     @Slot()
     def sync_artwork_presentation(self):
+        context = self._artwork_status_scope()
+        if context != self._artwork_status_context:
+            self._artwork_status_context = context
+            self._artwork_status_epoch += 1
+            self._artwork_status_started = float("-inf")
+            self._clear_artwork_status()
         if self._artwork_feedback and not self.artwork_feedback():
             self.clear_artwork_feedback()
         if self._artwork_skip and not self.artwork_resume_suppressed():
@@ -716,6 +739,67 @@ class PlaybackControl(QObject):
     def clear_artwork_presentation(self):
         self.clear_artwork_feedback()
         self._clear_artwork_skip()
+        self.sync_artwork_presentation()
+
+    def _artwork_status_scope(self):
+        context = self._artwork_feedback_scope()
+        if context is not None:
+            binding, view_epoch, session, output = context
+            return binding, view_epoch, session, output[0]
+        return None
+
+    def artwork_status_ticket(self):
+        scope = self._artwork_status_scope()
+        if scope is not None and scope == self._artwork_status_context:
+            return scope, self._artwork_status_epoch
+        return None
+
+    @Slot(object, float, float, object)
+    def record_artwork_status(self, ticket, started, observed, status):
+        if ticket != self.artwork_status_ticket() or ticket is None or started <= self._artwork_status_started:
+            return
+        self._artwork_status_started = started
+        _, _, (_, item, _, provider, revision, target), device_id = ticket[0]
+        playback = status.get("playback")
+        device = playback.get("device") if isinstance(playback, dict) else None
+        identity = playback.get("uri") if isinstance(playback, dict) else None
+        now = monotonic()
+        age = now - started
+        if (not 0 <= age < ARTWORK_STATUS_MAX_AGE_SECONDS or not started <= observed <= now
+                or status.get("success") is not True or status.get("backend_available") is not True
+                or status.get("music_backend_available") is not True or status.get("music_backend") != provider
+                or type(status.get("music_backend_revision")) is not int or status["music_backend_revision"] != revision
+                or not isinstance(identity, str) or not 1 <= len(identity) <= 2048
+                or sha256(identity.strip().encode()).hexdigest()[:24] != item
+                or playback.get("has_playback") is not True or type(playback.get("is_playing")) is not bool
+                or not isinstance(device, dict) or device.get("id") != device_id
+                or device.get("active") is not True or device.get("cached", False) is not False
+                or device.get("is_restricted") is True
+                or not target or target not in (device_id, device.get("name"))):
+            self._clear_artwork_status()
+            return
+        self._artwork_status = (ticket, started, playback["is_playing"])
+        self._artwork_status_timer.start(max(1, int((ARTWORK_STATUS_MAX_AGE_SECONDS - age) * 1000)))
+        self.artworkPresentationChanged.emit()
+
+    @Slot()
+    def _clear_artwork_status(self):
+        if self._artwork_status is None:
+            return
+        self._artwork_status = None
+        self._artwork_status_timer.stop()
+        self.artworkPresentationChanged.emit()
+
+    def _artwork_observed_playing(self):
+        status = self._artwork_status
+        if (status and status[0] == self.artwork_status_ticket()
+                and 0 <= monotonic() - status[1] < ARTWORK_STATUS_MAX_AGE_SECONDS):
+            return status[2]
+        return None
+
+    def artwork_toggle_command(self):
+        playing = self._artwork_observed_playing()
+        return "" if playing is None else "pause" if playing else "play"
 
     def _finish_artwork_skip(self, ticket, error):
         if self._artwork_skip is None or self._artwork_skip[0] != ticket:
@@ -809,12 +893,15 @@ class PlaybackControl(QObject):
                 and transport_epoch != state["transport_epoch"])):
             return False
         current = reference(self.owner)
+        artwork_playing = (self._artwork_observed_playing()
+                           if artwork_scope is not None and command in {"play", "pause"} else None)
+        playing = artwork_playing if artwork_playing is not None else current and current[2] == "playing"
         if (current is None or current[:2] != (session_id, item_id)
                 or command in OVERLAY_CAPABILITIES and command not in state["overlay_commands"]
                 or command in state["overlay_preview"]
                 or command == "save_current_track" and not self.favorite_supported()
-                or command == "play" and current[2] != "paused"
-                or command == "pause" and current[2] != "playing"):
+                or command == "play" and playing
+                or command == "pause" and not playing):
             return False
         try:
             binding = self.owner.transport.binding()
@@ -823,6 +910,8 @@ class PlaybackControl(QObject):
         self.request = {"binding": binding, "reference": current, "command": command}
         if artwork_scope is not None:
             self.request["artwork_scope"] = artwork_scope
+        if artwork_playing is not None:
+            self.request["artwork_playing"] = artwork_playing
         if speaker_scope is not None:
             self.request["speaker_scope"] = speaker_scope
         if command != "overlay_read":
@@ -960,7 +1049,10 @@ class PlaybackControl(QObject):
             result["withdraw_session"] = True
             raise SessionError("context_changed")
         playback = session_playback(fresh)
-        if (playback.get("item_id"), playback.get("state"), playback.get("source_url")) != expected[1:4]:
+        playing_state = playback.get("state")
+        if ((playback.get("item_id"), playback.get("source_url")) != (expected[1], expected[3])
+                or playing_state not in {"playing", "paused"}
+                or ("artwork_playing" not in request and playing_state != expected[2])):
             raise SessionError("context_changed")
         # Resolve current owner backend/capabilities; persisted UI metadata grants no write.
         status = self.owner.transport.playback_status(binding)
@@ -980,7 +1072,7 @@ class PlaybackControl(QObject):
         elif (not isinstance(identity, str) or not 1 <= len(identity) <= 2048
                 or observed.get("has_playback") is not True
                 or type(observed.get("is_playing")) is not bool
-                or observed["is_playing"] != (expected[2] == "playing")
+                or observed["is_playing"] != request.get("artwork_playing", expected[2] == "playing")
                 or sha256(identity.strip().encode()).hexdigest()[:24] != expected[1]):
             raise SessionError("context_changed")
         if "artwork_scope" in request:
@@ -988,7 +1080,7 @@ class PlaybackControl(QObject):
             _, (output, _) = request["artwork_scope"]
             if (not isinstance(device, dict) or device.get("active") is not True
                     or device.get("id") != output.device_id
-                    or device.get("is_restricted") is True
+                    or device.get("is_restricted") is True or device.get("cached", False) is not False
                     or playback.get("target_name", "") != expected[6]):
                 raise SessionError("context_changed")
         if (status.get("music_backend") != expected[4]

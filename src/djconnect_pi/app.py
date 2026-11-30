@@ -310,6 +310,7 @@ class DJConnectBackend(QObject):
 
     _playbackReady = Signal(object)
     _compactProgressReady = Signal(object, object, float)
+    _artworkStatusReady = Signal(object, float, float, object)
     _playbackModeFinished = Signal(object, object)
     _statusReady = Signal(str)
     _pairingReady = Signal(bool, str)
@@ -506,6 +507,7 @@ class DJConnectBackend(QObject):
         self._compact_progress_timer.setInterval(250)
         self._compact_progress_timer.timeout.connect(self._sync_compact_playback_progress)
         self._compactProgressReady.connect(self._anchor_compact_playback_progress)
+        self._artworkStatusReady.connect(self._session_controller.record_artwork_status)
         self.progressChanged.connect(self.compactPlaybackProgressChanged.emit)
         for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged, self.settingsChanged,
                        self.backendAvailableChanged, self.versionMismatchChanged, self._session_controller.ownerScopeChanged):
@@ -4435,6 +4437,7 @@ class DJConnectBackend(QObject):
         started = time.monotonic()
         about_started = elapsed_time()
         about_binding = self._private_read_context() if self.paired else None
+        artwork_ticket = self._session_controller.artwork_status_ticket() if about_binding is not None else None
         _LOGGER.debug("Refreshing playback status")
         data = self.client.command("status") if self.paired else self.client.status()
         observed_at = time.monotonic()
@@ -4501,6 +4504,8 @@ class DJConnectBackend(QObject):
                 and observed_playback.get("is_playing", observed_playback.get("playing")) is True):
             self._compactProgressReady.emit(playback, about_scope, observed_at)
         if about_binding is not None and about_binding == about_scope[0]:
+            if artwork_ticket is not None:
+                self._artworkStatusReady.emit(artwork_ticket, started, observed_at, data)
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
             self._aboutMusicAvailabilityReady.emit(about_scope, music_available, about_started)
         _LOGGER.info("Refresh completed in %.0fms", _elapsed_ms(started))

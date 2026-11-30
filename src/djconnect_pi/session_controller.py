@@ -366,6 +366,17 @@ class SessionController(QObject):
     def artworkResumeSuppressed(self):
         return self._playback_control.artwork_resume_suppressed()
 
+    @Property(str, notify=artworkPlaybackPresentationChanged)
+    def artworkToggleCommand(self):
+        return self._playback_control.artwork_toggle_command()
+
+    def artwork_status_ticket(self):
+        return self._playback_control.artwork_status_ticket()
+
+    @Slot(object, float, float, object)
+    def record_artwork_status(self, ticket, started, observed, status):
+        self._playback_control.record_artwork_status(ticket, started, observed, status)
+
     @Property("QVariantList", notify=changed)
     def archiveRows(self):
         _, _, revoked = self._runtime_header()
@@ -1042,6 +1053,7 @@ class SessionController(QObject):
             return
         self._view_active = active
         self._playback_control.sync_progress()
+        self._playback_control.sync_artwork_presentation()
         self._music_canvas.sync()
         self._requested_moments.scope_changed()
         if not active:

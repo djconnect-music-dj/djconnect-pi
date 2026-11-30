@@ -2430,7 +2430,8 @@ Item {
                             id: artworkPlayback
                             objectName: "sessionArtworkPlayback"
                             anchors.fill: parent
-                            readonly property string playPause: screen.state.playback.state === "paused" ? "play" : "pause"
+                            readonly property string playPause: screen.owner.artworkToggleCommand
+                                || (screen.state.playback.state === "paused" ? "play" : "pause")
                             readonly property bool needsSpeaker: !!screen.state.playback_control.speaker_choice_available
                             readonly property string gestureScope: {
                                 const control = screen.state.playback_control
@@ -2444,7 +2445,7 @@ Item {
                                             : !output || item !== observedItem))
                                     return ""
                                 return JSON.stringify([screen.composerContext, item, output,
-                                    screen.state.playback.target_name || "", control.transport_epoch, needsSpeaker])
+                                    screen.state.playback.target_name || "", control.transport_epoch, needsSpeaker, playPause])
                             }
                             property string pressedScope: ""
                             property int taps: 0

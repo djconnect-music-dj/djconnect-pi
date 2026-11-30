@@ -218,6 +218,75 @@ def test_artwork_pause_feedback_preserves_only_the_same_track_and_output(control
         assert not owner.artworkPlaybackFeedback
 
 
+@pytest.mark.parametrize("observed_playing", [False, True])
+@pytest.mark.parametrize("fresh_readback", [False, True])
+def test_artwork_toggle_can_follow_only_a_matching_independent_status(controller, monkeypatch, observed_playing, fresh_readback):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: 102)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=observed_playing)
+    runtime = "paused" if observed_playing else "playing"
+    owner._session["broadcast"]["playback"].update(state=runtime, target_name="Speaker")
+    status = owner.transport.playback_status.return_value
+    status["playback"].update(is_playing=observed_playing, device={
+        "id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    owner.changed.emit()
+    assert not owner.artworkToggleCommand
+    ticket = owner.artwork_status_ticket()
+    owner.record_artwork_status(ticket, 101, 102, status)
+    command = "pause" if observed_playing else "play"
+    opposite = "play" if observed_playing else "pause"
+    assert owner.artworkToggleCommand == command
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert not owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
+    assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, opposite, epoch, "speaker-id")
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, command, epoch, "speaker-id")
+    status["playback"]["is_playing"] = observed_playing if fresh_readback else not observed_playing
+    backend.jobs.pop(0)()
+    if fresh_readback:
+        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), command)
+    else:
+        owner.transport.playback_command.assert_not_called()
+    assert owner.screenState["playback"]["state"] == runtime
+
+
+@pytest.mark.parametrize("scope_change", ["output", "track", "profile", "view", "expired"])
+def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controller, monkeypatch, scope_change):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    clock = 103
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: clock)
+    playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker", output_device_active=True)
+    backend.playback = playback
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    owner.changed.emit()
+    original = owner.artwork_status_ticket()
+    status = owner.transport.playback_status.return_value
+    status["playback"].update(is_playing=False, device={"id": "speaker-id", "active": True, "name": "Speaker"})
+    owner.record_artwork_status(original, 101, 102, status)
+    assert owner.artworkToggleCommand == "play"
+    older = deepcopy(status)
+    older["playback"]["is_playing"] = True
+    owner.record_artwork_status(original, 100, 103, older)
+    assert owner.artworkToggleCommand == "play"
+    if scope_change == "output":
+        backend.playback = replace(playback, output_device_id="other-same-name")
+    elif scope_change == "track":
+        backend.playback = replace(playback, uri="spotify:track:another")
+    elif scope_change == "profile":
+        backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+    elif scope_change == "view":
+        owner.setViewActive(False)
+    else:
+        clock = 108
+        owner._playback_control._artwork_status_timer.timeout.emit()
+    owner.changed.emit()
+    assert not owner.artworkToggleCommand
+    owner.record_artwork_status(original, 101.5, 102, status)
+    assert not owner.artworkToggleCommand
+
+
 @pytest.mark.parametrize("completion", ["accepted", "uncertain", "rejected", "expired", "output_changed", "new_track"])
 def test_artwork_skip_holds_only_resume_until_its_scoped_completion(controller, completion):
     owner, backend = setup(controller)
