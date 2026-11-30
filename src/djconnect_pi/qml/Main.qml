@@ -243,7 +243,8 @@ BrandWindow {
     property Item trackArtworkOpeningControl: null
     property string trackArtworkOpeningScope: ""
     readonly property bool trackArtworkCanControl: trackArtworkOpen
-        && trackArtworkViewOpen && !!sharedSessionScreen.state.playback_control.available
+        && trackArtworkViewOpen && !sharedSessionScreen.connectionOffline
+        && !!sharedSessionScreen.state.playback_control.available
         && (sessionTrackArtwork || (!!djconnect.trackInsightPlaybackItemId
             && djconnect.trackInsightPlaybackItemId === sharedSessionScreen.state.playback.item_id))
     onTrackArtworkCanControlChanged: if (!trackArtworkCanControl) dismissTrackArtworkControls()

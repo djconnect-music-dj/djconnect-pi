@@ -40,6 +40,21 @@ def read_ready(owner, backend):
     return observation
 
 
+def test_offline_session_keeps_the_last_display_volume_without_its_lease(controller):
+    owner, backend, _ = setup_volume(controller, percent=0)
+    prior = read_ready(owner, backend)
+
+    owner._set_connection_offline(True)
+    control = owner.state["playback_control"]
+    assert control["display_volume_percent"] == 0
+    assert not control["enabled"] and not control["volume"]
+    assert not owner.readPlaybackVolume(SID, ITEM_ID)
+    owner._set_connection_offline(False)
+    assert not owner.setPlaybackVolume(SID, ITEM_ID, prior["lease"], 15)
+    assert read_ready(owner, backend)["lease"] != prior["lease"]
+    owner.transport.playback_volume.assert_not_called()
+
+
 @pytest.mark.parametrize("withdrawal", ["timer", "output", "output_identity", "hide"])
 def test_closed_volume_keeps_a_short_display_sample_without_a_write_lease(controller, withdrawal):
     owner, backend, _ = setup_volume(controller, percent=0)

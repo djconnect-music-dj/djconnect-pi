@@ -159,6 +159,7 @@ class PlaybackControl(QObject):
         try:
             request = self.request
             return (not self.closed and self.visible and request is not None
+                    and not self.owner._connection_offline
                     and self.owner._running_action not in {"start", "end"}
                     and request["binding"] == self.owner.transport.binding()
                     and request["reference"] == reference(self.owner)
@@ -282,9 +283,10 @@ class PlaybackControl(QObject):
                 context = (current, self.owner.transport.binding())
         except SessionError:
             pass
+        online_context = None if self.owner._connection_offline else context
         # Expose only a generation, never the credentials in the binding.
-        if context != self._transport_context:
-            self._transport_context = context
+        if online_context != self._transport_context:
+            self._transport_context = online_context
             self._transport_epoch += 1
         available = context is not None
         overlay_commands = self.overlay_commands() if available and current[6] else []
@@ -300,8 +302,8 @@ class PlaybackControl(QObject):
                     or getattr(getattr(self.owner, "_archive_delete", None), "running", False))
         pending_command = self.request["command"] if self.running and self.request else ""
         sending = self.running and pending_command != "overlay_read" and self.valid()
-        return {"available": available, "enabled": available and not busy and not self.blocked,
-                "transport_epoch": self._transport_epoch if available else 0,
+        return {"available": available, "enabled": online_context is not None and not busy and not self.blocked,
+                "transport_epoch": self._transport_epoch if online_context is not None else 0,
                 "overlay_commands": overlay_commands,
                 "overlay_state": overlay_state, "overlay_output": self.overlay_state["output_id"] if overlay_state else "",
                 "overlay_revision": self.overlay_revision,

@@ -63,6 +63,34 @@ def test_output_choices_sort_names_naturally_with_stable_id_ties(controller):
     assert state["origin"] == "original-output"
 
 
+@pytest.mark.parametrize("queued", [False, True])
+def test_offline_session_revokes_old_output_action_until_a_fresh_read(controller, queued):
+    owner, backend, _, _ = setup_outputs(controller)
+    original = deepcopy(owner._session)
+    observation = read_ready(owner, backend)
+    lease = observation["lease"]
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    if queued:
+        assert owner.setPlaybackOutput(SID, ITEM_ID, lease, "selected-output")
+
+    owner._set_connection_offline(True)
+    if not queued:
+        control = owner.state["playback_control"]
+        assert control["available"] and not control["enabled"] and not control["outputs"]
+        assert control["transport_epoch"] == 0
+        assert not owner.readPlaybackOutputs(SID, ITEM_ID)
+        assert not owner.playbackCommand(SID, ITEM_ID, "next", epoch)
+    owner._set_connection_offline(False)
+    if queued:
+        backend.jobs.pop()()
+    assert owner._session == original
+    assert not owner.setPlaybackOutput(SID, ITEM_ID, lease, "selected-output")
+    assert not owner.playbackCommand(SID, ITEM_ID, "next", epoch)
+    owner.transport.playback_output.assert_not_called()
+    owner.transport.active.assert_called_once()
+    assert read_ready(owner, backend)["lease"] != lease
+
+
 @pytest.mark.parametrize(("supports_volume", "volume", "expected"), [
     (True, 0, 0), (True, 100, 100), (True, 101, None), (True, -1, None),
     (True, True, None), (True, "24", None), (False, 24, None), (None, 24, None),

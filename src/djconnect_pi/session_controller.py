@@ -2880,6 +2880,13 @@ class SessionController(QObject):
         if same_scope and result["action"] == "refresh" and now - created <= 45:
             self.newCurrentContribution.emit()
 
+    def _set_connection_offline(self, offline):
+        if self._connection_offline == offline:
+            return
+        self._connection_offline = offline
+        if offline:
+            self._playback_control.hide(keep_volume_display=True)
+
     @Slot(object)
     def _apply(self, result):
         scope_changed = False
@@ -2980,9 +2987,9 @@ class SessionController(QObject):
         if (result["action"] in _CONNECTION_READ_ACTIONS
                 and result.get("view_epoch") == self._view_epoch):
             if result.get("error") == "offline":
-                self._connection_offline = True
+                self._set_connection_offline(True)
             elif "error" not in result:
-                self._connection_offline = False
+                self._set_connection_offline(False)
             if result["action"] == "refresh" and "error" in result:
                 self._vibecast.clear_toolbar()
         if result["action"] == "archive_search":

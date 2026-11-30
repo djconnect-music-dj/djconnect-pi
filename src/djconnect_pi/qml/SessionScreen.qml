@@ -139,6 +139,11 @@ Item {
     property var owner: backend.djSession
     property var state: owner.screenState
     readonly property bool connectionOffline: !backend.demoMode && (state.connection_offline || state.error === "offline")
+    onConnectionOfflineChanged: {
+        if (!connectionOffline) return
+        if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
+        if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
+    }
     readonly property bool connectionRetrying: connectionOffline && owner.connectionReadInFlight
     readonly property bool pairingRecoveryNeeded: !backend.demoMode && backend.paired && !backend.haUrl.trim().length
     readonly property bool connectionMusicUnavailable: !backend.demoMode && !connectionOffline && backend.paired
@@ -2412,7 +2417,7 @@ Item {
                             id: progressButton
                             objectName: "sessionPlaybackProgress"
                             Layout.fillWidth: true
-                            enabled: !!screen.state.playback_control.available
+                            enabled: !!screen.state.playback_control.available && !screen.connectionOffline
                             opacity: 1
                             padding: 0
                             implicitHeight: 44
@@ -3753,13 +3758,14 @@ Item {
                 readonly property string outputName: screen.outputDisplayName(
                     observation.output_name || screen.state.playback.target_name, !!observation.output_id)
                 readonly property var displayPercent: sending ? pendingPercent
-                    : volumePointer.intentLease >= 0 ? volumePointer.draft : observation.percent
+                    : volumePointer.intentLease >= 0 ? volumePointer.draft
+                    : known ? observation.percent : screen.state.playback_control.display_volume_percent
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
                     FeatureIcon {
                         objectName: "sessionVolumeObservedIcon"
-                        visible: volumeControls.known || volumeControls.sending
+                        visible: typeof volumeControls.displayPercent === "number"
                         iconName: volumeControls.displayPercent === 0 ? "voice_muted" : "voice"
                         Layout.preferredWidth: 24; Layout.preferredHeight: 24
                         Accessible.ignored: true
@@ -3767,7 +3773,8 @@ Item {
                     Text {
                         objectName: "sessionVolumeObserved"
                         text: volumeControls.sending ? screen.tr("session_volume_sending").replace("%1", volumeControls.pendingPercent)
-                            : volumeControls.known ? screen.tr("volume") + ": " + volumeControls.displayPercent + "%"
+                            : typeof volumeControls.displayPercent === "number"
+                                ? screen.tr("volume") + ": " + volumeControls.displayPercent + "%"
                             : screen.tr(screen.state.playback_control.volume_status === "unavailable" ? "session_volume_unavailable" : "session_volume_unknown")
                         textFormat: Text.PlainText; color: BrandTheme.colors.text
                         font.pixelSize: 19; font.features: ({ "tnum": 1 }); Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -3853,7 +3860,7 @@ Item {
                     text: reading ? "" : screen.tr("session_volume_read")
                     Accessible.name: screen.tr(reading ? "loading" : "session_volume_read")
                     Layout.fillWidth: true
-                    enabled: !reading && !screen.owner.busy && !screen.state.playback_control.running
+                    enabled: !reading && !screen.connectionOffline && !screen.owner.busy && !screen.state.playback_control.running
                     opacity: enabled || reading ? 1 : 0.4
                     onClicked: {
                         if (screen.state.playback_control.status === "uncertain") screen.owner.refreshPlayback()
@@ -3977,7 +3984,7 @@ Item {
                     iconName: reading ? "" : "refresh"
                     implicitWidth: implicitHeight
                     Accessible.name: screen.tr("session_output_refresh")
-                    enabled: !reading && !screen.owner.busy && !!screen.state.playback_control.available
+                    enabled: !reading && !screen.connectionOffline && !screen.owner.busy && !!screen.state.playback_control.available
                         && !!screen.state.playback_control.outputs_supported && !outputsPanel.refreshingChoices
                     opacity: enabled || reading ? 1 : 0.4
                     onClicked: {
@@ -4119,7 +4126,8 @@ Item {
                     objectName: "sessionOutputStatus"
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                     color: BrandTheme.colors.muted; font.pixelSize: 18
-                    text: screen.state.playback_control.reading_outputs ? screen.tr("loading")
+                    text: screen.connectionOffline ? screen.tr("session_connection_offline")
+                        : screen.state.playback_control.reading_outputs ? screen.tr("loading")
                         : outputsPanel.switchingOutput ? screen.tr("session_output_switching").replace("%1", () => outputsPanel.pendingOutputName)
                         : screen.state.playback_control.status === "sending" ? screen.tr("session_question_sending")
                         : screen.state.playback_control.status === "uncertain" ? screen.tr("session_uncertain")
