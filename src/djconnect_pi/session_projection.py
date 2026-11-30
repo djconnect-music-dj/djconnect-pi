@@ -11,6 +11,8 @@ from .music_origin import music_origin
 from .session_transport import SessionError, identifier, moment_insight_reference
 
 HISTORY_KINDS = {"playback_observed", "dj_moment", "conversation_user", "conversation_dj", "dj_publication", "dj_silence"}
+NATIVE_FLOW_TYPES = ("track", "artist", "album", "genre", "session", "transition",
+                     "dj_bulletin", "music_origin", "live_impression")
 ARCHIVE_BASES = {
     "cc0_normalized_fields_v1", "runtime_authored_direction_v1", "runtime_accepted_settings_v1",
     "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1", "public_live_impression_v1",
@@ -292,11 +294,7 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         grant, moment = matches[0], moments[0]
         if type(grant.get("requires_spotify_attribution", False)) is not bool:
             continue
-        current = (moment_id == current_id and authority.get("current_silence_moment_id") is None
-                   and _matches_current_playback(moment, snapshot))
-        if not current and (moment_id not in flow_ids or moment_id not in admitted_flow):
-            continue
-        if grant.get("qualification") != "qualified" or grant.get("executable_actions") != [] or grant.get("current_display_allowed" if current else "active_flow_display_allowed") is not True:
+        if grant.get("qualification") != "qualified" or grant.get("executable_actions") != []:
             continue
         # Explicit requests belong to the request card and retained owner history.
         # A malformed non-null marker still prevents automatic resurfacing.
@@ -312,7 +310,19 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         display_expiry = timestamp(grant.get("display_expires_at"))
         if grant.get("source_expires_at") is not None and (source_expiry is None or now >= source_expiry):
             continue
-        if current and (display_expiry is None or now >= display_expiry):
+        if settings_confirmation(moment) and (display_expiry is None or now >= display_expiry):
+            continue
+        current = (moment_id == current_id and authority.get("current_silence_moment_id") is None
+                   and _matches_current_playback(moment, snapshot))
+        if current:
+            current_allowed = grant.get("current_display_allowed")
+            if type(current_allowed) is not bool or display_expiry is None:
+                continue
+            current = current_allowed and now < display_expiry
+            if not current and moment.get("type") not in NATIVE_FLOW_TYPES:
+                continue
+        if not current and (moment_id not in flow_ids or moment_id not in admitted_flow
+                            or grant.get("active_flow_display_allowed") is not True):
             continue
         attribution = moment.get("source_attribution") or {}
         if not isinstance(attribution, dict):

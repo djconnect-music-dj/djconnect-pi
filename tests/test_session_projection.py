@@ -139,6 +139,8 @@ def test_valid_settings_confirmation_remains_current_when_paused():
     moment.update(type="session", created_at=created_at,
                   settings_confirmation={"schema_version": 1, "accepted_at": created_at})
     assert live_moments(data, now=0)[0]["current"]
+    grant = wire["native_delivery"]["admissions"][0]
+    assert live_moments(data, now=timestamp(grant["display_expires_at"])) == []
     moment["settings_confirmation"]["accepted_at"] = "2026-10-19T00:59:00Z"
     assert live_moments(data, now=0)[0]["current"] is False
 

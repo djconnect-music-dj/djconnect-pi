@@ -110,9 +110,12 @@ def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepar
     artwork = prepared_photo["session_media"][0]["artwork"]
     artwork["current_display_allowed"] = True
     assert flow_photo_lease(session, "nl", now)["deadline"] == timestamp(deadline)
+    artwork["active_flow_display_allowed"] = False
     assert flow_photo_lease(session, "nl", timestamp(deadline)) is None
-    native["current_moment_id"] = None
+    artwork["active_flow_display_allowed"] = True
     artwork["current_display_allowed"] = False
+    assert flow_photo_lease(session, "nl", timestamp(deadline))["deadline"] == timestamp(artwork["expires_at"])
+    native["current_moment_id"] = None
     assert flow_photo_lease(session, "nl", now)["moment_id"] == mid
     grant["active_flow_display_allowed"] = False
     assert flow_photo_lease(session, "nl", now) is None

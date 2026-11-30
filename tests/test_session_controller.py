@@ -1132,6 +1132,7 @@ def test_clock_rollback_cannot_revive_current_or_source_expired_flow_on_refresh(
     data = live_fixture()
     grant = data['broadcast']['native_delivery']['admissions'][0]
     grant.update(display_expires_at='2026-10-20T00:00:03Z', source_expires_at='2026-10-20T00:00:05Z')
+    data['broadcast']['dj_moments'][0]['type'] = 'artist'
     data['broadcast']['session'] = {'session_id': data['session_id']}
     owner.transport.active.return_value = {'success': True, 'session': data}
     owner.refresh()
@@ -1140,10 +1141,10 @@ def test_clock_rollback_cannot_revive_current_or_source_expired_flow_on_refresh(
     host.tick = 4
     host.wall -= 3600
     owner._expire()
-    assert owner.state['moments'] == []
+    assert owner.state['moments'][0]['current'] is False  # original source still valid for Flow
     owner.refresh()  # same wire deadline, never a new lease
     backend.jobs.pop()()
-    assert owner.state['moments'] == []
+    assert owner.state['moments'][0]['current'] is False
     data['broadcast']['native_delivery']['current_moment_id'] = None
     owner.refresh()
     backend.jobs.pop()()

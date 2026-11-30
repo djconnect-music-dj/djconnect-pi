@@ -71,3 +71,38 @@ def test_source_expiry_and_subscription_withdrawal_cannot_restore_producer_copy(
     assert live_presentations(session, now=deadline) == []
     session['broadcast']['native_delivery']['revocation_scope'] = 'subscription'
     assert live_presentations(session, now=now) == []
+
+
+@pytest.mark.parametrize("family", ["birth", "formation", "description"])
+def test_admitted_artist_moment_leaves_the_headline_at_its_original_deadline(family):
+    session, now = producer_frame(family, "nl", "home_dj", 1)
+    authority = session["broadcast"]["native_delivery"]
+    moment_id = authority["current_moment_id"]
+    headline = next(card for card in live_presentations(session, now=now) if card["current"])
+    assert headline["moment_id"] == moment_id
+    deadline = timestamp(headline["display_expires_at"])
+    assert deadline < timestamp(headline["source_expires_at"])
+    flow_card = next(card for card in live_presentations(session, now=deadline) if card["moment_id"] == moment_id)
+    assert flow_card["current"] is False and flow_card["body"] == headline["body"]
+    assert flow_card["source_links"] == headline["source_links"]
+
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment_id)
+    grant["current_display_allowed"] = False
+    assert flow_card in live_presentations(session, now=now)
+    grant["active_flow_display_allowed"] = False
+    assert moment_id not in {card["moment_id"] for card in live_presentations(session, now=now)}
+
+
+def test_spotify_album_headline_stays_closed_in_flow_even_with_a_flow_grant():
+    session, now = producer_frame("edition", "nl", "home_dj", 1)
+    wire = session["broadcast"]
+    authority = wire["native_delivery"]
+    moment_id = authority["current_moment_id"]
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment_id)
+    assert grant["requires_spotify_attribution"] is True
+    assert any(card["current"] for card in live_presentations(session, now=now))
+    authority["active_flow_moment_ids"].append(moment_id)
+    wire["session_flow"]["items"].append({"item_type": "dj_moment", "moment_id": moment_id})
+    grant["current_display_allowed"] = False
+    grant["active_flow_display_allowed"] = True
+    assert moment_id not in {card["moment_id"] for card in live_presentations(session, now=now)}

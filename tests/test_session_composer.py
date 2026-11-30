@@ -169,6 +169,22 @@ def test_selection_expiry_withdraws_the_reference_before_another_touch_can_submi
     invalidated.assert_called_once()
 
 
+def test_flow_fallback_does_not_reopen_an_expired_dialogue_reference(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    host = clock_fixture(owner)
+    wire = owner._session["broadcast"]
+    wire["dj_moments"][0]["type"] = "artist"
+    wire["native_delivery"]["admissions"][0]["display_expires_at"] = "2026-10-20T00:00:05Z"
+    assert owner.selectMoment("s1", "m1")
+    host.tick = 5
+    assert not owner.sendQuestion("An expired follow-up")
+    assert not backend.jobs
+    owner._expire()
+    assert owner.state["moments"][0]["current"] is False
+    assert not owner.selectMoment("s1", "m1")
+
+
 def test_history_moment_rows_never_become_current_conversation_bubbles(controller):
     owner, backend = controller
     page = setup_composer(owner)
