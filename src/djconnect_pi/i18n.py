@@ -2335,6 +2335,11 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "music_origin_discover": ("Explore the original", "Ontdek het origineel", "Original entdecken", "Découvrir l’original", "Descubrir el original"),
     "music_origin_discover_question": ("What can you tell me about {target}?", "Wat kun je vertellen over {target}?", "Was kannst du mir über {target} erzählen?", "Que pouvez-vous me dire sur {target} ?", "¿Qué puedes contarme sobre {target}?"),
     "ask_moments_title": ("Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments"),
+    "ask_moments_keep_reading": ("Keep reading", "Blijf lezen", "Weiterlesen", "Continuer la lecture", "Seguir leyendo"),
+    "ask_moments_release_reading": (
+        "Resume temporary presentation", "Tijdelijke weergave hervatten", "Zeitlich begrenzte Anzeige fortsetzen",
+        "Reprendre l’affichage temporaire", "Reanudar la presentación temporal",
+    ),
     "ask_moments_pending": ("The DJ is preparing your Moment.", "De DJ bereidt je Moment voor.",
         "Der DJ bereitet deinen Moment vor.", "Le DJ prépare votre Moment.", "El DJ está preparando tu Momento."),
     "ask_moments_cancelling": ("Cancelling your request…", "Je aanvraag wordt geannuleerd…",

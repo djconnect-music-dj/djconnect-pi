@@ -81,7 +81,9 @@ Item {
     }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
-    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
+    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) Qt.callLater(function() {
+        if (!screen.momentsMenuAvailable) momentsPanel.close()
+    })
     onLiveViewOpenChanged: {
         syncSessionVisibility()
         syncSavedImpressionView()
@@ -4038,12 +4040,15 @@ Item {
         id: momentsPanel
         objectName: "sessionRequestedMomentsPanel"
         property Item opener: null
+        property string manuallyHeldResult: ""
         readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
         readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
         readonly property string resultId: (detail.card || {}).moment_id || ""
+        readonly property bool manualReadingHeld: resultId.length > 0 && resultId === manuallyHeldResult
         readonly property bool readingHeld: opened && resultId.length > 0
-            && ((momentsScroll.contentItem && momentsScroll.contentItem.moving)
+            && (manualReadingHeld || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
                 || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
+        onResultIdChanged: manuallyHeldResult = ""
         onReadingHeldChanged: if (resultId && screen.requestedMoments)
             screen.requestedMoments.setReadingHeld(resultId, readingHeld)
         x: (screen.width - width) / 2
@@ -4068,8 +4073,10 @@ Item {
             })
         }
         onClosed: {
+            manuallyHeldResult = ""
             if (screen.requestedMoments) screen.requestedMoments.close()
-            if (opener && opener.visible) opener.forceActiveFocus(Qt.PopupFocusReason)
+            if (opener && opener.visible && screen.momentsMenuAvailable)
+                opener.forceActiveFocus(Qt.PopupFocusReason)
             opener = null
         }
         contentItem: ColumnLayout {
@@ -4156,6 +4163,15 @@ Item {
                         }
                     }
                 }
+            }
+            GlassButton {
+                objectName: "keepReadingRequestedMoment"
+                visible: momentsPanel.resultId.length > 0
+                checked: momentsPanel.manualReadingHeld
+                text: screen.tr(checked ? "ask_moments_release_reading" : "ask_moments_keep_reading")
+                wrapText: true
+                Layout.fillWidth: true
+                onClicked: momentsPanel.manuallyHeldResult = checked ? "" : momentsPanel.resultId
             }
             GlassButton {
                 objectName: "cancelRequestedMoment"
