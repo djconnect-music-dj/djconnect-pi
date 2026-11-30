@@ -247,6 +247,19 @@ class PlaybackControl(QObject):
         except (SessionError, AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             return False
 
+    def output_observation(self):
+        if not self.outputs_valid():
+            return {}
+        observation = self.outputs
+        choices = deepcopy(observation["choices"])
+        origin = observation["origin"]
+        if self._volume_rejection == (observation["binding"], observation["reference"][4:6], origin):
+            for choice in choices:
+                if choice["id"] == origin and choice["active"]:
+                    choice.pop("volume_percent", None)
+                    break
+        return {"choices": choices, "origin": origin, "lease": observation["serial"]}
+
     def sync(self):
         if self.outputs and not self.outputs_valid():
             self.outputs = None
@@ -342,7 +355,7 @@ class PlaybackControl(QObject):
                 "favorite_observation": {"liked": self.favorite_state["liked"], "lease": self.favorite_state["serial"]} if self.favorite_valid() else {},
                 "favorite_status": self.favorite_status,
                 "outputs_supported": self.outputs_supported(),
-                "outputs": {"choices": deepcopy(self.outputs["choices"]), "origin": self.outputs["origin"], "lease": self.outputs["serial"]} if self.outputs_valid() else {},
+                "outputs": self.output_observation(),
                 "outputs_status": self.outputs_status,
                 "reading_outputs": bool(self.running and self.request and self.request["command"] == "outputs_read"),
                 "reading_favorite": bool(self.running and self.request and self.request["command"] == "favorite_read"),

@@ -128,6 +128,32 @@ def test_output_volume_is_optional_display_metadata(controller, supports_volume,
     owner.transport.playback_output.assert_not_called()
 
 
+def test_rejected_volume_is_hidden_only_for_the_active_output_without_changing_the_selection_lease(controller):
+    owner, backend, status, inventory = setup_outputs(controller)
+    backend.cfg.music_backend_capabilities["supports_volume"] = True
+    status["music_backend_capabilities"]["supports_volume"] = True
+    status["playback"]["device"]["supports_volume"] = True
+    status["playback"]["volume_percent"] = 34
+    inventory["devices"][0].update(supports_volume=True, volume_percent=34)
+    inventory["devices"][1].update(supports_volume=True, volume_percent=0)
+    owner.transport.playback_volume = Mock(side_effect=SessionError("volume_unsupported"))
+    backend.outputDeviceId = "original-output"
+    assert owner.readPlaybackVolume(SID, ITEM_ID)
+    backend.jobs.pop()()
+    volume = owner.state["playback_control"]["volume"]
+    assert owner.setPlaybackVolume(SID, ITEM_ID, volume["lease"], 20)
+    backend.jobs.pop()()
+    observation = read_ready(owner, backend)
+    choices = {row["id"]: row for row in observation["choices"]}
+    assert choices["original-output"]["active"] and "volume_percent" not in choices["original-output"]
+    assert choices["selected-output"]["volume_percent"] == 0
+    assert inventory["devices"][0]["volume_percent"] == 34
+
+    assert owner.setPlaybackOutput(SID, ITEM_ID, observation["lease"], "selected-output")
+    backend.jobs.pop()()
+    owner.transport.playback_output.assert_called_once_with(owner.transport.binding(), "selected-output", True)
+
+
 @pytest.mark.parametrize("state", ["playing", "paused"])
 def test_typed_selection_rechecks_original_and_choice_without_optimistic_import(controller, state):
     owner, backend, status, _ = setup_outputs(controller)
