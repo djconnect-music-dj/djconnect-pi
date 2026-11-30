@@ -562,7 +562,16 @@ Item {
         return control.status === "sending" && ["play", "pause", "next", "previous"].includes(control.pending_command)
             ? control.pending_command : ""
     }
-    onPlaybackMenuScopeChanged: closePlaybackPanels()
+    readonly property string playbackOutputScope: JSON.stringify([
+        backend ? backend.outputDeviceId : "", state.playback.target_name || ""
+    ])
+    readonly property bool playbackPopupOpen: volumePanel.visible || outputsPanel.visible || transportPanel.visible
+    onPlaybackOutputScopeChanged: closePlaybackPanels()
+    onPlaybackMenuScopeChanged: {
+        if (transportPanel) transportPanel.close()
+        if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
+        if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
+    }
     function closePlaybackPanels() {
         if (transportPanel) transportPanel.close()
         if (volumePanel) volumePanel.close()
@@ -3605,6 +3614,16 @@ Item {
         property string openingScope: ""
         readonly property bool anchored: sourceRect.width > 0
         readonly property real edgeMargin: 16
+        property bool reloadPending: false
+        signal reloadPlayback()
+        readonly property bool canReload: opened && reloadPending && !!screen.state.playback_control.enabled
+        onCanReloadChanged: if (canReload) Qt.callLater(reloadCurrentPlayback)
+        function reloadCurrentPlayback() {
+            if (!canReload) return
+            reloadPending = false
+            openingScope = screen.playbackMenuScope
+            reloadPlayback()
+        }
         function openFromControl(source, prepare) {
             var top = source.mapToItem(screen, 0, 0)
             var bottom = source.mapToItem(screen, source.width, source.height)
@@ -3615,6 +3634,7 @@ Item {
             open()
         }
         onClosed: {
+            reloadPending = false
             const source = openingControl
             const sameScope = openingScope === screen.playbackMenuScope
             openingControl = null
@@ -3659,8 +3679,7 @@ Item {
         id: volumePanel
         objectName: "sessionVolumePanel"
         wideWidth: 320
-        readonly property string observedOutput: screen.backend ? screen.backend.outputDeviceId : ""
-        onObservedOutputChanged: if (visible) close()
+        onReloadPlayback: screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id)
         function openForCurrentItem(source) {
             openFromControl(source, () => screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id))
         }
@@ -3827,11 +3846,16 @@ Item {
         wideWidth: 360
         padding: screen.compact ? 20 : 16
         readonly property var observation: screen.state.playback_control.outputs || ({})
-        // Refresh or transfer revokes the writable lease. Keep the previous rows only for display.
-        readonly property var choices: switchingOutput ? pendingOutput.choices
-            : (refreshingChoices || observation.choices || [])
-        property var refreshingChoices: null
+        // Keep the displayed rows stable while their writable lease is renewed.
+        property var choices: []
+        property bool refreshingChoices: false
+        property bool manualRefresh: false
         property var refreshAnchor: null
+        onObservationChanged: {
+            const observedChoices = observation.choices
+            if (observedChoices && JSON.stringify(outputsPanel.choices) !== JSON.stringify(observedChoices))
+                outputsPanel.choices = observedChoices
+        }
         property var pendingOutput: null
         readonly property string pendingOutputName: pendingOutput ? screen.outputDisplayName(pendingOutput.name, true) : ""
         readonly property bool switchingOutput: !!pendingOutput && screen.state.playback_control.status === "sending"
@@ -3839,37 +3863,49 @@ Item {
         function openForCurrentItem(source) {
             openFromControl(source, () => screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id))
         }
-        function finishManualRefresh() {
+        onReloadPlayback: refreshCurrentChoices(false)
+        function refreshCurrentChoices(manual) {
+            const anchor = outputChoices.rememberPosition()
+            if (screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id)) {
+                refreshAnchor = anchor
+                refreshingChoices = true
+                manualRefresh = manual
+            }
+        }
+        function finishChoiceRefresh() {
             const control = screen.state.playback_control
             if (!refreshingChoices || !opened || control.reading_outputs) return
             const anchor = refreshAnchor
             refreshAnchor = null
-            refreshingChoices = null
+            refreshingChoices = false
             if (observation.lease !== undefined) {
                 outputChoices.restorePosition(anchor)
-                screen.backend.showToastForContext(screen.tr("session_output_updated"), "refresh")
-            } else if (control.outputs_status === "unavailable")
-                screen.backend.showToastForContext(screen.tr("session_output_unavailable"), "refresh")
+                if (manualRefresh) screen.backend.showToastForContext(screen.tr("session_output_updated"), "refresh")
+            } else if (control.outputs_status === "unavailable") {
+                outputsPanel.choices = []
+                if (manualRefresh) screen.backend.showToastForContext(screen.tr("session_output_unavailable"), "refresh")
+            }
+            manualRefresh = false
         }
         function chooseOutput(id, name) {
-            const displayedChoices = outputsPanel.choices
-            const anchor = outputChoices.rememberPosition()
             if (screen.owner.setPlaybackOutput(screen.state.session_id, screen.state.playback.item_id, observation.lease, id)) {
-                pendingOutput = {id: id, name: name, choices: displayedChoices}
-                Qt.callLater(function() {
-                    if (outputsPanel.switchingOutput) outputChoices.restorePosition(anchor)
-                })
+                pendingOutput = {id: id, name: name}
             }
         }
         Connections {
             target: screen.owner
             function onChanged() {
-                if (outputsPanel.refreshingChoices) Qt.callLater(outputsPanel.finishManualRefresh)
-                if (!screen.state.playback_control.running) outputsPanel.pendingOutput = null
+                if (outputsPanel.refreshingChoices) Qt.callLater(outputsPanel.finishChoiceRefresh)
+                if (!screen.state.playback_control.running && outputsPanel.pendingOutput) {
+                    outputsPanel.pendingOutput = null
+                    if (outputsPanel.observation.lease === undefined) outputsPanel.choices = []
+                }
             }
         }
         onAboutToHide: {
-            refreshingChoices = null
+            outputsPanel.choices = []
+            refreshingChoices = false
+            manualRefresh = false
             refreshAnchor = null
             pendingOutput = null
             if (screen.owner) screen.owner.cancelPlaybackIntent()
@@ -3899,14 +3935,7 @@ Item {
                     opacity: enabled || reading ? 1 : 0.4
                     onClicked: {
                         if (screen.state.playback_control.status === "uncertain") screen.owner.refreshPlayback()
-                        else {
-                            outputsPanel.refreshAnchor = outputChoices.rememberPosition()
-                            outputsPanel.refreshingChoices = outputsPanel.choices
-                            if (!screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id)) {
-                                outputsPanel.refreshAnchor = null
-                                outputsPanel.refreshingChoices = null
-                            }
-                        }
+                        else outputsPanel.refreshCurrentChoices(true)
                     }
                     BusyIndicator {
                         objectName: "sessionOutputReadSpinner"
@@ -3945,7 +3974,8 @@ Item {
                     if (row) contentY = Math.max(originY, Math.min(row.y - anchor.offset, originY + contentHeight - height))
                 }
                 function focusChoiceFrom(index, step) {
-                    if (!screen.state.playback_control.enabled) return false
+                    if (!screen.state.playback_control.enabled || outputsPanel.observation.lease === undefined)
+                        return false
                     for (let row = index + step; row >= 0 && row < count; row += step) {
                         if (outputsPanel.choices[row].active) continue
                         currentIndex = row
@@ -3961,6 +3991,7 @@ Item {
                     id: outputChoice
                     required property int index
                     required property var modelData
+                    property var pressedLease: undefined
                     objectName: "sessionOutputChoice-" + modelData.id
                     readonly property bool volumeKnown: typeof modelData.volume_percent === "number"
                     readonly property string volumeLabel: volumeKnown ? modelData.volume_percent + "%" : "–"
@@ -3975,7 +4006,10 @@ Item {
                     cornerRadius: 14
                     opacity: modelData.active || switching || enabled ? 1 : 0.4
                     enabled: !!screen.state.playback_control.enabled && !outputsPanel.switchingOutput
-                        && !outputsPanel.refreshingChoices && !modelData.active
+                        && !outputsPanel.refreshingChoices && outputsPanel.observation.lease !== undefined && !modelData.active
+                    onPressed: pressedLease = outputsPanel.observation.lease
+                    onCanceled: pressedLease = undefined
+                    onEnabledChanged: if (!enabled) pressedLease = undefined
                     Keys.onUpPressed: function(event) { event.accepted = outputChoices.focusChoiceFrom(index, -1) }
                     Keys.onDownPressed: function(event) { event.accepted = outputChoices.focusChoiceFrom(index, 1) }
                     implicitHeight: Math.max(56, outputChoiceLabels.implicitHeight + 28)
@@ -4022,7 +4056,12 @@ Item {
                             Accessible.ignored: true
                         }
                     }
-                    onClicked: outputsPanel.chooseOutput(modelData.id, modelData.name)
+                    onClicked: {
+                        const lease = pressedLease
+                        pressedLease = undefined
+                        if (lease !== undefined && lease === outputsPanel.observation.lease)
+                            outputsPanel.chooseOutput(modelData.id, modelData.name)
+                    }
                 }
             }
             RowLayout {

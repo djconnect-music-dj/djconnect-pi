@@ -284,7 +284,8 @@ BrandWindow {
         }
     }
     function showTrackArtwork(fromSession, automatic) {
-        if (!trackArtworkViewOpen || (automatic && trackArtworkOpen && !trackArtworkDismissTimer.running))
+        if (!trackArtworkViewOpen || (automatic && (sharedSessionScreen.playbackPopupOpen
+                || (trackArtworkOpen && !trackArtworkDismissTimer.running))))
             return
         dismissTrackArtworkControls()
         sessionTrackArtwork = fromSession
