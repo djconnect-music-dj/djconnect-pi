@@ -15,6 +15,9 @@ from .session_transport import (
     private_scope_allowed,
 )
 
+PHOTO_FRAME_FIELDS = ("width", "height", "alt", "credit", "caption", "source_url", "license", "license_url",
+                      "photo_id", "revision", "session_id", "target_id")
+
 
 def requested_photo_lease(result, session_id, moment_id, language, now, card_expiry):
     photo = original_photo(result["moment"]["live_impression"], language)
@@ -33,10 +36,13 @@ def original_photo(impression, language):
     alt_text = photo.get("alt_text")
     alt = text(alt_text.get(language), 4096) if isinstance(alt_text, dict) else ""
     credit = text(photo.get("credit"), 4096)
+    license_url = safe_link(photo.get("license_url"))
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", photo_id) or not re.fullmatch(r"[a-f0-9]{64}", revision)
-            or not source or not safe_link(photo.get("license_url")) or not alt or not credit):
+            or not source or not license_url or not alt or not credit):
         return None
-    return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit}
+    return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit,
+            "caption": text(photo.get("caption"), 4096), "license": text(photo.get("license"), 512),
+            "license_url": license_url}
 
 
 def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry):
@@ -78,8 +84,12 @@ def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_ex
             or any(type(size) is not int or not 0 < size <= 2048 for size in (width, height))
             or width * height > 4_000_000):
         return None
-    return {"session_id": session_id, "path": path, "deadline": min(expiry, card_expiry),
-            "width": width, "height": height, "alt": photo["alt"], "credit": photo["credit"]}
+    return {**photo, "session_id": session_id, "target_id": target_id, "path": path,
+            "deadline": min(expiry, card_expiry), "width": width, "height": height}
+
+
+def public_photo(pixels, asset):
+    return {"source": pixels, **{key: asset[key] for key in PHOTO_FRAME_FIELDS}}
 
 
 def photo_was_withdrawn(row, session_id, entry_id, photo_id):
@@ -135,7 +145,7 @@ class ImpressionImages(ForecastImages):
         return fetch_artwork(binding, lease, allowed)
 
     def public_pixels(self, pixels):
-        return {"source": pixels, **{key: self.desired[key] for key in ("width", "height", "alt", "credit")}}
+        return public_photo(pixels, self.desired)
 
 
 class FlowImpressionImages(ImpressionImages):
@@ -287,7 +297,7 @@ class SavedImpressionImages(ForecastImages):
     def public_pixels(self, result):
         pixels, asset = result
         self.asset_deadline = asset["deadline"]
-        return {"source": pixels, **{key: asset[key] for key in ("width", "height", "alt", "credit")}}
+        return public_photo(pixels, asset)
 
     @Slot(object)
     def _finish(self, result):

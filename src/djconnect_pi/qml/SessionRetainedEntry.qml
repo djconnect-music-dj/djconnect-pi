@@ -28,6 +28,7 @@ GlassCard {
     signal tellMore(string sessionId, string entryId)
     signal discoverOriginal(string sessionId, string entryId)
     signal savedPhotoRequested(string sessionId, string entryId)
+    signal savedPhotoDetailsRequested(Item frame)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
@@ -85,10 +86,13 @@ GlassCard {
         translate: historyCard.translate
     }
     LiveImpressionPhoto {
+        id: savedImpressionFrame
         photo: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.savedPhoto : ({})
         namePrefix: "historyLiveImpression"
+        detailsLabel: historyCard.translate("live_impression_view_photo")
         compact: historyCard.compactPhoto
         lowMemory: historyCard.lowMemoryPhoto
+        onDetailsRequested: historyCard.savedPhotoDetailsRequested(savedImpressionFrame)
     }
     GlassButton {
         objectName: "sessionSavedImpressionPhotoAction"

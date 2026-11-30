@@ -8,6 +8,7 @@ from djconnect_pi.session_live_impression_photo import (
     original_photo,
     photo_was_withdrawn,
     prepared_photo_lease,
+    public_photo,
     requested_photo_lease,
 )
 from djconnect_pi.session_projection import timestamp
@@ -45,13 +46,26 @@ def lease(result, *, card_expiry="2026-11-30T10:02:00Z"):
 
 def test_original_photo_lease_never_outlives_the_requested_card(prepared_photo):
     assert lease(prepared_photo) == {
-        "session_id": "session-a", "path": "/api/djconnect/v1/session/media/image/session-a/asset-a",
+        "session_id": "session-a", "target_id": "moment-a", "path": "/api/djconnect/v1/session/media/image/session-a/asset-a",
         "deadline": timestamp("2026-11-30T10:02:00Z"), "width": 1024, "height": 768,
-        "alt": "Een podium", "credit": "Maker",
+        "alt": "Een podium", "credit": "Maker", "photo_id": "photo-a", "revision": "a" * 64,
+        "source_url": "https://example.org/original", "license_url": "https://example.org/license",
+        "caption": "", "license": "",
     }
     assert lease(prepared_photo, card_expiry="2026-11-30T10:00:00Z") is None
     prepared_photo["session_media"].append(deepcopy(prepared_photo["session_media"][0]))
     assert lease(prepared_photo) is None
+
+
+def test_photo_detail_uses_original_attribution_and_hides_the_managed_path(prepared_photo):
+    original = prepared_photo["moment"]["live_impression"]["photos"][0]
+    original.update(caption="An evening at the hall", license="CC BY-SA")
+    frame = public_photo("pixels", lease(prepared_photo))
+    assert frame["caption"] == original["caption"]
+    assert frame["source_url"] == original["source_url"]
+    assert frame["license"] == original["license"] and frame["license_url"] == original["license_url"]
+    assert frame["credit"] == original["credit"]
+    assert "path" not in frame and "deadline" not in frame
 
 
 @pytest.mark.parametrize(("field", "value"), [

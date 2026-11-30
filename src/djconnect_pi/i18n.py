@@ -2274,6 +2274,8 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "live_impression_read_more": ("Read more", "Lees verder", "Weiterlesen", "Lire la suite", "Leer más"),
     "live_impression_read_less": ("Read less", "Minder tonen", "Weniger anzeigen", "Afficher moins", "Mostrar menos"),
     "live_impression_view_photo": ("View photo", "Bekijk foto", "Foto ansehen", "Voir la photo", "Ver foto"),
+    "live_impression_photo_source": ("Photo source", "Fotobron", "Fotoquelle", "Source de la photo", "Fuente de la foto"),
+    "live_impression_photo_license": ("Photo licence", "Fotolicentie", "Fotolizenz", "Licence de la photo", "Licencia de la foto"),
     "live_impression_photo_unavailable": (
         "The photo is temporarily unavailable.", "De foto is tijdelijk niet beschikbaar.",
         "Das Foto ist vorübergehend nicht verfügbar.", "La photo est temporairement indisponible.",

@@ -39,6 +39,7 @@ Item {
         compactPhoto: screen.compact
         lowMemoryPhoto: screen.lowMemoryProfile
         onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
+        onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
     }
     property Item revealedFlowAction: null
     readonly property bool trackArtworkAvailable: playbackMetadata.visible && playbackSources.ready
@@ -302,10 +303,13 @@ Item {
             translate: screen.tr
         }
         LiveImpressionPhoto {
+            id: liveImpressionFrame
             photo: liveSources.ready ? liveCard.impressionPhoto : ({})
             namePrefix: liveCard.requestedResult ? "requestedLiveImpression" : "flowLiveImpression"
+            detailsLabel: screen.tr("live_impression_view_photo")
             compact: screen.compact
             lowMemory: screen.lowMemoryProfile
+            onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
         }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"
@@ -3752,6 +3756,11 @@ Item {
             }
         }
     }
+    LiveImpressionPhotoViewer {
+        id: photoViewer
+        translate: screen.tr
+        lowMemory: screen.lowMemoryProfile
+    }
     GlassPopup {
         id: momentsPanel
         objectName: "sessionRequestedMomentsPanel"
@@ -3761,7 +3770,7 @@ Item {
         readonly property string resultId: (detail.card || {}).moment_id || ""
         readonly property bool readingHeld: opened && resultId.length > 0
             && ((momentsScroll.contentItem && momentsScroll.contentItem.moving)
-                || (requestedCard.item && requestedCard.item.impressionExpanded))
+                || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
         onReadingHeldChanged: if (resultId && screen.requestedMoments)
             screen.requestedMoments.setReadingHeld(resultId, readingHeld)
         x: (screen.width - width) / 2
