@@ -153,6 +153,36 @@ def test_explicit_command_once_then_independent_owner_read_without_optimism(cont
     assert len(backend.jobs) == 1 and owner._running_action == "refresh"
 
 
+@pytest.mark.parametrize("change", ["none", "local_output", "status_output", "view", "profile"])
+def test_artwork_command_rechecks_exact_output_and_view_before_dispatch(controller, change):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    status = owner.transport.playback_status.return_value["playback"]
+    status["device"] = {"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False}
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "stale-id")
+    assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch - 1, "speaker-id")
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "speaker-id")
+    if change == "local_output":
+        backend.playback = replace(backend.playback, output_device_id="other-same-name")
+    elif change == "status_output":
+        status["device"]["id"] = "other-same-name"
+    elif change == "view":
+        owner.setViewActive(False)
+    elif change == "profile":
+        backend.cfg.active_profile_id = "other-profile"
+        backend.cfg.explicit_profile_id = "other-profile"
+    backend.jobs.pop(0)()
+    if change == "none":
+        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "next")
+    else:
+        owner.transport.playback_command.assert_not_called()
+
+
 @pytest.mark.parametrize(("command", "wire", "value", "previous_repeat"), [
     ("seek_back_15", "seek_relative", -15000, "off"),
     ("seek_forward_15", "seek_relative", 15000, "off"),

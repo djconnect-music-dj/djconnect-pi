@@ -2297,6 +2297,8 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "session_refresh_interval": ("DJ Session refresh", "DJ-sessie verversen", "DJ-Session aktualisieren", "Actualiser la session DJ", "Actualizar la sesión DJ"),
     "session_refresh_seconds": ("%1 s", "%1 s", "%1 s", "%1 s", "%1 s"),
     "track_artwork": ("Track artwork", "Trackhoes", "Titelcover", "Pochette du titre", "Portada de la pista"),
+    "track_artwork_fullscreen": ("Open track artwork full screen", "Open de trackhoes op volledig scherm",
+        "Titelcover im Vollbild öffnen", "Ouvrir la pochette en plein écran", "Abrir la portada en pantalla completa"),
     "ask_dj_accuracy_notice": ("Your DJ can make mistakes.", "Je DJ kan zich vergissen.", "Dein DJ kann sich irren.", "Votre DJ peut se tromper.", "Tu DJ puede equivocarse."),
     "live_impression_title": ("Live impression", "Live-impressie", "Live-Impression", "Impression live", "Impresión en directo"),
     "live_impression_read_more": ("Read more", "Lees verder", "Weiterlesen", "Lire la suite", "Leer más"),

@@ -607,6 +607,10 @@ class SessionController(QObject):
     def playbackCommand(self, session_id, item_id, command, transport_epoch=None):
         return self._playback_control.start(session_id, item_id, command, transport_epoch=transport_epoch)
 
+    @Slot(str, str, str, int, str, result=bool)
+    def playbackArtworkCommand(self, session_id, item_id, command, transport_epoch, expected_output):
+        return self._playback_control.artwork_command(session_id, item_id, command, transport_epoch, expected_output)
+
     @Slot(str, str, int, int, str, result=bool)
     def setPlaybackPosition(self, session_id, item_id, transport_epoch, target_ms, expected_output):
         return self._playback_control.seek_to(session_id, item_id, transport_epoch, target_ms, expected_output)
@@ -2707,13 +2711,13 @@ class SessionController(QObject):
             if action in {"history", "history_refresh"} and value.get("manual_refresh"):
                 result["manual_archive_refresh"] = True
             def read_active(*, isolated=False):
-                output = self._playback_control.progress_read_scope()
+                output = self._playback_control.playback_output_ticket()
                 try:
                     response = self.transport.active(binding, isolated=True) if isolated else self.transport.active(binding)
                     observed_at = monotonic()
                     observed_utc = self._clock.now()
                     session = active_session(response)
-                    if output and output == self._playback_control.progress_read_scope():
+                    if output and output == self._playback_control.playback_output_ticket():
                         result["playback_timing"] = (output, observed_at, observed_utc)
                     return session
                 except SessionError as exc:

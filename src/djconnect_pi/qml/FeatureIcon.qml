@@ -513,6 +513,11 @@ Canvas {
             } else if (iconName === "close") {
                 line(9, 9, 23, 23)
                 line(23, 9, 9, 23)
+            } else if (iconName === "fullscreen") {
+                line(7, 13, 7, 7); line(7, 7, 13, 7)
+                line(19, 7, 25, 7); line(25, 7, 25, 13)
+                line(25, 19, 25, 25); line(25, 25, 19, 25)
+                line(13, 25, 7, 25); line(7, 25, 7, 19)
             } else if (iconName === "end") {
                 ctx.strokeStyle = BrandTheme.colors.danger
                 circle(16, 16, 10, false)

@@ -8343,6 +8343,7 @@ BrandWindow {
             pollingAllowed: root.active && !root.screenBlanked && !root.splashVisible && !vibeScapeLoader.active
                 && !djconnect.logsVisible && !djconnect.versionMismatchVisible
             vibeScapeActive: vibeScapeLoader.active
+            trackArtworkOverlayOpen: root.trackArtworkOpen
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }

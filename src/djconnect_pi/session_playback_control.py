@@ -4,6 +4,7 @@ from copy import deepcopy
 from hashlib import sha256
 from re import IGNORECASE, fullmatch
 from time import monotonic, sleep
+from typing import NamedTuple
 
 from PySide6.QtCore import QCollator, QLocale, QObject, QTimer, Signal, Slot
 
@@ -161,6 +162,16 @@ def reference(owner):
             cfg.music_backend, getattr(cfg, "music_backend_revision", 0), playback["target_name"])
 
 
+class _PlaybackOutput(NamedTuple):
+    device_id: str
+    name: str
+    status_name: str | None
+    item_id: str
+    provider: str
+    revision: int
+    playing: bool
+
+
 class PlaybackControl(QObject):
     ready = Signal(object)
     volumeRejectionChanged = Signal()
@@ -202,8 +213,8 @@ class PlaybackControl(QObject):
         self._transport_epoch = 0
         self._seek_refresh_serial = 0
         self._progress_anchor = None
-        self._progress_output = None
-        self._progress_output_epoch = 0
+        self._observed_output = None
+        self._output_epoch = 0
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(250)
         self._progress_timer.timeout.connect(self.sync_progress)
@@ -217,6 +228,7 @@ class PlaybackControl(QObject):
                     and self.owner._running_action not in {"start", "end"}
                     and request["binding"] == self.owner.transport.binding()
                     and request["reference"] == reference(self.owner)
+                    and ("artwork_scope" not in request or request["artwork_scope"] == self._artwork_scope())
                     and (request["command"] != "seek_to"
                          or request["value"][1] == getattr(self.owner.backend, "outputDeviceId", ""))
                     and ("mode_output" not in request or request["mode_output"] == self.owner.backend.outputDeviceId)
@@ -394,33 +406,34 @@ class PlaybackControl(QObject):
             self.hide()
         self.sync_progress()
 
-    def _progress_output_scope(self):
+    def _playback_output_scope(self):
         backend = self.owner.backend
         playback = getattr(backend, "playback", None)
-        if (playback is None or playback.is_playing is not True or playback.output_device_active is not True
+        if (playback is None or playback.output_device_active is not True
                 or not output_id(playback.output_device_id)
                 or not isinstance(playback.uri, str) or not playback.uri.strip()):
             return None
         item = sha256(playback.uri.strip().encode()).hexdigest()[:24]
-        return (playback.output_device_id, playback.output_device, playback.output_device_status_name, item,
-                getattr(backend.cfg, "music_backend", ""), getattr(backend.cfg, "music_backend_revision", 0))
+        return _PlaybackOutput(playback.output_device_id, playback.output_device, playback.output_device_status_name, item,
+                               getattr(backend.cfg, "music_backend", ""), getattr(backend.cfg, "music_backend_revision", 0),
+                               playback.is_playing)
 
-    def progress_read_scope(self):
-        output = self._progress_output_scope()
-        return (output, self._progress_output_epoch) if output else None
+    def playback_output_ticket(self):
+        output = self._playback_output_scope()
+        return (output, self._output_epoch) if output else None
 
     def _progress_scope(self):
         if (self.closed or not self.visible or not self.owner._view_active or self.owner._connection_offline
                 or not getattr(self.owner.backend, "backendAvailable", True)):
             return None
         current = reference(self.owner)
-        output = self.progress_read_scope()
+        output = self.playback_output_ticket()
         playback = session_playback(self.owner._session)
         if current is None or output is None or current[2] != "playing" or "position_ms" not in playback:
             return None
-        device_id, name, status_name, item, provider, revision = output[0]
-        if (current[1] != item or current[4:6] != (provider, revision)
-                or not current[6] or current[6] not in (device_id, name, status_name)):
+        device = output[0]
+        if (device.playing is not True or current[1] != device.item_id or current[4:6] != (device.provider, device.revision)
+                or not current[6] or current[6] not in (device.device_id, device.name, device.status_name)):
             return None
         try:
             binding = self.owner.transport.binding()
@@ -456,10 +469,10 @@ class PlaybackControl(QObject):
 
     @Slot()
     def sync_progress(self):
-        output = self._progress_output_scope()
-        if output != self._progress_output:
-            self._progress_output = output
-            self._progress_output_epoch += 1
+        output = self._playback_output_scope()
+        if output != self._observed_output:
+            self._observed_output = output
+            self._output_epoch += 1
         position = self.progress_position()
         anchor = self._progress_anchor
         if position < 0:
@@ -539,6 +552,22 @@ class PlaybackControl(QObject):
             return False
         return self._start(session_id, item_id, command, transport_epoch=transport_epoch)
 
+    def _artwork_scope(self):
+        ticket = self.playback_output_ticket()
+        if not self.owner._view_active or ticket is None:
+            return None
+        return self.owner._view_epoch, ticket
+
+    def artwork_command(self, session_id, item_id, command, transport_epoch, expected_output):
+        scope = self._artwork_scope()
+        if (scope is None or command not in {"play", "pause", "next", "previous"}
+                or type(transport_epoch) is not int or transport_epoch <= 0):
+            return False
+        _, (output, _) = scope
+        if (expected_output, item_id) != (output.device_id, output.item_id):
+            return False
+        return self._start(session_id, item_id, command, transport_epoch=transport_epoch, artwork_scope=scope)
+
     def seek_to(self, session_id, item_id, transport_epoch, target_ms, expected_output):
         duration = session_playback(self.owner._session).get("duration_ms", 0)
         if (type(transport_epoch) is not int or transport_epoch <= 0 or not output_id(expected_output)
@@ -603,7 +632,7 @@ class PlaybackControl(QObject):
             return False
         return self._start(session_id, item_id, "set_output", value=target)
 
-    def _start(self, session_id, item_id, command, *, value=None, transport_epoch=None):
+    def _start(self, session_id, item_id, command, *, value=None, transport_epoch=None, artwork_scope=None):
         if self.closed:
             return False
         state = self.snapshot()
@@ -623,6 +652,8 @@ class PlaybackControl(QObject):
         except SessionError:
             return False
         self.request = {"binding": binding, "reference": current, "command": command}
+        if artwork_scope is not None:
+            self.request["artwork_scope"] = artwork_scope
         if command != "overlay_read":
             self._clear_mode_preview()
         if command in PLAYBACK_MODE_COMMANDS:
@@ -764,6 +795,14 @@ class PlaybackControl(QObject):
                 or observed["is_playing"] != (expected[2] == "playing")
                 or sha256(identity.strip().encode()).hexdigest()[:24] != expected[1]):
             raise SessionError("context_changed")
+        if "artwork_scope" in request:
+            device = observed.get("device")
+            _, (output, _) = request["artwork_scope"]
+            if (not isinstance(device, dict) or device.get("active") is not True
+                    or device.get("id") != output.device_id
+                    or device.get("is_restricted") is True
+                    or playback.get("target_name", "") != expected[6]):
+                raise SessionError("context_changed")
         if (status.get("music_backend") != expected[4]
                 or type(status.get("music_backend_revision")) is not int or status["music_backend_revision"] != expected[5]
                 or status.get("music_backend_available") is not True or status.get("backend_available") is not True

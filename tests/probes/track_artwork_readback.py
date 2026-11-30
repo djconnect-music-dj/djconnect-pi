@@ -137,13 +137,14 @@ def observe_control_timeout():
 
 try:
     wait_until(lambda: window.isActive() and not item("launchSplash"))
-    cover = wait_until(lambda: item("sessionExpandTrackArtwork"))
+    cover = wait_until(lambda: item("sessionArtworkPlayback"))
+    expand = wait_until(lambda: item("sessionExpandTrackArtwork"))
     metadata = wait_until(lambda: item("sessionPlaybackMetadata"))
     assert 0 < cover.width() <= metadata.property("availableWidth") / 2
 
-    click(window, cover)
+    click(window, expand)
     assert window.property("trackArtworkOpen"), (
-        cover.mapToScene(cover.boundingRect().center()), window.property("trackArtworkViewOpen"),
+        expand.mapToScene(expand.boundingRect().center()), window.property("trackArtworkViewOpen"),
     )
     wait_until(overlay)
     assert not controls()

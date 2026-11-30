@@ -10,6 +10,7 @@ Item {
     objectName: "djSessionScreen"
     property bool pollingAllowed: true
     property bool vibeScapeActive: false
+    property bool trackArtworkOverlayOpen: false
     property Item trackInsightMoodSurface: null
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
@@ -2418,13 +2419,85 @@ Item {
                         Layout.preferredHeight: Layout.preferredWidth
                         Layout.alignment: Qt.AlignTop
 
-                        AbstractButton {
-                            id: artworkTrigger
-                            objectName: "sessionExpandTrackArtwork"
+                        Item {
+                            id: artworkPlayback
+                            objectName: "sessionArtworkPlayback"
                             anchors.fill: parent
-                            Accessible.name: screen.tr("track_artwork")
-                            onClicked: screen.expandTrackArtwork(artworkTrigger)
-                            background: Item {
+                            readonly property string playPause: screen.state.playback.state === "paused" ? "play" : "pause"
+                            readonly property string gestureScope: {
+                                const control = screen.state.playback_control
+                                const item = screen.state.playback.item_id
+                                const output = screen.backend.outputDeviceId
+                                if (!screen.liveViewOpen || screen.showForecast || screen.trackArtworkOverlayOpen
+                                        || !visible || !control.enabled || !control.transport_epoch
+                                        || !output || !item || item !== screen.backend.trackInsightPlaybackItemId)
+                                    return ""
+                                return JSON.stringify([screen.composerContext, item, output,
+                                    screen.state.playback.target_name || "", control.transport_epoch])
+                            }
+                            property string pressedScope: ""
+                            property int taps: 0
+
+                            function cancelTaps() {
+                                tapDeadline.stop()
+                                taps = 0
+                                pressedScope = ""
+                            }
+                            function sendCommand(command) {
+                                if (!gestureScope) return
+                                cancelTaps()
+                                screen.owner.playbackArtworkCommand(screen.state.session_id,
+                                    screen.state.playback.item_id, command,
+                                    screen.state.playback_control.transport_epoch, screen.backend.outputDeviceId)
+                            }
+                            onGestureScopeChanged: cancelTaps()
+                            Accessible.role: Accessible.Button
+                            Accessible.ignored: !gestureScope
+                            Accessible.name: screen.tr(playPause)
+                            Accessible.onPressAction: sendCommand(playPause)
+                            activeFocusOnTab: !!gestureScope
+                            Keys.onSpacePressed: function(event) {
+                                if (!event.isAutoRepeat) artworkPlayback.sendCommand(artworkPlayback.playPause)
+                            }
+                            Keys.onReturnPressed: function(event) {
+                                if (!event.isAutoRepeat) artworkPlayback.sendCommand(artworkPlayback.playPause)
+                            }
+
+                            TapHandler {
+                                id: artworkTap
+                                enabled: !!artworkPlayback.gestureScope
+                                gesturePolicy: TapHandler.DragThreshold
+                                onPressedChanged: {
+                                    if (!pressed) return
+                                    const position = artworkTrigger.mapFromItem(artworkPlayback, point.position)
+                                    if (artworkTrigger.contains(position)) artworkPlayback.cancelTaps()
+                                    else artworkPlayback.pressedScope = artworkPlayback.gestureScope
+                                }
+                                onCanceled: artworkPlayback.cancelTaps()
+                                onTapped: {
+                                    if (!artworkPlayback.pressedScope
+                                            || artworkPlayback.pressedScope !== artworkPlayback.gestureScope) return
+                                    ++artworkPlayback.taps
+                                    tapDeadline.restart()
+                                }
+                            }
+                            Timer {
+                                id: tapDeadline
+                                interval: 320
+                                onTriggered: {
+                                    const count = artworkPlayback.taps
+                                    const current = !artworkTap.pressed
+                                        && artworkPlayback.pressedScope === artworkPlayback.gestureScope
+                                    artworkPlayback.cancelTaps()
+                                    if (!current) return
+                                    if (count === 1) artworkPlayback.sendCommand(artworkPlayback.playPause)
+                                    else if (count === 2) artworkPlayback.sendCommand("next")
+                                    else if (count === 3) artworkPlayback.sendCommand("previous")
+                                }
+                            }
+
+                            Item {
+                                anchors.fill: parent
                                 VinylPlaceholder {
                                     anchors.fill: parent
                                     visible: trackCover.status !== Image.Ready
@@ -2460,6 +2533,14 @@ Item {
                                     readonly property bool admittedCover: admissionCheck()
                                 }
                             }
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: artworkPlayback.activeFocus
+                                color: "transparent"
+                                border.color: BrandTheme.colors.actionAccent
+                                border.width: 2
+                                radius: screen.compact ? 14 : 24
+                            }
                         }
                         Rectangle {
                             id: artworkCommandFeedback
@@ -2481,19 +2562,35 @@ Item {
                                 iconColor: "white"
                             }
                         }
-                        SessionPlaybackShortcut {
+                        Rectangle {
                             objectName: "sessionArtworkResume"
                             anchors.centerIn: parent
                             width: screen.compact ? 52 : 76
                             height: width
-                            iconName: "play"
-                            padding: 0
-                            visible: screen.liveViewOpen && !!screen.state.playback_control.available
-                                && screen.state.playback.state === "paused" && !artworkCommandFeedback.visible
-                            enabled: !!screen.state.playback_control.enabled
-                            Accessible.name: screen.tr("play")
-                            onCurrentTrackClicked: screen.owner.playbackCommand(screen.state.session_id,
-                                screen.state.playback.item_id, "play", transportEpoch)
+                            radius: width / 2
+                            color: "#73000000"
+                            visible: !!artworkPlayback.gestureScope && artworkPlayback.playPause === "play"
+                                && !artworkCommandFeedback.visible
+                            FeatureIcon {
+                                anchors.centerIn: parent
+                                width: parent.width * 0.56
+                                height: width
+                                iconName: "play"
+                                iconColor: "white"
+                            }
+                        }
+                        GlassButton {
+                            id: artworkTrigger
+                            objectName: "sessionExpandTrackArtwork"
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 6
+                            width: 44
+                            height: 44
+                            padding: 6
+                            iconName: "fullscreen"
+                            Accessible.name: screen.tr("track_artwork_fullscreen")
+                            onClicked: screen.expandTrackArtwork(artworkTrigger)
                         }
                     }
                     RowLayout {
