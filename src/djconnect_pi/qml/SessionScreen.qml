@@ -4267,61 +4267,75 @@ Item {
                         font.pixelSize: 19
                         wrapMode: Text.Wrap
                     }
-                    Repeater {
-                        model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
-                        delegate: GlassButton {
-                            id: momentChoice
-                            required property var modelData
-                            readonly property string reason: modelData.available ? ""
-                                : modelData.reason || screen.tr("ask_moments_unavailable")
-                            objectName: "sessionRequestedMoment-" + modelData.type_id
-                            Layout.fillWidth: true
-                            implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
-                            enabled: modelData.available && !screen.connectionOffline
-                            opacity: 1
-                            text: modelData.title
-                            Accessible.name: [text, modelData.subject_title, modelData.subject_subtitle, reason]
-                                .filter(line => !!line).join(", ")
-                            contentItem: RowLayout {
-                                spacing: 12
-                                FeatureIcon {
-                                    objectName: "requestedMomentChoiceIcon"
-                                    iconName: momentsPanel.choiceIcon(momentChoice.modelData.type_id)
-                                    iconColor: momentChoice.enabled
-                                        ? MoodTheme.moodColor(screen.state.mood || "default", "focus")
-                                        : BrandTheme.colors.muted
-                                    Layout.preferredWidth: 30
-                                    Layout.preferredHeight: 30
-                                    Accessible.ignored: true
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    spacing: 4
-                                    Text {
-                                        text: momentChoice.text
-                                        textFormat: Text.PlainText
-                                        font: momentChoice.font
-                                        color: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
-                                        wrapMode: Text.Wrap
-                                        Layout.fillWidth: true
+                    GridLayout {
+                        id: momentChoices
+                        objectName: "requestedMomentChoices"
+                        visible: momentsPanel.detail.state === "choices" && !!momentsPanel.detail.choices.length
+                        Layout.fillWidth: true
+                        columns: !screen.compact && width >= 2 * minimumCardWidth + columnSpacing ? 2 : 1
+                        readonly property int minimumCardWidth: 230
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        uniformCellWidths: true
+                        Repeater {
+                            model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
+                            delegate: GlassButton {
+                                id: momentChoice
+                                required property var modelData
+                                readonly property string reason: modelData.available ? ""
+                                    : modelData.reason || screen.tr("ask_moments_unavailable")
+                                objectName: "sessionRequestedMoment-" + modelData.type_id
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: momentChoices.minimumCardWidth
+                                Layout.alignment: Qt.AlignTop
+                                implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
+                                enabled: modelData.available && !screen.connectionOffline
+                                opacity: 1
+                                text: modelData.title
+                                Accessible.name: [text, modelData.subject_title, modelData.subject_subtitle, reason]
+                                    .filter(line => !!line).join(", ")
+                                contentItem: RowLayout {
+                                    spacing: 12
+                                    FeatureIcon {
+                                        objectName: "requestedMomentChoiceIcon"
+                                        iconName: momentsPanel.choiceIcon(momentChoice.modelData.type_id)
+                                        iconColor: momentChoice.enabled
+                                            ? MoodTheme.moodColor(screen.state.mood || "default", "focus")
+                                            : BrandTheme.colors.muted
+                                        Layout.preferredWidth: 30
+                                        Layout.preferredHeight: 30
+                                        Accessible.ignored: true
                                     }
-                                    Repeater {
-                                        model: [momentChoice.modelData.subject_title, momentChoice.modelData.subject_subtitle,
-                                                momentChoice.reason].filter(line => !!line)
-                                        delegate: Text {
-                                            required property string modelData
-                                            text: modelData
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 4
+                                        Text {
+                                            text: momentChoice.text
                                             textFormat: Text.PlainText
-                                            font.pixelSize: 17
-                                            color: BrandTheme.colors.muted
+                                            font: momentChoice.font
+                                            color: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
                                             wrapMode: Text.Wrap
                                             Layout.fillWidth: true
                                         }
+                                        Repeater {
+                                            model: [momentChoice.modelData.subject_title, momentChoice.modelData.subject_subtitle,
+                                                    momentChoice.reason].filter(line => !!line)
+                                            delegate: Text {
+                                                required property string modelData
+                                                text: modelData
+                                                textFormat: Text.PlainText
+                                                font.pixelSize: 17
+                                                color: BrandTheme.colors.muted
+                                                wrapMode: Text.Wrap
+                                                Layout.fillWidth: true
+                                            }
+                                        }
                                     }
                                 }
+                                onClicked: screen.requestedMoments.choose(modelData.type_id)
                             }
-                            onClicked: screen.requestedMoments.choose(modelData.type_id)
                         }
                     }
                     RowLayout {
