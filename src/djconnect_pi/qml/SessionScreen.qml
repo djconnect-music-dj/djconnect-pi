@@ -24,6 +24,30 @@ Item {
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner
         ? owner.replyFeedbackAnswer : ""
+    component CurrentConversationDraftButton: GlassButton {
+        required property bool question
+        readonly property var reply: screen.state.current_reply
+        readonly property string displayedText: (question ? reply.question_text : reply.text) || ""
+        visible: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+            && !!screen.state.current_reply_actions_available && currentReplySources.ready
+            && displayedText.trim().length > 0 && displayedText.trim().length <= 4000
+        enabled: !screen.draft.length && !screen.state.selection.kind && !screen.owner.busy && !screen.owner.questionBusy
+        iconName: "text_cursor"
+        tertiary: true
+        padding: 0
+        Layout.preferredWidth: 44
+        Layout.preferredHeight: 44
+        Accessible.name: screen.tr("ask_dj_use_as_draft")
+        ToolTip.text: Accessible.name
+        ToolTip.visible: hovered
+        onClicked: {
+            if (!visible || !enabled) return
+            const prompt = screen.owner.currentConversationDraft(reply.session_id, reply.reply_id, question, displayedText)
+            if (!prompt) return
+            screen.draft = prompt
+            composerPanel.open()
+        }
+    }
     onReplyFeedbackAnswerChanged: if (!replyFeedbackAnswer) Qt.callLater(function() {
         if (!screen.replyFeedbackAnswer && replyFeedbackPopup.opened) replyFeedbackPopup.close()
     })
@@ -2480,7 +2504,14 @@ Item {
                     Layout.fillWidth: true
                     Layout.maximumWidth: currentReplyCard.width * 0.85
                     Layout.alignment: Qt.AlignRight
-                    Text { text: screen.tr("session_you"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; Layout.fillWidth: true }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: screen.tr("session_you"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; Layout.fillWidth: true }
+                        CurrentConversationDraftButton {
+                            objectName: "sessionCurrentQuestionUseAsDraft"
+                            question: true
+                        }
+                    }
                     Text { objectName: "sessionCurrentQuestionText"; text: screen.state.current_reply.question_text || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
                 GlassCard {
@@ -2488,10 +2519,14 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Text { text: screen.tr("session_current_response"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        CurrentConversationDraftButton {
+                            objectName: "sessionCurrentReplyUseAsDraft"
+                            question: false
+                        }
                         GlassButton {
                             objectName: "sessionCurrentReplyFeedback"
                             visible: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
-                                && !!screen.state.current_reply_feedback_available && currentReplySources.ready
+                                && !!screen.state.current_reply_actions_available && currentReplySources.ready
                             iconName: "chat"
                             tertiary: true
                             padding: 0

@@ -57,7 +57,7 @@ def test_temporary_reply_feedback_only_exports_the_explicit_excerpt(controller):
     backend._copy_ask_dj_feedback = Mock(return_value=True)
     backend.openFeedbackIssue = Mock(return_value=True)
     reply = owner.screenState["current_reply"]
-    assert owner.screenState["current_reply_feedback_available"]
+    assert owner.screenState["current_reply_actions_available"]
     assert not owner.beginCurrentReplyFeedback("old-session", reply["reply_id"])
     assert not owner.beginCurrentReplyFeedback(reply["session_id"], "different-reply")
     assert owner.beginCurrentReplyFeedback(reply["session_id"], reply["reply_id"])
@@ -69,6 +69,51 @@ def test_temporary_reply_feedback_only_exports_the_explicit_excerpt(controller):
     backend._copy_ask_dj_feedback.assert_called_once_with("Details", "Edited excerpt")
     backend.openFeedbackIssue.assert_called_once_with("ask_dj")
     assert not owner.screenState["retained_flow"]
+
+
+def test_use_current_conversation_as_draft_returns_only_the_selected_visible_text(controller):
+    owner, backend = controller
+    setup_reply(owner)
+    owner._loaded = True
+    send(owner, backend)
+    owner.clearSelection()
+    reply = owner.screenState["current_reply"]
+    for question, key in ((True, "question_text"), (False, "text")):
+        args = (reply["session_id"], reply["reply_id"], question)
+        assert owner.currentConversationDraft(*args, reply[key]) == reply[key].strip()
+        assert not owner.currentConversationDraft(*args, "A different message")
+        assert not owner.currentConversationDraft("other-session", args[1], question, reply[key])
+        assert not owner.currentConversationDraft(args[0], "different-reply", question, reply[key])
+    assert not backend.jobs
+    owner.transport.question.assert_called_once()
+
+
+@pytest.mark.parametrize("change", ["expiry", "withdrawal", "profile", "view", "selection", "replacement", "too_long"])
+def test_use_current_conversation_as_draft_rejects_stale_or_incompatible_text(controller, change):
+    owner, backend = controller
+    host, _, _ = setup_reply(owner)
+    owner._loaded = True
+    send(owner, backend)
+    owner.clearSelection()
+    reply = owner.screenState["current_reply"]
+    body = reply["text"]
+    if change == "expiry":
+        host.tick = 3600
+    elif change == "withdrawal":
+        owner._session["broadcast"]["native_delivery"]["admissions"] = []
+    elif change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "view":
+        owner.setViewActive(False)
+    elif change == "selection":
+        assert owner.selectMoment(reply["session_id"], "m1")
+    elif change == "replacement":
+        owner._current_reply["text"] = "A replacement answer with the same ID"
+    elif change == "too_long":
+        body = owner._current_reply["text"] = "🎶" * 2001
+    assert not owner.currentConversationDraft(reply["session_id"], reply["reply_id"], False, body)
+    assert not backend.jobs
+    owner.transport.question.assert_called_once()
 
 
 @pytest.mark.parametrize("change", ["expiry", "style", "withdrawal", "profile", "answer", "new_question", "view"])
