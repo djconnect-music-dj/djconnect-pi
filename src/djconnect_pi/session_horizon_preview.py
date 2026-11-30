@@ -2,6 +2,7 @@
 from hashlib import sha256
 from re import fullmatch
 
+from .session_playback_artwork import PROXY_PATH, PlaybackArtwork
 from .session_projection import text, timestamp
 
 WINDOW_SECONDS = 45
@@ -13,9 +14,11 @@ class HorizonPreview:
         self._deadlines = {}
         self._card = None
         self._deadline = 0
+        self._artwork = None
 
     def receive(self, session, scope, playback, now):
         self._card = None
+        self._artwork = None
         if scope is None or playback.get("state") != "playing":
             return
         if self._scope != scope:
@@ -53,13 +56,38 @@ class HorizonPreview:
         self._deadlines[preview_id] = deadline
         if now < deadline:
             self._deadline = deadline
-            self._card = {"title": title, "artist": artist, "text": story, "source_url": source}
+            self._card = {"preview_id": preview_id, "title": title, "artist": artist,
+                          "text": story, "source_url": source}
+            path = track.get("artwork_url")
+            if isinstance(path, str) and PROXY_PATH.fullmatch(path):
+                self._artwork = {"session_id": session_id, "preview_id": preview_id, "item_id": track["item_id"],
+                                 "source_url": source, "path": path, "deadline": deadline}
 
     def snapshot(self, scope, now):
         return self._card.copy() if self._card and scope == self._scope and now < self._deadline else {}
 
+    def artwork(self, scope, now):
+        if self._artwork and self._card and scope == self._scope and now < self._deadline:
+            return self._artwork.copy()
+        return None
+
     def expire(self, scope, now):
         if self._card and (scope != self._scope or now >= self._deadline):
             self._card = None
+            self._artwork = None
             return True
         return False
+
+
+class HorizonPreviewArtwork(PlaybackArtwork):
+    def sync(self):
+        if self.closed:
+            return
+        binding, lease = self.owner.horizon_artwork_lease() if self.visible else (None, None)
+        self._set_lease(binding, lease)
+
+    def _valid(self, generation):
+        return super()._valid(generation) and (self.binding, self.desired) == self.owner.horizon_artwork_lease()
+
+    def public_pixels(self, pixels):
+        return {"source": pixels, **{key: self.desired[key] for key in ("session_id", "preview_id", "source_url")}}

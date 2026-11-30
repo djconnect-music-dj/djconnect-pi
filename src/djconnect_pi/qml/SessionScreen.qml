@@ -2067,18 +2067,52 @@ Item {
                             iconName: "music"
                             label: screen.tr("session_forecast_up_next")
                         }
-                        Text {
-                            objectName: "sessionHorizonUpNextTitle"
-                            text: upNext.preview.title || ""
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.text; font.pixelSize: 23; font.bold: true
-                            wrapMode: Text.Wrap; Layout.fillWidth: true
-                        }
-                        Text {
-                            text: upNext.preview.artist || ""
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.muted; font.pixelSize: 19
-                            wrapMode: Text.Wrap; Layout.fillWidth: true
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            GlassArtworkFrame {
+                                id: nextCover
+                                readonly property var cover: screen.owner ? screen.owner.horizonArtwork : ({})
+                                readonly property bool admitted: upNext.visible && nextSource.ready
+                                    && cover.session_id === screen.state.session_id
+                                    && cover.preview_id === upNext.preview.preview_id
+                                    && cover.source_url === upNext.preview.source_url
+                                visible: nextCoverImage.status === Image.Ready
+                                Layout.preferredWidth: screen.compact ? 84 : 100
+                                Layout.preferredHeight: Layout.preferredWidth
+                                Layout.alignment: Qt.AlignTop
+                                radius: 14
+                                padding: 3
+                                imageItem: nextCoverImage
+                                Image {
+                                    id: nextCoverImage
+                                    objectName: "sessionHorizonUpNextArtwork"
+                                    anchors.fill: parent
+                                    source: nextCover.admitted ? (nextCover.cover.source || "") : ""
+                                    sourceSize: screen.lowMemoryProfile ? Qt.size(128, 128) : Qt.size(0, 0)
+                                    cache: false
+                                    asynchronous: true
+                                    retainWhileLoading: false
+                                    fillMode: Image.PreserveAspectFit
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    objectName: "sessionHorizonUpNextTitle"
+                                    text: upNext.preview.title || ""
+                                    textFormat: Text.PlainText
+                                    color: BrandTheme.colors.text; font.pixelSize: 23; font.bold: true
+                                    wrapMode: Text.Wrap; Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: upNext.preview.artist || ""
+                                    textFormat: Text.PlainText
+                                    color: BrandTheme.colors.muted; font.pixelSize: 19
+                                    wrapMode: Text.Wrap; Layout.fillWidth: true
+                                }
+                            }
                         }
                         Text {
                             text: upNext.preview.text || ""

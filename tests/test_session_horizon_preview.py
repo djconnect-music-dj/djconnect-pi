@@ -41,6 +41,31 @@ def test_horizon_preview_keeps_the_earliest_deadline_and_owner_scope(observation
     assert not horizon.snapshot(scope, 121)
 
 
+@pytest.mark.parametrize("path,allowed", [
+    ("/api/djconnect/v1/image_proxy/" + "X" * 24, True),
+    ("https://fixture.invalid/api/djconnect/v1/image_proxy/" + "X" * 24, False),
+    ("/api/djconnect/v1/image_proxy/" + "X" * 24 + "?other=1", False),
+    ("/api/djconnect/v1/image_proxy/invalid", False),
+])
+def test_horizon_artwork_requires_the_confirmed_relative_proxy_path_and_preview_lease(observation, path, allowed):
+    session, playback = observation
+    preview = session["broadcast"]["horizon_moment"]
+    preview["track"]["artwork_url"] = path
+    scope = ("owner",)
+    horizon = HorizonPreview()
+    horizon.receive(session, scope, playback, 100)
+    assert horizon.snapshot(scope, 100)["preview_id"] == preview["preview_id"]
+    lease = horizon.artwork(scope, 100)
+    if allowed:
+        assert lease == {"session_id": "session", "preview_id": preview["preview_id"],
+                         "item_id": preview["track"]["item_id"], "source_url": preview["track"]["source_url"],
+                         "path": path, "deadline": 120}
+        assert not horizon.artwork(scope, 120)
+        assert not horizon.artwork(("other-owner",), 100)
+    else:
+        assert lease is None
+
+
 @pytest.mark.parametrize("change", ["wrong_item", "wrong_hash", "wrong_source", "wide_window", "shared", "expired", "paused"])
 def test_horizon_preview_withdraws_when_the_original_qualification_changes(observation, change):
     session, playback = observation

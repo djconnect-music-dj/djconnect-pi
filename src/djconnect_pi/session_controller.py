@@ -54,7 +54,7 @@ from .session_history_view import (
     retained_contribution_preview,
     search_page,
 )
-from .session_horizon_preview import HorizonPreview
+from .session_horizon_preview import HorizonPreview, HorizonPreviewArtwork
 from .session_live_impression_photo import FlowImpressionImages, SavedImpressionImages
 from .session_playback_artwork import PlaybackArtwork
 from .session_playback_control import PlaybackControl
@@ -121,6 +121,7 @@ class SessionController(QObject):
     playbackArtworkChanged = Signal()
     retainedEntryArtworkChanged = Signal()
     forecastImageChanged = Signal()
+    horizonArtworkChanged = Signal()
     forecastImageAboutToChange = Signal()
     artworkChanged = Signal()
     flowImpressionPhotoChanged = Signal()
@@ -250,6 +251,9 @@ class SessionController(QObject):
         self._playback_artwork = PlaybackArtwork(self)
         self._playback_artwork.changed.connect(self.playbackArtworkChanged.emit)
         self.changed.connect(self._playback_artwork.sync)
+        self._horizon_artwork = HorizonPreviewArtwork(self)
+        self._horizon_artwork.changed.connect(self.horizonArtworkChanged.emit)
+        self.changed.connect(self._horizon_artwork.sync)
         self._retained_entry_artwork = RetainedEntryArtwork(self)
         self._retained_entry_artwork.changed.connect(self.retainedEntryArtworkChanged.emit)
         self._retained_entry_artwork.changed.connect(self.artworkChanged.emit)
@@ -544,6 +548,10 @@ class SessionController(QObject):
     @Slot(bool)
     def setForecastImagesVisible(self, visible):
         self._forecast_images.set_visible(visible)
+
+    @Property("QVariantMap", notify=horizonArtworkChanged)
+    def horizonArtwork(self):
+        return self._horizon_artwork.snapshot()
 
     @Property("QVariantMap", notify=artworkChanged)
     def momentArtwork(self):
@@ -845,6 +853,7 @@ class SessionController(QObject):
         self._forecast_images.shutdown()
         self._moment_images.shutdown()
         self._playback_artwork.shutdown()
+        self._horizon_artwork.shutdown()
         self._retained_entry_artwork.shutdown()
         self._artwork_prepare.shutdown()
         self._playback_control.shutdown()
@@ -992,6 +1001,7 @@ class SessionController(QObject):
     @Slot(bool)
     def setForecastVisible(self, visible):
         self._forecast_visible = visible
+        self._horizon_artwork.set_visible(visible)
 
     @Slot(bool)
     def setForeground(self, foreground):
@@ -1169,7 +1179,7 @@ class SessionController(QObject):
 
     def _forecast_owner_scope(self):
         if owner := self._active_conversation_scope():
-            return owner, self._owner_epoch, self._view_epoch
+            return (*owner, self._owner_epoch, self._view_epoch)
 
     def _horizon_scope(self, playback):
         forecast_scope = self._forecast.scope
@@ -1178,6 +1188,19 @@ class SessionController(QObject):
             return None
         if owner := self._forecast_owner_scope():
             return owner, forecast_scope
+
+    def horizon_artwork_lease(self):
+        now = self._clock.now()
+        if (self._forecast_visible and now < self._forecast.deadline
+                and any(section["id"] == "current" for section in self._forecast.value["sections"])):
+            scope = self._horizon_scope(session_playback(self._session))
+            lease = self._horizon_preview.artwork(scope, now)
+            if scope is not None and lease is not None:
+                binding, *_ = scope[0]
+                lease["scope"] = scope
+                lease["deadline"] = min(lease["deadline"], self._forecast.deadline)
+                return binding, lease
+        return None, None
 
     def _expire_history_headers(self, now):
         expired = {row["session_id"] for row in self._sessions
