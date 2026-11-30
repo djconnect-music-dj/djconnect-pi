@@ -467,6 +467,8 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     backend.client.music_discovery_feedback = Mock(return_value=receipt)
     backend.client.music_discovery_feed = Mock(side_effect=BackendUnavailable("fixture read error"))
     backend._executor.submit = Mock()
+    confirmed = Mock()
+    backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
 
     backend.sendMusicDiscoveryFeedback(backend.musicDiscoveryItems[0]["payload"], "not_for_me")
     original_titles = ["Selected", "Different section", "Same recording", "Unrelated"]
@@ -474,6 +476,7 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     backend._executor.submit.call_args.args[0]()
 
     if accepted:
+        confirmed.assert_called_once_with("daily", "fixture-id")
         if receipt.get("item", {}).get("uri"):
             expected = ["Unrelated"]
         elif "item" in receipt:
@@ -483,6 +486,7 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
         assert [item["title"] for item in backend.musicDiscoveryItems] == expected
         backend.client.music_discovery_feed.assert_called_once()
     else:
+        confirmed.assert_not_called()
         assert [item["title"] for item in backend.musicDiscoveryItems] == original_titles
         assert backend.musicDiscoveryError == backend.t("music_discovery_feedback_failed")
         backend.client.music_discovery_feed.assert_not_called()

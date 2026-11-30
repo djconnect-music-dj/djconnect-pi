@@ -5465,6 +5465,11 @@ BrandWindow {
                 if (!item) close()
             }
 
+            function closeCompletedRecommendation(sectionId, itemId) {
+                if (selected && selected.sectionId === sectionId && selected.discoveryItemId === itemId)
+                    close()
+            }
+
             function showRecommendation(recommendation) {
                 selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId}
                 if (item) open()
@@ -5486,9 +5491,10 @@ BrandWindow {
                 target: djconnect
                 function onDemoModeChanged() { discoveryDetail.close() }
                 function onMusicDiscoveryPlayed(sectionId, itemId) {
-                    const item = discoveryDetail.item
-                    if (item && item.sectionId === sectionId && item.discoveryItemId === itemId)
-                        discoveryDetail.close()
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
+                }
+                function onMusicDiscoveryFeedbackConfirmed(sectionId, itemId) {
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
                 }
             }
 

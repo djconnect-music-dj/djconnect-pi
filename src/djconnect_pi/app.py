@@ -245,6 +245,7 @@ class DJConnectBackend(QObject):
     musicDiscoveryChanged = Signal()
     musicDiscoveryItemsChanged = Signal()
     musicDiscoveryPlayed = Signal(str, str)
+    musicDiscoveryFeedbackConfirmed = Signal(str, str)
     trackInsightChanged = Signal()
     trackInsightClipChanged = Signal()
     trackInsightClipFrameRequested = Signal(float)
@@ -4601,6 +4602,7 @@ class DJConnectBackend(QObject):
             and not (media_key is not None and (item.get("discoveryItemId") == item_id
                      or (media_key and item.get("_media_key") == media_key)))
         ])
+        self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id)
 
     def _supports_music_discovery_feedback(self) -> bool:
         try:
