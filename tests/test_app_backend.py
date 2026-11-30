@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from threading import Thread
 from types import ModuleType
 from unittest.mock import Mock, call, patch
 
@@ -4953,6 +4954,35 @@ def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: P
     assert statuses
     assert statuses[0][0].output_devices == ("Slaapkamer R + Slaapkamer L",)
     assert statuses[0][1] == []
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_status_refresh_stays_pending_until_gui_processes_readback(tmp_path: Path, succeeds: bool) -> None:
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(paired=True, device_token="test-token", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    observed = []
+    backend.statusRefreshingChanged.connect(lambda: observed.append((backend.statusRefreshing, backend.playback.title)))
+
+    def read_status():
+        if not succeeds:
+            raise DJConnectError("temporary status failure")
+        backend._playbackReady.emit(Playback(title="Confirmed title"))
+
+    backend._refresh_worker = read_status
+    backend.refresh()
+    backend.refresh()
+    backend._executor.submit.assert_called_once()
+    assert backend.statusRefreshing and not backend.busy
+    worker = Thread(target=backend._executor.submit.call_args.args[0])
+    worker.start()
+    worker.join(timeout=3)
+    assert not worker.is_alive()
+    assert backend.statusRefreshing and backend.playback.title == ""
+    QCoreApplication.processEvents()
+    assert observed == [(True, ""), (False, "Confirmed title" if succeeds else "")]
 
 
 def test_backend_refresh_replaces_local_output_list_with_latest_ha_list(tmp_path: Path) -> None:

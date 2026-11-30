@@ -1486,10 +1486,11 @@ BrandWindow {
                         Accessible.name: text
                         Accessible.description: starting ? root.tr("loading") : ""
                         enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
+                            && (djconnect.demoMode || !djconnect.statusRefreshing)
                             && !panel.modelUpdatePending && !djconnect.mediaPlaybackBusy
                         opacity: enabled || starting ? 1 : 0.58
                         onClicked: {
-                            if (djconnect.mediaPlaybackBusy) return
+                            if (!enabled) return
                             if (panel.query) {
                                 panel.selectedMatchIndex = index
                                 panel.rememberMatch(modelData)

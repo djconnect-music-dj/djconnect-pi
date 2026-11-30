@@ -240,6 +240,8 @@ class DJConnectBackend(QObject):
     logsChanged = Signal()
     mediaListsChanged = Signal()
     mediaActivityChanged = Signal()
+    statusRefreshingChanged = Signal()
+    _statusRefreshFinished = Signal()
     _mediaListFinished = Signal(str, object, bool)
     _mediaPlaybackFinished = Signal()
     _mediaPlaybackObserved = Signal(object, object, bool)
@@ -487,6 +489,7 @@ class DJConnectBackend(QObject):
         self._event_timer.timeout.connect(self._poll_local_events)
         self._event_timer.start()
         self._playbackReady.connect(self._apply_playback)
+        self._statusRefreshFinished.connect(self._finish_refresh)
         self._playbackModeFinished.connect(self._finish_playback_mode)
         self._favoriteRemovalFinished.connect(self._finish_favorite_removal)
         for signal in (self.outputDeviceChanged, self.profileChanged, self.pairedChanged,
@@ -1373,6 +1376,10 @@ class DJConnectBackend(QObject):
     def busy(self) -> bool:
         return self._busy
 
+    @Property(bool, notify=statusRefreshingChanged)
+    def statusRefreshing(self) -> bool:
+        return self._refresh_pending
+
     @Property(str, notify=settingsChanged)
     def haUrl(self) -> str:
         return self.cfg.ha_url
@@ -1958,6 +1965,7 @@ class DJConnectBackend(QObject):
         if self._busy or self._refresh_pending:
             _LOGGER.debug("Refresh skipped because another task is active")
             return
+        interactive = False
         if not self.paired:
             latest = load_config(self.config_path)
             if latest.paired and latest.device_token:
@@ -1968,16 +1976,20 @@ class DJConnectBackend(QObject):
                 self.settingsChanged.emit()
                 self.pairingSuccessChanged.emit()
                 self._set_status_text(self.tr_key("paired"))
-                self._run(self.tr_key("refreshing"), self._refresh_worker)
-                return
+                interactive = True
         if not self.paired and not self.cfg.ha_url:
             self._set_status_text(self.tr_key("ready_to_pair"))
             return
         self._refresh_pending = True
-        self._run(self.tr_key("refreshing"), self._refresh_worker, done=self._finish_refresh, interactive=False)
+        self.statusRefreshingChanged.emit()
+        self._run(self.tr_key("refreshing"), self._refresh_worker,
+                  done=self._statusRefreshFinished.emit, interactive=interactive)
 
+    @Slot()
     def _finish_refresh(self) -> None:
-        self._refresh_pending = False
+        if self._refresh_pending:
+            self._refresh_pending = False
+            self.statusRefreshingChanged.emit()
 
     def _sync_config_from_disk(self) -> None:
         latest = load_config(self.config_path)
