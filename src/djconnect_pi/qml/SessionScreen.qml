@@ -5446,6 +5446,10 @@ Item {
         modal: true
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
+        onSenderChanged: {
+            if (codeInput && ["confirm", "failed", "https_required", "uncertain"].includes(sender.status))
+                codeInput.clear()
+        }
         onAboutToHide: {
             codeInput.clear()
             screen.owner.closeVibeCast()
@@ -5585,9 +5589,7 @@ Item {
                 text: screen.tr("vibecast_lookup")
                 primary: true
                 Layout.fillWidth: true
-                onClicked: {
-                    if (enabled && screen.owner.resolveVibeCastCode(codeInput.text)) codeInput.clear()
-                }
+                onClicked: if (enabled) screen.owner.resolveVibeCastCode(codeInput.text)
             }
             GlassButton {
                 objectName: "sessionVibeCastApprove"
