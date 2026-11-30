@@ -709,6 +709,7 @@ class SessionController(QObject):
     @Slot()
     def shutdownImages(self):
         self._visibility_notify.stop()
+        self._requested_moments.shutdown()
         self._forecast_images.shutdown()
         self._moment_images.shutdown()
         self._playback_artwork.shutdown()

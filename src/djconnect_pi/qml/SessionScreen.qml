@@ -215,6 +215,8 @@ Item {
         property bool requestedResult: false
         readonly property var musicOrigin: modelData.music_origin_display || ({})
         readonly property var impression: modelData.live_impression_display || ({})
+        readonly property var impressionPhoto: requestedResult && screen.requestedMoments
+            ? screen.requestedMoments.photo : ({})
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
@@ -283,6 +285,34 @@ Item {
             visible: liveSources.ready && !!liveCard.impression.lead
             impression: liveCard.impression
             translate: screen.tr
+        }
+        ColumnLayout {
+            visible: liveSources.ready && !!liveCard.impressionPhoto.source && eventPhoto.status === Image.Ready
+            Layout.fillWidth: true
+            spacing: 4
+            Image {
+                id: eventPhoto
+                objectName: "requestedLiveImpressionPhoto"
+                source: liveCard.impressionPhoto.source || ""
+                cache: false
+                asynchronous: true
+                fillMode: Image.PreserveAspectFit
+                sourceSize: screen.lowMemoryProfile ? Qt.size(720, 720) : Qt.size(0, 0)
+                Layout.fillWidth: true
+                Layout.maximumWidth: liveCard.impressionPhoto.width || 0
+                Layout.preferredHeight: Math.min(screen.compact ? 240 : 360,
+                    width * (liveCard.impressionPhoto.height || 1) / (liveCard.impressionPhoto.width || 1))
+                Accessible.name: liveCard.impressionPhoto.alt || ""
+            }
+            Text {
+                objectName: "requestedLiveImpressionPhotoCredit"
+                Layout.fillWidth: true
+                text: liveCard.impressionPhoto.credit || ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pixelSize: 15
+                color: BrandTheme.colors.muted
+            }
         }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"

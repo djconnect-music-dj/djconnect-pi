@@ -10,6 +10,10 @@ from .i18n import normalize_language
 from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
 from .session_history_view import sources, spotify_source
+from .session_live_impression_photo import (
+    RequestedImpressionImages,
+    requested_photo_lease,
+)
 from .session_projection import text, timestamp
 from .session_transport import SessionError, identifier, private_scope_allowed
 
@@ -100,6 +104,7 @@ def admitted_card(data, session, moment_type, now):
 
 class RequestedMoments(QObject):
     changed = Signal()
+    photoChanged = Signal()
     _ready = Signal(object, int, str, object)
 
     def __init__(self, owner):
@@ -119,6 +124,8 @@ class RequestedMoments(QObject):
         self._card_expires_at = 0.0
         self._card_expires_monotonic = 0.0
         self._held_remaining = None
+        self._photos = RequestedImpressionImages(owner)
+        self._photos.changed.connect(self.photoChanged.emit)
         self._timer = QTimer(self, interval=2000)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
@@ -154,11 +161,19 @@ class RequestedMoments(QObject):
                             for row in self._choices.values()],
                 "card": self._card}
 
+    @Property("QVariantMap", notify=photoChanged)
+    def photo(self):
+        return self._photos.snapshot() if self._card and self._scope == self._current_scope() else {}
+
     def scope_changed(self):
-        if self._scope is not None and self._scope != self._current_scope():
+        if self._scope is not None and (self._scope != self._current_scope() or self._card_withdrawn()):
             self.close()
         else:
             self.changed.emit()
+
+    def _card_withdrawn(self):
+        return (self._card and (self._scope[1], self._card["moment_id"]) in self.owner._withdrawn_moments
+                and self.owner._withdrawn_content_scope == self.owner._content_withdrawal_scope())
 
     def _submit(self, job, work):
         scope = self._scope
@@ -246,6 +261,7 @@ class RequestedMoments(QObject):
         self._epoch = self._subject = self._operation = self._message = self._state = ""
         self._selection = None
         self._choices, self._card = {}, {}
+        self._photos.show()
         self._held_remaining = None
         self._polling = False
         self.changed.emit()
@@ -277,6 +293,7 @@ class RequestedMoments(QObject):
             self._timer.stop()
             self._state = "expired" if self._card else "unavailable"
             self._message, self._card = "", {}
+            self._photos.show()
             self._held_remaining = None
             self.changed.emit()
         elif self._state == "pending" and not self._polling:
@@ -333,8 +350,18 @@ class RequestedMoments(QObject):
                 self._deadline = min(self._card_expires_monotonic, elapsed + 20)
                 self._held_remaining = None
                 self._timer.start(max(1, ceil((self._deadline - elapsed) * 1000)))
+                if self._card.get("live_impression_display"):
+                    binding = self._scope[0]
+                    lease = requested_photo_lease(value["result"], session, self._card["moment_id"],
+                                                  normalize_language(binding.language), now, expiry)
+                    if lease:
+                        self._photos.show(binding, lease)
             except SessionError:
                 self._state = "accepted_result_unavailable"
         if state in {"accepted", "accepted_result_unavailable"}:
             self.owner.refresh()
         self.changed.emit()
+
+    def shutdown(self):
+        self.close()
+        self._photos.shutdown()
