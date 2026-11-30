@@ -286,7 +286,10 @@ class MusicCanvas(QObject):
 
     @Slot(str)
     def toggleTarget(self, target_id):
-        if not self.snapshot or not any(item["id"] == target_id for item in self.snapshot["targets"]):
+        if not self.snapshot:
+            return
+        screens = {item["id"]: item for item in self.snapshot["targets"]}
+        if target_id not in screens:
             return
         prefs = self.snapshot["preferences"]
         targets = prefs["selected_targets"].copy() if prefs["enabled"] else []
@@ -296,10 +299,22 @@ class MusicCanvas(QObject):
             targets.append(target_id)
         else:
             return
-        self.mutate("update", {"patch": {
+        intervals = prefs["cadence_overrides"]
+        remaining = {key: value for key, value in intervals.items() if key in targets}
+        patch = {
             "enabled": bool(targets), "selected_targets": targets,
-            "cadence_overrides": {key: value for key, value in prefs["cadence_overrides"].items() if key in targets},
-        }})
+            "cadence_overrides": remaining,
+        }
+        if self.snapshot.get("per_screen_composition_and_cadence") is True and "presentation_overrides" in prefs:
+            styles = prefs["presentation_overrides"].copy()
+            for key, cadence in intervals.items():
+                if key in remaining:
+                    continue
+                style = presentation(prefs, screens[key])
+                if "cadence" not in style:
+                    styles[key] = {**style, "cadence": cadence}
+                    patch["presentation_overrides"] = styles
+        self.mutate("update", {"patch": patch})
 
     @Slot(str, str)
     def setChoice(self, field, value):

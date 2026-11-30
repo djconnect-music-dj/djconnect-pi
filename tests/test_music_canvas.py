@@ -133,7 +133,69 @@ def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(can
     owner.flush()
     assert panel.state["selected"] == ["tv"]
     assert owner.document["preferences"]["cadence_overrides"] == {}
-    assert "frame" in owner.document["preferences"]["presentation_overrides"]
+    assert owner.document["preferences"]["presentation_overrides"]["frame"] == {
+        "matte": "matching", "show_track_title": False, "match_frame": True, "cadence": "900",
+    }
+    panel.toggleTarget("frame")
+    owner.flush()
+    assert panel.state["selected"] == ["tv", "frame"]
+    assert panel.state["target"]["style"]["cadence"] == "900"
+
+
+@pytest.mark.parametrize("supports_per_screen", [True, False])
+def test_canvas_deselect_preserves_precedence_without_rewriting_other_screens(canvas, supports_per_screen):
+    panel, owner = canvas
+    owner.document["per_screen_composition_and_cadence"] = supports_per_screen
+    prefs = owner.document["preferences"]
+    prefs["cadence_overrides"]["tv"] = "1800"
+    prefs["presentation_overrides"]["frame"] = {"matte": "off", "show_track_title": False, "cadence": "3600"}
+    original_styles = deepcopy(prefs["presentation_overrides"])
+    panel.refresh()
+    owner.flush()
+    panel.toggleTarget("frame")
+    owner.flush()
+
+    update, = [payload for kind, payload in owner.calls if kind == "update"]
+    assert update["patch"] == {"enabled": True, "selected_targets": ["tv"], "cadence_overrides": {"tv": "1800"}}
+    assert owner.document["preferences"]["presentation_overrides"] == original_styles
+
+
+def test_canvas_older_snapshot_uses_the_original_deselect_patch(canvas):
+    panel, owner = canvas
+    owner.document.pop("per_screen_composition_and_cadence")
+    owner.document["preferences"].pop("presentation_overrides")
+    panel.refresh()
+    owner.flush()
+    panel.toggleTarget("frame")
+    owner.flush()
+    update, = [payload for kind, payload in owner.calls if kind == "update"]
+    assert update["patch"] == {"enabled": True, "selected_targets": ["tv"], "cadence_overrides": {}}
+    assert "presentation_overrides" not in owner.document["preferences"]
+
+
+def test_canvas_saves_legacy_intervals_atomically_for_all_screens_leaving_the_selection(canvas):
+    panel, owner = canvas
+    prefs = owner.document["preferences"]
+    prefs["enabled"] = False
+    prefs["cadence_overrides"]["tv"] = "track"
+    owner.document["targets"].append({"id": "third", "name": "Third", "adapter": "samsung",
+                                       "state": "ready", "screen": {}})
+    panel.refresh()
+    owner.flush()
+    owner.failed_write = True
+    panel.toggleTarget("third")
+    owner.flush()
+
+    update, = [payload for kind, payload in owner.calls if kind == "update"]
+    receipt, = [payload for kind, payload in owner.calls if kind == "operation"]
+    assert receipt["operation_id"] == update["operation_id"]
+    assert update["expected_revision"] == 4
+    assert update["patch"]["selected_targets"] == ["third"]
+    assert update["patch"]["cadence_overrides"] == {}
+    assert update["patch"]["presentation_overrides"] == {
+        "tv": {"matte": "matching", "show_track_title": True, "frame_finish": "walnut", "match_frame": True, "cadence": "track"},
+        "frame": {"matte": "off", "show_track_title": False, "cadence": "900"},
+    }
 
 
 def test_lost_update_looks_up_original_operation_and_does_not_replay(canvas):
