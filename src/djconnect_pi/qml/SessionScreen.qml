@@ -4058,7 +4058,7 @@ Item {
         padding: screen.compact ? 16 : 24
         modal: true
         focus: true
-        closePolicy: Popup.NoAutoClose
+        closePolicy: Popup.CloseOnEscape
         background: GlassSurface { elevated: true }
         function openFrom(avatar) {
             if (screen.momentsMenuAvailable && screen.requestedMoments.open()) {
@@ -4080,7 +4080,6 @@ Item {
             opener = null
         }
         contentItem: ColumnLayout {
-            Keys.onEscapePressed: if (!momentsPanel.pending) momentsPanel.close()
             spacing: 12
             RowLayout {
                 Layout.fillWidth: true
@@ -4095,7 +4094,6 @@ Item {
                 GlassButton {
                     objectName: "closeRequestedMoments"
                     iconName: "close"
-                    enabled: !momentsPanel.pending
                     Accessible.name: screen.tr("close")
                     onClicked: momentsPanel.close()
                 }
@@ -4162,27 +4160,40 @@ Item {
                             onClicked: screen.requestedMoments.choose(modelData.type_id)
                         }
                     }
-                    Text {
-                        objectName: "requestedMomentStatusMessage"
+                    RowLayout {
                         Layout.fillWidth: true
-                        visible: !!text
-                        text: {
-                            const detail = momentsPanel.detail
-                            if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
-                            if (detail.outcome_unknown) return screen.tr("ask_moments_outcome_unknown")
-                            return detail.message || screen.tr(detail.state === "loading" ? "loading"
-                                : detail.state === "pending" ? "ask_moments_pending"
-                                : detail.state === "cancelling" ? "ask_moments_cancelling"
-                                : detail.state === "cancelled" ? "ask_moments_cancelled"
-                                : detail.state === "accepted_result_unavailable" ? "ask_moments_card_unavailable"
-                                : detail.state === "https_required" ? "ask_moments_secure_connection"
-                                : "ask_moments_unavailable")
+                        visible: statusMessage.text.length > 0
+                        spacing: 10
+                        BusyIndicator {
+                            objectName: "requestedMomentProgress"
+                            visible: momentsPanel.pending && !momentsPanel.detail.outcome_unknown
+                            running: visible
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
+                            Accessible.ignored: true
                         }
-                        color: BrandTheme.colors.text
-                        font.pixelSize: 21
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                        Accessible.role: Accessible.StatusBar
+                        Text {
+                            id: statusMessage
+                            objectName: "requestedMomentStatusMessage"
+                            Layout.fillWidth: true
+                            text: {
+                                const detail = momentsPanel.detail
+                                if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
+                                if (detail.outcome_unknown) return screen.tr("ask_moments_outcome_unknown")
+                                return detail.message || screen.tr(detail.state === "loading" ? "loading"
+                                    : detail.state === "pending" ? "ask_moments_pending"
+                                    : detail.state === "cancelling" ? "ask_moments_cancelling"
+                                    : detail.state === "cancelled" ? "ask_moments_cancelled"
+                                    : detail.state === "accepted_result_unavailable" ? "ask_moments_card_unavailable"
+                                    : detail.state === "https_required" ? "ask_moments_secure_connection"
+                                    : "ask_moments_unavailable")
+                            }
+                            color: BrandTheme.colors.text
+                            font.pixelSize: 21
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            Accessible.role: Accessible.StatusBar
+                        }
                     }
                     Loader {
                         id: requestedCard
