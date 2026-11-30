@@ -337,7 +337,7 @@ class VibeCastSender(QObject):
 
     def action(self, action, code=""):
         self.sync()
-        if not self.visible or self.running:
+        if not self.visible or self.running or (action != "context" and self.owner._connection_offline):
             return False
         context, claim = self.context, self.claim
         if action == "resolve" and (context is None or CODE.fullmatch(code) is None):
@@ -361,7 +361,7 @@ class VibeCastSender(QObject):
 
         def current():
             return (self.visible and self.epoch == epoch and self.basis() == scope
-                    and (action != "disconnect_live" or not self.owner._connection_offline))
+                    and (action == "context" or not self.owner._connection_offline))
 
         def worker():
             result, status = None, "failed"

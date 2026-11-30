@@ -5402,6 +5402,7 @@ Item {
                 text: {
                     const status = vibeCastPanel.sender.status
                     if (status === "loading") return screen.tr("loading")
+                    if (screen.connectionOffline) return screen.tr("session_connection_offline")
                     if (status === "confirm" && vibeCastPanel.sender.has_share)
                         return screen.tr("vibecast_confirm_existing")
                     return screen.tr("vibecast_" + (status || "ready"))
@@ -5413,6 +5414,7 @@ Item {
                 visible: ["ready", "active", "sharing", "stopped", "lookup_failed", "expired",
                           "display_stopped", "share_changed"]
                     .includes(vibeCastPanel.sender.status)
+                enabled: !screen.connectionOffline
                 Layout.fillWidth: true
                 Layout.preferredHeight: screen.compact ? 48 : 60
                 readonly property int cellGap: 6
@@ -5462,6 +5464,7 @@ Item {
             }
             GridLayout {
                 visible: codeInput.visible
+                enabled: codeInput.enabled
                 Layout.fillWidth: true
                 columns: 6
                 Repeater {
@@ -5496,7 +5499,7 @@ Item {
                 id: lookupCode
                 objectName: "sessionVibeCastResolve"
                 visible: codeInput.visible
-                enabled: visible && codeInput.acceptableInput && codeInput.length === 6
+                enabled: visible && codeInput.enabled && codeInput.acceptableInput && codeInput.length === 6
                 text: screen.tr("vibecast_lookup")
                 primary: true
                 Layout.fillWidth: true
@@ -5507,6 +5510,7 @@ Item {
             GlassButton {
                 objectName: "sessionVibeCastApprove"
                 visible: vibeCastPanel.sender.status === "confirm"
+                enabled: !screen.connectionOffline
                 text: screen.tr("vibecast_approve"); primary: true
                 Layout.fillWidth: true
                 onClicked: screen.owner.approveVibeCast()
@@ -5523,7 +5527,7 @@ Item {
             GlassButton {
                 objectName: "sessionVibeCastStop"
                 visible: vibeCastPanel.sender.has_share
-                enabled: !vibeCastPanel.sender.busy
+                enabled: !vibeCastPanel.sender.busy && !screen.connectionOffline
                 text: screen.tr("vibecast_stop_all")
                 tint: BrandTheme.colors.danger
                 Layout.fillWidth: true
@@ -5532,6 +5536,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 GlassButton {
+                    objectName: "sessionVibeCastRefresh"
                     text: screen.tr("refresh")
                     visible: vibeCastPanel.sender.status !== "https_required"
                     enabled: !vibeCastPanel.sender.busy
@@ -5539,6 +5544,7 @@ Item {
                     onClicked: { codeInput.clear(); screen.owner.refreshVibeCast() }
                 }
                 GlassButton {
+                    objectName: "sessionVibeCastClose"
                     text: screen.tr("close")
                     Layout.fillWidth: true
                     onClicked: vibeCastPanel.close()

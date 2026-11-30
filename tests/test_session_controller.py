@@ -2628,7 +2628,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     owner.transport.end.assert_not_called()
 
 
-@pytest.mark.parametrize("transition", ["profile", "foreground", "session", "closed", "expired", "capability"])
+@pytest.mark.parametrize("transition", ["profile", "foreground", "session", "closed", "expired", "capability", "offline"])
 def test_vibecast_never_dispatches_approval_after_losing_original_scope(vibecast_sender, transition):
     owner, backend, _ = vibecast_sender
     assert owner.openVibeCast()
@@ -2651,8 +2651,30 @@ def test_vibecast_never_dispatches_approval_after_losing_original_scope(vibecast
             owner.closeVibeCast()
         elif transition == "capability":
             owner._caps = {}
+        elif transition == "offline":
+            owner._connection_offline = True
+            owner.changed.emit()
         approve()
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "resolve"]
+
+
+def test_vibecast_offline_allows_status_read_but_blocks_lookup_and_stop(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    owner._connection_offline = True
+    owner.changed.emit()
+
+    assert not owner.resolveVibeCastCode("012345")
+    assert not owner.stopVibeCast()
+    assert not owner.disconnectVibeCastDisplay()
+    assert not backend.jobs
+
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context"]
+    assert not owner.state["vibecast"]["display_active"]
 
 
 @pytest.mark.parametrize("pending_confirmation", [False, True])
