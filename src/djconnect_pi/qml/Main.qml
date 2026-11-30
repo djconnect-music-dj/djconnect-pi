@@ -7533,6 +7533,7 @@ BrandWindow {
                                             id: askDjActionRow
                                             required property var modelData
                                             required property int index
+                                            objectName: modelData.isMedia ? "askDjMediaCard" : ""
                                             readonly property bool starting: djconnect.askDjBusy
                                                 && !!askDjPanel.mediaActionMatches(askDjPanel.pendingMediaAction,
                                                     askDjMessage.modelData, index, modelData)
@@ -7544,6 +7545,18 @@ BrandWindow {
                                             clip: true
 
                                             tertiary: !modelData.isMedia && !modelData.isOutput
+                                            pressed: mediaCardTap.pressed
+
+                                            TapHandler {
+                                                id: mediaCardTap
+                                                enabled: modelData.isMedia && askDjActionButton.enabled
+                                                gesturePolicy: TapHandler.DragThreshold
+                                                onTapped: (eventPoint) => {
+                                                    // Let the regular button handle taps inside its own bounds.
+                                                    const buttonPoint = askDjActionButton.mapFromItem(askDjActionRow, eventPoint.position)
+                                                    if (!askDjActionButton.contains(buttonPoint)) askDjActionButton.activateAction()
+                                                }
+                                            }
 
                                             RowLayout {
                                                 anchors.fill: parent
@@ -7658,7 +7671,8 @@ BrandWindow {
                                                         : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))
                                                     enabled: modelData.isMedia ? !djconnect.askDjBusy
                                                         : !modelData.isOutput || !modelData.outputActive
-                                                    Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName : text
+                                                    Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName
+                                                        : modelData.isMedia && modelData.title ? text + " · " + modelData.title : text
                                                     Accessible.description: askDjActionRow.starting ? root.tr("loading") : ""
                                                     font.pixelSize: (modelData.isMedia || modelData.isOutput) ? 16 : 18
                                                     Layout.fillWidth: !(modelData.isMedia || modelData.isOutput)
@@ -7706,7 +7720,8 @@ BrandWindow {
                                                             Layout.fillWidth: true
                                                         }
                                                     }
-                                                    onClicked: {
+                                                    onClicked: activateAction()
+                                                    function activateAction() {
                                                         if (!enabled) return
                                                         const payload = modelData.payload || "{}"
                                                         if (modelData.isMedia)
