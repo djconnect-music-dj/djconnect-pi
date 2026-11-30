@@ -577,7 +577,7 @@ Item {
         if (outputsPanel) outputsPanel.close()
     }
     property bool forecastMode: false
-    property real flowOffsetBeforeForecast: 0
+    property var flowBeforeForecast: null
     readonly property bool showForecast: !historical && state.forecast_supported && forecastMode
     readonly property bool flowSearchBlocked: showForecast || vibeScapeActive
     onFlowSearchBlockedChanged: if (flowSearchBlocked && searchPanel && searchPanel.visible) searchPanel.close()
@@ -643,7 +643,10 @@ Item {
             stopSubmittedQuestionFollowing()
             closePlaybackPanels()
         }
-        else if (forecastScroll && forecastScroll.contentItem) forecastScroll.contentItem.cancelFlick()
+        else {
+            if (forecastScroll && forecastScroll.contentItem) forecastScroll.contentItem.cancelFlick()
+            restoreFlowAfterForecast()
+        }
         syncMediaVisibility()
         syncSavedImpressionView()
     }
@@ -663,7 +666,7 @@ Item {
     }
     onComposerContextChanged: {
         clearFlowReturn()
-        flowOffsetBeforeForecast = 0
+        flowBeforeForecast = null
         if (forecastScroll && forecastScroll.contentItem)
             forecastScroll.contentItem.contentY = forecastScroll.contentItem.originY
         forecastMode = false
@@ -742,7 +745,23 @@ Item {
     }
     // Only identity/position survives the history view, never a cached body.
     property var flowReturn: null
-    function clearFlowReturn() { flowReturnRestore.stop(); flowReturnRestore.artworkTries = 0; flowReturnRestore.artworkLayout = ""; flowReturnRestore.resetIfMissing = true; flowReturn = null }
+    function clearFlowReturn() {
+        flowReturnRestore.stop()
+        flowReturnRestore.artworkTries = 0
+        flowReturnRestore.artworkLayout = ""
+        flowReturnRestore.resetIfMissing = true
+        flowReturnRestore.fallbackOffset = null
+        flowReturn = null
+    }
+    function restoreFlowAfterForecast() {
+        const saved = flowBeforeForecast
+        flowBeforeForecast = null
+        if (!saved || !liveViewOpen || saved.context !== composerContext) return
+        clearFlowReturn()
+        flowReturn = saved.anchor
+        flowReturnRestore.fallbackOffset = saved.offset
+        flowReturnRestore.restart()
+    }
     function rememberFlow() {
         clearFlowReturn()
         if (historical || showForecast || !state.session_id) return
@@ -851,23 +870,39 @@ Item {
         interval: 32
         property int artworkTries: 0
         property bool resetIfMissing: true
+        property var fallbackOffset: null
         property string artworkLayout: ""
+        function finishMissingTarget(flick) {
+            if (fallbackOffset !== null) {
+                historyContent.ensurePolished()
+                flick.ensurePolished()
+                flick.contentY = flick.originY
+                    + Math.max(0, Math.min(fallbackOffset, flick.contentHeight - flick.height))
+            } else if (resetIfMissing) flick.contentY = 0
+            screen.clearFlowReturn()
+        }
         onTriggered: {
             var saved = screen.flowReturn
-            if (!saved) return
+            if (!saved && fallbackOffset === null) return
             var flick = historyScroll.contentItem
             if (!screen.visible || screen.historical || screen.showForecast || screen.followingQuestion || flick.dragging || flick.moving) { screen.clearFlowReturn(); return }
+            if (fallbackOffset !== null && !screen.liveViewOpen) { screen.clearFlowReturn(); return }
             // Re-resolve admission and the visual item on every bounded attempt.
-            if (saved.session !== screen.state.session_id || saved.profile !== screen.scopeProfileId || !screen.flowIdentityPresent(saved)) {
-                if (resetIfMissing) flick.contentY = 0
-                screen.clearFlowReturn(); return
+            if (saved && (saved.session !== screen.state.session_id || saved.profile !== screen.scopeProfileId)) {
+                if (fallbackOffset === null && resetIfMissing) flick.contentY = 0
+                screen.clearFlowReturn()
+                return
+            }
+            if (!saved || !screen.flowIdentityPresent(saved)) {
+                finishMissingTarget(flick)
+                return
             }
             historyContent.ensurePolished()
             var target = screen.flowTarget(saved)
             artworkTries++
             if (!target || !target.visible || target.height <= 0 || flick.contentHeight + 1 < historyContent.implicitHeight) {
                 if (artworkTries < 8) restart()
-                else { if (resetIfMissing) flick.contentY = 0; screen.clearFlowReturn() }
+                else finishMissingTarget(flick)
                 return
             }
             target.ensurePolished(); flick.ensurePolished()
@@ -1247,7 +1282,7 @@ Item {
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
     }
-    onVisibleChanged: { syncMediaVisibility(); if (!visible) { returnToAskDj = false; cancelArchiveRead(); if (owner) owner.clearArchive(); clearFlowReturn(); historyRead.stop(); historyReadProfile = ""; historyReadSession = ""; historyReadPending = false; readingRestore.stop(); pendingReadingAnchor = ""; closeTransient() } }
+    onVisibleChanged: { syncMediaVisibility(); if (!visible) { returnToAskDj = false; cancelArchiveRead(); if (owner) owner.clearArchive(); flowBeforeForecast = null; clearFlowReturn(); historyRead.stop(); historyReadProfile = ""; historyReadSession = ""; historyReadPending = false; readingRestore.stop(); pendingReadingAnchor = ""; closeTransient() } }
     onHistoricalChanged: { if (historical) closePlaybackPanels(); syncMediaVisibility(); if (!historical) { archiveDetailReturn = null; cancelArchiveRead(); if (owner) owner.clearArchive() } readingRestore.stop(); pendingReadingAnchor = ""; readingOffset = 0; if (!historical && flowReturn) { historyScroll.contentItem.cancelFlick(); flowReturnRestore.restart() } }
     onSearchTargetChanged: Qt.callLater(syncSearchTarget)
     function syncSearchTarget() {
@@ -1441,6 +1476,7 @@ Item {
         }
         function onMovementStarted() {
             if (screen.submittedQuestion) screen.stopSubmittedQuestionFollowing()
+            if (flowReturnRestore.fallbackOffset !== null) screen.clearFlowReturn()
         }
         function onMovementEnded() {
             var dragContext = flowDragContext
@@ -1742,23 +1778,15 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: toolbar.bottom
         anchors.topMargin: 10
-        onFlowRequested: {
-            const restore = screen.showForecast
-            const context = screen.composerContext
-            const offset = screen.flowOffsetBeforeForecast
-            screen.forecastMode = false
-            if (!restore) return
-            Qt.callLater(function() {
-                if (!screen.liveViewOpen || screen.showForecast || screen.composerContext !== context) return
-                const flick = historyScroll.contentItem
-                flick.contentY = flick.originY + Math.max(0, Math.min(offset, flick.contentHeight - flick.height))
-            })
-        }
+        onFlowRequested: screen.forecastMode = false
         onForecastRequested: {
             if (screen.showForecast) return
             const flick = historyScroll.contentItem
             flick.cancelFlick()
-            screen.flowOffsetBeforeForecast = flick.contentY - flick.originY
+            if (!flick.atYBeginning) screen.rememberFlow()
+            screen.flowBeforeForecast = {context: screen.composerContext,
+                anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - flick.originY}
+            screen.clearFlowReturn()
             screen.forecastMode = true
         }
         onVibeScapeRequested: screen.openVibeScape(modeSwitch.mapToItem(null, 0, 0).y)
