@@ -908,3 +908,17 @@ def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Pa
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/track_artwork_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"track-artwork-{width}.json")],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
