@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.1.8
+
+- Show Music Origin in Ask DJ Moments, the live session and saved history, with the direction and uncertainty of the musical relationship.
+- Ask the DJ about the original from eligible contributions in the active session.
+- Show the same accuracy notice as iPad above both Ask DJ composers.
+
 ## 4.1.7
 
 - Open Ask DJ Moments from the DJ avatar in shared household sessions when Home Assistant confirms Profile ownership.
