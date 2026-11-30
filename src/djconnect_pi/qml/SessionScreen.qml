@@ -24,6 +24,13 @@ Item {
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner
         ? owner.replyFeedbackAnswer : ""
+    readonly property bool conversationDraftEnabled: liveViewOpen && !showForecast && !vibeScapeActive
+        && state.composer_available && !draft.length && !state.selection.kind && !owner.busy && !owner.questionBusy
+    function openConversationDraft(prompt) {
+        if (!conversationDraftEnabled || !prompt) return
+        draft = prompt
+        composerPanel.open()
+    }
     component CurrentConversationDraftButton: GlassButton {
         required property bool question
         readonly property var reply: screen.state.current_reply
@@ -31,7 +38,7 @@ Item {
         visible: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
             && !!screen.state.current_reply_actions_available && currentReplySources.ready
             && displayedText.trim().length > 0 && displayedText.trim().length <= 4000
-        enabled: !screen.draft.length && !screen.state.selection.kind && !screen.owner.busy && !screen.owner.questionBusy
+        enabled: screen.conversationDraftEnabled
         iconName: "text_cursor"
         tertiary: true
         padding: 0
@@ -42,10 +49,8 @@ Item {
         ToolTip.visible: hovered
         onClicked: {
             if (!visible || !enabled) return
-            const prompt = screen.owner.currentConversationDraft(reply.session_id, reply.reply_id, question, displayedText)
-            if (!prompt) return
-            screen.draft = prompt
-            composerPanel.open()
+            screen.openConversationDraft(screen.owner.currentConversationDraft(
+                reply.session_id, reply.reply_id, question, displayedText))
         }
     }
     onReplyFeedbackAnswerChanged: if (!replyFeedbackAnswer) Qt.callLater(function() {
@@ -2583,7 +2588,15 @@ Item {
                             onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
                             selectionBusy: screen.owner.busy || screen.owner.questionBusy
                             explorationAvailable: screen.state.contribution_exploration
-                            feedbackAvailable: screen.liveViewOpen && !screen.showForecast && screen.state.reply_feedback_available
+                            feedbackAvailable: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+                                && screen.state.retained_conversation_actions_available
+                            draftAvailable: feedbackAvailable && screen.state.composer_available
+                            draftEnabled: screen.conversationDraftEnabled
+                            onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
+                                if (draftAvailable && draftEnabled)
+                                    screen.openConversationDraft(screen.owner.retainedConversationDraft(
+                                        sessionId, entryId, turnId, displayedText))
+                            }
                             onFeedbackRequested: (sessionId, entryId) => {
                                 if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
                                     replyFeedbackPopup.open()

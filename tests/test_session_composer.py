@@ -199,6 +199,7 @@ def test_history_moment_rows_never_become_current_conversation_bubbles(controlle
 
 def load_flow_feedback_answer(owner, backend):
     page = setup_composer(owner)
+    owner.transport.capabilities.return_value = {"success": True, **deepcopy(owner._caps)}
     owner.refresh()
     backend.jobs.pop()()
     owner.poll()
@@ -211,7 +212,7 @@ def load_flow_feedback_answer(owner, backend):
 def test_active_flow_feedback_copies_only_after_intent_and_opens_a_blank_draft(controller):
     owner, backend = controller
     row = load_flow_feedback_answer(owner, backend)
-    assert owner.screenState["reply_feedback_available"]
+    assert owner.screenState["retained_conversation_actions_available"]
     assert not owner.beginReplyFeedback("different-session", row["entry_id"])
     assert owner.beginReplyFeedback(row["session_id"], row["entry_id"])
     assert owner.replyFeedbackAnswer == row["text"]
@@ -223,6 +224,58 @@ def test_active_flow_feedback_copies_only_after_intent_and_opens_a_blank_draft(c
     backend.openFeedbackIssue.assert_called_once_with("ask_dj")
     owner.clearReplyFeedback()
     assert not owner.replyFeedbackAnswer and not owner.copyReplyFeedback("", "Old excerpt")
+
+
+def test_only_confirmed_active_flow_question_and_answer_can_fill_a_draft(controller):
+    owner, backend = controller
+    load_flow_feedback_answer(owner, backend)
+    assert {row["role"] for row in owner._retained_flow} == {"user", "assistant"}
+    for row in owner._retained_flow:
+        args = (row["session_id"], row["entry_id"], row["turn_id"], row["text"])
+        assert owner.retainedConversationDraft(*args) == row["text"]
+        assert not owner.retainedConversationDraft("another-session", *args[1:])
+        assert not owner.retainedConversationDraft(args[0], "another-entry", *args[2:])
+        assert not owner.retainedConversationDraft(*args[:2], "another-turn", args[3])
+        assert not owner.retainedConversationDraft(*args[:3], "Another body")
+    assert not backend.jobs
+    owner.transport.question.assert_not_called()
+
+
+@pytest.mark.parametrize("change", [
+    "expired", "withdrawn", "different_role", "different_input", "replaced_turn", "profile",
+    "history_only", "missing_window", "no_composer", "selection", "offline",
+])
+def test_retained_message_cannot_fill_the_draft_after_authority_changes(controller, change):
+    owner, backend = controller
+    row = load_flow_feedback_answer(owner, backend)
+    selected = next(entry for entry in owner._retained_flow if entry["entry_id"] == row["entry_id"])
+    args = (row["session_id"], row["entry_id"], row["turn_id"], row["text"])
+    if change == "expired":
+        selected["retained_until"] = "2020-01-01T00:00:00Z"
+    elif change == "withdrawn":
+        selected["state"] = "source_withdrawn"
+    elif change == "different_role":
+        selected["role"] = "user"
+    elif change == "different_input":
+        selected["input_type"] = "unknown"
+    elif change == "replaced_turn":
+        selected["turn_id"] = "another-turn"
+    elif change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "history_only":
+        owner._timeline = {"session": {"session_id": row["session_id"]}, "entries": [selected]}
+        owner._retained_flow = []
+    elif change == "missing_window":
+        owner._flow_window = None
+    elif change == "no_composer":
+        owner._caps["capabilities"]["ask_dj_contextual_dialogue"] = False
+    elif change == "selection":
+        assert owner.selectFlowEntry(row["session_id"], row["entry_id"])
+    elif change == "offline":
+        owner._connection_offline = True
+    assert not owner.retainedConversationDraft(*args)
+    assert not backend.jobs
+    owner.transport.question.assert_not_called()
 
 
 @pytest.mark.parametrize("change", ["expired", "withdrawn", "changed_body", "owner", "view", "unavailable"])

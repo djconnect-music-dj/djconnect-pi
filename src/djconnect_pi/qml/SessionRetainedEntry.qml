@@ -13,6 +13,8 @@ GlassCard {
     property bool selectionBusy: false
     property bool explorationAvailable: false
     property bool feedbackAvailable: false
+    property bool draftAvailable: false
+    property bool draftEnabled: false
     property bool musicOriginDiscoveryAvailable: false
     property bool savedPhotoAvailable: false
     property var savedPhoto: ({})
@@ -33,6 +35,7 @@ GlassCard {
     signal savedPhotoDetailsRequested(Item frame)
     signal entryArtworkRequested(string sessionId, string entryId)
     signal feedbackRequested(string sessionId, string entryId)
+    signal draftRequested(string sessionId, string entryId, string turnId, string displayedText)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
@@ -82,6 +85,26 @@ GlassCard {
             ToolTip.text: Accessible.name
             ToolTip.visible: hovered
             onClicked: historyCard.askAboutEntry()
+        }
+        GlassButton {
+            objectName: "sessionRetainedConversationUseAsDraft"
+            readonly property string body: retainedBody.text
+            visible: historyCard.draftAvailable && !historyCard.sourceWithdrawn && retainedBody.hasBody
+                && ((entry.kind === "conversation_user" && entry.role === "user")
+                    || (entry.kind === "conversation_dj" && entry.role === "assistant"))
+                && (entry.input_type === "text" || entry.input_type === "voice") && !!entry.turn_id
+                && body.trim().length > 0 && body.trim().length <= 4000
+            enabled: historyCard.draftEnabled
+            iconName: "text_cursor"
+            tertiary: true
+            padding: 0
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 44
+            Layout.alignment: Qt.AlignTop
+            Accessible.name: historyCard.translate("ask_dj_use_as_draft")
+            ToolTip.text: Accessible.name
+            ToolTip.visible: hovered
+            onClicked: if (visible && enabled) historyCard.draftRequested(entry.session_id, entry.entry_id, entry.turn_id, body)
         }
         GlassButton {
             objectName: "sessionReplyFeedback"

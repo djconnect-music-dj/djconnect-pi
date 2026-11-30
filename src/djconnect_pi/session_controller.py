@@ -94,6 +94,14 @@ def _archive_search_text(value):
     return "".join(char for char in normalize("NFKD", value.casefold()) if not combining(char))
 
 
+def _conversation_draft_text(body, displayed_text):
+    if not body or displayed_text != body:
+        return ""
+    prompt = body.strip()
+    # Qt TextField's limit is measured in UTF-16 code units.
+    return prompt if len(prompt.encode("utf-16-le", errors="surrogatepass")) // 2 <= 4000 else ""
+
+
 class SessionController(QObject):
     changed = Signal()
     refreshingChanged = Signal()
@@ -377,7 +385,7 @@ class SessionController(QObject):
             "started_at": text(session.get("started_at"), 64),
             "playback": self._demo_playback() if self.backend.demoMode else session_playback(session),
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
-            "reply_feedback_available": self._retained_feedback_scope() is not None,
+            "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
             "current_reply_actions_available": not revoked and bool(self._current_reply) and self._active_conversation_scope() is not None,
             "moment_insight_offer": self.moment_insight_offer(),
             "artwork_prepare": self._artwork_prepare.snapshot(),
@@ -1271,20 +1279,29 @@ class SessionController(QObject):
             pass
         return None
 
-    def _retained_feedback_scope(self):
+    def _retained_conversation_scope(self):
         if not self._flow_window or not self._history_supported():
             return None
         scope = self._active_conversation_scope()
         return scope if self._flow_window[:2] == scope else None
 
-    def _feedback_reference(self, session_id, entry_id):
-        scope = self._retained_feedback_scope()
+    def _authorized_retained_conversation(self, session_id, entry_id):
+        scope = self._retained_conversation_scope()
         if not scope or scope[1] != session_id:
             return None
         row = self._entry_selection_row({"session_id": session_id, "entry_id": entry_id}, "flow")
-        if (not row or row.get("kind") != "conversation_dj" or row.get("role") != "assistant"
+        if (not row or (row.get("kind"), row.get("role")) not in (("conversation_user", "user"), ("conversation_dj", "assistant"))
                 or row.get("input_type") not in ("text", "voice") or not text(row.get("turn_id"), 128)
                 or not text(row.get("text")).strip()):
+            return None
+        return scope, row
+
+    def _feedback_reference(self, session_id, entry_id):
+        authorized = self._authorized_retained_conversation(session_id, entry_id)
+        if not authorized:
+            return None
+        scope, row = authorized
+        if row["role"] != "assistant":
             return None
         return (scope, entry_id, row["turn_id"], row["retained_until"], row["text"])
 
@@ -1312,13 +1329,19 @@ class SessionController(QObject):
         if not authorized:
             return ""
         (_, active_session_id), reply = authorized
-        body = reply["question_text" if question else "text"]
-        if session_id != active_session_id or reply_id != reply["reply_id"] or displayed_text != body:
+        if session_id != active_session_id or reply_id != reply["reply_id"]:
             return ""
-        prompt = body.strip()
-        if len(prompt.encode("utf-16-le", errors="surrogatepass")) > 8000:
+        return _conversation_draft_text(reply["question_text" if question else "text"], displayed_text)
+
+    @Slot(str, str, str, str, result=str)
+    def retainedConversationDraft(self, session_id, entry_id, turn_id, displayed_text):
+        if self.busy or self.questionBusy or self._selection or not self._composer_supported():
             return ""
-        return prompt
+        authorized = self._authorized_retained_conversation(session_id, entry_id)
+        if not authorized:
+            return ""
+        _, row = authorized
+        return _conversation_draft_text(row["text"], displayed_text) if row["turn_id"] == turn_id else ""
 
     @Property(str, notify=changed)
     def replyFeedbackAnswer(self):
