@@ -85,6 +85,54 @@ def test_list_expiring_on_gui_queue_clears_previous_headers(controller):
     assert owner.state["error"] == "unavailable"
 
 
+@pytest.mark.parametrize("failure", ["offline", "denied", "rejected_cursor", "profile_changed"])
+def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(controller, failure):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    archive = page(host.wall)
+    owner.transport.history = Mock(return_value=archive)
+    owner.loadHistory()
+    backend.jobs.pop()()
+    tail = timeline_fixture()
+    tail["session"] = {**archive["sessions"][0], "read_only": True}
+    for row in tail["entries"]:
+        row.update(session_id="saved", retained_until="9999-01-01T00:00:00Z")
+    owner.transport.timeline = Mock(return_value=tail)
+    owner.openSaved("saved")
+    backend.jobs.pop()()
+    selected = owner.state["timeline"]["entries"][0]["entry_id"]
+    owner._timeline["selected_entry_id"] = selected
+    original = owner.state["timeline"]
+    positioned, finished = Mock(), Mock()
+    owner.timelineUpdated.connect(positioned)
+    owner.savedRefreshFinished.connect(finished)
+
+    if failure == "rejected_cursor":
+        owner._timeline["_page_cursor"] = "rejected-cursor"
+        owner.transport.timeline.side_effect = [SessionError("conflict"), SessionError("offline")]
+    else:
+        owner.transport.timeline.side_effect = SessionError("denied" if failure == "denied" else "offline")
+    owner.refreshSaved(selected, True)
+    if failure == "profile_changed":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "another-owner"
+        assert not owner.state["timeline"]
+    backend.jobs.pop()()
+
+    if failure == "offline":
+        assert owner.state["timeline"] == original
+        assert owner.state["error"] == "offline"
+        assert not owner.state["saved_open_retry"]
+        positioned.assert_called_once_with(selected)
+        finished.assert_called_once_with(False)
+        host.tick = 5
+    elif failure == "rejected_cursor":
+        assert owner.transport.timeline.call_args_list[-2].kwargs["cursor"] == "rejected-cursor"
+        assert owner.transport.timeline.call_args.kwargs == {"window": "anchor", "anchor_entry_id": selected}
+        assert not owner.state["saved_open_retry"]
+    assert not owner.state["timeline"]
+
+
 def test_offline_archive_refresh_retains_only_original_headers_until_expiry(controller):
     owner, backend = controller
     host = clock_fixture(owner)

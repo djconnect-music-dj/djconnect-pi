@@ -200,6 +200,7 @@ class SessionController(QObject):
         self._history_dirty = False
         self._history_selection_dirty = False
         self._timeline = {}
+        self._saved_timeline_binding = None
         self._saved_summary_binding = None
         self._timeline_trail = []
         self._error = ""
@@ -399,6 +400,8 @@ class SessionController(QObject):
         flow = self._demo_flow if self.backend.demoMode else self._retained_flow
         active_history = session.get("runtime_state") == "active" and self._history_supported()
         archive_current = not revoked and (self.backend.demoMode or self._archive_binding_current())
+        timeline_current = not revoked and (self._saved_timeline_binding is None
+            or self.backend.demoMode or self._history_binding_current(self._saved_timeline_binding))
         return {**header,
             "started_at": text(session.get("started_at"), 64),
             "playback": self._demo_playback() if self.backend.demoMode else session_playback(session),
@@ -432,13 +435,14 @@ class SessionController(QObject):
             "selection_preview": {} if revoked else self._selection_preview(),
             "moments": [] if revoked else deepcopy(self._moments),
             "saved_summary": [] if revoked else self._saved_summary(),
-            "timeline": {} if revoked else deepcopy(self._timeline), "search": {} if revoked else deepcopy(self._search), "error": self._error,
+            "timeline": deepcopy(self._timeline) if timeline_current else {},
+            "search": deepcopy(self._search) if timeline_current else {}, "error": self._error,
             "connection_offline": not revoked and self._connection_offline,
             "saved_open_retry": not revoked and bool(self._saved_open_target()),
             "history_available": self._history_supported(), "search_available": self._search_supported(),
             "loaded": self._loaded and not revoked, "history_loaded": self._history_loaded and archive_current,
-            "has_previous_entries": bool(self._timeline_trail),
-            "search_limit_reached": bool(self._search.get("next_cursor")) and self._search.get("_pages", 1) >= 5,
+            "has_previous_entries": timeline_current and bool(self._timeline_trail),
+            "search_limit_reached": timeline_current and bool(self._search.get("next_cursor")) and self._search.get("_pages", 1) >= 5,
             "history_limit_reached": archive_current and bool(self._history_cursor) and self._history_pages >= 5,
             "has_older_sessions": archive_current and bool(self._history_cursor) and self._history_pages >= 5,
             "has_newer_sessions": archive_current and bool(self._history_trail),
@@ -815,6 +819,7 @@ class SessionController(QObject):
         # Active Flow, Session, settings and playback are separate owners.
         self._clear_archive(notify=False)
         self._timeline = {}
+        self._saved_timeline_binding = None
         self._saved_summary_binding = None
         self._timeline_trail = []
         self._search = {}
@@ -937,6 +942,7 @@ class SessionController(QObject):
         self._archive_binding = None
         self._archive_summary_binding = None
         self._timeline = {}
+        self._saved_timeline_binding = None
         self._saved_summary_binding = None
         self._timeline_trail = []
         self._caps = {}
@@ -1045,6 +1051,7 @@ class SessionController(QObject):
             if self._session:
                 if self._timeline.get("session", {}).get("session_id") == self._session["session_id"]:
                     self._timeline = {}
+                    self._saved_timeline_binding = None
                 sid = "demo-archive-" + uuid4().hex
                 header = {
                     "session_id": sid, "started_at": self._session["started_at"],
@@ -1166,6 +1173,7 @@ class SessionController(QObject):
 
         if self._timeline.get("session", {}).get("session_id") in expired:
             self._timeline = {}
+            self._saved_timeline_binding = None
             self._saved_summary_binding = None
             self._timeline_trail = []
         if self._search.get("session_id") in expired:
@@ -1971,10 +1979,13 @@ class SessionController(QObject):
         return rows
 
     def _archive_binding_current(self):
-        if self._archive_binding is None or not self._history_supported():
+        return self._history_binding_current(self._archive_binding)
+
+    def _history_binding_current(self, expected):
+        if expected is None or not self._history_supported():
             return False
         try:
-            return self._archive_binding == self.transport.binding()
+            return expected == self.transport.binding()
         except SessionError:
             return False
 
@@ -2152,6 +2163,9 @@ class SessionController(QObject):
         sid = self._timeline.get("session", {}).get("session_id")
         if not sid:
             return
+        if self._saved_timeline_binding is not None and not self._history_binding_current(self._saved_timeline_binding):
+            self.invalidate()
+            return
         if self._timeline.get("_prefix_pages"):
             action = "timeline_extend"
             request = {"session_id": sid, "pages": self._timeline["_prefix_pages"],
@@ -2250,6 +2264,7 @@ class SessionController(QObject):
         self._view_epoch += 1
         self._saved_open_retry = None
         self._timeline = {}
+        self._saved_timeline_binding = None
         self._saved_summary_binding = None
         self._timeline_trail = []
         self._search = {}
@@ -2750,6 +2765,7 @@ class SessionController(QObject):
                             if exc.category != "conflict":
                                 raise
                             # Changed grant/revision invalidates the cursor: re-read only the visible anchor.
+                            result["saved_cursor_rejected"] = True
                             response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=value["entry_id"]) if value["entry_id"] else self.transport.timeline(binding, sid)
                     elif value["entry_id"]:
                         response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=value["entry_id"])
@@ -3017,7 +3033,22 @@ class SessionController(QObject):
             self._history_trail = []
             self._history_reset = False
         if "error" in result and history_action and result["error"] not in {"denied", "context_changed", "unpaired"}:
-            if result.get("saved_read_target") and (result["error"] == "offline"
+            request = result.get("saved_read_value")
+            header = self._timeline.get("session", {})
+            if (result["error"] == "offline" and request and not result.get("saved_cursor_rejected")
+                    and header.get("session_id") == result["saved_read_target"]
+                    and self._timeline.get("_session_deadline", 0) > self._clock.now()
+                    and self._saved_timeline_binding == result["binding"]
+                    and self._history_supported() and private_binding_allowed(result["binding"])):
+                # Keep the confirmed page through a timeout without renewing any retention.
+                self._expire()
+                self._error = "offline"
+                self.changed.emit()
+                self.timelineUpdated.emit(request.get("reading_anchor", request.get("entry_id", "")))
+                if result.get("manual_saved_refresh"):
+                    self.savedRefreshFinished.emit(False)
+                return
+            if result.get("saved_read_target") and not result.get("saved_cursor_rejected") and (result["error"] == "offline"
                     or (result["action"] == "timeline" and result["error"] == "unavailable")):
                 self._saved_open_retry = {
                     "session_id": result["saved_read_target"], "action": result["action"],
@@ -3026,6 +3057,7 @@ class SessionController(QObject):
                 }
             self._search = {}
             self._timeline = {}
+            self._saved_timeline_binding = None
             self._saved_summary_binding = None
             self._timeline_trail = []
             self._error = result["error"]
@@ -3071,6 +3103,7 @@ class SessionController(QObject):
             self._incomplete_flow_limit = 0
             self._selection = {}
             self._timeline = {}
+            self._saved_timeline_binding = None
             self._saved_summary_binding = None
             self._timeline_trail = []
             self._sessions = []
@@ -3100,6 +3133,7 @@ class SessionController(QObject):
                     scope_changed = True
                     self._clear_archive(notify=False)
                     self._timeline = {}
+                    self._saved_timeline_binding = None
                     self._saved_summary_binding = None
                     self._timeline_trail = []
                     self._search = {}
@@ -3120,6 +3154,7 @@ class SessionController(QObject):
                 self._apply_retained_flow(result)
                 if not self._history_supported():
                     self._timeline = {}
+                    self._saved_timeline_binding = None
                     self._saved_summary_binding = None
                     self._timeline_trail = []
                     self._conversation = []
@@ -3170,7 +3205,8 @@ class SessionController(QObject):
                 elif (result["action"] != "timeline_refresh" or incoming["revision"] != self._timeline.get("revision")
                         or "_page_cursor" not in incoming):
                     self._timeline_trail = []
-                sid = incoming.get("session", {}).get("session_id")
+                header = incoming["session"]
+                sid = header.get("session_id")
                 headers = self._sessions + self._archive_search.get("sessions", [])
                 deadlines = [row["_history_deadline"] for row in headers
                     if row["session_id"] == sid and row.get("_history_deadline") is not None]
@@ -3179,6 +3215,8 @@ class SessionController(QObject):
                 if deadlines:
                     incoming = {**incoming, "_session_deadline": min(deadlines)}
                 self._timeline = self._filter_withdrawn_history(incoming, "entries")
+                self._saved_timeline_binding = (result["binding"] if deadlines and header.get("read_only") is True
+                    and header.get("lifecycle_status") in {"ENDED", "INTERRUPTED"} else None)
                 self._saved_summary_binding = result["binding"] if self._summary_supported() else None
                 # A same-scope/revision background page check must not close an active search.
                 # Search separately re-reads every displayed page; changed scope/revision withdraws it.
