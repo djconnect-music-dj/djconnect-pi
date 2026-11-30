@@ -19,6 +19,7 @@ Item {
         && !!musicCanvas && musicCanvas.available
     onMusicCanvasAvailableChanged: if (!musicCanvasAvailable && musicCanvasPanel) musicCanvasPanel.close()
     readonly property var requestedMoments: owner ? owner.requestedMoments : null
+    readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
@@ -216,7 +217,8 @@ Item {
         readonly property var musicOrigin: modelData.music_origin_display || ({})
         readonly property var impression: modelData.live_impression_display || ({})
         readonly property var impressionPhoto: requestedResult && screen.requestedMoments
-            ? screen.requestedMoments.photo : ({})
+            ? screen.requestedMoments.photo
+            : (screen.flowImpressionPhoto || {}).moment_id === modelData.moment_id ? screen.flowImpressionPhoto : ({})
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
@@ -292,7 +294,7 @@ Item {
             spacing: 4
             Image {
                 id: eventPhoto
-                objectName: "requestedLiveImpressionPhoto"
+                objectName: liveCard.requestedResult ? "requestedLiveImpressionPhoto" : "flowLiveImpressionPhoto"
                 source: liveCard.impressionPhoto.source || ""
                 cache: false
                 asynchronous: true
@@ -305,7 +307,7 @@ Item {
                 Accessible.name: liveCard.impressionPhoto.alt || ""
             }
             Text {
-                objectName: "requestedLiveImpressionPhotoCredit"
+                objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotoCredit" : "flowLiveImpressionPhotoCredit"
                 Layout.fillWidth: true
                 text: liveCard.impressionPhoto.credit || ""
                 textFormat: Text.PlainText

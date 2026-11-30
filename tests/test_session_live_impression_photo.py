@@ -2,7 +2,10 @@ from copy import deepcopy
 
 import pytest
 
-from djconnect_pi.session_live_impression_photo import requested_photo_lease
+from djconnect_pi.session_live_impression_photo import (
+    flow_photo_lease,
+    requested_photo_lease,
+)
 from djconnect_pi.session_projection import timestamp
 
 
@@ -55,3 +58,38 @@ def test_original_photo_lease_never_outlives_the_requested_card(prepared_photo):
 def test_only_the_exact_managed_owner_asset_is_admitted(prepared_photo, field, value):
     prepared_photo["session_media"][0]["artwork"][field] = value
     assert lease(prepared_photo) is None
+
+
+def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepared_photo):
+    sid, mid = "session-a", "moment-a"
+    now = timestamp("2026-11-30T10:01:00Z")
+    impression = prepared_photo["moment"]["live_impression"]
+    impression.update(schema_version=1, event={
+        "event_id": "event-a", "artist": "Artist", "venue": "Hall", "city": "",
+        "date": "2020", "date_precision": "year", "relationship": "same_artist",
+    })
+    moment = {"moment_id": mid, "session_id": sid, "type": "live_impression",
+              "knowledge_intent": {"type": "live_impression"}, "presentation_intent": {"visibility": "owner_only"},
+              "title": "A night at the hall", "summary": "Lead", "content": "Story", "actions": []}
+    moment["live_impression"] = impression
+    deadline = "2026-11-30T10:01:30Z"
+    grant = {"moment_id": mid, "qualification": "qualified", "executable_actions": [],
+             "current_display_allowed": True, "active_flow_display_allowed": True,
+             "source_expires_at": None, "display_expires_at": deadline}
+    native = {"schema_version": 1, "session_id": sid, "revocation_scope": "session", "revision": "native-revision",
+              "current_moment_id": mid, "admissions": [grant], "active_flow_moment_ids": [mid]}
+    session = {"session_id": sid, "runtime_state": "active", "broadcast": {
+        "session": {"session_id": sid}, "native_delivery": native, "dj_moments": [moment],
+        "session_flow": {"items": [{"item_type": "dj_moment", "moment_id": mid}]},
+        "session_media": prepared_photo["session_media"],
+    }}
+    assert flow_photo_lease(session, "nl", now) is None
+    artwork = prepared_photo["session_media"][0]["artwork"]
+    artwork["current_display_allowed"] = True
+    assert flow_photo_lease(session, "nl", now)["deadline"] == timestamp(deadline)
+    assert flow_photo_lease(session, "nl", timestamp(deadline)) is None
+    native["current_moment_id"] = None
+    artwork["current_display_allowed"] = False
+    assert flow_photo_lease(session, "nl", now)["moment_id"] == mid
+    grant["active_flow_display_allowed"] = False
+    assert flow_photo_lease(session, "nl", now) is None

@@ -48,6 +48,7 @@ from .session_history_view import (
     retained_contribution_preview,
     search_page,
 )
+from .session_live_impression_photo import FlowImpressionImages
 from .session_playback_artwork import PlaybackArtwork
 from .session_playback_control import PlaybackControl
 from .session_projection import (
@@ -98,6 +99,7 @@ class SessionController(QObject):
     forecastImageChanged = Signal()
     forecastImageAboutToChange = Signal()
     artworkChanged = Signal()
+    flowImpressionPhotoChanged = Signal()
     artworkAboutToChange = Signal()
     flowIdleHeaderAboutToChange = Signal()
     flowExpansionAboutToChange = Signal()
@@ -202,6 +204,9 @@ class SessionController(QObject):
         self._moment_images.changed.connect(self.artworkChanged.emit)
         self._moment_images.aboutToChange.connect(self.artworkAboutToChange.emit)
         self.changed.connect(self._moment_images.sync)
+        self._flow_impression_images = FlowImpressionImages(self)
+        self._flow_impression_images.changed.connect(self.flowImpressionPhotoChanged.emit)
+        self.changed.connect(self._flow_impression_images.sync)
         self._playback_artwork = PlaybackArtwork(self)
         self._playback_artwork.changed.connect(self.playbackArtworkChanged.emit)
         self.changed.connect(self._playback_artwork.sync)
@@ -469,11 +474,16 @@ class SessionController(QObject):
     def momentArtwork(self):
         return self._moment_images.snapshot()
 
+    @Property("QVariantMap", notify=flowImpressionPhotoChanged)
+    def flowImpressionPhoto(self):
+        return self._flow_impression_images.snapshot()
+
     @Slot(bool)
     def setMomentArtworkVisible(self, visible):
         if not visible:
             self._artwork_prepare.hide()
         self._moment_images.set_visible(visible)
+        self._flow_impression_images.set_visible(visible)
 
     @Slot(bool)
     def setPlaybackControlsVisible(self, visible):
@@ -710,6 +720,7 @@ class SessionController(QObject):
     def shutdownImages(self):
         self._visibility_notify.stop()
         self._requested_moments.shutdown()
+        self._flow_impression_images.shutdown()
         self._forecast_images.shutdown()
         self._moment_images.shutdown()
         self._playback_artwork.shutdown()

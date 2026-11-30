@@ -11,7 +11,7 @@ from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
 from .session_history_view import sources, spotify_source
 from .session_live_impression_photo import (
-    RequestedImpressionImages,
+    ImpressionImages,
     requested_photo_lease,
 )
 from .session_projection import text, timestamp
@@ -124,7 +124,7 @@ class RequestedMoments(QObject):
         self._card_expires_at = 0.0
         self._card_expires_monotonic = 0.0
         self._held_remaining = None
-        self._photos = RequestedImpressionImages(owner)
+        self._photos = ImpressionImages(owner)
         self._photos.changed.connect(self.photoChanged.emit)
         self._timer = QTimer(self, interval=2000)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
