@@ -3279,8 +3279,8 @@ class DJConnectBackend(QObject):
         if not self._music_dna_import_current(request):
             return
         if payload is None:
-            self.cancelMusicDnaImport()
-            self._show_toast(self.tr_key("music_dna_import_invalid"), 3500, "musicdna")
+            request["failure"] = "music_dna_import_invalid"
+            self.musicDnaChanged.emit()
             return
         request["payload"] = payload
         request["preview"] = preview

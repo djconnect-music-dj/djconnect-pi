@@ -3568,6 +3568,17 @@ BrandWindow {
                     musicDnaImportDialog.open()
                 }
             }
+            Text {
+                objectName: "musicDnaImportFileError"
+                visible: !!djconnect.musicDnaImportFailureKey && !djconnect.musicDnaImportPreview.filename
+                text: visible ? root.tr(djconnect.musicDnaImportFailureKey) : ""
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.danger
+                font.pixelSize: 17
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Accessible.role: Accessible.AlertMessage
+            }
 
             PurpleButton {
                 text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("check_updates")

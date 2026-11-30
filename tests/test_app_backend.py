@@ -4563,6 +4563,33 @@ def test_music_dna_import_does_not_upload_after_profile_changes(tmp_path: Path, 
     assert not backend.musicDnaImportPreview
 
 
+def test_music_dna_invalid_file_stays_visible_until_another_file_is_prepared(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", active_profile_id="owner",
+                                    active_profile_type="personal", music_dna_key="profile:owner"))
+    backend = DJConnectBackend(config_path)
+    backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {}})
+    backend._executor.submit = Mock()
+    source = tmp_path / "music-dna.json"
+    source.write_text('{"format": "unknown"}', encoding="utf-8")
+    url = QUrl.fromLocalFile(str(source))
+
+    backend.prepareMusicDnaImport(url, backend.musicDnaContextRevision)
+    backend._executor.submit.call_args.args[0]()
+    assert backend.musicDnaImportFailureKey == "music_dna_import_invalid"
+    assert not backend.musicDnaImportPreview
+    backend.confirmMusicDnaImport()
+    backend._executor.submit.assert_called_once()
+
+    source.write_text('{"success": true, "enabled": true, "profile": {}}', encoding="utf-8")
+    backend.prepareMusicDnaImport(url, backend.musicDnaContextRevision)
+    backend._executor.submit.call_args.args[0]()
+    assert not backend.musicDnaImportFailureKey
+    assert backend.musicDnaImportPreview["filename"] == source.name
+    backend.shutdown()
+
+
 def test_log_selection_can_only_copy_from_the_current_visible_snapshot(tmp_path, monkeypatch):
     ensure_app()
     config = tmp_path / "client.json"
