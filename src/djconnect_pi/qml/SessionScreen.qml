@@ -2063,9 +2063,19 @@ Item {
                         readonly property var preview: screen.state.forecast.up_next || ({})
                         visible: modelData.id === "current" && !!preview.title && nextSource.ready
                         Layout.fillWidth: true
-                        SessionContributionHeading {
-                            iconName: "music"
-                            label: screen.tr("session_forecast_up_next")
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            SessionConfirmationAvatar {
+                                objectName: "sessionHorizonUpNextAvatar"
+                                mood: screen.state.mood || ""
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 32
+                            }
+                            SessionContributionHeading {
+                                iconName: ""
+                                label: screen.tr("session_forecast_up_next")
+                            }
                         }
                         RowLayout {
                             Layout.fillWidth: true
