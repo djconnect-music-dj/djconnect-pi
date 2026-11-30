@@ -221,6 +221,9 @@ class DJConnectBackend(QObject):
     favoriteBusyChanged = Signal()
     _favoriteRemovalFinished = Signal(object, str)
     volumeChanged = Signal()
+    playbackSeekPreviewChanged = Signal()
+    _playbackSeekFinished = Signal(int)
+    _seekPlaybackReady = Signal(int, object, object)
     controlVolumeChanged = Signal()
     _controlVolumeFinished = Signal(object)
     shuffleChanged = Signal()
@@ -472,6 +475,9 @@ class DJConnectBackend(QObject):
         self._control_volume_serial = 0
         self._playback_seek_epoch = 0
         self._playback_seek_gesture = None
+        self._playback_seek_preview = None
+        self._playbackSeekFinished.connect(self._finish_playback_seek)
+        self._seekPlaybackReady.connect(self._apply_seek_readback)
         self._playback_seek_session_id = self._session_controller.runtimeHeader["session_id"]
         self._session_controller.changed.connect(self._playback_seek_session_changed)
         self._control_volume_intent = None
@@ -500,6 +506,7 @@ class DJConnectBackend(QObject):
             signal.connect(self._invalidate_playback_mode)
             signal.connect(self._invalidate_playback_seek)
         self.playbackTrackChanged.connect(self._invalidate_playback_seek)
+        self.backendAvailableChanged.connect(self._invalidate_playback_seek)
         self._statusReady.connect(self._set_status_text)
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
@@ -1291,6 +1298,10 @@ class DJConnectBackend(QObject):
     @Property(int, notify=progressChanged)
     def durationMilliseconds(self) -> int:
         return self.playback.duration_milliseconds
+
+    @Property(int, notify=playbackSeekPreviewChanged)
+    def pendingSeekPositionMilliseconds(self) -> int:
+        return self._playback_seek_preview[2] if self._playback_seek_preview else -1
 
     @Property(bool, notify=settingsChanged)
     def musicBackendSupportsSeek(self) -> bool:
@@ -2286,7 +2297,8 @@ class DJConnectBackend(QObject):
             self.trackInsightLoadingChanged.emit()
 
     def _playback_seek_context(self, playback: Playback) -> tuple | None:
-        if (not self.paired or not session_profile_id(self.cfg) or not self.musicBackendAvailable
+        if (not self.paired or not session_profile_id(self.cfg) or not self.backendAvailable
+                or not self.musicBackendAvailable or self._version_mismatch_visible
                 or self._pending_output_choice
                 or not self.musicBackendSupportsSeek or not playback.uri or playback.duration_milliseconds <= 0
                 or not output_id(playback.output_device_id)):
@@ -2308,11 +2320,30 @@ class DJConnectBackend(QObject):
         self._playback_seek_gesture = None
         if had_gesture:
             self.playbackSeekCancelled.emit()
+        if self._playback_seek_preview is not None:
+            self._playback_seek_preview = None
+            self.playbackSeekPreviewChanged.emit()
 
     @Slot()
     def _invalidate_playback_seek(self) -> None:
-        if self._playback_seek_gesture and self._playback_seek_gesture[1] != self._seek_gesture_context():
+        attempt = self._playback_seek_gesture or self._playback_seek_preview
+        if attempt and attempt[1] != self._seek_gesture_context():
             self.cancelPlaybackSeek()
+
+    @Slot(int)
+    def _finish_playback_seek(self, epoch: int) -> None:
+        if self._playback_seek_preview is not None and self._playback_seek_preview[0] == epoch:
+            self._playback_seek_preview = None
+            self.playbackSeekPreviewChanged.emit()
+
+    def _playback_seek_scope_current(self, epoch: int, context: tuple) -> bool:
+        return (self._session_controller._foreground and epoch == self._playback_seek_epoch
+                and context == self._playback_seek_context(self.playback))
+
+    @Slot(int, object, object)
+    def _apply_seek_readback(self, epoch: int, context: tuple, playback: Playback) -> None:
+        if self._playback_seek_scope_current(epoch, context):
+            self._apply_playback(playback)
 
     def _seek_gesture_context(self):
         if self._demo_mode:
@@ -2363,10 +2394,19 @@ class DJConnectBackend(QObject):
             return
         self.cancelPlaybackSeek()
         epoch = self._playback_seek_epoch
+        done = None
+        if target_ms is not None:
+            preview_ms = max(0, min(self.playback.duration_milliseconds, target_ms))
+            self._playback_seek_preview = (epoch, context, preview_ms)
+            self.playbackSeekPreviewChanged.emit()
+
+            def finish():
+                self._playbackSeekFinished.emit(epoch)
+
+            done = finish
 
         def current() -> bool:
-            return (self._session_controller._foreground and epoch == self._playback_seek_epoch
-                    and context == self._playback_seek_context(self.playback))
+            return self._playback_seek_scope_current(epoch, context)
 
         def report_unconfirmed() -> None:
             if current():
@@ -2406,10 +2446,10 @@ class DJConnectBackend(QObject):
                 report_unconfirmed()
                 return
             if current():
-                self._refresh_worker()
+                self._refresh_worker(ticket=context[0], seek_scope=(epoch, context))
 
         label = "session_playback_position" if target_ms is not None else "seek_back_15" if offset_ms < 0 else "seek_forward_15"
-        self._run(self.tr_key(label), worker)
+        self._run(self.tr_key(label), worker, done=done)
 
     def _control_volume_context(self, playback: Playback) -> tuple | None:
         if self._demo_mode:
@@ -4136,7 +4176,7 @@ class DJConnectBackend(QObject):
         save_config(self.config_path, self.cfg)
         self._pairingReady.emit(True, self.tr_key("paired"))
 
-    def _refresh_worker(self, *, ticket=None, expected_output: str = "") -> bool | None:
+    def _refresh_worker(self, *, ticket=None, expected_output: str = "", seek_scope=None) -> bool | None:
         if ticket is not None and ticket != self._private_read_context():
             return
         version_context = self._version_recovery_context()
@@ -4192,7 +4232,12 @@ class DJConnectBackend(QObject):
             return
         if compatible_status:
             self._compatibleStatusReady.emit(version_context)
-        self._playbackReady.emit(playback)
+        if seek_scope is None:
+            self._playbackReady.emit(playback)
+        elif (data.get("success") is True and data.get("backend_available") is not False
+              and data.get("music_backend_available") is not False and playback.progress_ms is not None):
+            epoch, context = seek_scope
+            self._seekPlaybackReady.emit(epoch, context, playback)
         if about_binding is not None and about_binding == about_scope[0]:
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
             self._aboutMusicAvailabilityReady.emit(about_scope, music_available, about_started)

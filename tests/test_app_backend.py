@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 from types import ModuleType
@@ -5998,7 +5999,11 @@ def test_now_playing_seek_requires_the_same_observed_output(
     else:
         backend.seekPlayback(target)
     backend._run.assert_called_once()
-    backend._run.call_args.args[1]()
+    command = backend._run.call_args
+    expected_preview = -1 if mode == "relative" else target * 1000 if mode == "seconds" else target
+    assert backend.pendingSeekPositionMilliseconds == expected_preview
+    assert backend.positionMilliseconds == 0
+    command.args[1]()
     if reported_device == "speaker-a":
         if expected_delta is not None:
             transport.playback_seek_offset.assert_called_once_with(transport.binding(), expected_delta)
@@ -6013,6 +6018,95 @@ def test_now_playing_seek_requires_the_same_observed_output(
         transport.playback_seek_offset.assert_not_called()
         backend._refresh_worker.assert_not_called()
         assert notifications == [(backend.tr_key("playback_seek_unconfirmed"), 3500, "connectivity")]
+    if command.kwargs["done"] is not None:
+        command.kwargs["done"]()
+    assert backend.pendingSeekPositionMilliseconds == -1
+    assert backend.positionMilliseconds == 0
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "failed", "profile", "speaker", "item", "session", "new_seek"])
+def test_compact_seek_preview_does_not_replace_playback_or_survive_its_scope(tmp_path: Path, outcome: str) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_available = True
+    backend.cfg.music_backend_revision = 3
+    backend.cfg.music_backend_capabilities = {"supports_seek": True}
+    original = Playback(uri="fixture:track", position_seconds=2, duration_seconds=10,
+                        output_device_id="speaker", progress_ms=2800, duration_ms=10_000)
+    backend._apply_playback(original)
+    backend._run = Mock()
+    backend._refresh_worker = Mock()
+    transport = backend.djSession.transport
+    transport.playback_status = Mock(return_value={
+        "music_backend": "spotify_direct", "music_backend_revision": 3,
+        "backend_available": True, "music_backend_available": True,
+        "music_backend_capabilities": {"supports_seek": True},
+        "playback": {"uri": original.uri, "has_playback": True, "progress_ms": 2800, "duration_ms": 10_000,
+                     "device": {"id": "speaker", "active": True, "is_restricted": False}},
+    })
+    transport.playback_seek_offset = Mock(side_effect=SessionError("uncertain") if outcome == "failed" else None)
+
+    backend.commitPlaybackSeekMilliseconds(backend.beginPlaybackSeek(), 0)
+    command = backend._run.call_args
+    assert backend.pendingSeekPositionMilliseconds == 0 and backend.playback is original
+    command.args[1]()
+    transport.playback_seek_offset.assert_called_once_with(transport.binding(), -2800)
+    if outcome == "failed":
+        backend._refresh_worker.assert_not_called()
+        command.kwargs["done"]()
+        assert backend.pendingSeekPositionMilliseconds == -1 and backend.playback is original
+        return
+    scope = backend._refresh_worker.call_args.kwargs["seek_scope"]
+
+    if outcome == "profile":
+        backend.cfg.active_profile_id = "successor"
+        backend.profileChanged.emit()
+    elif outcome == "speaker":
+        backend._apply_playback(replace(original, output_device_id="successor"))
+    elif outcome == "item":
+        backend._apply_playback(replace(original, uri="fixture:successor"))
+    elif outcome == "session":
+        backend.djSession._session = {"session_id": "successor", "runtime_state": "active"}
+        backend.djSession.changed.emit()
+    elif outcome == "new_seek":
+        backend.commitPlaybackSeekMilliseconds(backend.beginPlaybackSeek(), 5000)
+    assert backend.pendingSeekPositionMilliseconds == {"confirmed": 0, "new_seek": 5000}.get(outcome, -1)
+
+    backend._seekPlaybackReady.emit(*scope, replace(original, position_seconds=0, progress_ms=130))
+    command.kwargs["done"]()
+    assert backend.positionMilliseconds == (130 if outcome == "confirmed" else 2800)
+    assert backend.pendingSeekPositionMilliseconds == (5000 if outcome == "new_seek" else -1)
+
+
+@pytest.mark.parametrize(("success", "progress_ms", "publish"), [
+    (True, 0, True), (False, 0, False), (True, "0", False), (True, None, False),
+])
+def test_seek_readback_publishes_only_fresh_typed_status(tmp_path, success, progress_ms, publish):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
+    backend.client.command = Mock(return_value={
+        "success": success, "playback": {"uri": "fixture:track", "duration_ms": 10_000, "progress_ms": progress_ms,
+                                        "device": {"id": "speaker", "name": "Kitchen", "active": True},
+                                        "devices": [{"id": "speaker", "name": "Kitchen", "active": True}]},
+    })
+    backend.client.status = Mock(return_value={})
+    ready = Mock()
+    backend._seekPlaybackReady.connect(ready)
+
+    backend._refresh_worker(ticket=backend._private_read_context(), seek_scope=(1, ("fixture",)))
+
+    assert ready.call_count == int(publish)
+    if publish:
+        assert ready.call_args.args[2].progress_ms == 0
 
 
 @pytest.mark.parametrize("phase", ["unchanged", "held", "queued", "returned", "during_status"])

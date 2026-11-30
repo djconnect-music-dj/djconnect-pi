@@ -1810,6 +1810,8 @@ BrandWindow {
         property bool controlPage: false
         objectName: controlPage ? "controlPlaybackPosition" : "nowPlaybackPosition"
         visible: djconnect.hasTrackTitle && djconnect.durationMilliseconds > 0
+        readonly property int previewMs: seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds
+        readonly property int previewSeconds: Math.floor(previewMs / 1000)
         spacing: 10
         PlaybackSeekStepButton {
             objectName: "controlSeekBack"
@@ -1837,7 +1839,7 @@ BrandWindow {
             }
             Binding {
                 target: positionSlider; property: "value"
-                value: seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.positionMilliseconds
+                value: playbackPosition.previewMs >= 0 ? playbackPosition.previewMs : djconnect.positionMilliseconds
                 restoreMode: Binding.RestoreNone
             }
             background: Rectangle {
@@ -1855,7 +1857,7 @@ BrandWindow {
             }
             handle: Rectangle {
                 width: 16; height: 16; radius: 8
-                visible: positionSlider.enabled
+                visible: positionSlider.enabled || playbackPosition.previewMs >= 0
                 x: positionSlider.leftPadding + positionSlider.visualPosition * (positionSlider.availableWidth - width)
                 y: (positionSlider.height - height) / 2
                 color: BrandTheme.colors.text
@@ -1865,7 +1867,6 @@ BrandWindow {
                 anchors.fill: parent
                 property int lease: 0
                 property int draftMs: 0
-                readonly property int draftSeconds: Math.floor(draftMs / 1000)
                 Connections {
                     target: djconnect
                     function onPlaybackSeekCancelled() { seekPointer.lease = 0 }
@@ -1896,8 +1897,8 @@ BrandWindow {
         }
         Text {
             objectName: playbackPosition.controlPage ? "controlPlaybackTime" : "nowPlaybackTime"
-            text: seekPointer.lease > 0
-                ? Math.floor(seekPointer.draftSeconds / 60) + ":" + ("0" + seekPointer.draftSeconds % 60).slice(-2)
+            text: playbackPosition.previewMs >= 0
+                ? Math.floor(playbackPosition.previewSeconds / 60) + ":" + ("0" + playbackPosition.previewSeconds % 60).slice(-2)
                     + " / " + djconnect.progressLabel.split("/")[1]
                 : djconnect.progressLabel.replace("/", " / ")
             color: BrandTheme.colors.muted
