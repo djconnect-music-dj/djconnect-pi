@@ -98,7 +98,10 @@ def test_explicit_read_preserves_actual_zero_or_above_limit_without_writing(cont
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])
 @pytest.mark.parametrize("state", ["playing", "paused"])
 @pytest.mark.parametrize("target", [0, 1, 60])
-def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volume(controller, provider, state, target):
+def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volume(
+    controller, monkeypatch, provider, state, target,
+):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.VOLUME_CONFIRMATION_DELAY", 0)
     owner, backend, status = setup_volume(controller, provider)
     owner._session["broadcast"]["playback"]["state"] = state
     status["playback"]["is_playing"] = state == "playing"
@@ -118,32 +121,40 @@ def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volum
     assert owner._running_action == "refresh" and len(backend.jobs) == 1
 
 
-@pytest.mark.parametrize("outcome", ["fresh", "zero", "offline", "wrong_output", "conflict", "late_scope"])
-def test_accepted_volume_uses_independent_display_readback_without_a_write_lease(controller, outcome):
+@pytest.mark.parametrize("outcome", [
+    "fresh", "zero", "offline", "wrong_output", "conflict", "late_scope",
+    "transient", "still_old", "followup_offline", "late_followup",
+])
+def test_accepted_volume_uses_independent_display_readback_without_a_write_lease(controller, monkeypatch, outcome):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.VOLUME_CONFIRMATION_DELAY", 0)
     owner, backend, status = setup_volume(controller)
     backend.outputDeviceId = "synthetic-output"
     initial = read_ready(owner, backend)
     original = deepcopy(owner._session)
     owner.transport.playback_status.reset_mock()
+    followup = {"transient", "still_old", "followup_offline", "late_followup"}
 
     def observe(binding):
         assert binding == owner.transport.binding()
-        if owner.transport.playback_status.call_count == 1:
+        reads = owner.transport.playback_status.call_count
+        if reads == 1:
             return status
         assert owner.state["playback_control"]["pending_volume_percent"] == 40
         assert owner.state["playback_control"]["display_volume_percent"] is None
         assert not owner.state["playback_control"]["volume"]
         owner.transport.playback_volume.assert_called_once()
-        if outcome == "offline":
+        if outcome == "offline" or (outcome == "followup_offline" and reads == 3):
             raise SessionError("offline")
+        if outcome in followup and reads == 2:
+            return status
         observed = deepcopy(status)
-        percent = 0 if outcome == "zero" else 38
+        percent = {"zero": 0, "still_old": 30}.get(outcome, 38)
         observed["playback"].update(volume_percent=percent, volume=percent)
         if outcome == "wrong_output":
             observed["playback"]["device"]["id"] = "other-output"
         elif outcome == "conflict":
             observed["playback"]["volume"] = 25
-        elif outcome == "late_scope":
+        elif outcome in {"late_scope", "late_followup"}:
             backend.outputDeviceId = "other-output"
             owner.playback_output_changed()
         return observed
@@ -154,17 +165,17 @@ def test_accepted_volume_uses_independent_display_readback_without_a_write_lease
     control = owner.state["playback_control"]
     assert owner._session == original and not control["volume"]
     assert control["pending_volume_percent"] is None
-    assert control["display_volume_percent"] == {"fresh": 38, "zero": 0}.get(outcome)
+    expected = {"fresh": 38, "zero": 0, "transient": 38, "still_old": 30}.get(outcome)
+    assert control["display_volume_percent"] == expected
     assert not owner.setPlaybackVolume(SID, ITEM_ID, initial["lease"], 35)
     owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 40, "spotify_direct")
-    owner.transport.playback_status.assert_called()
-    assert owner.transport.playback_status.call_count == 2
-    if outcome == "late_scope":
+    assert owner.transport.playback_status.call_count == (3 if outcome in followup else 2)
+    if outcome in {"late_scope", "late_followup"}:
         assert not backend.jobs
     else:
         assert len(backend.jobs) == 1
         assert control["status"] == "accepted"
-        assert control["volume_status"] == ("" if outcome in {"fresh", "zero"} else "unavailable")
+        assert control["volume_status"] == ("" if expected is not None else "unavailable")
 
 
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])

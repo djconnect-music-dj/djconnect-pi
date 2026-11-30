@@ -32,6 +32,7 @@ OBSERVED_OVERLAY_COMMANDS = PLAYBACK_MODE_COMMANDS | {"toggle_favorite"}
 OBSERVATION_COMMANDS = frozenset({"volume_read", "favorite_read", "outputs_read", "overlay_read"})
 OUTPUT_CONFIRMATION_DELAYS = (0, 0.35, 0.70)
 MODE_CONFIRMATION_DELAY = 0.35
+VOLUME_CONFIRMATION_DELAY = 0.35
 
 
 def favorite_observation(status, backend):
@@ -626,14 +627,9 @@ class PlaybackControl(QObject):
                         if not self.valid() or self.request != request:
                             raise SessionError("context_changed")
                         self.owner.transport.playback_volume(binding, request["value"], request["reference"][4])
-                        try:
-                            _, readback, _ = self._fresh_playback(request, result)
-                            volume = volume_observation(readback, request["reference"][4])
-                            if volume["output_id"] == previous["output_id"]:
-                                result["confirmed_volume"] = volume["percent"]
-                        except SessionError as exc:
-                            if exc.category in {"denied", "unpaired"} or result.get("withdraw_session"):
-                                raise
+                        confirmed_volume = self._confirm_volume(request, result)
+                        if confirmed_volume is not None:
+                            result["confirmed_volume"] = confirmed_volume
                 else:
                     self.owner.transport.playback_command(binding, command)
             except SessionError as exc:
@@ -735,6 +731,24 @@ class PlaybackControl(QObject):
                 return choices
             if active != request["origin"]:
                 return None
+        return None
+
+    def _confirm_volume(self, request, result):
+        previous = request["volume"]
+        for attempt in range(2):
+            if attempt:
+                sleep(VOLUME_CONFIRMATION_DELAY)
+            try:
+                _, readback, _ = self._fresh_playback(request, result)
+                volume = volume_observation(readback, request["reference"][4])
+            except SessionError as exc:
+                if exc.category in {"denied", "unpaired"} or result.get("withdraw_session"):
+                    raise
+                return None
+            if volume["output_id"] != previous["output_id"]:
+                return None
+            if attempt or volume["percent"] != previous["percent"]:
+                return volume["percent"]
         return None
 
     @staticmethod
