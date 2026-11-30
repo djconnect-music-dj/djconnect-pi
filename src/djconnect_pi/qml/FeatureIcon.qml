@@ -380,6 +380,12 @@ Canvas {
                 ctx.quadraticCurveTo(px(12), py(29), px(16), py(26))
                 ctx.lineTo(px(23), py(17))
                 ctx.stroke()
+            } else if (iconName === "checkmark") {
+                ctx.beginPath()
+                ctx.moveTo(px(7), py(16))
+                ctx.lineTo(px(13), py(22))
+                ctx.lineTo(px(25), py(10))
+                ctx.stroke()
             } else if (iconName === "heart" || iconName === "heart_filled") {
                 ctx.beginPath()
                 ctx.moveTo(px(16), py(25))

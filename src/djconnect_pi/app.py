@@ -3135,7 +3135,7 @@ class DJConnectBackend(QObject):
         if not isinstance(action, dict):
             _LOGGER.warning("Ignoring non-object Ask DJ action payload")
             return False
-        if _is_active_output_action(action):
+        if _is_active_output_action(action) or (action.get("active") is True and _is_ask_dj_favorite_action(action)):
             return False
         _LOGGER.info("User triggered Ask DJ structured action kind=%s", action.get("kind") or action.get("action_style") or action.get("type") or "")
         request = object()
@@ -6817,8 +6817,9 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
     action_style = str(item.get("action_style") or "")
     is_confirmation = kind == "confirmation" or action_style == "confirmation"
     is_output = _is_output_action(item)
+    is_favorite = _is_ask_dj_favorite_action(item)
     is_recommendation = kind in {"track", "album", "artist", "playlist", "track_mix"} or action_style == "play_now"
-    is_media = is_recommendation and not is_output and not is_confirmation
+    is_media = is_recommendation and not is_output and not is_confirmation and not is_favorite
     subtitle = str(item.get("subtitle") or item.get("artist") or item.get("description") or "").strip()
     if is_media:
         subtitle = next(
@@ -6827,12 +6828,20 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
             "",
         )
     image_url = _image_url_from(item)
+    label = str(item.get("button_label") or item.get("label") or item.get("title") or item.get("name") or "").strip()
     return {
-        "title": _ask_dj_action_title(item, kind, is_confirmation),
+        "title": label or _ask_dj_action_fallback_title(item, is_confirmation, is_favorite),
         "subtitle": subtitle,
         "kind": kind,
         "isOutput": is_output,
         **({"outputName": _ask_dj_output_name(item), "outputActive": _is_active_output_action(item)} if is_output else {}),
+        **({
+            "isFavorite": True,
+            "favoriteActive": item.get("active") is True,
+            "favoriteLabel": label,
+            "favoriteRemoves": str(item.get("command") or "").strip().lower() == "set_current_track_favorite"
+                and item.get("value") is False,
+        } if is_favorite else {}),
         "isMedia": is_media,
         **({"mediaType": _ask_dj_media_type(item)} if is_media else {}),
         "imageUrl": cached_image_url(image_url) if image_url and is_recommendation else "",
@@ -6864,13 +6873,10 @@ def _ask_dj_media_type(item: dict[str, object]) -> str:
     return "track"
 
 
-def _ask_dj_action_title(item: dict[str, object], kind: str, is_confirmation: bool) -> str:
-    title = str(item.get("button_label") or item.get("label") or item.get("title") or item.get("name") or "").strip()
-    if title:
-        return title
+def _ask_dj_action_fallback_title(item: dict[str, object], is_confirmation: bool, is_favorite: bool) -> str:
     if is_confirmation:
         return translate("en", "yes" if str(item.get("response_value") or "").lower() == "yes" else "no")
-    if kind == "control" and str(item.get("command") or "").strip() == "save_current_track":
+    if is_favorite:
         return translate("en", "favorite_action")
     return translate("en", "play_now")
 
@@ -6959,6 +6965,17 @@ def _is_output_action(item: dict[str, object]) -> bool:
 
 def _is_active_output_action(item: dict[str, object]) -> bool:
     return item.get("active") is True and _is_output_action(item)
+
+
+def _is_ask_dj_favorite_action(item: dict[str, object]) -> bool:
+    command = str(item.get("command") or "").strip().lower()
+    kind = item.get("kind")
+    return (
+        command in {"save_current_track", "set_current_track_favorite"}
+        and (kind is None or isinstance(kind, str) and kind.strip().lower() == "control")
+        and item.get("action_style") != "confirmation"
+        and not _is_output_action(item)
+    )
 
 
 def _ask_dj_output_name(item: dict[str, object]) -> str:

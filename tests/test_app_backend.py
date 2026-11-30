@@ -2249,6 +2249,46 @@ def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_
     backend._run.call_args.kwargs["done"]()
 
 
+@pytest.mark.parametrize(("fields", "favorite", "active", "removes"), [
+    ({"kind": "control", "command": "save_current_track", "active": True}, True, True, False),
+    ({"command": " SAVE_CURRENT_TRACK ", "active": "true"}, True, False, False),
+    ({"kind": "control", "command": "set_current_track_favorite", "favorite_status": True,
+      "toggle": True, "toggle_state": "on", "value": False}, True, False, True),
+    ({"kind": "control", "command": "set_current_track_favorite", "active": True}, True, True, False),
+    ({"kind": "track", "command": "save_current_track", "active": True}, False, False, False),
+    ({"kind": "control", "command": "save_current_track", "action_style": "confirmation", "active": True}, False, False, False),
+])
+def test_ask_dj_favorite_action_uses_only_producer_active_state(fields, favorite, active, removes):
+    [row] = _ask_dj_actions([fields], None)
+    assert row.get("isFavorite", False) is favorite
+    assert row.get("favoriteActive", False) is active
+    assert row.get("favoriteRemoves", False) is removes
+    assert json.loads(row["payload"]) == fields
+
+
+def test_ask_dj_active_favorite_is_read_only_but_toggle_removal_sends_original_payload(tmp_path: Path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    backend.client.ask_dj_action = Mock(return_value={"success": True, "messages": []})
+
+    saved = {"kind": "control", "command": "save_current_track", "active": True}
+    assert not backend.sendAskDjAction(json.dumps(saved))
+    backend._run.assert_not_called()
+    assert not backend.askDjBusy
+
+    remove = {"kind": "control", "command": "set_current_track_favorite", "favorite_status": True,
+              "toggle": True, "toggle_state": "on", "value": False}
+    assert backend.sendAskDjAction(json.dumps(remove))
+    backend._run.call_args.args[1]()
+    backend.client.ask_dj_action.assert_called_once_with(remove)
+    backend._run.call_args.kwargs["done"]()
+    assert not backend.askDjBusy
+
+
 def test_ask_dj_action_accepts_music_assistant_payload_without_spotify_uri(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

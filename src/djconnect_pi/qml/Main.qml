@@ -6355,7 +6355,7 @@ BrandWindow {
 
         function clearQuestionUi(clearDraft) {
             root.askDjClearConfirmOpen = false
-            pendingMediaAction = null
+            pendingStructuredAction = null
             feedbackMessageId = ""
             answerContext = null
             readingAnchor = null
@@ -6410,14 +6410,14 @@ BrandWindow {
             target: root
             function onActiveChanged() {
                 if (root.active) return
-                askDjPanel.pendingMediaAction = null
+                askDjPanel.pendingStructuredAction = null
                 askDjPanel.answerContext = null
                 askDjPanel.feedbackMessageId = ""
                 askDjPanel.closeHelp()
             }
             function onScreenBlankedChanged() {
                 if (!root.screenBlanked) return
-                askDjPanel.pendingMediaAction = null
+                askDjPanel.pendingStructuredAction = null
                 askDjPanel.answerContext = null
                 askDjPanel.feedbackMessageId = ""
                 askDjPanel.closeHelp()
@@ -6430,7 +6430,7 @@ BrandWindow {
         property int selectedMatch: -1
         property string selectedMessageId: ""
         property var displayedMessages: []
-        property var pendingMediaAction: null
+        property var pendingStructuredAction: null
         property var answerContext: null
         onAnswerContextChanged: if (askDjChatInput) rememberDraftAnswerContext(askDjChatInput.text)
         property int answerContextRevision: 0
@@ -6521,42 +6521,42 @@ BrandWindow {
             if (visible && !searchOpen && !readingAnchor && !view.atYBeginning && !view.moving)
                 readingAnchor = currentReadingAnchor()
             displayedMessages = djconnect.askDjMessages
-            const pending = pendingMediaAction
-            if (pending && (!djconnect.askDjBusy || !hasMediaAction(pending))) pendingMediaAction = null
+            const pending = pendingStructuredAction
+            if (pending && (!djconnect.askDjBusy || !hasStructuredAction(pending))) pendingStructuredAction = null
             if (readingAnchor) Qt.callLater(restoreReadingAnchor)
         }
 
-        function mediaActionMessageKey(message) {
+        function structuredActionMessageKey(message) {
             if (message.id) return "id:" + message.id
             if (message._arrival_index !== undefined) return "arrival:" + message._arrival_index
             return "source:" + message._source_index
         }
 
-        function mediaActionMatches(pending, message, actionIndex, action, itemIndex) {
-            return pending && message && action && action.isMedia
-                && pending.messageKey === mediaActionMessageKey(message)
+        function structuredActionMatches(pending, message, actionIndex, action, itemIndex) {
+            return pending && message && action && (action.isMedia || (action.isFavorite && !action.favoriteActive))
+                && pending.messageKey === structuredActionMessageKey(message)
                 && pending.actionIndex === actionIndex && pending.itemIndex === itemIndex
                 && pending.payload === action.payload
         }
 
-        function hasMediaAction(pending) {
+        function hasStructuredAction(pending) {
             return displayedMessages.some(message => {
                 const items = message.items || []
                 const item = items[pending.itemIndex]
                 const hasTarget = pending.itemIndex >= 0 ? item && item.playbackActionIndex === pending.actionIndex
                     : !items.some(candidate => candidate.playbackActionIndex === pending.actionIndex)
-                return hasTarget && mediaActionMatches(pending, message,
+                return hasTarget && structuredActionMatches(pending, message,
                     pending.actionIndex, (message.actions || [])[pending.actionIndex], pending.itemIndex)
             })
         }
 
-        function sendMediaAction(message, actionIndex, payload, itemIndex) {
+        function sendTrackedAction(message, actionIndex, payload, itemIndex) {
             const pending = {
-                messageKey: mediaActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
+                messageKey: structuredActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
             }
             const revision = profileContextRevision
             if (djconnect.sendAskDjAction(payload) && djconnect.askDjBusy && revision === profileContextRevision
-                    && visible && !root.screenBlanked && hasMediaAction(pending)) pendingMediaAction = pending
+                    && visible && !root.screenBlanked && hasStructuredAction(pending)) pendingStructuredAction = pending
         }
 
         function restoreReadingAnchor() {
@@ -7344,7 +7344,7 @@ BrandWindow {
                                             readonly property var action: (askDjMessage.modelData.actions || [])[actionIndex]
                                             readonly property bool playable: !!action && action.isMedia
                                             readonly property bool starting: playable && djconnect.askDjBusy
-                                                && !!askDjPanel.mediaActionMatches(askDjPanel.pendingMediaAction,
+                                                && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
                                                     askDjMessage.modelData, actionIndex, action, index)
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 70
@@ -7458,7 +7458,7 @@ BrandWindow {
                                                 contentItem: null
                                                 Accessible.name: root.tr("play_now") + " · " + askDjItemRow.modelData.title
                                                 Accessible.description: askDjItemRow.starting ? root.tr("loading") : ""
-                                                onClicked: if (enabled) askDjPanel.sendMediaAction(askDjMessage.modelData,
+                                                onClicked: if (enabled) askDjPanel.sendTrackedAction(askDjMessage.modelData,
                                                     askDjItemRow.actionIndex, askDjItemRow.action.payload, askDjItemRow.index)
                                             }
                                         }
@@ -7594,7 +7594,7 @@ BrandWindow {
                                             required property int index
                                             objectName: modelData.isMedia ? "askDjMediaCard" : ""
                                             readonly property bool starting: djconnect.askDjBusy
-                                                && !!askDjPanel.mediaActionMatches(askDjPanel.pendingMediaAction,
+                                                && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
                                                     askDjMessage.modelData, index, modelData, -1)
                                             readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
                                             readonly property var mediaType: root.askDjMediaTypes[modelData.mediaType] || root.askDjMediaTypes.track
@@ -7731,10 +7731,15 @@ BrandWindow {
 
                                                 AskDjGradientButton {
                                                     id: askDjActionButton
-                                                    objectName: modelData.isOutput ? "askDjOutputAction" : modelData.isMedia ? "askDjMediaAction" : ""
+                                                    objectName: modelData.isOutput ? "askDjOutputAction" : modelData.isMedia ? "askDjMediaAction"
+                                                        : modelData.isFavorite ? "askDjFavoriteAction" : ""
                                                     text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")
-                                                        : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))
+                                                        : modelData.isMedia ? root.tr("play_now")
+                                                        : modelData.isFavorite ? (modelData.favoriteActive ? root.tr("favorite_saved")
+                                                            : modelData.favoriteLabel || root.tr(modelData.favoriteRemoves ? "session_favorite_remove" : "favorite_action"))
+                                                        : modelData.title || root.tr("start")
                                                     enabled: modelData.isMedia ? !djconnect.askDjBusy
+                                                        : modelData.isFavorite ? !djconnect.askDjBusy && !modelData.favoriteActive
                                                         : !modelData.isOutput || !modelData.outputActive
                                                     Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName
                                                         : modelData.isMedia && modelData.title ? text + " · " + modelData.title : text
@@ -7745,6 +7750,8 @@ BrandWindow {
                                                     Layout.preferredHeight: (modelData.isMedia || modelData.isOutput) ? 44 : 50
                                                     contentItem: RowLayout {
                                                         spacing: 8
+
+                                                        Item { visible: !!modelData.isFavorite; Layout.fillWidth: true }
 
                                                         Canvas {
                                                             visible: modelData.isMedia && !askDjActionRow.starting
@@ -7765,9 +7772,18 @@ BrandWindow {
                                                         }
 
                                                         BusyIndicator {
-                                                            objectName: "askDjMediaSpinner"
+                                                            objectName: modelData.isFavorite ? "askDjFavoriteSpinner" : "askDjMediaSpinner"
                                                             visible: askDjActionRow.starting
                                                             running: visible
+                                                            Accessible.ignored: true
+                                                            Layout.preferredWidth: 18
+                                                            Layout.preferredHeight: 18
+                                                        }
+
+                                                        FeatureIcon {
+                                                            objectName: "askDjFavoriteIcon"
+                                                            visible: !!modelData.isFavorite && !askDjActionRow.starting
+                                                            iconName: modelData.favoriteActive ? "checkmark" : "heart_filled"
                                                             Accessible.ignored: true
                                                             Layout.preferredWidth: 18
                                                             Layout.preferredHeight: 18
@@ -7782,15 +7798,18 @@ BrandWindow {
                                                             verticalAlignment: Text.AlignVCenter
                                                             elide: Text.ElideRight
                                                             maximumLineCount: 1
-                                                            Layout.fillWidth: true
+                                                            Layout.fillWidth: !modelData.isFavorite
+                                                            Layout.maximumWidth: modelData.isFavorite
+                                                                ? Math.max(0, askDjActionButton.availableWidth - 42) : Infinity
                                                         }
+                                                        Item { visible: !!modelData.isFavorite; Layout.fillWidth: true }
                                                     }
                                                     onClicked: activateAction()
                                                     function activateAction() {
                                                         if (!enabled) return
                                                         const payload = modelData.payload || "{}"
-                                                        if (modelData.isMedia)
-                                                            askDjPanel.sendMediaAction(askDjMessage.modelData, askDjActionRow.index, payload, -1)
+                                                        if (modelData.isMedia || modelData.isFavorite)
+                                                            askDjPanel.sendTrackedAction(askDjMessage.modelData, askDjActionRow.index, payload, -1)
                                                         else djconnect.sendAskDjAction(payload)
                                                     }
                                                 }
