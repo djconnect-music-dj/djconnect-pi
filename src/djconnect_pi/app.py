@@ -2218,12 +2218,19 @@ class DJConnectBackend(QObject):
     def refreshTrackInsight(self) -> None:
         self._request_track_insight(manual=True)
 
-    def _request_track_insight(self, *, manual: bool) -> None:
+    @Slot()
+    def renewTrackInsight(self) -> None:
+        self._request_track_insight(manual=False, renewing=True)
+
+    def _request_track_insight(self, *, manual: bool, renewing: bool = False) -> None:
         if self._demo_mode:
-            self._show_demo_track_insight()
+            if not renewing:
+                self._show_demo_track_insight()
             return
         self._sync_config_from_disk()
         if self._demo_mode or not self.paired or not self._application_foreground:
+            return
+        if renewing and (not self.playback.is_playing or not self.trackInsightRenewalNeeded):
             return
         scope = self._track_insight_scope()
         if self._track_insight_request == scope or (self._track_insight_result_scope == scope and not manual):
@@ -2239,7 +2246,8 @@ class DJConnectBackend(QObject):
             self._track_insight_error = ""
             self.trackInsightChanged.emit()
         self.trackInsightLoadingChanged.emit()
-        self._run(self.tr_key("track_insight"), lambda: self._track_insight_worker(playback, scope, force_refresh=manual),
+        self._run(self.tr_key("track_insight"),
+                  lambda: self._track_insight_worker(playback, scope, force_refresh=manual, renewing=renewing),
                   done=lambda: self._trackInsightRequestFinished.emit(scope), interactive=False)
 
     @Slot(object)
@@ -4419,7 +4427,7 @@ class DJConnectBackend(QObject):
         if self._apply_ask_dj_data(data) and self._profile_result_current(data):
             self._show_toast(self.tr_key("ask_dj_cleared"), 2500, "askdj")
 
-    def _track_insight_worker(self, playback: Playback, scope: tuple, *, force_refresh: bool) -> None:
+    def _track_insight_worker(self, playback: Playback, scope: tuple, *, force_refresh: bool, renewing: bool = False) -> None:
         if not self._application_foreground or scope != self._track_insight_scope():
             return
         proof = None
@@ -4447,6 +4455,9 @@ class DJConnectBackend(QObject):
                         proof = _current_track_insight_proof(data.get("subject"), playback.uri, requested_at, clock.now())
                         if proof is None:
                             data = {"success": False, "error": "track_insight_context_changed"}
+            elif renewing:
+                # Renewal can only produce a new, expiring current-track observation.
+                return
             else:
                 data = self.client.track_insight(playback, force_refresh=force_refresh)
             if scope != self._track_insight_scope():

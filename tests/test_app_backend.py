@@ -4580,6 +4580,33 @@ def test_qualified_track_insight_clears_at_expiry_and_rejects_replayed_observati
     backend._track_insight_worker(backend.playback, backend._track_insight_scope(), force_refresh=True)
     assert backend.trackInsightText == ""
     backend.client.track_insight.assert_not_called()
+    if failure is not None:
+        return
+
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    capabilities = owner.transport.track_insight_capabilities
+    original_capabilities = capabilities.return_value
+    capabilities.return_value = {}
+    backend.client.current_track_insight.reset_mock()
+    backend.renewTrackInsight()
+    task = backend._run.call_args
+    task.args[1]()
+    task.kwargs["done"]()
+    backend.client.track_insight.assert_not_called()
+    backend.client.current_track_insight.assert_not_called()
+    assert backend.trackInsightRenewalNeeded
+    assert not backend.trackInsightText and not backend.trackInsightShareText
+
+    capabilities.return_value = original_capabilities
+    backend.client.current_track_insight.return_value["subject"]["observation_id"] = "new-observation"
+    backend.renewTrackInsight()
+    task = backend._run.call_args
+    task.args[1]()
+    task.kwargs["done"]()
+    backend.client.current_track_insight.assert_called_once_with(force_refresh=False)
+    assert backend.trackInsightText and backend._track_insight_deadline == 120
+    assert not backend.trackInsightRenewalNeeded
 
 
 @pytest.mark.parametrize("probe_fails", [False, True])

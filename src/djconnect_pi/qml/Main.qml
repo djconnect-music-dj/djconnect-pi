@@ -3850,13 +3850,20 @@ BrandWindow {
             onTriggered: {
                 if (!trackInsightPanel.shouldRetryRenewal) return
                 trackInsightPanel.renewalDelay = Math.min(trackInsightPanel.renewalDelay * 2, 30000)
-                djconnect.openTrackInsight()
+                djconnect.renewTrackInsight()
             }
         }
 
         Connections {
             target: djconnect
             function onTrackInsightObservationChanged() {
+                if (djconnect.trackInsightRenewalNeeded
+                        && trackInsightPanel.requestedInsightKey === trackInsightPanel.autoInsightKey) {
+                    Qt.callLater(function() {
+                        if (trackInsightPanel.shouldRetryRenewal) djconnect.renewTrackInsight()
+                    })
+                    return
+                }
                 trackInsightPanel.requestedInsightKey = ""
                 trackInsightPanel.renewalDelay = 3000
                 Qt.callLater(trackInsightPanel.requestInsightIfVisible)
