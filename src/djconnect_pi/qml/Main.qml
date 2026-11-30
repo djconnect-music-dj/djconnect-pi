@@ -6939,9 +6939,11 @@ BrandWindow {
 
                                 Text {
                                     objectName: "askDjMessageBody"
+                                    readonly property string body: modelData.displayText ?? modelData.text ?? ""
                                     readonly property string highlighted: askDjPanel.searchQuery
-                                        ? djconnect.highlightAskDjMessage(modelData.text || "", askDjPanel.searchQuery) : ""
-                                    text: highlighted || modelData.text
+                                        ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
+                                    text: highlighted || body
+                                    visible: body.length > 0
                                     textFormat: highlighted ? Text.StyledText : Text.PlainText
                                     color: BrandTheme.colors.text
                                     font.pixelSize: bubble.systemBubble ? 19 : 22

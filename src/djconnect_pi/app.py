@@ -6108,6 +6108,14 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     actions = _ask_dj_message_actions(item, track_insight)
     text = _ask_dj_display_text(text, actions)
     track_insight_data = _track_insight_data(item) if track_insight else {}
+    items = _ask_dj_message_items(
+        item, assistant_payload, track_insight_data, track_insight, recent_history,
+        actions if role == "assistant" else [],
+    )
+    display_text = _ask_dj_catalogue_text(
+        text, items, item.get("text_source") or assistant_payload.get("text_source"),
+        item.get("intent") or assistant_payload.get("intent"),
+    ) if role == "assistant" and not track_insight else text
     announcement = _ask_dj_announcement(item)
     message = _ask_dj_message_metadata(item)
     message.update(
@@ -6116,12 +6124,10 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "messageKind": kind or role,
         "origin": str(item.get("origin") or ""),
         "text": text,
+        "displayText": display_text,
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
         "images": _ask_dj_images(item.get("images")),
-        "items": _ask_dj_message_items(
-            item, assistant_payload, track_insight_data, track_insight, recent_history,
-            actions if role == "assistant" else [],
-        ),
+        "items": items,
         "links": _ask_dj_links(item.get("links"), item.get("sources")),
         "actions": actions,
         "announcementDelivery": str(announcement.get("delivery") or ""),
@@ -7155,6 +7161,29 @@ def _ask_dj_display_text(text: str, actions: list[dict[str, object]]) -> str:
                 continue
         lines.append(line)
     return "\n".join(lines).strip()
+
+
+def _ask_dj_catalogue_text(
+    text: str, items: list[dict[str, object]], text_source: object, intent: object,
+) -> str:
+    recent = (isinstance(intent, dict) and intent.get("intent") == "recently_played_history"
+              and intent.get("action") == "recently_played")
+    if not items or (text_source != "qualified_catalog_result" and not recent):
+        return text
+    duplicate_lines = set()
+    for index, item in enumerate(items, start=1):
+        kind = str(item.get("kind") or "").lower()
+        title = " ".join(str(item.get("title") or "").split())
+        if not title or kind not in {"track", "album", "artist", "playlist"}:
+            return text
+        subtitle = " ".join(str(item.get("subtitle") or "").split())
+        if recent:
+            detail = (f"{subtitle} - {title}" if kind == "track" else f"{title} - {subtitle}") if subtitle else title
+            duplicate_lines.update((f"- {detail}", f"• {detail}"))
+        else:
+            detail = f"{title} — {subtitle}" if subtitle and subtitle != title else title
+            duplicate_lines.add(f"{index}. {detail}")
+    return "\n".join(line for line in text.splitlines() if " ".join(line.split()) not in duplicate_lines).strip()
 
 
 def _normalized_action_title(value: str) -> str:

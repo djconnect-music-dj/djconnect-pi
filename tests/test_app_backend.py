@@ -1497,6 +1497,44 @@ def test_ask_dj_recently_played_items_render_as_compact_rows_without_actions(mon
     cache_mock.assert_not_called()
 
 
+@pytest.mark.parametrize(("source", "second_kind", "role", "suppressed"), [
+    ("qualified_catalog_result", "album", "assistant", True),
+    ("qualified_catalog_result", "speaker", "assistant", False),
+    ("qualified_catalog_result", "album", "user", False),
+    ("generated", "album", "assistant", False),
+])
+def test_ask_dj_catalogue_removes_only_covered_rows_for_display(source, second_kind, role, suppressed):
+    text = "Intro.\n1. First   track — Artist\n2. Album\n3. Still informative\n1. First track — artist\nCoda."
+    result = parse_ask_dj_messages({"messages": [{
+        "role": role, "text_source": source, "text": text,
+        "items": [
+            {"kind": "track", "title": "First track", "subtitle": "Artist"},
+            {"kind": second_kind, "title": "Album", "subtitle": "Album"},
+        ],
+    }]})[0]
+    expected = "Intro.\n3. Still informative\n1. First track — artist\nCoda." if suppressed else text
+    assert result["displayText"] == expected
+    assert result["text"] == text
+    assert len(result["items"]) == 2
+
+
+@pytest.mark.parametrize("action", ["recently_played", "other", None])
+def test_ask_dj_recent_history_suppression_needs_the_producer_intent_and_exact_lines(action):
+    text = "Recent.\n- Artist - Song\n• Album - Performer\n- Song - Artist\n- 2 more"
+    result = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": text,
+        "intent": {"intent": "recently_played_history", "action": action, "item_type": "tracks"},
+        "items": [
+            {"kind": "track", "title": "Song", "subtitle": "Artist"},
+            {"kind": "album", "title": "Album", "subtitle": "Performer"},
+        ],
+    }]})[0]
+    expected = "Recent.\n- Song - Artist\n- 2 more" if action == "recently_played" else text
+    assert result["displayText"] == expected
+    assert result["text"] == text
+    assert not result["actions"]
+
+
 def test_ask_dj_track_insight_renders_music_dna_without_playback_actions() -> None:
     messages = parse_ask_dj_messages(
         {
