@@ -340,6 +340,7 @@ class DJConnectBackend(QObject):
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self.hideToast)
         self._logs_text = ""
+        self._logs_revision = 0
         self._logs_read_error = ""
         self._logs_visible = False
         self._demo_mode = False
@@ -1648,6 +1649,10 @@ class DJConnectBackend(QObject):
     @Property(str, notify=logsChanged)
     def logsText(self) -> str:
         return self._logs_text
+
+    @Property(int, notify=logsChanged)
+    def logsRevision(self) -> int:
+        return self._logs_revision
 
     @Property(str, notify=logsChanged)
     def logsReadError(self) -> str:
@@ -3712,14 +3717,29 @@ class DJConnectBackend(QObject):
         except Exception as exc:  # noqa: BLE001 - log rendering must remain available when local diagnostics are unreadable
             self._logs_text = ""
             self._logs_read_error = str(exc)
-        self.logsChanged.emit()
+        self._publish_logs_changed()
         return read
+
+    def _publish_logs_changed(self) -> None:
+        self._logs_revision += 1
+        self.logsChanged.emit()
 
     @Slot()
     def copyLogs(self) -> None:
         _LOGGER.info("User copied logs from touch UI")
         QGuiApplication.clipboard().setText(self._logs_text)
         self.showToastForContext(self.tr_key("logs_copied"), "diagnostics")
+
+    @Slot(int, int, str, result=bool)
+    def copyLogSelection(self, row: int, revision: int, selection: str) -> bool:
+        if not self._logs_visible or revision != self._logs_revision or not selection:
+            return False
+        lines = self._logs_text.split("\n")
+        if not 0 <= row < len(lines) or selection not in lines[row]:
+            return False
+        QGuiApplication.clipboard().setText(selection)
+        self.showToastForContext(self.tr_key("copied"), "diagnostics")
+        return True
 
     @Slot()
     def copyDeviceId(self) -> None:
@@ -3754,14 +3774,14 @@ class DJConnectBackend(QObject):
         except Exception as exc:  # noqa: BLE001 - log clearing must report all local filesystem failures to the UI
             _LOGGER.warning("Could not clear the local log file: %s", exc)
             self.showToastForContext(self.tr_key("logs_clear_failed"), "diagnostics")
-        self.logsChanged.emit()
+        self._publish_logs_changed()
 
     @Slot()
     def hideLogs(self) -> None:
         self._logs_visible = False
         self._logs_text = ""
         self._logs_read_error = ""
-        self.logsChanged.emit()
+        self._publish_logs_changed()
 
     @Slot(str)
     def showToast(self, text: str) -> None:

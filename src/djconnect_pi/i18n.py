@@ -1567,6 +1567,8 @@ for _key, _values in _INTRODUCTION_TRANSLATIONS.items():
 
 _LOG_SEARCH_TRANSLATIONS = {
     "copy_logs": ("Copy logs", "Logs kopiëren", "Protokolle kopieren", "Copier les journaux", "Copiar registros"),
+    "log_line": ("Log line", "Logregel", "Protokollzeile", "Ligne du journal", "Línea del registro"),
+    "copy_log_selection": ("Copy selection", "Selectie kopiëren", "Auswahl kopieren", "Copier la sélection", "Copiar selección"),
     "logs_copied": ("Logs copied", "Logs gekopieerd", "Protokolle kopiert", "Journaux copiés", "Registros copiados"),
     "logs_cleared": ("Logs cleared", "Logs gewist", "Protokolle gelöscht", "Journaux effacés", "Registros borrados"),
     "disable_logging_title": ("Disable logging?", "Logging uitschakelen?", "Protokollierung deaktivieren?", "Désactiver la journalisation ?", "¿Desactivar el registro?"),

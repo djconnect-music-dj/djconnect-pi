@@ -4478,6 +4478,31 @@ def test_music_dna_import_does_not_upload_after_profile_changes(tmp_path: Path, 
     assert not backend.musicDnaImportPreview
 
 
+def test_log_selection_can_only_copy_from_the_current_visible_snapshot(tmp_path, monkeypatch):
+    ensure_app()
+    config = tmp_path / "client.json"
+    logfile = tmp_path / "client.log"
+    logfile.write_text("old row\nlatest <b>café</b>\n", encoding="utf-8")
+    save_config(config, Config(log_level="INFO", log_file=str(logfile)))
+    backend = DJConnectBackend(config)
+    clipboard = Mock()
+    monkeypatch.setattr("djconnect_pi.app.QGuiApplication.clipboard", lambda: clipboard)
+
+    backend.showLogs()
+    revision = backend.logsRevision
+    assert backend.copyLogSelection(0, revision, "<b>café</b>")
+    clipboard.setText.assert_called_once_with("<b>café</b>")
+    clipboard.reset_mock()
+
+    backend.refreshLogs()
+    assert not backend.copyLogSelection(0, revision, "<b>café</b>")
+    assert not backend.copyLogSelection(1, backend.logsRevision, "<b>café</b>")
+    assert not backend.copyLogSelection(0, backend.logsRevision, "")
+    backend.hideLogs()
+    assert not backend.copyLogSelection(0, backend.logsRevision, "<b>café</b>")
+    clipboard.setText.assert_not_called()
+
+
 @pytest.mark.parametrize("clear_fails", [False, True])
 def test_switching_logging_off_clears_app_logs_and_hides_the_open_view(tmp_path, monkeypatch, clear_fails):
     ensure_app()
