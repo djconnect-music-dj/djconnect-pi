@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -80,7 +80,8 @@ try:
     ):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
-        click(window, center(start))
+        # Use the same QML handler as Start to prepare a round for the D-pad test.
+        assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
         point = center(find(pad, f"gamePad-{direction}"))
         QTest.mouseMove(window, point)
