@@ -4145,9 +4145,12 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     backend.client.track_insight = Mock(return_value={"error": "transient"})
 
     backend._set_ask_dj_busy(True)
+    backend._apply_track_insight_data({"error": "rate_limited"})
+    assert backend.trackInsightError == backend.t("track_insight_rate_limited")
     backend.refreshTrackInsight()
 
     assert backend.trackInsightLoading and backend.askDjBusy
+    assert not backend.trackInsightError
     assert backend.toastText == backend.t("refreshing")
     assert backend.toastIcon == "trackInsight"
     assert calls
@@ -4159,6 +4162,7 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=True)
     calls[0][2]()
     assert backend.askDjBusy and not backend.trackInsightLoading
+    assert backend.trackInsightError == backend.t("track_insight_retry")
 
 
 def test_track_insight_starts_for_new_track_before_old_request_finishes(tmp_path: Path) -> None:

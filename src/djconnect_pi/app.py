@@ -2234,6 +2234,9 @@ class DJConnectBackend(QObject):
         if manual:
             self.showToastForContext(self.tr_key("refreshing"), "trackinsight")
         self._track_insight_request = scope
+        if self._track_insight_error:
+            self._track_insight_error = ""
+            self.trackInsightChanged.emit()
         self.trackInsightLoadingChanged.emit()
         self._run(self.tr_key("track_insight"), lambda: self._track_insight_worker(playback, scope, force_refresh=manual),
                   done=lambda: self._trackInsightRequestFinished.emit(scope), interactive=False)
