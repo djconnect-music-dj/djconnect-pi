@@ -191,5 +191,13 @@ class ForecastReceiver:
             return True
         return False
 
-    def snapshot(self):
-        return deepcopy(self.value)
+    def snapshot(self, *, session_id="", playback=None):
+        snapshot = deepcopy(self.value)
+        if (session_id == self.session_id and self.scope is not None and playback
+                and playback.get('state') == 'playing' and snapshot.get('source_url')
+                and self.scope[-2:] == (playback.get('item_id'), playback.get('source_url'))
+                and any(section['id'] == 'current' for section in snapshot['sections'])
+                and playback.get('title', '').strip() and playback.get('artist', '').strip()):
+            # Live labels may change without creating a new forecast revision.
+            snapshot['now_playing'] = {key: playback[key] for key in ('title', 'artist')}
+        return snapshot

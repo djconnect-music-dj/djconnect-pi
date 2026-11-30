@@ -1916,6 +1916,8 @@ Item {
                         ? screen.tr(modelData.title_key) : modelData.title || ""
                     readonly property string sectionBody: screen.state.forecast.demo && modelData.text_key
                         ? screen.tr(modelData.text_key) : modelData.text || ""
+                    readonly property var nowPlaying: modelData.id === "current"
+                        ? (screen.state.forecast.now_playing || {}) : ({})
                     visible: forecastSource.ready
                     Layout.fillWidth: true
                     RowLayout {
@@ -1932,12 +1934,27 @@ Item {
                             Accessible.role: Accessible.Heading
                         }
                     }
-                    Text { text: screen.tr("session_forecast_" + modelData.claim_type); visible: text !== sectionTitle; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { text: screen.tr("session_forecast_" + modelData.claim_type); visible: text !== sectionTitle && !nowPlaying.title; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     readonly property var guidance: ForecastGuidance.split(modelData.id, sectionBody)
                     Text {
                         objectName: "sessionForecastSectionBody"
+                        visible: !nowPlaying.title
                         text: guidance ? guidance.intro : sectionBody
                         textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
+                        wrapMode: Text.Wrap; Layout.fillWidth: true
+                    }
+                    Text {
+                        objectName: "sessionForecastCurrentTitle"
+                        visible: !!nowPlaying.title
+                        text: nowPlaying.title || ""
+                        textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
+                        font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+                    }
+                    Text {
+                        objectName: "sessionForecastCurrentArtist"
+                        visible: !!nowPlaying.artist
+                        text: nowPlaying.artist || ""
+                        textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19
                         wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
                     ColumnLayout {

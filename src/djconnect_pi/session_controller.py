@@ -402,9 +402,10 @@ class SessionController(QObject):
         archive_current = not revoked and (self.backend.demoMode or self._archive_binding_current())
         timeline_current = not revoked and (self._saved_timeline_binding is None
             or self.backend.demoMode or self._history_binding_current(self._saved_timeline_binding))
+        playback = self._demo_playback() if self.backend.demoMode else session_playback(session)
         return {**header,
             "started_at": text(session.get("started_at"), 64),
-            "playback": self._demo_playback() if self.backend.demoMode else session_playback(session),
+            "playback": playback,
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
             "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
             "current_reply_actions_available": not revoked and bool(self._current_reply) and self._active_conversation_scope() is not None,
@@ -416,7 +417,7 @@ class SessionController(QObject):
             "archive_delete": self._archive_delete.snapshot(),
             "content_delete": self._content_delete.snapshot(),
             "vibecast": self._vibecast.snapshot(),
-            "forecast": self._forecast_view(header, revoked),
+            "forecast": self._forecast_view(header, revoked, playback),
             "presence": session.get("selected_presence", ""),
             "persona": session.get("dj_persona", ""),
             "composer_available": self._composer_supported(), "pending_question": {} if revoked else deepcopy(self._pending_question), "current_reply": {} if revoked else deepcopy(self._current_reply), "retained_flow": [] if revoked else deepcopy(flow),
@@ -1136,15 +1137,14 @@ class SessionController(QObject):
                 "progress": position / duration if duration else 0,
                 "time_label": f"{position // 60}:{position % 60:02d} / {duration // 60}:{duration % 60:02d}"}
 
-    def _forecast_view(self, header, revoked):
+    def _forecast_view(self, header, revoked, playback):
         empty = {"state": "empty", "sections": []}
         if revoked:
             return empty
         if not self.backend.demoMode:
-            return self._forecast.snapshot()
+            return self._forecast.snapshot(session_id=header["session_id"], playback=playback)
         if not header["forecast_supported"]:
             return empty
-        playback = self._demo_playback()
         current = " · ".join(value for value in (playback.get("title"), playback.get("artist")) if value)
         sections = []
         if current:
