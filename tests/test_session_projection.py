@@ -193,16 +193,62 @@ def test_settings_confirmation_uses_original_display_and_no_source_grant():
     assert live_moments(data, now=now, spotify_attribution_available=True) == []
 
 
-def test_music_announcement_uses_its_media_uri_for_current_playback():
-    data = live_fixture()
-    wire = data["broadcast"]
-    media_uri = "spotify:track:1234567890123456789012"
-    wire["playback"] = {"state": "playing", "item_id": media_uri}
-    wire["dj_moments"][0].update(type="music_announcement", playback_item_id="previous-track",
-                                 music_announcement={"schema_version": 1, "media_uri": media_uri})
-    assert live_moments(data, now=0)[0]["current"]
-    wire["playback"]["item_id"] = "spotify:track:0000000000000000000000"
-    assert live_moments(data, now=0)[0]["current"] is False
+def music_announcement_session(index=0):
+    path = Path(__file__).parent / "fixtures/session_core/music-announcement-moment-v1.json"
+    example = json.loads(path.read_text())["examples"][index]
+    wire = {field: example[field] for field in ("session", "playback", "native_delivery", "session_flow")}
+    moment = example["moment"]
+    wire["dj_moments"] = [moment]
+    grant = next(row for row in wire["native_delivery"]["admissions"] if row["moment_id"] == moment["moment_id"])
+    now = timestamp(grant["display_expires_at"]) - 1
+    return {**wire["session"], "broadcast": wire}, moment, grant, now
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_actual_music_announcement_uses_the_bound_core_playback_identity(index):
+    from djconnect_pi.session_history_view import live_presentations
+
+    data, moment, grant, now = music_announcement_session(index)
+    card, = live_presentations(data, now=now)
+    assert card["current"] and card["body"] == moment["content"]
+    assert card["spotify_source_url"] == moment["source_attribution"]["url"]
+    assert live_moments(data, now=now, spotify_attribution_available=False) == []
+    assert live_presentations(data, now=timestamp(grant["display_expires_at"])) == []
+
+
+@pytest.mark.parametrize(("target", "field", "value"), [
+    ("playback", "state", "paused"),
+    ("playback", "item_id", "a" * 24),
+    ("playback", "item_id", "spotify:track:AAAAAAAAAAAAAAAAAAAAAA"),
+    ("playback", "source_url", "https://open.spotify.com/track/BBBBBBBBBBBBBBBBBBBBBB"),
+    ("moment", "playback_item_id", "b" * 24),
+    ("metadata", "media_uri", "spotify:track:BBBBBBBBBBBBBBBBBBBBBB"),
+    ("metadata", "schema_version", True),
+    ("metadata", "album_uri", "spotify:track:BBBBBBBBBBBBBBBBBBBBBB"),
+    ("metadata", "automatic_deadline_seconds", 13),
+    ("metadata", "occurrence_id", "different-occurrence"),
+    ("metadata", "realization", "degraded"),
+    ("metadata", "title", ""),
+    ("source", "url", "https://open.spotify.com/album/AAAAAAAAAAAAAAAAAAAAAA"),
+    ("source", "license", "Spotify metadata display"),
+    ("grant", "requires_spotify_attribution", False),
+    ("grant", "current_display_allowed", False),
+    ("grant", "source_expires_at", None),
+    ("grant", "display_expires_at", None),
+])
+def test_music_announcement_does_not_borrow_an_identity_source_or_flow_grant(target, field, value):
+    data, moment, grant, now = music_announcement_session()
+    objects = {"playback": data["broadcast"]["playback"], "moment": moment, "grant": grant,
+               "metadata": moment["music_announcement"], "source": moment["source_attribution"]}
+    objects[target][field] = value
+    assert live_moments(data, now=now, spotify_attribution_available=True) == []
+
+
+def test_music_announcement_without_album_preserves_typed_core_fallback():
+    data, moment, _, now = music_announcement_session()
+    moment["music_announcement"].update(album_uri="", realization="degraded")
+    moment["generation_metadata"]["realization"] = "degraded"
+    assert live_moments(data, now=now, spotify_attribution_available=True)[0]["current"]
 
 
 @pytest.mark.parametrize("provenance", [

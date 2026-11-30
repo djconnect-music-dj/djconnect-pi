@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from functools import lru_cache
+from hashlib import sha256
 from itertools import pairwise
 from urllib.parse import urlsplit
 
@@ -109,19 +110,50 @@ def settings_confirmation(moment):
 
 
 def _matches_current_playback(moment, snapshot):
-    announcement = moment.get("type") == "music_announcement"
-    if not announcement and "playback" not in snapshot and "playback_item_id" not in moment:
+    if "playback" not in snapshot and "playback_item_id" not in moment:
         return True  # Older snapshots provide the server's native admission only.
     playback = snapshot.get("playback")
     if not isinstance(playback, dict) or playback.get("state") != "playing":
         return False
     item_id = text(playback.get("item_id"), 512)
-    if announcement:
-        metadata = moment.get("music_announcement")
-        return (isinstance(metadata, dict) and type(metadata.get("schema_version")) is int
-                and metadata["schema_version"] == 1 and bool(re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", item_id))
-                and metadata.get("media_uri") == item_id)
     return bool(item_id) and moment.get("playback_item_id") == item_id
+
+
+def _music_announcement_source(moment, playback):
+    if not isinstance(playback, dict) or playback.get("state") != "playing":
+        return ""
+    metadata = moment.get("music_announcement")
+    if (not isinstance(metadata, dict) or type(metadata.get("schema_version")) is not int
+            or metadata["schema_version"] != 1 or metadata.get("automatic_deadline_seconds") != 12):
+        return ""
+    media_uri = text(metadata.get("media_uri"), 36)
+    album_uri = metadata.get("album_uri")
+    occurrence = text(metadata.get("occurrence_id"), 128)
+    realization = metadata.get("realization")
+    if (not re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", media_uri)
+            or (album_uri not in (None, "") and not re.fullmatch(r"spotify:album:[A-Za-z0-9]{22}", text(album_uri, 36)))
+            or not occurrence or len(occurrence.encode(errors="surrogatepass")) > 128
+            or realization not in ("generated", "degraded")
+            or any(not text(metadata.get(key), 2000).strip()
+                   or len(metadata[key].encode(errors="surrogatepass")) > 2000 for key in ("title", "artist"))):
+        return ""
+    # Core exposes a recording URI on the announcement and its digest on both
+    # the playback observation and the bound Moment.
+    item_id = sha256(media_uri.encode("ascii")).hexdigest()[:24]
+    source_url = "https://open.spotify.com/track/" + media_uri.removeprefix("spotify:track:")
+    if (playback.get("item_id") != item_id or moment.get("playback_item_id") != item_id
+            or playback.get("source_url") != source_url or timestamp(moment.get("created_at")) is None
+            or not text(moment.get("content"), 4000) or moment.get("actions") != [] or moment.get("artwork") is not None
+            or moment.get("source_references") != ["spotify_playback_status"]
+            or moment.get("source_attribution") != {"provider": "Spotify", "license": "Spotify-Policy", "url": source_url}):
+        return ""
+    generation = moment.get("generation_metadata")
+    knowledge = moment.get("knowledge_intent")
+    if (not isinstance(generation, dict) or generation.get("context_source") != "track_start_announcement"
+            or generation.get("occurrence_id") != occurrence or generation.get("realization") != realization
+            or not isinstance(knowledge, dict) or knowledge.get("type") != "track_context"):
+        return ""
+    return source_url
 
 
 def moment_insight_palette(visual):
@@ -335,8 +367,14 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         if claims_confirmation and (not settings_confirmation(moment) or grant.get("requires_spotify_attribution") is True
                                     or grant["source_expires_at"] is not None or display_expiry is None or now >= display_expiry):
             continue
+        announcement_url = ""
+        if moment.get("type") == "music_announcement":
+            announcement_url = _music_announcement_source(moment, snapshot.get("playback"))
+            if (not announcement_url or claims_confirmation or source_expiry is None
+                    or grant.get("requires_spotify_attribution") is not True):
+                continue
         current = (moment_id == current_id and authority.get("current_silence_moment_id") is None
-                   and (claims_confirmation or _matches_current_playback(moment, snapshot)))
+                   and (bool(announcement_url) or claims_confirmation or _matches_current_playback(moment, snapshot)))
         if current:
             current_allowed = grant.get("current_display_allowed")
             if type(current_allowed) is not bool or display_expiry is None:
@@ -373,8 +411,8 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
             "requires_spotify_attribution": requires_spotify,
             "display_expires_at": grant.get("display_expires_at"),
             "source_expires_at": grant.get("source_expires_at")}
-        if spotify_album_url:
-            card["spotify_source_url"] = spotify_album_url
+        if announcement_url or spotify_album_url:
+            card["spotify_source_url"] = announcement_url or spotify_album_url
         if current and source_expiry is not None and moment.get("type") == "track":
             navigation = _moment_insight_navigation(moment, grant, now, source_expiry)
             if navigation:
