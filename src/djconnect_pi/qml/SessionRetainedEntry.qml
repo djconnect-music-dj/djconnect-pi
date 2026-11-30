@@ -17,7 +17,7 @@ GlassCard {
     property var savedPhoto: ({})
     property bool compactPhoto: false
     property bool lowMemoryPhoto: false
-    property var playbackArtwork: ({})
+    property var entryArtwork: ({})
     property bool deletionAvailable: false
     property string flowDeletionScope: ""
     property Item flowSurface: null
@@ -164,16 +164,17 @@ GlassCard {
         Image {
             objectName: "sessionRetainedPlaybackCover"
             readonly property bool authorized: !historyCard.sourceWithdrawn && historySources.ready
-                && !!historyCard.playbackArtwork.source && historyCard.playbackArtwork.source_url === entry.spotify_source_url
+                && historyCard.entryArtwork.role === "playback_thumbnail"
+                && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
             visible: authorized && status === Image.Ready
-            source: authorized ? historyCard.playbackArtwork.source : ""
+            source: authorized ? historyCard.entryArtwork.source : ""
             cache: false
             smooth: true
             fillMode: Image.PreserveAspectFit
             Layout.preferredWidth: 100
             Layout.preferredHeight: 100
             Layout.alignment: Qt.AlignTop
-            Accessible.name: visible ? historyCard.playbackArtwork.alt : ""
+            Accessible.name: visible ? historyCard.entryArtwork.alt : ""
             Accessible.role: Accessible.Graphic
         }
         ColumnLayout {
@@ -181,6 +182,31 @@ GlassCard {
             Text { visible: text.length > 0; text: historyCard.played.title || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Text { visible: text.length > 0; text: historyCard.played.artist || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 23; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Text { visible: text.length > 0; text: historyCard.played.album || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        }
+    }
+    ColumnLayout {
+        visible: replyArtwork.status === Image.Ready && replyArtworkAttribution.ready
+        Layout.fillWidth: true
+        Image {
+            id: replyArtwork
+            objectName: "sessionRetainedReplyArtwork"
+            readonly property var asset: historyCard.entryArtwork
+            source: !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
+                ? (asset.source || "") : ""
+            cache: false
+            smooth: true
+            fillMode: Image.PreserveAspectFit
+            Layout.preferredWidth: 100 * (asset.width || 1) / Math.max(asset.width || 1, asset.height || 1)
+            Layout.preferredHeight: 100 * (asset.height || 1) / Math.max(asset.width || 1, asset.height || 1)
+            Accessible.name: visible ? (asset.alt || "") : ""
+            Accessible.role: Accessible.Graphic
+        }
+        SessionAttribution {
+            id: replyArtworkAttribution
+            objectName: "sessionRetainedReplyArtworkAttribution"
+            requiresSpotify: true
+            spotifyURL: replyArtwork.source.toString().length > 0 ? (replyArtwork.asset.source_url || "") : ""
+            Layout.fillWidth: true
         }
     }
     GlassButton {

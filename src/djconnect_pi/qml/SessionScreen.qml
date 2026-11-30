@@ -21,7 +21,7 @@ Item {
     readonly property var requestedMoments: owner ? owner.requestedMoments : null
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
-    readonly property var retainedPlaybackArtwork: owner ? owner.retainedPlaybackArtwork : ({})
+    readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
@@ -39,9 +39,9 @@ Item {
             && selectedPhoto.entry_id === photoEntry.entry.entry_id ? selectedPhoto : ({})
         compactPhoto: screen.compact
         lowMemoryPhoto: screen.lowMemoryProfile
-        readonly property var thumbnail: screen.retainedPlaybackArtwork[entry.entry_id] || ({})
-        playbackArtwork: thumbnail.view === sourceView && thumbnail.session_id === entry.session_id
-            && thumbnail.revision === (entry.session_media || {}).revision ? thumbnail : ({})
+        readonly property var artwork: screen.retainedEntryArtwork[entry.entry_id] || ({})
+        entryArtwork: artwork.view === sourceView && artwork.session_id === entry.session_id
+            && artwork.revision === (entry.session_media || {}).revision ? artwork : ({})
         onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
         onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
     }
@@ -508,7 +508,7 @@ Item {
     function syncSavedImpressionView() {
         if (owner) owner.setSavedImpressionView(historyViewOpen ? "timeline" : liveViewOpen && !showForecast ? "flow" : "")
         if (owner && !historyViewOpen && (!liveViewOpen || showForecast))
-            owner.observeRetainedPlaybackArtwork("", "", [])
+            owner.observeRetainedEntryArtwork("", "", [])
         else retainedCoverVisibility.start()
     }
     function refreshFromPull(view) {
@@ -1820,13 +1820,13 @@ Item {
                     const delegate = rows.itemAt(i)
                     const card = timeline ? delegate : (delegate ? delegate.item : null)
                     const entry = card ? card.entry : null
-                    if (!entry || entry.session_id !== sid || entry.kind !== "playback_observed"
+                    if (!entry || entry.session_id !== sid || !["playback_observed", "conversation_dj"].includes(entry.kind)
                             || !entry.session_media || (entry.session_media.artwork || {}).state !== "ready") continue
                     const position = card.mapToItem(flick, 0, 0).y
                     if (card.visible && position < flick.height && position + card.height > 0)
                         candidates.push(entry.entry_id)
                 }
-                screen.owner.observeRetainedPlaybackArtwork(timeline ? "timeline" : "flow", sid, candidates)
+                screen.owner.observeRetainedEntryArtwork(timeline ? "timeline" : "flow", sid, candidates)
             }
         }
         Binding {

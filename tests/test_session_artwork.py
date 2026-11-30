@@ -15,7 +15,7 @@ from djconnect_pi.session_artwork import ArtworkGate, artwork_lease, fetch_artwo
 from djconnect_pi.session_forecast_image import decode_pixels
 from djconnect_pi.session_history_view import live_presentations
 from djconnect_pi.session_projection import timestamp
-from djconnect_pi.session_retained_artwork import retained_thumbnail_lease
+from djconnect_pi.session_retained_artwork import retained_artwork_lease
 from djconnect_pi.session_transport import SessionBinding
 
 pytest_plugins=['test_session_controller']
@@ -35,6 +35,43 @@ def thumbnail_entry(example):
             "session_media": projection}
 
 
+def captured_reply_entry():
+    fixture = json.loads((ROOT / "captured-reply-artwork-v1.json").read_text())
+    media, = fixture["prepare_response"]["session_media"]
+    return {"kind": "conversation_dj", "role": "assistant", "session_id": media["session_id"],
+            "entry_id": media["entry_id"], "historical_view_only": True, "current_display_allowed": False,
+            "text": "A retained answer", "retained_until": "2099-01-01T00:00:00Z", "session_media": media}
+
+
+def test_captured_reply_artwork_keeps_its_own_source_and_audience():
+    entry = captured_reply_entry()
+    art = entry["session_media"]["artwork"]
+    expiry = timestamp(art["expires_at"])
+    lease = retained_artwork_lease(entry, "reply", "en", expiry - 1)
+    assert lease["role"] == "captured_reply_subject" and lease["source_url"] == art["source_url"]
+    assert lease["deadline"] == expiry
+    assert retained_artwork_lease(entry, "reply", "en", expiry) is None
+    assert retained_artwork_lease(entry, "active_flow", "en", expiry - 1) is None
+    assert retained_artwork_lease(entry, "historical", "en", expiry - 1) is None
+    art["historical_display_allowed"] = True
+    assert retained_artwork_lease(entry, "historical", "en", expiry - 1)
+    assert retained_artwork_lease(entry, "reply", "en", expiry - 1) is None
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("reply_display_allowed", False), ("current_display_allowed", True), ("active_flow_display_allowed", True),
+    ("usage_basis", "spotify_display_current_only"), ("edition_basis", "provider_resolved_now"),
+    ("role", "playback_thumbnail"), ("source_url", "https://open.spotify.com/track/" + "Z" * 22),
+])
+def test_reply_artwork_rejects_other_grants_without_mutating_the_entry(field, value):
+    entry = captured_reply_entry()
+    art = entry["session_media"]["artwork"]
+    art[field] = value
+    original = deepcopy(entry)
+    assert retained_artwork_lease(entry, "reply", "en", timestamp(art["expires_at"]) - 1) is None
+    assert entry == original
+
+
 @pytest.mark.parametrize(("example", "audience", "wrong_audience"), [
     ("playback_cover", "active_flow", "historical"),
     ("older_entry_refresh", "historical", "active_flow"),
@@ -43,14 +80,14 @@ def test_prepared_playback_thumbnail_is_bound_to_its_original_entry_and_audience
     entry = thumbnail_entry(example)
     art = entry["session_media"]["artwork"]
     expiry = timestamp(art["expires_at"])
-    lease = retained_thumbnail_lease(entry, audience, "nl", expiry - 1)
+    lease = retained_artwork_lease(entry, audience, "nl", expiry - 1)
     assert lease["deadline"] == expiry and lease["path"] == art["url"]
     assert lease["source_url"] == entry["playback"]["source_url"] and lease["alt"] == art["alt_text"]["nl"]
-    assert retained_thumbnail_lease(entry, audience, "nl", expiry) is None
-    assert retained_thumbnail_lease(entry, audience, "nl", expiry - 1, session_deadline=expiry - 2) is None
-    assert retained_thumbnail_lease(entry, wrong_audience, "nl", expiry - 1) is None
+    assert retained_artwork_lease(entry, audience, "nl", expiry) is None
+    assert retained_artwork_lease(entry, audience, "nl", expiry - 1, session_deadline=expiry - 2) is None
+    assert retained_artwork_lease(entry, wrong_audience, "nl", expiry - 1) is None
     entry["state"] = "source_withdrawn"
-    assert retained_thumbnail_lease(entry, audience, "nl", expiry - 1) is None
+    assert retained_artwork_lease(entry, audience, "nl", expiry - 1) is None
 
 
 def test_retained_thumbnail_rejects_other_entry_track_and_edition():
@@ -64,12 +101,12 @@ def test_retained_thumbnail_rejects_other_entry_track_and_edition():
     ]:
         candidate = deepcopy(entry)
         candidate[position][key] = value
-        assert retained_thumbnail_lease(candidate, "active_flow", "nl", now) is None
+        assert retained_artwork_lease(candidate, "active_flow", "nl", now) is None
 
 
 def test_queued_retained_thumbnail_cannot_publish_after_owner_replaces_the_grant(controller):
     owner, _ = controller
-    collection = owner._retained_playback_artwork
+    collection = owner._retained_entry_artwork
     entry = thumbnail_entry("playback_cover")
     sid, eid = entry["session_id"], entry["entry_id"]
     art = entry["session_media"]["artwork"]
@@ -82,7 +119,7 @@ def test_queued_retained_thumbnail_cannot_publish_after_owner_replaces_the_grant
     queued = []
     collection.executor.shutdown()
     collection.executor = SimpleNamespace(submit=queued.append, shutdown=lambda **_kwargs: None)
-    owner.observeRetainedPlaybackArtwork("flow", sid, [eid])
+    owner.observeRetainedEntryArtwork("flow", sid, [eid])
     assert len(queued) == 1
     image = collection.images[("flow", sid, eid)]
     checked = Mock(side_effect=lambda _binding, _lease, allowed: "pixels" if allowed() else "")
@@ -90,7 +127,7 @@ def test_queued_retained_thumbnail_cannot_publish_after_owner_replaces_the_grant
     owner._retained_flow = [{**entry, "state": "source_withdrawn"}]
     queued.pop()()
     checked.assert_called_once()
-    assert owner.retainedPlaybackArtwork == {}
+    assert owner.retainedEntryArtwork == {}
 
 
 def frame(language='nl', kind='artist_story'):
