@@ -4242,6 +4242,15 @@ Item {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                     }
+                    Text {
+                        objectName: "requestedMomentNoChoices"
+                        Layout.fillWidth: true
+                        visible: momentsPanel.detail.state === "choices" && !momentsPanel.detail.choices.length
+                        text: screen.tr("ask_moments_unavailable")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 19
+                        wrapMode: Text.Wrap
+                    }
                     Repeater {
                         model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
                         delegate: GlassButton {

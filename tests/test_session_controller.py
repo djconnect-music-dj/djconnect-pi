@@ -290,8 +290,14 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     disabled = {**row, "type_id": "album_story", "order": 1, "available": False,
                 "subject": {"subject_ref": "other-subject", "title": "Het album", "subtitle": 42},
                 "reason_labels": {"nl": "Geen gegevens."}}
+    hidden = [
+        {**disabled, "type_id": reason, "order": index, "reason": reason}
+        for index, reason in enumerate(
+            ("subject_evidence_unavailable", "capability_unavailable", "producer_unavailable"), start=2
+        )
+    ]
     owner.transport.moments_read = Mock(return_value={
-        "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled]})
+        "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled, *hidden]})
     owner.transport.moments_action = Mock(side_effect=SessionError("uncertain"))
     control = owner.requestedMoments
     assert control.open()
@@ -304,6 +310,7 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     ]
     assert choices[1]["reason"] == "Geen gegevens."
     assert all("subject_ref" not in choice for choice in choices)
+    control.choose("subject_evidence_unavailable")
     control.choose("album_story")
     assert not backend.jobs
     owner._connection_offline = True

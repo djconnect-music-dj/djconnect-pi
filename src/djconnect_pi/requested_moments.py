@@ -27,6 +27,7 @@ READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
 RESPONSE_STATES = {"pending", "accepted", "accepted_result_unavailable", "cancelled", "denied",
                    "not_found", "temporarily_unavailable"}
+HIDDEN_CHOICE_REASONS = ("subject_evidence_unavailable", "capability_unavailable", "producer_unavailable")
 STATUS_INTERVAL = 2
 AUTHORITY_LOSS = {"denied", "unpaired", "context_changed", "profile_unavailable", "https_required"}
 _WRITE_NOT_SENT = object()
@@ -68,6 +69,7 @@ def catalogue(data, session, language):
             "subject_title": text(reference.get("title"), 512),
             "subject_subtitle": text(reference.get("subtitle"), 512),
             "title": text(labels[language], 256), "available": row["available"],
+            "visible": row["available"] or row.get("reason") not in HIDDEN_CHOICE_REASONS,
             "reason": text(reason.get(language), 512) if isinstance(reason, dict) else "",
             "pending_text": text(row.get("pending_text"), 1024),
         }
@@ -200,7 +202,7 @@ class RequestedMoments(QObject):
                 "checking_status": self._state == "pending" and self._polling,
                 "choices": [
                     {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
-                    for row in self._choices.values()
+                    for row in self._choices.values() if row["visible"]
                 ],
                 "card": self._card}
 
