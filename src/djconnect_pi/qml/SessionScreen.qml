@@ -98,6 +98,7 @@ Item {
         if (!liveViewOpen) {
             stopSubmittedQuestionFollowing()
             if (composerPanel) composerPanel.closeExamples()
+            if (outputsPanel && outputsPanel.speakerChoice) outputsPanel.close()
         }
     }
     component PhotoRetainedEntry: SessionRetainedEntry {
@@ -618,7 +619,10 @@ Item {
     onPlaybackMenuScopeChanged: {
         if (transportPanel) transportPanel.close()
         if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
-        if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
+        if (outputsPanel && outputsPanel.opened) {
+            if (outputsPanel.speakerChoice) outputsPanel.close()
+            else outputsPanel.reloadPending = true
+        }
     }
     function closePlaybackPanels(keepOutputs) {
         if (transportPanel) transportPanel.close()
@@ -715,7 +719,9 @@ Item {
         var control = state.playback_control
         if (!control) return
         if (volumePanel && (!control.available || !control.volume_supported)) volumePanel.close()
-        if (outputsPanel && (!control.available || !control.outputs_supported)) outputsPanel.close()
+        if (outputsPanel && (!control.available || !control.outputs_supported
+                || (outputsPanel.speakerChoice && !control.speaker_choice_available
+                    && !outputsPanel.switchingOutput))) outputsPanel.close()
     }
     onComposerContextChanged: {
         clearFlowReturn()
@@ -2424,16 +2430,20 @@ Item {
                             objectName: "sessionArtworkPlayback"
                             anchors.fill: parent
                             readonly property string playPause: screen.state.playback.state === "paused" ? "play" : "pause"
+                            readonly property bool needsSpeaker: !!screen.state.playback_control.speaker_choice_available
                             readonly property string gestureScope: {
                                 const control = screen.state.playback_control
                                 const item = screen.state.playback.item_id
                                 const output = screen.backend.outputDeviceId
+                                const observedItem = screen.backend.trackInsightPlaybackItemId
                                 if (!screen.liveViewOpen || screen.showForecast || screen.trackArtworkOverlayOpen
+                                        || outputsPanel.visible
                                         || !visible || !control.enabled || !control.transport_epoch
-                                        || !output || !item || item !== screen.backend.trackInsightPlaybackItemId)
+                                        || !item || (needsSpeaker ? observedItem && item !== observedItem
+                                            : !output || item !== observedItem))
                                     return ""
                                 return JSON.stringify([screen.composerContext, item, output,
-                                    screen.state.playback.target_name || "", control.transport_epoch])
+                                    screen.state.playback.target_name || "", control.transport_epoch, needsSpeaker])
                             }
                             property string pressedScope: ""
                             property int taps: 0
@@ -2446,6 +2456,11 @@ Item {
                             function sendCommand(command) {
                                 if (!gestureScope) return
                                 cancelTaps()
+                                if (needsSpeaker) {
+                                    if (command === "play" || command === "pause")
+                                        outputsPanel.openSpeakerChoice(artworkPlayback)
+                                    return
+                                }
                                 screen.owner.playbackArtworkCommand(screen.state.session_id,
                                     screen.state.playback.item_id, command,
                                     screen.state.playback_control.transport_epoch, screen.backend.outputDeviceId)
@@ -2453,7 +2468,7 @@ Item {
                             onGestureScopeChanged: cancelTaps()
                             Accessible.role: Accessible.Button
                             Accessible.ignored: !gestureScope
-                            Accessible.name: screen.tr(playPause)
+                            Accessible.name: screen.tr(needsSpeaker ? "output_device" : playPause)
                             Accessible.onPressAction: sendCommand(playPause)
                             activeFocusOnTab: !!gestureScope
                             Keys.onSpacePressed: function(event) {
@@ -4193,6 +4208,7 @@ Item {
         property var choices: []
         property bool refreshingChoices: false
         property bool manualRefresh: false
+        property bool speakerChoice: false
         property var refreshAnchor: null
         onObservationChanged: {
             const observedChoices = observation.choices
@@ -4208,6 +4224,15 @@ Item {
             && screen.state.playback_control.pending_command === "set_output"
         function openForCurrentItem(source) {
             openFromControl(source, () => screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id))
+        }
+        function openSpeakerChoice(source) {
+            openFromControl(source, () => {
+                if (!screen.owner.requestSessionSpeakerChoice(screen.state.session_id,
+                        screen.state.playback.item_id, screen.state.playback_control.transport_epoch))
+                    return false
+                speakerChoice = true
+                return true
+            })
         }
         onReloadPlayback: refreshCurrentChoices(false)
         function refreshCurrentChoices(manual) {
@@ -4256,7 +4281,12 @@ Item {
             manualRefresh = false
             refreshAnchor = null
             pendingOutput = null
-            if (screen.owner) screen.owner.cancelPlaybackIntent()
+            const wasSpeakerChoice = speakerChoice
+            speakerChoice = false
+            if (screen.owner) {
+                if (wasSpeakerChoice) screen.owner.cancelSessionSpeakerChoice()
+                screen.owner.cancelPlaybackIntent()
+            }
         }
         background: GlassSurface { elevated: true; popover: !screen.compact }
         contentItem: ColumnLayout {
@@ -4274,6 +4304,7 @@ Item {
                 GlassButton {
                     id: outputRefresh
                     objectName: "sessionOutputRead"
+                    visible: !outputsPanel.speakerChoice
                     readonly property bool reading: !!screen.state.playback_control.reading_outputs
                     iconName: reading ? "" : "refresh"
                     implicitWidth: implicitHeight
@@ -4421,6 +4452,7 @@ Item {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                     color: BrandTheme.colors.muted; font.pixelSize: 18
                     text: screen.connectionOffline ? screen.tr("session_connection_offline")
+                        : outputsPanel.speakerChoice && screen.state.question_status === "sending" ? screen.tr("loading")
                         : screen.state.playback_control.reading_outputs ? screen.tr("loading")
                         : outputsPanel.switchingOutput ? screen.tr("session_output_switching").replace("%1", () => outputsPanel.pendingOutputName)
                         : screen.state.playback_control.status === "sending" ? screen.tr("session_question_sending")
@@ -4428,7 +4460,8 @@ Item {
                         : screen.state.playback_control.outputs_status === "switch_unconfirmed" ? screen.tr("session_output_switch_unconfirmed")
                         : screen.state.playback_control.outputs_status === "unavailable" ? screen.tr("session_output_unavailable")
                         : screen.state.playback_control.status === "accepted" ? screen.tr("session_playback_sent")
-                        : outputsPanel.observation.lease !== undefined && outputsPanel.choices.length <= 1 ? screen.tr("session_output_empty") : ""
+                        : outputsPanel.observation.lease !== undefined
+                            && !outputsPanel.choices.some(row => !row.active) ? screen.tr("session_output_empty") : ""
                 }
             }
             RowLayout {

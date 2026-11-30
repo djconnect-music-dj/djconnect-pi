@@ -611,6 +611,24 @@ class SessionController(QObject):
     def playbackArtworkCommand(self, session_id, item_id, command, transport_epoch, expected_output):
         return self._playback_control.artwork_command(session_id, item_id, command, transport_epoch, expected_output)
 
+    @Slot(str, str, int, result=bool)
+    def requestSessionSpeakerChoice(self, session_id, item_id, transport_epoch):
+        control = self._playback_control
+        scope = control.speaker_scope()
+        state = control.snapshot()
+        if (scope is None or not state["enabled"] or state["transport_epoch"] != transport_epoch
+                or scope[2][:2] != (session_id, item_id)):
+            return False
+        question = translate(self.backend.cfg.language, "session_playback_speaker_question")
+        self._launch("question", {"text": question, "client_message_id": "pi-turn-" + uuid4().hex,
+            "session_id": session_id, "preserve_selection": True, "speaker_scope": scope})
+        return bool(self._question_running)
+
+    @Slot()
+    def cancelSessionSpeakerChoice(self):
+        self._playback_control.cancel_speaker_choice()
+        self._visibility_notify.start()
+
     @Slot(str, str, int, int, str, result=bool)
     def setPlaybackPosition(self, session_id, item_id, transport_epoch, target_ms, expected_output):
         return self._playback_control.seek_to(session_id, item_id, transport_epoch, target_ms, expected_output)
@@ -620,8 +638,8 @@ class SessionController(QObject):
             self.changed.emit()
 
     def playback_output_changed(self):
-        if self._playback_control.output_changed():
-            self.changed.emit()
+        self._playback_control.output_changed()
+        self.changed.emit()
 
     def playback_volume_rejected(self, output):
         return self._playback_control.volume_rejected(output)
@@ -1011,6 +1029,7 @@ class SessionController(QObject):
         self._music_canvas.sync()
         self._requested_moments.scope_changed()
         if not active:
+            self._playback_control.cancel_speaker_choice()
             self._vibecast.clear_toolbar()
             self._visibility_notify.start()
             if self._clear_question_recovery():
@@ -2683,19 +2702,25 @@ class SessionController(QObject):
         review_generation = self._question_review_generation
         if not background:
             self.changed.emit()
-        if action == "question":
+        if action == "question" and not value.get("speaker_scope"):
             self.pendingQuestionReady.emit()
+
+        speaker_scope = value.get("speaker_scope") if action == "question" else None
 
         def check_conversation_read():
             running = self._question_running if action == "question" else self._running
             if (not self._foreground or serial != running or self.transport.binding() != binding
                     or (action == "question" and question_epoch != self._question_epoch)):
                 raise SessionError("context_changed")
+            if speaker_scope and self._playback_control.speaker_scope() != speaker_scope:
+                raise SessionError("context_changed")
 
         def worker():
             result = {"serial": serial, "binding": binding, "action": action, "view_epoch": view_epoch, "question_epoch": question_epoch, "raw_binding": raw_binding}
             if action == "question" and value.get("preserve_selection"):
                 result["preserve_selection"] = True
+            if speaker_scope:
+                result["speaker_scope"] = speaker_scope
             if entry_guard is not None:
                 result["entry_guard"] = entry_guard
             if action == "refresh" and manual_refresh:
@@ -2784,7 +2809,8 @@ class SessionController(QObject):
                     if (value.get("selected", {}).get("kind") == "selected_entry"
                             and not self._entry_selection_valid(value["selected"], selection_source)):
                         raise SessionError("context_changed")
-                    result["question_attempt"] = "refresh" if value.get("selected") else "review"
+                    if not speaker_scope:
+                        result["question_attempt"] = "refresh" if value.get("selected") else "review"
                     result["question_review_generation"] = review_generation
                     response = self.transport.question(binding, value)
                     receipt = accepted_question(response, binding, value)
@@ -2800,11 +2826,18 @@ class SessionController(QObject):
                     if fresh.get("session_id") != value["session_id"]:
                         raise SessionError("context_changed")
                     result["session"] = fresh
+                    if speaker_scope:
+                        playing = session_playback(fresh)
+                        expected = speaker_scope[2]
+                        if (playing.get("item_id"), playing.get("state"), playing.get("source_url"),
+                                playing.get("target_name")) != (*expected[1:4], expected[6]):
+                            raise SessionError("context_changed")
+                        result["speaker_choices"] = self._playback_control.speaker_choices(response, speaker_scope[2][4])
                     if receipt.get("history_scope") == "private_ephemeral":
                         result["private_response"] = True
                         result["current_reply"] = current_reply(response, binding, value, fresh, now=self._clock.now())
                     else:
-                        result.update(read_flow(value["session_id"], result["question_receipt"]))
+                        result.update(read_flow(value["session_id"], result["question_receipt"], optional=bool(speaker_scope)))
                 elif action in {"history", "history_more", "history_refresh"}:
                     if read_archive_capabilities:
                         if not self._foreground or self._view_epoch != view_epoch:
@@ -2973,6 +3006,7 @@ class SessionController(QObject):
             return
         self._connection_offline = offline
         if offline:
+            self._playback_control.cancel_speaker_choice()
             self._playback_control.hide(keep_volume_display=True)
             self._playback_control.sync_progress()
 
@@ -3014,6 +3048,14 @@ class SessionController(QObject):
                 and result["receipt_update"].get("client_message_id") == self._question_receipt.get("client_message_id")):
             self._question_receipt = result["receipt_update"]
         if question:
+            speaker_scope = result.get("speaker_scope")
+            if speaker_scope and speaker_scope != self._playback_control.speaker_scope():
+                self._question_status = ""
+                self.changed.emit()
+                return
+            if speaker_scope:
+                self._playback_control.admit_speakers(
+                    result["binding"], speaker_scope, None if result.get("error") else result.get("speaker_choices"))
             self._question_receipt = result.get("question_receipt", {})
             if not result.get("preserve_selection"):
                 self._selection = {}
@@ -3057,6 +3099,9 @@ class SessionController(QObject):
                 return
             if "error" in result:
                 self._question_status = "accepted_unavailable" if result.get("question_accepted") else "uncertain" if result["error"] == "uncertain" else "failed"
+                if speaker_scope:
+                    self.changed.emit()
+                    return
                 self._conversation = []
                 self._retained_flow = []
                 self._flow_window = None
@@ -3068,8 +3113,9 @@ class SessionController(QObject):
             else:
                 self._question_status = "accepted_unavailable"
                 # The question's GET is a receipt check, not a replacement Runtime snapshot.
-                self._conversation = self._without_withdrawn_entries(result.get("conversation", []))
-                self._apply_retained_flow(result)
+                if not speaker_scope or "flow_window" in result:
+                    self._conversation = self._without_withdrawn_entries(result.get("conversation", []))
+                    self._apply_retained_flow(result)
                 self._expire()
                 confirmed = self._confirm_question()
                 self.changed.emit()

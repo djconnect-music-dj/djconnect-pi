@@ -76,7 +76,7 @@ def output_origin(status, backend):
     return device["id"]
 
 
-def output_choices(payload, backend, revision, origin=None):
+def output_choices(payload, backend, revision, origin=None, *, allow_no_active=False):
     """Admit only the server's current selectable IDs, never cached fallbacks."""
     rows = payload.get("devices")
     if (not output_supported(payload.get("music_backend_capabilities"), backend)
@@ -110,7 +110,8 @@ def output_choices(payload, backend, revision, origin=None):
         if row.get("supports_volume") is True and type(volume) is int and 0 <= volume <= 100:
             choice["volume_percent"] = volume
         choices.append(choice)
-    if len(active) != 1 or (origin is not None and active[0] != origin) or len(choices) > 32:
+    allowed_counts = (0,) if origin == "" else (0, 1) if allow_no_active else (1,)
+    if len(active) not in allowed_counts or (origin and active != [origin]) or len(choices) > 32:
         raise SessionError("unavailable")
     return choices
 
@@ -201,6 +202,7 @@ class PlaybackControl(QObject):
         self.outputs = None
         self.outputs_serial = 0
         self.outputs_status = ""
+        self._speaker_offer_epoch = 0
         self.favorite_serial = 0
         self.overlay_state = None
         self.overlay_revision = 0
@@ -229,6 +231,7 @@ class PlaybackControl(QObject):
                     and request["binding"] == self.owner.transport.binding()
                     and request["reference"] == reference(self.owner)
                     and ("artwork_scope" not in request or request["artwork_scope"] == self._artwork_scope())
+                    and ("speaker_scope" not in request or request["speaker_scope"] == self.speaker_scope())
                     and (request["command"] != "seek_to"
                          or request["value"][1] == getattr(self.owner.backend, "outputDeviceId", ""))
                     and ("mode_output" not in request or request["mode_output"] == self.owner.backend.outputDeviceId)
@@ -303,7 +306,8 @@ class PlaybackControl(QObject):
             return (self.outputs is not None and not self.closed and self.visible and self.outputs_supported()
                     and self.owner._running_action not in {"start", "end"}
                     and self.outputs["binding"] == self.owner.transport.binding()
-                    and self.outputs["reference"] == reference(self.owner))
+                    and self.outputs["reference"] == reference(self.owner)
+                    and ("speaker_scope" not in self.outputs or self.outputs["speaker_scope"] == self.speaker_scope()))
         except (SessionError, AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             return False
 
@@ -319,6 +323,62 @@ class PlaybackControl(QObject):
                     choice.pop("volume_percent", None)
                     break
         return {"choices": choices, "origin": origin, "lease": observation["serial"]}
+
+    def speaker_scope(self):
+        playback = getattr(self.owner.backend, "playback", None)
+        current = reference(self.owner)
+        if (current is None or getattr(playback, "output_device_active", None) is not False
+                or not self.owner._view_active or not self.visible or self.owner._connection_offline
+                or not getattr(self.owner.backend, "backendAvailable", True)
+                or not self.outputs_supported() or not self.owner._composer_supported()
+                or self.owner._running_action in {"start", "end"}):
+            return None
+        uri = playback.uri.strip()
+        item = sha256(uri.encode()).hexdigest()[:24] if uri else ""
+        if item and item != current[1]:
+            return None
+        return (self.owner._view_epoch, self._output_epoch, current, item, self._speaker_offer_epoch)
+
+    def admit_speakers(self, binding, scope, choices):
+        if scope != self.speaker_scope():
+            return
+        if choices is None:
+            self.outputs_status = "unavailable"
+            return
+        self.outputs_serial += 1
+        self.outputs = {"binding": binding, "reference": scope[2], "speaker_scope": scope,
+                        "serial": self.outputs_serial, "origin": "",
+                        "choices": sorted_output_choices(choices, binding.language)}
+        self.outputs_status = ""
+
+    def cancel_speaker_choice(self):
+        self._speaker_offer_epoch += 1
+        if self.outputs and "speaker_scope" in self.outputs:
+            self.outputs = None
+        self.outputs_status = ""
+
+    @staticmethod
+    def speaker_choices(response, provider):
+        intent = response.get("intent")
+        rows = response.get("playback_actions")
+        if (not isinstance(intent, dict) or intent.get("intent") != "list_outputs"
+                or not isinstance(rows, list) or len(rows) > 32 or response.get("error")):
+            return None
+        choices = []
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                return None
+            target, name = row.get("device_id"), row.get("device_name")
+            if (row.get("kind") != "output" or row.get("command") != "set_output"
+                    or row.get("backend") != provider or row.get("active") is not False
+                    or not output_id(target) or row.get("value") != target or target in seen
+                    or not isinstance(name, str) or not 1 <= len(name.strip()) <= 256
+                    or any(ord(char) < 32 for char in name)):
+                return None
+            seen.add(target)
+            choices.append({"id": target, "name": name, "active": False})
+        return choices
 
     def sync(self):
         if self.outputs and not self.outputs_valid():
@@ -370,8 +430,6 @@ class PlaybackControl(QObject):
             self.request = None
             self.status = ""
         volume_request = self.request is not None and self.request["command"] in VOLUME_COMMANDS
-        had_volume = bool(self.volume or self._volume_display or self.volume_status or volume_request
-                          or self._volume_rejection)
         if self._volume_rejection and output_id(current_output) and current_output != self._volume_rejection[2]:
             self._volume_rejection = None
             self.volumeRejectionChanged.emit()
@@ -380,7 +438,6 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         if volume_request:
             self.request = None
-        return command in {"seek_to", "set_output"} or had_volume or mode_changed
 
     def hide(self, *, reset=False, keep_volume_display=False):
         self._transport_context = None
@@ -409,7 +466,7 @@ class PlaybackControl(QObject):
     def _playback_output_scope(self):
         backend = self.owner.backend
         playback = getattr(backend, "playback", None)
-        if (playback is None or playback.output_device_active is not True
+        if (getattr(playback, "output_device_active", False) is not True
                 or not output_id(playback.output_device_id)
                 or not isinstance(playback.uri, str) or not playback.uri.strip()):
             return None
@@ -522,6 +579,7 @@ class PlaybackControl(QObject):
         seek_preview = (self.request["value"][0] if self.request and self.request["command"] == "seek_to"
                         and (sending or self.status == "accepted") else -1)
         return {"available": available, "enabled": online_context is not None and not busy and not self.blocked,
+                "speaker_choice_available": self.speaker_scope() is not None,
                 "transport_epoch": self._transport_epoch if online_context is not None else 0,
                 "overlay_commands": overlay_commands,
                 "overlay_state": overlay_state, "overlay_output": self.overlay_state["output_id"] if overlay_state else "",
@@ -630,9 +688,11 @@ class PlaybackControl(QObject):
                 or self.outputs["serial"] != lease or target == self.outputs["origin"]
                 or not any(row["id"] == target for row in self.outputs["choices"])):
             return False
-        return self._start(session_id, item_id, "set_output", value=target)
+        return self._start(session_id, item_id, "set_output", value=target,
+                           speaker_scope=self.outputs.get("speaker_scope"))
 
-    def _start(self, session_id, item_id, command, *, value=None, transport_epoch=None, artwork_scope=None):
+    def _start(self, session_id, item_id, command, *, value=None, transport_epoch=None,
+               artwork_scope=None, speaker_scope=None):
         if self.closed:
             return False
         state = self.snapshot()
@@ -654,6 +714,8 @@ class PlaybackControl(QObject):
         self.request = {"binding": binding, "reference": current, "command": command}
         if artwork_scope is not None:
             self.request["artwork_scope"] = artwork_scope
+        if speaker_scope is not None:
+            self.request["speaker_scope"] = speaker_scope
         if command != "overlay_read":
             self._clear_mode_preview()
         if command in PLAYBACK_MODE_COMMANDS:
@@ -712,7 +774,7 @@ class PlaybackControl(QObject):
                 elif command == "overlay_read":
                     result["overlay_state"] = self._read_overlay(request, result, playback, status, observed)
                 elif command in OUTPUT_COMMANDS:
-                    origin = output_origin(status, request["reference"][4])
+                    origin = "" if "speaker_scope" in request else output_origin(status, request["reference"][4])
                     if command == "set_output" and origin != request["origin"]:
                         raise SessionError("context_changed")
                     inventory = self.owner.transport.playback_outputs(binding)
@@ -789,7 +851,15 @@ class PlaybackControl(QObject):
         caps = status.get("music_backend_capabilities")
         observed = status.get("playback")
         identity = observed.get("uri") if isinstance(observed, dict) else None
-        if (not isinstance(identity, str) or not 1 <= len(identity) <= 2048
+        if "speaker_scope" in request:
+            device = observed.get("device") if isinstance(observed, dict) else None
+            if (not isinstance(observed, dict)
+                    or playback.get("target_name", "") != expected[6]
+                    or device is not None and (not isinstance(device, dict) or device.get("active") is not False)
+                    or identity not in ("", None) and (not isinstance(identity, str) or len(identity) > 2048
+                        or sha256(identity.strip().encode()).hexdigest()[:24] != expected[1])):
+                raise SessionError("context_changed")
+        elif (not isinstance(identity, str) or not 1 <= len(identity) <= 2048
                 or observed.get("has_playback") is not True
                 or type(observed.get("is_playing")) is not bool
                 or observed["is_playing"] != (expected[2] == "playing")
@@ -850,14 +920,15 @@ class PlaybackControl(QObject):
                 raise SessionError("context_changed")
             try:
                 inventory = self.owner.transport.playback_outputs(binding)
-                choices = output_choices(inventory, *request["reference"][4:6])
+                choices = output_choices(inventory, *request["reference"][4:6],
+                                         allow_no_active="speaker_scope" in request)
             except SessionError as exc:
                 if exc.category in {"context_changed", "denied", "unpaired"}:
                     raise
                 return None
             if not self.valid() or self.request != request:
                 raise SessionError("context_changed")
-            active = next(row["id"] for row in choices if row["active"])
+            active = next((row["id"] for row in choices if row["active"]), "")
             if active == request["value"]:
                 return choices
             if active != request["origin"]:

@@ -183,6 +183,75 @@ def test_artwork_command_rechecks_exact_output_and_view_before_dispatch(controll
         owner.transport.playback_command.assert_not_called()
 
 
+@pytest.mark.parametrize("change", ["none", "offline", "closed", "changed_track", "active_speaker"])
+def test_speaker_question_admits_live_choices_and_only_explicitly_sets_output(controller, change):
+    owner, backend = setup(controller)
+    owner._loaded = True
+    owner.setViewActive(True)
+    owner._caps = {"capabilities": {"session_conversation_history": True, "ask_dj_contextual_dialogue": True},
+                   "contract_versions": {"session_history_entries": 2, "ask_dj_contextual_dialogue": 1}}
+    backend.playback = Playback(uri=URI)
+    provider_caps = {"supports_outputs": True, "supports_transfer_or_output_selection": True}
+    backend.cfg.music_backend_capabilities = provider_caps
+    selection = {"kind": "selected_entry", "session_id": "synthetic-session", "entry_id": "kept"}
+    owner._selection, owner._selection_source = selection, "flow"
+    owner._retained_flow = [{"session_id": "synthetic-session", "entry_id": "kept",
+                            "retained_until": "2099-01-01T00:00:00Z"}]
+    owner._session["broadcast"]["playback"]["state"] = "paused"
+    empty_status = {**owner.transport.playback_status.return_value, "music_backend_capabilities": provider_caps}
+    empty_status["playback"] = {"uri": URI, "is_playing": False, "device": None, "has_playback": True}
+    owner.transport.playback_status.return_value = empty_status
+
+    def answer(binding, request):
+        assert request["text"] == "Toon beschikbare speakers."
+        assert not request.get("selected")
+        if change == "closed":
+            owner.cancelSessionSpeakerChoice()
+        if change == "changed_track":
+            owner._session["broadcast"]["playback"]["item_id"] = "another-item"
+        return {"success": True, "owner_profile_id": binding.resolved_profile_id,
+                "client_message_id": request["client_message_id"],
+                "conversation": {"schema_version": 1, "input_type": "text", "turn_id": "turn",
+                                 "context": {"session_id": "synthetic-session"}, "entry_ids": []},
+                "intent": {"intent": "list_outputs"},
+                "playback_actions": [{"kind": "output", "command": "set_output", "value": "kitchen",
+                    "device_id": "kitchen", "device_name": "Kitchen", "backend": "spotify_direct", "active": False}]}
+
+    owner.transport.question = Mock(side_effect=answer)
+    owner.transport.timeline = Mock(side_effect=SessionError("unavailable"))
+    owner.transport.playback_output = Mock()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.requestSessionSpeakerChoice("synthetic-session", ITEM_ID, epoch)
+    assert not owner.requestSessionSpeakerChoice("synthetic-session", ITEM_ID, epoch)
+    if change == "offline":
+        owner._set_connection_offline(True)
+    backend.jobs.pop(0)()
+    assert owner._selection == selection and owner._selection_source == "flow"
+    owner.transport.playback_command.assert_not_called()
+    owner.transport.playback_output.assert_not_called()
+    choices = owner.screenState["playback_control"]["outputs"]
+    if change in {"offline", "closed", "changed_track"}:
+        assert not choices
+        assert owner.transport.question.call_count == (0 if change == "offline" else 1)
+        return
+
+    owner.transport.question.assert_called_once()
+    assert choices["choices"] == [{"id": "kitchen", "name": "Kitchen", "active": False}]
+    assert not choices["origin"]
+    inactive = {"id": "kitchen", "name": "Kitchen", "active": change == "active_speaker",
+                "cached": False, "is_restricted": False}
+    owner.transport.playback_outputs = Mock(side_effect=[
+        {**empty_status, "devices": [inactive]}, {**empty_status, "devices": [{**inactive, "active": True}]}])
+    assert owner.setPlaybackOutput("synthetic-session", ITEM_ID, choices["lease"], "kitchen")
+    backend.jobs.pop(0)()
+    if change == "active_speaker":
+        owner.transport.playback_output.assert_not_called()
+    else:
+        owner.transport.playback_output.assert_called_once_with(owner.transport.binding(), "kitchen", False)
+        assert owner.screenState["playback_control"]["outputs"]["origin"] == "kitchen"
+    owner.transport.playback_command.assert_not_called()
+
+
 @pytest.mark.parametrize(("command", "wire", "value", "previous_repeat"), [
     ("seek_back_15", "seek_relative", -15000, "off"),
     ("seek_forward_15", "seek_relative", 15000, "off"),
