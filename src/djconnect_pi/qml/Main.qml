@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import "MoodTheme.js" as MoodTheme
+import "OutputName.js" as OutputName
 
 BrandWindow {
     id: root
@@ -335,6 +336,11 @@ BrandWindow {
         root.musicDnaDisableConfirmOpen = false
         root.musicDnaClearConfirmOpen = false
     }
+
+    readonly property string currentOutputDisplayName: OutputName.displayName(djconnect.outputDevice,
+        djconnect.outputDeviceReported, djconnect.outputDeviceNameFromId, tr("playback_output_name_unavailable"))
+    readonly property string pendingOutputDisplayName: OutputName.displayName(djconnect.pendingOutputChoiceName,
+        false, djconnect.pendingOutputChoiceNameFromId, tr("playback_output_name_unavailable"))
 
     function tr(key) {
         root.trVersion
@@ -2059,7 +2065,7 @@ BrandWindow {
 
             GlassButton {
                 objectName: "nowPlaybackOutput"
-                readonly property string reportedOutput: djconnect.outputDevice.trim()
+                readonly property string reportedOutput: root.currentOutputDisplayName
                 visible: nowPanel.playbackActionsAvailable || reportedOutput.length > 0 || djconnect.outputDeviceChoices.length > 0
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Math.min(parent.width, 416)
@@ -2080,7 +2086,7 @@ BrandWindow {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.maximumWidth: parent.width
                 text: djconnect.outputChoiceUnconfirmed ? root.tr("session_output_switch_unconfirmed")
-                    : root.tr("session_output_switching").replace("%1", () => djconnect.pendingOutputChoiceName)
+                    : root.tr("session_output_switching").replace("%1", () => root.pendingOutputDisplayName)
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
                 font.pixelSize: 17
@@ -2356,13 +2362,17 @@ BrandWindow {
                         if (typeof choice === "string") return choice
                         return ((choice && choice.value) || (choice && choice.name) || "").toString()
                     }
+                    function visibleChoiceName(choice) {
+                        return OutputName.displayName(choiceName(choice), true, choice && choice.name_from_id === true,
+                            root.tr("playback_output_name_unavailable"))
+                    }
                     function displayName(index) {
-                        const name = choiceName(deviceChoices[index])
-                        if (index <= 0) return name
+                        if (index <= 0) return choiceName(deviceChoices[index])
+                        const name = visibleChoiceName(deviceChoices[index])
                         let count = 0
                         let ordinal = 0
                         for (let i = 1; i < deviceChoices.length; i++) {
-                            if (choiceName(deviceChoices[i]) !== name) continue
+                            if (visibleChoiceName(deviceChoices[i]) !== name) continue
                             count++
                             if (i === index) ordinal = count
                         }
@@ -2386,10 +2396,13 @@ BrandWindow {
                         }
                         return match
                     }
-                    model: deviceChoices
+                    model: deviceChoices.map((choice, index) => ({
+                        name: index === 0 ? noOutputDeviceLabel : visibleChoiceName(choice)
+                    }))
                     textRole: "name"
                     displayText: confirmedOutputIndex > 0 ? displayName(confirmedOutputIndex)
-                        : djconnect.outputDevice.trim() || noOutputDeviceLabel
+                        : root.currentOutputDisplayName || noOutputDeviceLabel
+                    Accessible.name: displayText
                     enabled: djconnect.pendingOutputChoiceName.length === 0 && !djconnect.controlOutputsRefreshing
                     visible: djconnect.outputDeviceChoices.length > 0
                     function restoreConfirmedIndex() {
@@ -2464,9 +2477,9 @@ BrandWindow {
                     objectName: "controlOutputInventoryState"
                     text: djconnect.controlOutputsRefreshing ? root.tr("loading")
                         : djconnect.controlOutputsStatus === "unavailable" ? root.tr("session_output_unavailable")
-                        : djconnect.controlOutputsStatus === "ready" ? root.tr(djconnect.outputDevice.length > 0
+                        : djconnect.controlOutputsStatus === "ready" ? root.tr(djconnect.outputDeviceReported
                             ? "session_output_empty" : "playback_outputs_none_found")
-                        : djconnect.outputDevice || root.tr("output_device")
+                        : root.currentOutputDisplayName || root.tr("output_device")
                     visible: !controlOutputDeviceCombo.visible
                     color: BrandTheme.colors.muted
                     font.pixelSize: 24
@@ -2500,7 +2513,7 @@ BrandWindow {
                 visible: djconnect.pendingOutputChoiceName.length > 0 || djconnect.outputChoiceUnconfirmed
                 Layout.fillWidth: true
                 text: djconnect.outputChoiceUnconfirmed ? root.tr("session_output_switch_unconfirmed")
-                    : root.tr("session_output_switching").replace("%1", () => djconnect.pendingOutputChoiceName)
+                    : root.tr("session_output_switching").replace("%1", () => root.pendingOutputDisplayName)
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
                 horizontalAlignment: Text.AlignHCenter

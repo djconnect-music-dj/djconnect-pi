@@ -989,6 +989,19 @@ def test_playback_from_status_preserves_cached_output_metadata_without_marking_a
     assert playback.output_device_details[1]["source"] == "spotify_cache"
 
 
+def test_playback_marks_identifier_only_names_without_changing_the_output_id():
+    playback = HAClient(Config()).playback_from_status({"playback": {
+        "device": {"id": "speaker-current", "active": True},
+        "devices": [{"id": "speaker-current", "active": True}, {"id": "Keuken", "name": "Keuken"}],
+    }})
+    assert playback.output_device == playback.output_device_id == "speaker-current"
+    assert playback.output_device_active and playback.output_device_identifier_label == "speaker-current"
+    assert playback.output_device_details == (
+        {"name": "speaker-current", "value": "speaker-current", "name_from_id": True, "active": True},
+        {"name": "Keuken", "value": "Keuken"},
+    )
+
+
 def test_playback_from_status_does_not_treat_cached_output_as_active() -> None:
     playback = HAClient(Config()).playback_from_status(
         {

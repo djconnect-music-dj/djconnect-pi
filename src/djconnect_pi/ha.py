@@ -121,6 +121,7 @@ class Playback:
     output_device_id: str = ""
     output_device_active: bool = False
     volume_output_id: str = ""
+    output_device_identifier_label: str = ""
 
 
 @dataclass
@@ -626,10 +627,13 @@ class HAClient:
         output_device_source = _output_device_source(playback, data)
         output_device_details = _output_device_details(output_device_source)
         output_devices = [str(item["name"]) for item in output_device_details]
-        output_device = _active_output_device(
-            output_device_source,
-            _output_device_name(_output_device_name_source(playback, data)),
-        )
+        reported_output = _output_device_name_source(playback, data)
+        output_device = _active_output_device(output_device_source, _output_device_name(reported_output))
+        output_device_identifier_label = output_device if any(
+            detail.get("name_from_id") and detail["name"] == output_device
+            and (not device_id or detail["value"] == device_id)
+            for detail in [*output_device_details, _output_device_detail(reported_output)]
+        ) else ""
         percent = next((playback[key] for key in ("volume", "volume_percent")
                         if playback.get(key) or playback.get(key) == 0), 50)
         volume_output_id = ""
@@ -692,6 +696,7 @@ class HAClient:
             output_device=output_device,
             output_device_id=device_id if isinstance(device_id, str) and device_id.strip() else "",
             output_device_active=isinstance(device, dict) and device.get("active") is True,
+            output_device_identifier_label=output_device_identifier_label,
             output_devices=tuple(output_devices),
             output_device_details=tuple(output_device_details),
             volume_output_id=volume_output_id,
@@ -1123,13 +1128,16 @@ def _output_device_name_source(playback: dict[str, Any], data: dict[str, Any]) -
 
 def _output_device_detail(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
-        name = str(value.get("name") or value.get("device_name") or value.get("label") or value.get("id") or "").strip()
+        provider_name = value.get("name") or value.get("device_name") or value.get("label")
+        name = str(provider_name or value.get("id") or "").strip()
         if not name:
             return {}
         detail: dict[str, Any] = {
             "name": name,
             "value": str(value.get("id") or value.get("device_id") or value.get("value") or name).strip(),
         }
+        if not provider_name:
+            detail["name_from_id"] = True
         for key in ("cached", "first_seen_at", "last_seen_at", "provider", "source"):
             if key in value:
                 detail[key] = value[key]

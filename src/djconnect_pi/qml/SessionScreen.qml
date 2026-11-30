@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 import "ForecastGuidance.js" as ForecastGuidance
 import "MoodTheme.js" as MoodTheme
+import "OutputName.js" as OutputName
 
 Item {
     id: screen
@@ -21,6 +22,14 @@ Item {
     readonly property var requestedMoments: owner ? owner.requestedMoments : null
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
+    readonly property string playbackOutputDisplayName: {
+        const control = state.playback_control || {}
+        const reported = !!(control.outputs || {}).origin || !!(control.volume || {}).output_id
+        return outputDisplayName((state.playback || {}).target_name, reported)
+    }
+    function outputDisplayName(name, reported) {
+        return OutputName.displayName(name, reported, false, tr("playback_output_name_unavailable"))
+    }
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner
         ? owner.replyFeedbackAnswer : ""
@@ -2386,7 +2395,7 @@ Item {
                         SessionPlaybackShortcut {
                             id: outputShortcut
                             objectName: "sessionCurrentOutput"
-                            readonly property string currentOutput: (screen.state.playback.target_name || "").trim()
+                            readonly property string currentOutput: screen.playbackOutputDisplayName
                             readonly property bool canChooseOutput: !!screen.state.playback_control.available
                                 && !!screen.state.playback_control.outputs_supported
                             visible: !!currentOutput || canChooseOutput
@@ -3264,7 +3273,7 @@ Item {
             objectName: "sessionTransportTrackSubtitle"
             readonly property string artist: (screen.state.playback.artist || "").trim()
             visible: !transportControls.overArtwork && playbackSources.ready && text.length > 0
-            text: artist || (screen.state.playback.target_name || "").trim(); textFormat: Text.PlainText
+            text: artist || screen.playbackOutputDisplayName; textFormat: Text.PlainText
             Accessible.name: artist ? text : screen.tr("output_device") + ": " + text
             color: BrandTheme.colors.muted; font.pixelSize: 18
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -3653,7 +3662,8 @@ Item {
                 readonly property bool known: typeof observation.percent === "number"
                 readonly property var pendingPercent: screen.state.playback_control.pending_volume_percent
                 readonly property bool sending: typeof pendingPercent === "number"
-                readonly property string outputName: observation.output_name || screen.state.playback.target_name || ""
+                readonly property string outputName: screen.outputDisplayName(
+                    observation.output_name || screen.state.playback.target_name, !!observation.output_id)
                 readonly property var displayPercent: sending ? pendingPercent
                     : volumePointer.intentLease >= 0 ? volumePointer.draft : observation.percent
                 RowLayout {
@@ -3800,7 +3810,7 @@ Item {
         property bool manualRefreshPending: false
         property var refreshAnchor: null
         property var pendingOutput: null
-        readonly property string pendingOutputName: pendingOutput ? pendingOutput.name : ""
+        readonly property string pendingOutputName: pendingOutput ? screen.outputDisplayName(pendingOutput.name, true) : ""
         readonly property bool switchingOutput: !!pendingOutput && screen.state.playback_control.status === "sending"
             && screen.state.playback_control.pending_command === "set_output"
         function openForCurrentItem(source) {
@@ -3932,8 +3942,8 @@ Item {
                     readonly property bool switching: outputsPanel.switchingOutput
                         && outputsPanel.pendingOutput.id === modelData.id
                     width: outputChoices.width
-                    text: modelData.name
-                    Accessible.name: modelData.name + (modelData.active ? " · " + screen.tr("session_output_current") : "")
+                    text: screen.outputDisplayName(modelData.name, true)
+                    Accessible.name: text + (modelData.active ? " · " + screen.tr("session_output_current") : "")
                     Accessible.description: volumeKnown ? screen.tr("volume") + " " + volumeLabel : ""
                     Accessible.selected: modelData.active
                     checked: modelData.active

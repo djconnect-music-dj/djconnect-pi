@@ -3380,6 +3380,31 @@ def test_backend_cached_output_device_remains_selectable(tmp_path: Path) -> None
     assert calls == ["set_output"]
 
 
+def test_output_name_metadata_keeps_confirmation_and_commands_bound_to_the_original_ids(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend._set_backend_available(True)
+    assert not backend.outputDeviceReported
+    backend.playback = Playback(output_device_id="unnamed-active", output_device_active=True)
+    assert backend.outputDeviceReported and not backend.outputDevice
+    backend.playback = backend.client.playback_from_status({"playback": {
+        "device": {"id": "speaker-current", "name": "Keuken", "active": True},
+        "devices": [{"id": "speaker-current", "name": "Keuken", "active": True}, {"id": "speaker-without-name"}],
+    }})
+    assert backend.outputDeviceReported and not backend.outputDeviceNameFromId
+    backend._run = Mock()
+    backend.client.command = Mock(return_value={"success": True})
+    backend._refresh_worker = Mock(return_value=True)
+    backend.setOutputChoice("speaker-without-name")
+    backend.playback.output_device_details = ()
+    assert backend.pendingOutputChoiceNameFromId
+    backend._run.call_args.args[1]()
+    backend.client.command.assert_called_once_with("set_output", value="speaker-without-name")
+    assert backend.outputDevice == "Keuken" and backend.outputDeviceId == "speaker-current"
+
+
 @pytest.mark.parametrize("confirmed", [True, False])
 def test_backend_output_choice_sends_id_when_two_devices_have_the_same_name(tmp_path: Path, confirmed: bool) -> None:
     ensure_app()

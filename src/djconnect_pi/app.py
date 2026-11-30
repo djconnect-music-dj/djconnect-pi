@@ -1277,9 +1277,26 @@ class DJConnectBackend(QObject):
     def outputDeviceId(self) -> str:
         return self.playback.output_device_id
 
+    @Property(bool, notify=outputDeviceChanged)
+    def outputDeviceReported(self) -> bool:
+        return bool(self.playback.output_device or (self.playback.output_device_id and self.playback.output_device_active))
+
+    @Property(bool, notify=outputDeviceChanged)
+    def outputDeviceNameFromId(self) -> bool:
+        name = self.playback.output_device
+        output_id = self.playback.output_device_id
+        return bool(name and (name == self.playback.output_device_identifier_label or any(
+            row.get("name_from_id") and row["name"] == name and (not output_id or row["value"] == output_id)
+            for row in self.playback.output_device_details
+        )))
+
     @Property(str, notify=outputDeviceChanged)
     def pendingOutputChoiceName(self) -> str:
         return self._pending_output_choice[1] if self._pending_output_choice else ""
+
+    @Property(bool, notify=outputDeviceChanged)
+    def pendingOutputChoiceNameFromId(self) -> bool:
+        return bool(self._pending_output_choice and self._pending_output_choice[3])
 
     @Property(bool, notify=outputDeviceChanged)
     def outputChoiceUnconfirmed(self) -> bool:
@@ -2570,7 +2587,7 @@ class DJConnectBackend(QObject):
                 or output_value == self.playback.output_device_id):
             return
         context = self._private_read_context()
-        request = (output_value, name, context)
+        request = (output_value, name, context, matches[0].get("name_from_id") is True)
         self._pending_output_choice = request
         self._unconfirmed_output_choice = ""
         confirmed = False
@@ -3879,6 +3896,7 @@ class DJConnectBackend(QObject):
             self._pending_output_until = 0.0
         if self.playback.output_device and not playback.output_device:
             playback.output_device = self.playback.output_device
+            playback.output_device_identifier_label = self.playback.output_device_identifier_label
         if self.paired and (not playback.output_devices or not playback.output_device):
             try:
                 devices_data = self.client.command("devices")
@@ -3890,6 +3908,7 @@ class DJConnectBackend(QObject):
                     _LOGGER.debug("Loaded %s output devices from Home Assistant devices command", len(playback.output_devices))
                 if devices_playback.output_device and not playback.output_device:
                     playback.output_device = devices_playback.output_device
+                    playback.output_device_identifier_label = devices_playback.output_device_identifier_label
                     _LOGGER.debug("Loaded active output device from Home Assistant devices command: %s", playback.output_device)
             except DJConnectError as exc:
                 _LOGGER.warning("Output devices refresh failed: %s", exc)
@@ -4824,6 +4843,8 @@ class DJConnectBackend(QObject):
         if (
             old.output_device != playback.output_device
             or old.output_device_id != playback.output_device_id
+            or old.output_device_active != playback.output_device_active
+            or old.output_device_identifier_label != playback.output_device_identifier_label
             or old.output_devices != playback.output_devices
             or old.output_device_details != playback.output_device_details
             or output_confirmed
