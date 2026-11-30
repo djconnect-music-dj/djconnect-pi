@@ -44,6 +44,7 @@ class Config:
     return_to_now_seconds: int = 60
     screen_brightness_percent: int = 100
     language: str = field(default_factory=lambda: default_language_from_system())
+    language_follows_system: bool = False
     log_file: str = str(DEFAULT_LOG_PATH)
     music_backend: str = ""
     music_backend_name: str = ""
@@ -99,7 +100,7 @@ def default_language_from_system() -> str:
 
 def load_config(path: Path) -> Config:
     if not path.exists():
-        cfg = Config(device_id=stable_device_id())
+        cfg = Config(device_id=stable_device_id(), language_follows_system=True)
         save_config(path, cfg)
         return cfg
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -123,7 +124,8 @@ def load_config(path: Path) -> Config:
         cfg.music_backend_capabilities,
     )
     cfg.local_api_port = max(1, min(65535, int(cfg.local_api_port)))
-    cfg.language = normalize_language(cfg.language)
+    cfg.language_follows_system = cfg.language_follows_system is True
+    cfg.language = default_language_from_system() if cfg.language_follows_system else normalize_language(cfg.language)
     cfg.log_level = normalize_log_level(cfg.log_level)
     cfg.active_profile_id = str(cfg.active_profile_id or "").strip()
     cfg.active_profile_name = str(cfg.active_profile_name or "").strip()

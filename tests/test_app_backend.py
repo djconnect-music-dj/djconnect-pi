@@ -3093,6 +3093,47 @@ def test_backend_accepts_supported_language_and_rejects_unknown_language(tmp_pat
     assert backend.language == "en"
 
 
+def test_backend_language_choice_follows_system_until_explicitly_overridden(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    with patch("djconnect_pi.config.locale.getlocale", return_value=("nl_NL", "UTF-8")) as system_locale:
+        backend = DJConnectBackend(config_path)
+        assert backend.languageFollowsSystem and backend.language == "nl"
+        backend.setLanguage("nl")
+        assert not backend.languageFollowsSystem and backend.translationVersion == 0
+
+        system_locale.return_value = ("de_DE", "UTF-8")
+        backend._sync_config_from_disk()
+        assert backend.language == "nl"
+        backend.setLanguage("system")
+        assert backend.languageFollowsSystem and backend.language == "de"
+        assert backend.translationVersion == 1
+
+        system_locale.return_value = ("fr_FR", "UTF-8")
+        backend._sync_config_from_disk()
+        assert backend.languageFollowsSystem and backend.language == "fr"
+        assert backend.translationVersion == 2
+        cfg = load_config(config_path)
+        cfg.language_follows_system = False
+        save_config(config_path, cfg)
+        backend._sync_config_from_disk()
+        assert not backend.languageFollowsSystem and backend.language == "fr"
+        assert backend.translationVersion == 2
+
+
+@pytest.mark.parametrize("legacy_flag", [None, False, "true", 1])
+def test_older_language_selection_is_preserved_without_explicit_system_mode(tmp_path: Path, legacy_flag) -> None:
+    path = tmp_path / "config.json"
+    old = {"device_id": "djconnect-raspberry-pi-test", "language": "es"}
+    if legacy_flag is not None:
+        old["language_follows_system"] = legacy_flag
+    path.write_text(json.dumps(old))
+    with patch("djconnect_pi.config.locale.getlocale", return_value=("fr_FR", "UTF-8")):
+        cfg = load_config(path)
+    assert cfg.language == "es" and not cfg.language_follows_system
+    assert json.loads(path.read_text()) == old
+
+
 def test_backend_quit_app_requests_qcoreapplication_quit(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -4106,6 +4147,7 @@ def test_backend_sync_config_updates_live_settings(tmp_path: Path, monkeypatch) 
     backend = DJConnectBackend(config_path)
     updated = load_config(config_path)
     updated.language = "nl" if backend.language == "en" else "en"
+    updated.language_follows_system = False
     updated.log_level = "DEBUG"
     updated.screen_brightness_percent = 42
     updated.screen_timeout_seconds = 300

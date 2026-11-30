@@ -3060,8 +3060,9 @@ BrandWindow {
         }
 
         function languageIndex() {
+            const selected = djconnect.languageFollowsSystem ? "system" : djconnect.language
             for (var i = 0; i < languageBox.model.length; i++) {
-                if (languageBox.model[i].code === djconnect.language) return i
+                if (languageBox.model[i].code === selected) return i
             }
             return 0
         }
@@ -3325,8 +3326,10 @@ BrandWindow {
 
                 BrandComboBox {
                     id: languageBox
+                    objectName: "settingsLanguage"
                     font.pixelSize: 28
                     model: [
+                        { code: "system", label: root.tr("system_language") },
                         { code: "en", label: "English" },
                         { code: "nl", label: "Nederlands" },
                         { code: "de", label: "Deutsch" },
@@ -3336,6 +3339,7 @@ BrandWindow {
                     textRole: "label"
                     valueRole: "code"
                     currentIndex: settingsPanel.languageIndex()
+                    displayText: currentValue === "system" ? currentText + " (" + djconnect.languageName + ")" : currentText
                     delegate: ItemDelegate {
                         width: languageBox.width
                         text: modelData.label

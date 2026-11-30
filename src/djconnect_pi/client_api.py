@@ -14,6 +14,7 @@ from .config import (
     CLIENT_TYPE,
     LOG_LEVELS,
     Config,
+    default_language_from_system,
     load_config,
     normalize_dj_announcement_output,
     save_config,
@@ -319,8 +320,12 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
     def _apply_portal_settings(self, payload: dict[str, Any]) -> None:
         self.server.state.reload_config()
         cfg = self.server.state.cfg
-        language = str(payload.get("language") or cfg.language).strip().lower()
-        if language in SUPPORTED_LANGUAGES:
+        language = str(payload.get("language") or "").strip().lower()
+        if payload.get("language_follows_system") is True:
+            cfg.language_follows_system = True
+            cfg.language = default_language_from_system()
+        elif language in SUPPORTED_LANGUAGES:
+            cfg.language_follows_system = False
             cfg.language = language
         log_level = str(payload.get("log_level") or cfg.log_level).strip().upper()
         if log_level in LOG_LEVELS:
@@ -512,6 +517,7 @@ def _capabilities() -> dict[str, object]:
 def _portal_settings(cfg: Config) -> dict[str, Any]:
     return {
         "language": cfg.language,
+        "language_follows_system": cfg.language_follows_system,
         "log_level": cfg.log_level,
         "screen_brightness_percent": cfg.screen_brightness_percent,
         "screen_timeout_seconds": cfg.screen_timeout_seconds,

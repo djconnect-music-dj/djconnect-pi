@@ -60,6 +60,7 @@ from .config import (
     DEFAULT_LOG_PATH,
     SESSION_REFRESH_CHOICES,
     Config,
+    default_language_from_system,
     effective_glass_enabled,
     effective_session_refresh_seconds,
     load_config,
@@ -1604,6 +1605,10 @@ class DJConnectBackend(QObject):
     def language(self) -> str:
         return self.cfg.language
 
+    @Property(bool, notify=settingsChanged)
+    def languageFollowsSystem(self) -> bool:
+        return self.cfg.language_follows_system
+
     @Property(str, notify=translationsChanged)
     def languageName(self) -> str:
         return LANGUAGES.get(self.cfg.language, LANGUAGES["nl"])
@@ -1768,17 +1773,21 @@ class DJConnectBackend(QObject):
 
     @Slot(str)
     def setLanguage(self, value: str) -> None:
-        language = normalize_language(value)
-        if self.cfg.language == language:
+        follows_system = value == "system"
+        language = default_language_from_system() if follows_system else normalize_language(value)
+        language_changed = self.cfg.language != language
+        if not language_changed and self.cfg.language_follows_system == follows_system:
             return
         self.cfg.language = language
+        self.cfg.language_follows_system = follows_system
         save_config(self.config_path, self.cfg)
-        self._invalidate_track_insight_language()
-        self._translation_version += 1
-        self.languageChanged.emit()
-        self.translationsChanged.emit()
+        if language_changed:
+            self._invalidate_track_insight_language()
+            self._translation_version += 1
+            self.languageChanged.emit()
+            self.translationsChanged.emit()
+            self.titleChanged.emit()
         self.settingsChanged.emit()
-        self.titleChanged.emit()
         _LOGGER.info("User changed language to %s", language)
         self.showToastForContext(self.tr_key("language_saved"), "settings")
         self._set_status_text(self.tr_key("language_saved"))
@@ -1958,6 +1967,9 @@ class DJConnectBackend(QObject):
             and latest.private_session == self.cfg.private_session
             and latest.dj_announcement_output == self.cfg.dj_announcement_output
         ):
+            if self.cfg.language_follows_system != latest.language_follows_system:
+                self.cfg.language_follows_system = latest.language_follows_system
+                self.settingsChanged.emit()
             return
         language_changed = latest.language != self.cfg.language
         glass_changed = effective_glass_enabled(latest) != self.glassEnabled
