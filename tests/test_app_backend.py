@@ -5731,14 +5731,16 @@ def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "fixture-token"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend._apply_playback(Playback(output_device="Kitchen", output_device_id="speaker", output_device_active=True))
     backend._executor.submit = Mock()
     backend.client.command = Mock(side_effect=[
         {"success": False, "playback": {"shuffle": True, "title": "Rejected snapshot"}},
-        {"success": True, "playback": {"shuffle": True}},
-        {"success": True},
-        {"success": True, "playback": {"repeat_state": "track"}},
-        {"success": True, "repeat": "context"},
-        {"success": True, "repeat": "off"},
+        *[{"success": True}] * 4,
+    ])
+    backend.djSession.transport.playback_status = Mock(side_effect=[
+        {"success": True, "playback": {mode: value, "device": {"id": "speaker", "active": True}}}
+        for mode, value in (("shuffle", True), ("repeat_state", "track"), ("repeat_state", "context"), ("repeat_state", "off"))
     ])
     original_title = backend.title
 
@@ -5767,39 +5769,73 @@ def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:
         call("set_shuffle", value=True),
         call("set_shuffle", value=True),
         call("set_repeat", value="track"),
-        call("status"),
         call("set_repeat", value="context"),
         call("set_repeat", value="off"),
     ]
+    assert backend.djSession.transport.playback_status.call_count == 4
 
 
-@pytest.mark.parametrize("reported", ["speaker-a", "speaker-b", None])
-@pytest.mark.parametrize(("mode", "value"), [("shuffle", True), ("repeat", "track")])
+@pytest.mark.parametrize("outcome", [
+    "confirmed", "delayed", "stale", "other_output", "missing_output", "wrong_backend",
+    "malformed_revision", "invalid_mode", "offline", "late_scope",
+])
+@pytest.mark.parametrize(("mode", "previous", "value"), [("shuffle", False, True), ("repeat", "off", "track")])
 def test_playback_mode_confirmation_is_bound_to_the_observed_output(
-    tmp_path: Path, reported: str | None, mode: str, value: bool | str,
+    tmp_path: Path, monkeypatch, outcome: str, mode: str, previous: bool | str, value: bool | str,
 ) -> None:
     ensure_app()
+    monkeypatch.setattr("djconnect_pi.app.MODE_CONFIRMATION_DELAY", 0)
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "fixture-token"
-    backend._apply_playback(Playback(output_device="Kitchen", output_device_id="speaker-a"))
-    backend._executor.submit = lambda worker: worker()
-    response = {"success": True, "playback": {mode: value, "device": {"name": "Kitchen", "id": reported}}}
-    backend.client.command = Mock(return_value=response)
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_revision = 4
+    playback = Playback(output_device="Kitchen", output_device_id="speaker-a", output_device_active=True)
+    backend._apply_playback(playback)
+    backend._run = Mock()
+    backend.client.command = Mock(return_value={"success": True, "playback": {
+        mode: value, "device": {"id": "speaker-a", "active": True},
+    }})
+    transport = backend.djSession.transport
+    reads = 0
+
+    def observe(binding):
+        nonlocal reads
+        reads += 1
+        assert binding == transport.binding()
+        assert backend.playbackModePending and getattr(backend, mode) == value
+        assert getattr(backend.playback, mode) == previous
+        if outcome == "offline":
+            raise SessionError("offline")
+        observed = previous if outcome == "stale" or (outcome == "delayed" and reads == 1) else value
+        if outcome == "invalid_mode":
+            observed = 1 if mode == "shuffle" else "unexpected"
+        outputs = {"other_output": "speaker-b", "missing_output": None}
+        return {
+            "success": True, "music_backend": "music_assistant" if outcome == "wrong_backend" else "spotify_direct",
+            "music_backend_revision": True if outcome == "malformed_revision" else 4,
+            "playback": {mode: observed, "device": {"id": outputs.get(outcome, "speaker-a"), "active": True}},
+        }
+
+    transport.playback_status = Mock(side_effect=observe)
 
     if mode == "shuffle":
         backend.toggleShuffle()
     else:
         backend.cycleRepeat()
-
+    assert backend.playbackModePending
+    action = backend._run.call_args
+    action.args[1]()
+    if outcome == "late_scope":
+        backend._apply_playback(replace(playback, output_device_id="speaker-b"))
+    action.kwargs["done"]()
     assert not backend.playbackModePending
-    assert (getattr(backend, mode) == value) == (reported == "speaker-a")
-    if reported != "speaker-a":
+    assert getattr(backend, mode) == (value if outcome in {"confirmed", "delayed"} else previous)
+    assert reads == (2 if outcome in {"delayed", "stale"} else 1)
+    if outcome not in {"confirmed", "delayed", "late_scope"}:
         assert backend.toastText == backend.tr_key("session_uncertain")
-    command = call(f"set_{mode}", value=value)
-    assert backend.client.command.call_args_list == (
-        [command] if reported == "speaker-a" else [command, call("status")]
-    )
+    backend.client.command.assert_called_once_with(f"set_{mode}", value=value)
 
 
 def test_shared_settings_quick_controls_do_not_persist_or_optimistically_confirm(tmp_path: Path) -> None:

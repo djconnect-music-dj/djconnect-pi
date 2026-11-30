@@ -110,6 +110,7 @@ from .session_history_view import (
     retained_contribution_preview,
 )
 from .session_playback_control import (
+    MODE_CONFIRMATION_DELAY,
     OUTPUT_CONFIRMATION_DELAYS,
     REPEAT_NEXT,
     favorite_observation,
@@ -493,7 +494,7 @@ class DJConnectBackend(QObject):
         self._session_controller.changed.connect(self._playback_seek_session_changed)
         self._control_volume_intent = None
         self._control_volume_pending = False
-        self._pending_playback_mode: tuple[tuple, str, bool | str] | None = None
+        self._pending_playback_mode: tuple[tuple, str, bool | str, bool | str] | None = None
         self._controlVolumeFinished.connect(self._finish_control_volume)
         self._session_controller.playbackVolumeRejectionChanged.connect(self.controlVolumeChanged.emit)
         for signal in (self.settingsChanged, self.pairedChanged, self.backendAvailableChanged, self.versionMismatchChanged):
@@ -520,7 +521,9 @@ class DJConnectBackend(QObject):
         self.playbackTrackChanged.connect(self._invalidate_playback_seek)
         self.backendAvailableChanged.connect(self._invalidate_playback_seek)
         self.backendAvailableChanged.connect(self._invalidate_output_choice)
+        self.backendAvailableChanged.connect(self._invalidate_playback_mode)
         self.versionMismatchChanged.connect(self._invalidate_output_choice)
+        self.versionMismatchChanged.connect(self._invalidate_playback_mode)
         self._statusReady.connect(self._set_status_text)
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
@@ -2266,6 +2269,7 @@ class DJConnectBackend(QObject):
                 self._clear_track_insight()
         self._session_controller.setForeground(foreground)
         self._invalidate_output_choice()
+        self._invalidate_playback_mode()
         if foreground:
             self.controlVolumeChanged.emit()
         else:
@@ -2664,10 +2668,12 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             self._apply_playback_mode(mode, value)
             return
-        if self.busy or self.playbackModePending or not self.paired or self._pending_output_choice:
+        if (self.busy or self.playbackModePending or not self.controlAudioAvailable
+                or not self._session_controller._foreground or self._pending_output_choice):
             return
 
-        request = (context, mode, value)
+        previous = self.playback.shuffle if mode == "shuffle" else self.playback.repeat
+        request = (context, mode, value, previous)
         self._set_pending_playback_mode(request)
         outcome = None
 
@@ -2677,7 +2683,7 @@ class DJConnectBackend(QObject):
 
         self._run(self.tr_key(mode), worker, done=lambda: self._playbackModeFinished.emit(request, outcome))
 
-    def _set_pending_playback_mode(self, request: tuple[tuple, str, bool | str] | None) -> None:
+    def _set_pending_playback_mode(self, request: tuple[tuple, str, bool | str, bool | str] | None) -> None:
         self._pending_playback_mode = request
         self.playbackModePendingChanged.emit()
         self.shuffleChanged.emit()
@@ -2685,48 +2691,84 @@ class DJConnectBackend(QObject):
 
     @Slot()
     def _invalidate_playback_mode(self) -> None:
-        if self._pending_playback_mode and self._pending_playback_mode[0] != self._playback_mode_context():
+        if self._pending_playback_mode and not self._playback_mode_current(self._pending_playback_mode):
             self._set_pending_playback_mode(None)
 
-    def _playback_mode_worker(self, request: tuple[tuple, str, bool | str]) -> str | None:
-        context, mode, value = request
-        if self._pending_playback_mode is not request or context != self._playback_mode_context():
+    def _playback_mode_current(self, request) -> bool:
+        return (not self._shutting_down and self._pending_playback_mode is request
+                and self._session_controller._foreground and self.controlAudioAvailable
+                and request[0] == self._playback_mode_context())
+
+    def _playback_mode_worker(self, request: tuple[tuple, str, bool | str, bool | str]) -> str | None:
+        context, mode, value, previous = request
+        if not self._playback_mode_current(request):
             return None
-        output = self.playback.output_device_id
+        transport = self._session_controller.transport
+        try:
+            binding = transport.binding()
+        except SessionError:
+            return "unconfirmed"
         data = self.client.command(f"set_{mode}", value=value)
         self._persist_backend_summary()
-        if context != self._playback_mode_context():
+        if not self._playback_mode_current(request):
             return None
         if data.get("success") is False or data.get("backend_available") is False:
             return "rejected"
-        if not self._playback_mode_matches(data, mode, value, output):
-            # A provider can acknowledge the command before its playback state propagates.
-            time.sleep(0.35)
-            if self._pending_playback_mode is not request or context != self._playback_mode_context():
+        if not output_id(context[4]):
+            return "unconfirmed"
+        for delay in (0, MODE_CONFIRMATION_DELAY):
+            if delay:
+                time.sleep(delay)
+            if not self._playback_mode_current(request):
                 return None
-            data = self.client.command("status")
-            self._persist_backend_summary()
-        if (data.get("success") is not False and data.get("backend_available") is not False
-                and self._playback_mode_matches(data, mode, value, output)):
-            return "confirmed"
+            try:
+                status = transport.playback_status(binding)
+            except SessionError:
+                return "unconfirmed" if self._playback_mode_current(request) else None
+            if not self._playback_mode_current(request):
+                return None
+            observed = self._playback_mode_observation(status, mode, context)
+            if observed == value:
+                return "confirmed"
+            if observed is None or observed != previous:
+                break
         return "unconfirmed"
 
     @staticmethod
-    def _playback_mode_matches(data: dict, mode: str, value: bool | str, output: str) -> bool:
+    def _playback_mode_observation(data: dict, mode: str, context: tuple) -> bool | str | None:
+        _, backend, revision, player, output, *_ = context
+        if (not isinstance(data, dict) or data.get("success") is not True
+                or data.get("backend_available", True) is not True
+                or data.get("music_backend_available", True) is not True):
+            return None
+        if backend and (data.get("music_backend") != backend
+                        or type(data.get("music_backend_revision")) is not int
+                        or data["music_backend_revision"] != revision):
+            return None
+        target = data.get("music_target_player")
+        if player and (not isinstance(target, dict) or target.get("id") != player):
+            return None
         playback = data.get("playback")
         snapshot = playback if isinstance(playback, dict) else data
         device = snapshot.get("device")
-        if output and (not isinstance(device, dict) or device.get("id") != output):
-            return False
+        if (not isinstance(device, dict) or device.get("id") != output
+                or device.get("active", device.get("is_active")) is not True
+                or device.get("is_active", True) is not True
+                or device.get("cached", False) is not False or device.get("is_restricted", False) is not False):
+            return None
         observed = snapshot.get("repeat_state", snapshot.get(mode)) if mode == "repeat" else snapshot.get(mode)
-        return type(observed) is type(value) and observed == value
+        if mode == "shuffle":
+            return observed if type(observed) is bool else None
+        if not isinstance(observed, str) or observed not in REPEAT_NEXT or snapshot.get(mode, observed) != observed:
+            return None
+        return observed
 
     @Slot(object, object)
-    def _finish_playback_mode(self, request: tuple[tuple, str, bool | str], outcome: str | None) -> None:
+    def _finish_playback_mode(self, request: tuple[tuple, str, bool | str, bool | str], outcome: str | None) -> None:
         if self._shutting_down or self._pending_playback_mode is not request:
             return
-        context, mode, value = request
-        if context == self._playback_mode_context():
+        _, mode, value, _ = request
+        if self._playback_mode_current(request):
             if outcome == "confirmed":
                 self._apply_playback_mode(mode, value)
             elif outcome == "rejected":
