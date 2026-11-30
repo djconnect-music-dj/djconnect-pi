@@ -944,6 +944,8 @@ class SessionController(QObject):
         self._music_canvas.sync()
         self._requested_moments.scope_changed()
         if not active:
+            self._vibecast.clear_toolbar()
+            self._visibility_notify.start()
             if self._clear_question_recovery():
                 self.changed.emit()
             self.clearReplyFeedback()
@@ -2872,6 +2874,8 @@ class SessionController(QObject):
                 self._connection_offline = True
             elif "error" not in result:
                 self._connection_offline = False
+            if result["action"] == "refresh" and "error" in result:
+                self._vibecast.clear_toolbar()
         if result["action"] == "archive_search":
             if result.get("view_epoch") != self._view_epoch:
                 self.changed.emit()
@@ -3102,6 +3106,8 @@ class SessionController(QObject):
         if manual_runtime_refresh:
             self.runtimeRefreshFinished.emit("session" in result and "error" not in result)
         if "session" in result and "error" not in result:
+            if result["action"] == "refresh" and result["view_epoch"] == self._view_epoch:
+                self._vibecast.refresh_toolbar()
             self._observe_contribution_wake(result)
         elif "error" in result and not self._session:
             self._contribution_wake_scope = None

@@ -2259,7 +2259,7 @@ def vibecast_sender(controller):
         "revoke": {},
     }
 
-    def dispatch(_binding, action, _payload):
+    def dispatch(_binding, action, _payload, *, timeout=None):
         return {"success": True, "contract_version": 1, **responses[action]}
 
     owner.transport.display_owner = Mock(side_effect=dispatch)
@@ -2275,6 +2275,123 @@ def attach_vibecast_observation(responses, *, revision=1, slot="live", expires=1
         status["screen_slot"]["display"] = {**display, "connection_generation": int(slot == "live")}
     responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=expires, live_display_status=status)
     return status
+
+
+def set_vibecast_runtime_fixture(owner, backend):
+    backend.cfg.ha_url = "https://fixture.invalid"
+    owner.transport.active.return_value = {"success": True, "session": {
+        **owner._session, "broadcast": {"session": {"session_id": owner._session["session_id"]}},
+    }}
+    owner.transport.capabilities.return_value = {"success": True, **owner._caps}
+
+
+def test_vibecast_toolbar_reuses_runtime_refresh_and_keeps_readback_out_of_the_dialog(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    finished = Mock()
+    owner.runtimeRefreshFinished.connect(finished)
+    owner.refresh(True)
+    backend.jobs.pop()()
+    finished.assert_called_once_with(True)
+    assert len(backend.jobs) == 1 and not owner.state["vibecast"]["display_active"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert len(backend.jobs) == 1
+    clock[0] += 1
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["display_active"] and not state["open"] and not state["has_share"] and not state["can_disconnect_display"]
+    assert not owner.disconnectVibeCastDisplay() and not owner.stopVibeCast()
+    assert owner.transport.display_owner.call_args.args[1:] == ("context", {"session_id": "vibe-session"})
+    assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
+    clock[0] += 2
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not backend.jobs
+    clock[0] += 1
+    assert not owner.state["vibecast"]["display_active"]
+    owner.refresh()
+    backend.jobs.pop()()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]  # Repeated revision never renews it.
+
+
+@pytest.mark.parametrize("change", ["profile", "device", "session", "visibility", "offline", "open_panel"])
+def test_queued_toolbar_read_is_withdrawn_with_its_original_scope(vibecast_sender, change):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    owner.refresh()
+    backend.jobs.pop()()
+    read = backend.jobs.pop()
+    if change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "device":
+        backend.cfg.device_id = "djconnect-raspberry-pi-other"
+    elif change == "session":
+        owner._session["session_id"] = "other-session"
+    elif change == "visibility":
+        owner.setViewActive(False)
+        owner.setViewActive(True)
+    elif change == "offline":
+        owner._connection_offline = True
+        owner.changed.emit()
+        owner._connection_offline = False
+    elif change == "open_panel":
+        assert owner.openVibeCast()
+        backend.jobs.pop()()
+        assert owner.state["vibecast"]["can_stop_live_display"]
+    read()
+    if change == "open_panel":
+        owner.transport.display_owner.assert_called_once()
+        assert owner.state["vibecast"]["can_stop_live_display"]
+    else:
+        owner.transport.display_owner.assert_not_called()
+        assert not owner.state["vibecast"]["display_active"]
+
+
+def test_vibecast_toolbar_read_failure_preserves_runtime_refresh_and_never_retries(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    owner.refresh()
+    backend.jobs.pop()()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    clock[0] += 3
+    finished = Mock()
+    owner.runtimeRefreshFinished.connect(finished)
+    owner.transport.display_owner.side_effect = SessionError("uncertain")
+    owner.refresh(True)
+    backend.jobs.pop()()
+    finished.assert_called_once_with(True)
+    backend.jobs.pop()()
+    assert owner.state["session_id"] == "vibe-session" and not owner.state["vibecast"]["display_active"]
+    assert not owner.state["error"] and not backend.jobs
+    assert owner.transport.display_owner.call_count == 2
+
+
+def test_vibecast_toolbar_read_cannot_resurrect_the_confirmed_stop_after_dialog_close(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2)
+    responses["revoke"]["observation_revision"] = 3
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "display_stopped"
+    owner.closeVibeCast()
+    owner.refresh()
+    backend.jobs.pop()()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
 
 
 @pytest.mark.parametrize("change", [None, "reserved", "missing", "foreign_share", "contradiction", "duplicate"])

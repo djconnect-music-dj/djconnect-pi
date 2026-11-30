@@ -137,8 +137,23 @@ def live_display_observation(data, share, deadline):
     return DisplayObservation(revision, bool(identities), deadline, identities[0] if len(identities) == 1 else None)
 
 
+def display_owner_context(data, session_id, requested):
+    if (data.get("success") is not True or type(data.get("contract_version")) is not int or data["contract_version"] != 1
+            or data.get("session_id") != session_id or data.get("route_trust") != "paired_owner_response"):
+        raise SessionError("context_changed")
+    share = None
+    deadline = math.inf
+    if "share_id" in data:
+        share = (opaque(data, "share_id"), generation(data))
+        deadline = requested + duration(data, "expires_in", 28800)
+    observation = live_display_observation(data, share, min(deadline, requested + DISPLAY_STATUS_SECONDS))
+    return DisplayContext(display_entry_url(data), opaque(data, "issuer_epoch"), share, deadline,
+                          live_observation=observation, advertises_live_status="live_display_status" in data)
+
+
 class VibeCastSender(QObject):
     ready = Signal(object)
+    toolbar_ready = Signal(object)
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -150,11 +165,16 @@ class VibeCastSender(QObject):
         self.scope = None
         self.context = None
         self.claim = None
+        self._display_status_scope = None
         self._display_status_revision = None
         self._active_display_until = 0
+        self._toolbar_epoch = 0
+        self._toolbar_running = False
+        self._toolbar_last_started = -math.inf
         self.closed = False
         self._lock = Lock()
         self.ready.connect(self.finish)
+        self.toolbar_ready.connect(self.finish_toolbar)
         self._claim_timer = QTimer(self)
         self._claim_timer.setSingleShot(True)
         self._claim_timer.timeout.connect(self.expire_claim)
@@ -187,17 +207,24 @@ class VibeCastSender(QObject):
                 getattr(cfg, "music_backend", ""), getattr(cfg, "music_backend_revision", 0))
 
     def sync(self):
-        if self.visible and self.scope != self.basis():
+        basis = self.basis()
+        if self.visible and self.scope != basis:
             self.hide()
-        elif self.owner._connection_offline:
-            self._clear_display_status()
+        if self._display_status_scope != basis:
+            self._display_status_scope = basis
+            self._display_status_revision = None
+            self._toolbar_last_started = -math.inf
+            self.clear_toolbar()
+        elif self.owner._connection_offline or not self.owner._view_active:
+            self.clear_toolbar()
 
     def snapshot(self):
         basis = self.basis()
         current = self.visible and self.scope == basis
-        display_active = (current and not self.running and not self.owner._connection_offline
+        display_active = (basis is not None and self._display_status_scope == basis and self.owner._view_active
+                          and not self.running and not self.owner._connection_offline
                           and time.monotonic() < self._active_display_until)
-        can_stop_live = bool(display_active and self.context and self.context.live_stop_target())
+        can_stop_live = bool(current and display_active and self.context and self.context.live_stop_target())
         return {
             "available": basis is not None,
             "open": current,
@@ -216,6 +243,7 @@ class VibeCastSender(QObject):
         scope = self.basis()
         if scope is None or self.running:
             return False
+        self.clear_toolbar()
         self.visible = True
         self.scope = scope
         return self.action("context")
@@ -228,8 +256,7 @@ class VibeCastSender(QObject):
     def hide(self):
         self._claim_timer.stop()
         self._receipt_timer.stop()
-        self._clear_display_status()
-        self._display_status_revision = None
+        self.clear_toolbar()
         self.epoch += 1
         self.visible = False
         self.scope = self.context = self.claim = None
@@ -239,22 +266,69 @@ class VibeCastSender(QObject):
         self._display_status_timer.stop()
         self._active_display_until = 0
 
-    def _apply_display_status(self, status):
+    def clear_toolbar(self):
+        self._toolbar_epoch += 1
         self._clear_display_status()
-        if self.context is None or self.context.live_observation is None or self.owner._connection_offline:
+
+    def _apply_display_status(self, context, *, show_active):
+        self._clear_display_status()
+        if context is None or context.live_observation is None or self.owner._connection_offline:
             return
-        observation = self.context.live_observation
-        issuer = self.context.issuer_epoch
+        observation = context.live_observation
+        issuer = context.issuer_epoch
         previous = self._display_status_revision
         if previous and previous[0] == issuer and observation.revision <= previous[1]:
             return
         self._display_status_revision = (issuer, observation.revision)
-        if status in ("failed", "lookup_failed", "uncertain", "stopped", "display_stopped", "sharing"):
+        if not show_active:
             return
         remaining = math.ceil((observation.deadline - time.monotonic()) * 1000)
         if observation.active and remaining > 0:
             self._active_display_until = observation.deadline
             self._display_status_timer.start(remaining)
+
+    def _toolbar_scope(self):
+        if self.visible or self.running or not self.owner._view_active or self.owner._connection_offline:
+            return None
+        scope = self.basis()
+        return scope if scope and scope[0].ha_url.startswith("https://") else None
+
+    def refresh_toolbar(self):
+        self.sync()
+        scope = self._toolbar_scope()
+        now = time.monotonic()
+        if scope is None or self._toolbar_running or now - self._toolbar_last_started < DISPLAY_STATUS_SECONDS:
+            return
+        binding, session_id, *_ = scope
+        epoch = self._toolbar_epoch
+        self._toolbar_running = True
+        self._toolbar_last_started = now
+
+        def worker():
+            context = None
+            requested = None
+            if self._toolbar_scope() == scope and self._toolbar_epoch == epoch:
+                try:
+                    requested = time.monotonic()
+                    data = self.owner.transport.display_owner(binding, "context", {"session_id": session_id}, timeout=(1, 2))
+                    context = display_owner_context(data, session_id, requested)
+                except SessionError:
+                    pass
+            with self._lock:
+                if not self.closed:
+                    self.toolbar_ready.emit((scope, epoch, requested, context))
+
+        self.owner.backend._session_executor.submit(worker)
+
+    @Slot(object)
+    def finish_toolbar(self, reply):
+        self._toolbar_running = False
+        scope, epoch, requested, context = reply
+        if self._toolbar_scope() == scope and self._toolbar_epoch == epoch:
+            if requested is not None:
+                self._toolbar_last_started = requested
+            self._apply_display_status(context, show_active=True)
+            self.owner.changed.emit()
 
     def shutdown(self):
         with self._lock:
@@ -330,16 +404,7 @@ class VibeCastSender(QObject):
         def fresh_context():
             requested = time.monotonic()
             data = call("context", {"session_id": session_id})
-            if data.get("session_id") != session_id or data.get("route_trust") != "paired_owner_response":
-                raise SessionError("context_changed")
-            share = None
-            deadline = math.inf
-            if "share_id" in data:
-                share = (opaque(data, "share_id"), generation(data))
-                deadline = requested + duration(data, "expires_in", 28800)
-            observation = live_display_observation(data, share, min(deadline, requested + DISPLAY_STATUS_SECONDS))
-            return DisplayContext(display_entry_url(data), opaque(data, "issuer_epoch"), share, deadline,
-                                  live_observation=observation, advertises_live_status="live_display_status" in data)
+            return display_owner_context(data, session_id, requested)
 
         if action == "context":
             fresh = fresh_context()
@@ -439,5 +504,6 @@ class VibeCastSender(QObject):
             if self.context is not None and self.context.can_disconnect():
                 remaining = math.ceil((self.context.display_receipt[1] - time.monotonic()) * 1000)
                 self._receipt_timer.start(max(0, remaining))
-            self._apply_display_status(status)
+            self._apply_display_status(self.context, show_active=status not in (
+                "failed", "lookup_failed", "uncertain", "stopped", "display_stopped", "sharing"))
         self.owner.changed.emit()

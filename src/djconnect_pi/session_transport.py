@@ -465,10 +465,10 @@ class SessionTransport:
             "operation_id": intent.operation}, content_delete=True)
         return intent.outcome(result)
 
-    def display_owner(self, binding, action, payload):
+    def display_owner(self, binding, action, payload, *, timeout=None):
         if binding.ha_url.startswith("http://"):
             raise SessionError("https_required")
-        return self._request(binding, "POST", "display/owner/" + action, payload, display_owner=True)
+        return self._request(binding, "POST", "display/owner/" + action, payload, display_owner=True, timeout=timeout)
 
     def capabilities(self, binding, *, isolated=False):
         return self._request(binding, "GET", "capabilities", isolated=isolated)
