@@ -77,6 +77,32 @@ def requested_moment_provenance(value):
     return members if all(members) else None
 
 
+def settings_confirmation(moment):
+    confirmation = moment.get("settings_confirmation")
+    return (moment.get("type") == "session" and isinstance(confirmation, dict)
+            and type(confirmation.get("schema_version")) is int and confirmation["schema_version"] == 1
+            and timestamp(confirmation.get("accepted_at")) is not None
+            and confirmation["accepted_at"] == moment.get("created_at"))
+
+
+def _matches_current_playback(moment, snapshot):
+    if settings_confirmation(moment):
+        return True
+    announcement = moment.get("type") == "music_announcement"
+    if not announcement and "playback" not in snapshot and "playback_item_id" not in moment:
+        return True  # Older snapshots provide the server's native admission only.
+    playback = snapshot.get("playback")
+    if not isinstance(playback, dict) or playback.get("state") != "playing":
+        return False
+    item_id = text(playback.get("item_id"), 512)
+    if announcement:
+        metadata = moment.get("music_announcement")
+        return (isinstance(metadata, dict) and type(metadata.get("schema_version")) is int
+                and metadata["schema_version"] == 1 and bool(re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", item_id))
+                and metadata.get("media_uri") == item_id)
+    return bool(item_id) and moment.get("playback_item_id") == item_id
+
+
 def moment_insight_palette(visual):
     if (not isinstance(visual, dict) or visual.get("basis") != "decorative_unmeasured_v1"
             or visual.get("audio_reactive") is not False):
@@ -231,7 +257,9 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
     admitted_flow = authority.get("active_flow_moment_ids", [])
     if not isinstance(admitted_flow, list) or len(admitted_flow) > 512 or any(not isinstance(value, str) for value in admitted_flow):
         return []
-    ids = ([current_id] if current_id else []) + [value for value in admitted_flow if value in flow_ids and value != current_id]
+    ids = [value for value in admitted_flow if value in flow_ids]
+    if current_id and current_id not in ids:
+        ids.append(current_id)
     result = []
     for moment_id in dict.fromkeys(ids):
         matches = [a for a in authority.get("admissions", []) if isinstance(a, dict) and a.get("moment_id") == moment_id]
@@ -241,7 +269,10 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         grant, moment = matches[0], moments[0]
         if type(grant.get("requires_spotify_attribution", False)) is not bool:
             continue
-        current = moment_id == current_id
+        current = (moment_id == current_id and authority.get("current_silence_moment_id") is None
+                   and _matches_current_playback(moment, snapshot))
+        if not current and (moment_id not in flow_ids or moment_id not in admitted_flow):
+            continue
         if grant.get("qualification") != "qualified" or grant.get("executable_actions") != [] or grant.get("current_display_allowed" if current else "active_flow_display_allowed") is not True:
             continue
         # Explicit requests belong to the request card and retained owner history.
@@ -279,7 +310,10 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
             navigation = _moment_insight_navigation(moment, grant, now, source_expiry)
             if navigation:
                 card["insight_navigation"] = navigation
-        result.append(card)
+        if current:
+            result.insert(0, card)
+        else:
+            result.append(card)
     return result
 
 

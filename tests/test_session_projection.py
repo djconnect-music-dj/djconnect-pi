@@ -81,6 +81,56 @@ def test_current_grant_expires_independently_of_historical_permission():
     assert live_moments(data,now=0)==[]
 
 
+@pytest.mark.parametrize(("state", "item_id"), [("playing", "track-b"), ("paused", "track-a")])
+def test_current_moment_requires_matching_playing_item_but_can_remain_in_flow(state, item_id):
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["dj_moments"][0]["playback_item_id"] = "track-a"
+    wire["playback"] = {"state": "playing", "item_id": "track-a"}
+    assert live_moments(data, now=0)[0]["current"]
+
+    wire["playback"] = {"state": state, "item_id": item_id}
+    assert live_moments(data, now=0)[0]["current"] is False
+    wire["native_delivery"]["admissions"][0]["active_flow_display_allowed"] = False
+    assert live_moments(data, now=0) == []
+
+
+def test_legacy_admission_requires_both_playback_identity_fields_to_be_absent():
+    data = live_fixture()
+    wire = data["broadcast"]
+    assert live_moments(data, now=0)[0]["current"]
+    wire["playback"] = {"state": "playing", "item_id": "track-a"}
+    assert live_moments(data, now=0)[0]["current"] is False
+    del wire["playback"]
+    wire["dj_moments"][0]["playback_item_id"] = "track-a"
+    assert live_moments(data, now=0)[0]["current"] is False
+
+
+def test_valid_settings_confirmation_remains_current_when_paused():
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["playback"] = {"state": "paused", "item_id": "track-a"}
+    created_at = "2026-10-19T01:00:00Z"
+    moment = wire["dj_moments"][0]
+    moment.update(type="session", created_at=created_at,
+                  settings_confirmation={"schema_version": 1, "accepted_at": created_at})
+    assert live_moments(data, now=0)[0]["current"]
+    moment["settings_confirmation"]["accepted_at"] = "2026-10-19T00:59:00Z"
+    assert live_moments(data, now=0)[0]["current"] is False
+
+
+def test_music_announcement_uses_its_media_uri_for_current_playback():
+    data = live_fixture()
+    wire = data["broadcast"]
+    media_uri = "spotify:track:1234567890123456789012"
+    wire["playback"] = {"state": "playing", "item_id": media_uri}
+    wire["dj_moments"][0].update(type="music_announcement", playback_item_id="previous-track",
+                                 music_announcement={"schema_version": 1, "media_uri": media_uri})
+    assert live_moments(data, now=0)[0]["current"]
+    wire["playback"]["item_id"] = "spotify:track:0000000000000000000000"
+    assert live_moments(data, now=0)[0]["current"] is False
+
+
 @pytest.mark.parametrize("provenance", [
     {"contract_version": 1, "operation_id": "operation-a", "type_id": "live_impression", "subject_ref": "subject-a"},
     {"unexpected": True},
