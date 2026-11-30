@@ -156,6 +156,26 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
     control._apply_request(sid, "request", {**response, "entry_id": "other-entry"})
     assert "retention" not in control.presentation["card"]
     assert retained in [item["contribution"] for item in owner.flowRows]
+    control.close()
+
+    for different_provenance in (
+        None,
+        {**provenance, "operation_id": "another-operation"},
+        {**provenance, "type_id": "album_story"},
+        {**provenance, "subject_ref": "another-track"},
+    ):
+        control._scope = scope
+        control._operation = "operation-a"
+        control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+        invalid = {**response, "message": "Content for another request", "result": {
+            **response["result"], "moment": {**moment, "user_requested": different_provenance},
+        }}
+        control._apply_request(sid, "request", invalid)
+        assert control.presentation["state"] == "accepted_result_unavailable"
+        assert not control.presentation["card"] and not control.presentation["message"]
+        assert not control.flow_reference(sid) and not control.photo
+        assert retained in [item["contribution"] for item in owner.flowRows]
+        control.close()
 
 
 @pytest.mark.parametrize("authority_denied", [False, True])
@@ -175,7 +195,9 @@ def test_accepted_moment_watches_only_the_original_operation_until_withdrawn(con
     receipt = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": operation,
                "type_id": "recording_story", "moment_id": mid, "entry_id": eid}
     accepted = {**receipt, "state": "accepted", "result": {
-        "moment": {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story"},
+        "moment": {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story",
+                   "user_requested": {"contract_version": 1, "operation_id": operation,
+                                      "type_id": "recording_story", "subject_ref": "original-track"}},
         "entry_id": eid, "presentation_admission": {"contract_version": 1, "moment_id": mid,
             "owner_only": True, "display_allowed": True, "expires_at": "2099-01-01T00:00:00Z",
             "requires_spotify_attribution": False},
@@ -371,7 +393,9 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
         "success": True, "contract_version": 1, "session_id": "session-a", "operation_id": submit.args[3],
         "state": "accepted", "type_id": "recording_story", "moment_id": "moment-a",
         "result": {
-            "moment": {"moment_id": "moment-a", "session_id": "session-a", "type": "track", "content": "Het opnameverhaal."},
+            "moment": {"moment_id": "moment-a", "session_id": "session-a", "type": "track", "content": "Het opnameverhaal.",
+                       "user_requested": {"contract_version": 1, "operation_id": submit.args[3],
+                                          "type_id": "recording_story", "subject_ref": "original-recording"}},
             "presentation_admission": {"contract_version": 1, "moment_id": "moment-a", "owner_only": True,
                                        "display_allowed": True, "expires_at": "2099-01-01T00:00:00Z",
                                        "requires_spotify_attribution": False},
@@ -435,7 +459,8 @@ def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_gra
     control._operation = "original-operation"
     control._apply_request("session-a", "request", {"success": True, "state": "accepted", "contract_version": 1,
         "session_id": "session-a", "operation_id": "original-operation", "type_id": "live_impression",
-        "result": {"moment": {}}})
+        "result": {"moment": {"user_requested": {"contract_version": 1, "operation_id": "original-operation",
+                    "type_id": "live_impression", "subject_ref": "original-recording"}}}})
 
     elapsed = 8
     control.setReadingHeld("older-moment", True)
