@@ -139,6 +139,9 @@ class MusicCanvas(QObject):
         self.generation = 0
         self.closed = False
         self.was_available = False
+        self.was_offline = owner._connection_offline
+        self.connection_generation = 0
+        self.snapshot_connection = None
         self.poll = QTimer(self, interval=6000)
         self.poll.timeout.connect(self.refresh)
         self.completed.connect(self.finish)
@@ -173,7 +176,8 @@ class MusicCanvas(QObject):
 
     @Property("QVariantMap", notify=changed)
     def state(self):
-        result = {"busy": self.busy, "notice": self.notice, "loaded": self.snapshot is not None}
+        result = {"busy": self.busy, "notice": self.notice, "loaded": self.snapshot is not None,
+                  "offline": self.owner._connection_offline}
         if self.snapshot is None:
             return result
         snapshot = self.snapshot
@@ -184,7 +188,7 @@ class MusicCanvas(QObject):
             "targets": [self.project_target(item) for item in snapshot["targets"]],
             "can_manage": snapshot.get("can_manage_devices") is True,
             "generation_available": snapshot.get("image_generation_available") is True,
-            "can_edit": not self.busy and self.pending is None,
+            "can_edit": self.can_edit(),
         })
         if target is None:
             return result
@@ -228,9 +232,16 @@ class MusicCanvas(QObject):
         basis = self.basis()
         availability_changed = self.was_available != (basis is not None)
         self.was_available = basis is not None
+        offline = self.owner._connection_offline
+        connection_changed = offline != self.was_offline
+        if connection_changed:
+            self.was_offline = offline
+            self.connection_generation += 1
         if self.scope is not None and basis != self.scope:
             self.close()
-        elif availability_changed:
+        elif self.scope is not None and connection_changed and not offline and not self.busy:
+            self.refresh()
+        elif availability_changed or connection_changed:
             self.changed.emit()
 
     @Slot(result=bool)
@@ -251,6 +262,7 @@ class MusicCanvas(QObject):
         self.poll.stop()
         self.generation += 1
         self.scope = self.snapshot = None
+        self.snapshot_connection = None
         self.target_id = self.notice = self.cleanup_failed = ""
         self.busy = False
         self.requested_preview = None
@@ -380,8 +392,12 @@ class MusicCanvas(QObject):
             self.mutate("forget", {"target_id": self.target_id, "cleanup_remote": cleanup and target["remote_cleanup"],
                                    "allow_remaining_art": target["forgetting"] or target["allow_remaining"]})
 
+    def can_edit(self):
+        return (self.snapshot is not None and self.snapshot_connection == self.connection_generation
+                and not self.owner._connection_offline and not self.busy and self.pending is None)
+
     def mutate(self, action, value):
-        if not self.snapshot or self.pending or self.busy or self.basis() != self.scope:
+        if not self.can_edit() or self.basis() != self.scope:
             return
         snapshot = self.snapshot
         operation = {"binding": snapshot["binding"], "operation_id": str(uuid4())}
@@ -396,6 +412,7 @@ class MusicCanvas(QObject):
 
     def launch(self, action, payload, pending):
         scope, generation = self.scope, self.generation
+        write_connection = self.connection_generation
         binding = scope[0]
         self.busy = True
         self.changed.emit()
@@ -413,6 +430,8 @@ class MusicCanvas(QObject):
                     _, _, operation = pending
                     result = None
                     if action != "read":
+                        if self.owner._connection_offline or write_connection != self.connection_generation:
+                            raise SessionError("offline")
                         try:
                             result = call(action, payload)
                         except SessionError as error:
@@ -445,17 +464,21 @@ class MusicCanvas(QObject):
                     notice = "conflict"
                 else:
                     notice = "uncertain" if action == "read" or unresolved else "change_failed"
+            read_connection = self.connection_generation
+            keep_snapshot = False
             try:
                 snapshot = validate_snapshot(call("read", {}))
             except SessionError as error:
+                keep_snapshot = error.category in {"offline", "uncertain"}
                 notice = notice or ("unavailable" if error.category in {"unavailable", "denied"} else "read_failed")
             if not self.closed:
-                self.completed.emit((generation, scope, pending, unresolved, notice, snapshot))
+                self.completed.emit((generation, scope, pending, unresolved, notice, snapshot,
+                                     read_connection, keep_snapshot))
 
         self.owner.backend._session_executor.submit(worker)
 
     def finish(self, result):
-        generation, scope, pending, unresolved, notice, snapshot = result
+        generation, scope, pending, unresolved, notice, snapshot, read_connection, keep_snapshot = result
         if self.closed or generation != self.generation or self.scope != scope or self.basis() != scope:
             return
         self.busy = False
@@ -472,18 +495,26 @@ class MusicCanvas(QObject):
         if self.snapshot and snapshot and self.snapshot["binding"] != snapshot["binding"]:
             self.requested_preview = None
             self.clear_preview()
-        self.snapshot = snapshot
-        target = self.current_target() if snapshot else None
+        self.snapshot_connection = read_connection if snapshot is not None else None
+        if snapshot is not None or not keep_snapshot:
+            self.snapshot = snapshot
+        target = self.current_target() if self.snapshot else None
         if snapshot and target is None:
             self.target_id = ""
             self.requested_preview = None
-        elif (target and self.requested_preview and not target.get("artwork_request_pending")
+        elif (snapshot and target and self.requested_preview and not target.get("artwork_request_pending")
                 and (not target.get("artwork_preview_revision") or target["state"].startswith("canvas_"))):
             self.requested_preview = None
         if self.requested_preview is None:
             self.preview_render = None
         self.changed.emit()
-        self.refresh_preview(target)
+        if self.snapshot is None:
+            self.clear_preview()
+        if not self.owner._connection_offline:
+            if read_connection != self.connection_generation:
+                self.refresh()
+            elif snapshot is not None:
+                self.refresh_preview(target)
 
     def refresh_preview(self, target):
         if target is None or target.get("preview_available") is not True:

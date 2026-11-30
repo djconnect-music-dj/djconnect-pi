@@ -44,6 +44,7 @@ class Owner(QObject):
     def __init__(self):
         super().__init__()
         self._foreground = self._view_active = True
+        self._connection_offline = False
         self._owner_epoch = 3
         self._session = {"session_id": "session"}
         self.tasks = []
@@ -208,6 +209,67 @@ def test_lost_update_looks_up_original_operation_and_does_not_replay(canvas):
     assert update[0] == "update"
     assert operation == ("operation", {key: update[1][key] for key in ("binding", "operation_id")})
     assert panel.state["selected"] == ["frame"]
+
+
+def test_canvas_keeps_confirmed_settings_until_the_original_operation_is_read_after_reconnect(canvas):
+    panel, owner = canvas
+    reads = []
+
+    def transport(binding, action, payload):
+        if action == "update":
+            owner.failed_write = True
+            owner._connection_offline = True
+            owner.changed.emit()
+            return owner.call(binding, action, payload)
+        reads.append((action, deepcopy(payload)))
+        if owner._connection_offline:
+            raise SessionError("uncertain")
+        return owner.call(binding, action, payload)
+
+    owner.transport.music_canvas = transport
+    panel.toggleTarget("tv")
+    owner.flush()
+    assert panel.state["loaded"] and panel.state["offline"] and not panel.state["can_edit"]
+    assert panel.state["selected"] == ["tv", "frame"]
+    update = next(payload for action, payload in owner.calls if action == "update")
+    assert reads == [
+        ("operation", {"binding": update["binding"], "operation_id": update["operation_id"]}),
+        ("read", {}),
+    ]
+
+    owner._connection_offline = False
+    owner.changed.emit()
+    assert not panel.state["can_edit"]
+    owner.flush()
+    assert reads[2:] == reads[:2]
+    assert panel.state["can_edit"] and panel.state["selected"] == ["frame"]
+    assert [action for action, _ in owner.calls].count("update") == 1
+
+
+def test_canvas_requires_a_fresh_snapshot_after_connection_changes_during_a_read(canvas):
+    panel, owner = canvas
+    reads = 0
+
+    def transport(binding, action, payload):
+        nonlocal reads
+        assert action == "read"
+        result = owner.call(binding, action, payload)
+        reads += 1
+        if reads == 1:
+            owner._connection_offline = True
+            owner.changed.emit()
+            owner._connection_offline = False
+            owner.changed.emit()
+            owner.document["preferences"]["selected_targets"] = ["frame"]
+        return result
+
+    owner.transport.music_canvas = transport
+    panel.refresh()
+    owner.tasks.pop(0)()
+    assert panel.state["selected"] == ["tv", "frame"] and not panel.state["can_edit"]
+    assert len(owner.tasks) == 1
+    owner.flush()
+    assert reads == 2 and panel.state["can_edit"] and panel.state["selected"] == ["frame"]
 
 
 def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):

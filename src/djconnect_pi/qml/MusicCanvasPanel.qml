@@ -133,6 +133,13 @@ GlassSheet {
                 y: 8
                 spacing: 12
 
+                CanvasText {
+                    objectName: "musicCanvasConnectionStatus"
+                    visible: !!panel.state.offline
+                    text: panel.translate ? panel.translate("session_connection_offline") : ""
+                    color: BrandTheme.colors.warning
+                }
+
                 BusyIndicator {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredHeight: 42
