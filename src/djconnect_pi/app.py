@@ -89,6 +89,7 @@ from .logging_config import clear_log_files, setup_logging
 from .navigation_gesture import EdgeBackGesture
 from .queue_projection import (
     compact_adjacent_tracks,
+    media_display_name,
     queue_artist_and_album,
     queue_duration_ms,
     queue_track_uri,
@@ -5995,13 +5996,12 @@ def _identify_playlist_rows(items: list[dict[str, object]]) -> list[dict[str, ob
 
 
 def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
-    title = str(item.get("name") or item.get("title") or item.get("display_title") or item.get("track_name") or "")
+    title = media_display_name(item, ("name", "title", "display_title", "track_name"))
     uri = playlist_command_target(item)
     if not title or not uri:
         return None
-    subtitle = str(item.get("owner") or item.get("owner_name") or item.get("description")
-                   or item.get("artist") or item.get("artist_name") or item.get("artists")
-                   or item.get("subtitle") or item.get("album") or "")
+    subtitle = media_display_name(item, ("owner", "owner_name", "description", "artist",
+                                         "artist_name", "artists", "subtitle", "album"))
     playlist_id = item.get("id")
     return {
         **({"id": playlist_id} if isinstance(playlist_id, str) and playlist_id.strip() else {}),

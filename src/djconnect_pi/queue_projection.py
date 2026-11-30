@@ -3,7 +3,8 @@
 import re
 
 
-def _display_name(item: dict[str, object], keys: tuple[str, ...]) -> str:
+def media_display_name(item: dict[str, object], keys: tuple[str, ...]) -> str:
+    """Return the first usable display name, joining multipart names."""
     for key in keys:
         value = item.get(key)
         if isinstance(value, str) and value.strip():
@@ -16,9 +17,9 @@ def _display_name(item: dict[str, object], keys: tuple[str, ...]) -> str:
 
 
 def queue_artist_and_album(item: dict[str, object]) -> tuple[str, str]:
-    artist = _display_name(item, ("artist", "artist_name", "artistName", "subtitle",
-                                  "media_artist", "mediaArtist", "artists"))
-    album = _display_name(item, ("album", "album_name", "albumName", "media_album", "mediaAlbum"))
+    artist = media_display_name(item, ("artist", "artist_name", "artistName", "subtitle",
+                                       "media_artist", "mediaArtist", "artists"))
+    album = media_display_name(item, ("album", "album_name", "albumName", "media_album", "mediaAlbum"))
     return artist, album
 
 

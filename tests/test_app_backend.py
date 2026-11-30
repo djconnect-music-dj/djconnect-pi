@@ -2897,6 +2897,25 @@ def test_playlist_parser_accepts_aliases_and_ignores_unplayable_items() -> None:
     ]
 
 
+def test_playlist_parser_joins_names_and_skips_malformed_display_metadata() -> None:
+    items = parse_playlist_items({"playlists": [
+        {"name": [" Night ", "", "Mix"], "artists": ["Lucía", " Nora "],
+         "uri": "spotify:playlist:night", "id": "catalog-night"},
+        {"name": {"internal": "raw"}, "title": "Late Mix", "owner": {"internal": "raw"},
+         "owner_name": ["Marc", "Nora"], "value": "spotify:playlist:late"},
+        {"name": "Acoustic", "artists": ["Marc", 2], "subtitle": "Nora",
+         "uri": "spotify:playlist:acoustic"},
+        {"name": {"internal": "raw"}, "uri": "spotify:playlist:invalid"},
+    ]})
+
+    assert [(item["title"], item["subtitle"], item["uri"]) for item in items] == [
+        ("Night, Mix", "Lucía, Nora", "spotify:playlist:night"),
+        ("Late Mix", "Marc, Nora", "spotify:playlist:late"),
+        ("Acoustic", "Nora", "spotify:playlist:acoustic"),
+    ]
+    assert items[0]["id"] == "catalog-night"
+
+
 def test_empty_playlists_response_decodes_empty_state() -> None:
     assert parse_playlist_items({"playlists": []}) == []
 
