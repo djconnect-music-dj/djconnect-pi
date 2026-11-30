@@ -284,8 +284,9 @@ BrandWindow {
         }
     }
     function showTrackArtwork(fromSession, automatic) {
-        if (!trackArtworkViewOpen || (automatic && (sharedSessionScreen.playbackPopupOpen
-                || (trackArtworkOpen && !trackArtworkDismissTimer.running))))
+        if (!trackArtworkViewOpen) return
+        // An open Qt popup owns input focus, including throughout its transition.
+        if (automatic && (Overlay.overlay.visible || (trackArtworkOpen && !trackArtworkDismissTimer.running)))
             return
         dismissTrackArtworkControls()
         sessionTrackArtwork = fromSession

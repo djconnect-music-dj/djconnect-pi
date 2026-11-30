@@ -565,7 +565,6 @@ Item {
     readonly property string playbackOutputScope: JSON.stringify([
         backend ? backend.outputDeviceId : "", state.playback.target_name || ""
     ])
-    readonly property bool playbackPopupOpen: volumePanel.visible || outputsPanel.visible || transportPanel.visible
     onPlaybackOutputScopeChanged: closePlaybackPanels()
     onPlaybackMenuScopeChanged: {
         if (transportPanel) transportPanel.close()
