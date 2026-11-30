@@ -234,6 +234,7 @@ class DJConnectBackend(QObject):
     _mediaPlaybackFinished = Signal()
     _mediaPlaybackObserved = Signal(object, object, bool)
     askDjChanged = Signal()
+    askDjFavoriteConfirmed = Signal(str, str)
     askDjUnsentDraft = Signal(str)
     _askDjUnsentDraftReady = Signal(object, str)
     _askDjDeliveryReady = Signal(object, str)
@@ -289,6 +290,7 @@ class DJConnectBackend(QObject):
     _updateCheckFinished = Signal(str)
     _askDjReady = Signal(object)
     _askDjActionFinished = Signal(object)
+    _askDjFavoriteReady = Signal(object, object, str, str)
     _askDjContextReady = Signal(object, object, object)
     _askDjContextWithdrawn = Signal(object, object)
     _askDjRefreshReady = Signal(object)
@@ -492,6 +494,7 @@ class DJConnectBackend(QObject):
         self._updateCheckFinished.connect(self._finish_update_check)
         self._askDjReady.connect(self._apply_ask_dj_data)
         self._askDjActionFinished.connect(self._finish_ask_dj_action)
+        self._askDjFavoriteReady.connect(self._apply_ask_dj_favorite_confirmation)
         self._askDjContextReady.connect(self._apply_ask_dj_context_rows)
         self._askDjContextWithdrawn.connect(self._apply_ask_dj_context_withdrawal)
         self._askDjUnsentDraftReady.connect(self._restore_unsent_ask_dj_draft)
@@ -3139,11 +3142,32 @@ class DJConnectBackend(QObject):
             return False
         _LOGGER.info("User triggered Ask DJ structured action kind=%s", action.get("kind") or action.get("action_style") or action.get("type") or "")
         request = object()
+        favorite_context = self._ask_dj_favorite_context() if _is_ask_dj_favorite_action(action) else None
+
+        def send_action() -> None:
+            if favorite_context is not None and favorite_context != self._ask_dj_favorite_context():
+                return
+            data = self._send_ask_dj_action_worker(action)
+            if favorite_context is not None:
+                key = _ask_dj_confirmed_favorite_key(action, data, favorite_context[1])
+                if key:
+                    self._askDjFavoriteReady.emit(request, favorite_context, action_payload, key)
+
         self._ask_dj_action_request = request
         self._set_ask_dj_busy(True)
-        self._run(self.tr_key("ask_dj"), lambda: self._send_ask_dj_action_worker(action),
+        self._run(self.tr_key("ask_dj"), send_action,
                   done=lambda: self._askDjActionFinished.emit(request))
         return True
+
+    def _ask_dj_favorite_context(self) -> tuple | None:
+        if self._shutting_down or not self._application_foreground:
+            return None
+        return self._private_read_context(), self.playback.uri.strip()
+
+    @Slot(object, object, str, str)
+    def _apply_ask_dj_favorite_confirmation(self, request, context, payload: str, key: str) -> None:
+        if self._ask_dj_action_request is request and context == self._ask_dj_favorite_context():
+            self.askDjFavoriteConfirmed.emit(payload, key)
 
     @Slot(object)
     def _finish_ask_dj_action(self, request: object) -> None:
@@ -4188,7 +4212,7 @@ class DJConnectBackend(QObject):
         key = "ask_dj_history_updated" if refreshed else "ask_dj_history_refresh_failed"
         self._show_toast(self.tr_key(key), 2500, "askdj")
 
-    def _send_ask_dj_action_worker(self, action: dict[str, object]) -> None:
+    def _send_ask_dj_action_worker(self, action: dict[str, object]) -> dict[str, object] | None:
         ticket = self._private_read_context()
         action = dict(action)
         if not self.sharedSettingsManaged:
@@ -4199,7 +4223,7 @@ class DJConnectBackend(QObject):
         try:
             data = self.client.ask_dj_action(action)
             if ticket != self._private_read_context():
-                return
+                return None
             self._apply_profile_context(data)
             ticket = self._private_read_context()
         except (AuthenticationError, ProtocolVersionMismatch):
@@ -4210,6 +4234,7 @@ class DJConnectBackend(QObject):
             raise BackendUnavailable("Ask DJ unavailable") from exc
         self._persist_backend_summary()
         self._askDjReady.emit(self._profile_read_result(data, ticket))
+        return data
 
     def _clear_ask_dj_history_worker(self, *, ticket=None) -> None:
         current = self._private_read_context()
@@ -6976,6 +7001,21 @@ def _is_ask_dj_favorite_action(item: dict[str, object]) -> bool:
         and item.get("action_style") != "confirmation"
         and not _is_output_action(item)
     )
+
+
+def _ask_dj_confirmed_favorite_key(action: dict[str, object], data: object, expected_uri: str) -> str:
+    if not isinstance(data, dict) or data.get("success") is not True:
+        return ""
+    command = str(action.get("command") or "").strip().lower()
+    target = True if command == "save_current_track" else action.get("value")
+    playback = data.get("playback")
+    if type(target) is not bool or not isinstance(playback, dict):
+        return ""
+    uri = playback.get("uri")
+    if (not isinstance(uri, str) or not uri.strip() or (expected_uri and uri != expected_uri)
+            or playback.get("favorite_status") is not target or playback.get("is_liked", target) is not target):
+        return ""
+    return "favorite_saved" if target else "favorite_removed"
 
 
 def _ask_dj_output_name(item: dict[str, object]) -> str:

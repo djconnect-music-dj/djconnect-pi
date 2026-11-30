@@ -189,6 +189,7 @@ BrandWindow {
     property string askDjPendingQuestion: ""
     property var askDjPendingAnswerContext: null
     property var askDjDraftAnswerContext: null
+    property var askDjCompletedFavorites: []
     onAskDjPendingQuestionChanged: if (!askDjPendingQuestion) askDjPendingAnswerContext = null
     onAskDjDraftChanged: {
         if (askDjDraftAnswerContext && askDjDraftAnswerContext.text !== askDjDraft)
@@ -198,12 +199,33 @@ BrandWindow {
     property var askDjHistoryReturnReading: null
     property var pendingAskDjSavedContext: null
     readonly property int askDjDraftContextRevision: djconnect.musicDnaContextRevision
-    onAskDjDraftContextRevisionChanged: { askDjDraft = ""; askDjPendingQuestion = ""; pendingAskDjSavedContext = null }
+    onAskDjDraftContextRevisionChanged: {
+        askDjDraft = ""
+        askDjPendingQuestion = ""
+        pendingAskDjSavedContext = null
+        askDjCompletedFavorites = []
+    }
+    function askDjActionMessageKey(message) {
+        if (message.id) return "id:" + message.id
+        if (message._arrival_index !== undefined) return "arrival:" + message._arrival_index
+        return "source:" + message._source_index
+    }
+    function matchesAskDjActionRow(ticket, message, index, action) {
+        return ticket && action && ticket.messageKey === askDjActionMessageKey(message)
+            && ticket.actionIndex === index && ticket.payload === action.payload
+    }
     Connections {
         target: djconnect
-        function onProfileChanged() { root.askDjDraft = ""; root.askDjPendingQuestion = ""; root.pendingMediaStart = null; root.askDjHistoryReturnReading = null }
-        function onPairedChanged() { root.askDjDraft = ""; root.askDjPendingQuestion = ""; root.pendingMediaStart = null; root.askDjHistoryReturnReading = null }
-        function onDemoModeChanged() { root.askDjDraft = ""; root.askDjPendingQuestion = ""; root.pendingMediaStart = null; root.askDjHistoryReturnReading = null }
+        function clearAskDjState() {
+            root.askDjDraft = ""
+            root.askDjPendingQuestion = ""
+            root.pendingMediaStart = null
+            root.askDjHistoryReturnReading = null
+            root.askDjCompletedFavorites = []
+        }
+        function onProfileChanged() { clearAskDjState() }
+        function onPairedChanged() { clearAskDjState() }
+        function onDemoModeChanged() { clearAskDjState() }
         function onMediaActivityChanged() {
             if (!djconnect.mediaPlaybackBusy) root.pendingMediaStart = null
         }
@@ -1618,9 +1640,15 @@ BrandWindow {
         function onAskDjChanged() {
             if (!djconnect.askDjBusy) root.askDjPendingQuestion = ""
             const panel = askDjLoader.item
-            if (panel && djconnect.askDjMessages.length === 0 && panel.searchOpen)
+            const messages = djconnect.askDjMessages
+            if (root.askDjCompletedFavorites.length) {
+                root.askDjCompletedFavorites = root.askDjCompletedFavorites.filter(ticket =>
+                    messages.some(message => root.matchesAskDjActionRow(ticket, message, ticket.actionIndex,
+                        (message.actions || [])[ticket.actionIndex])))
+            }
+            if (panel && messages.length === 0 && panel.searchOpen)
                 panel.closeSearch()
-            if (root.askDjClearConfirmOpen && djconnect.askDjMessages.length === 0) {
+            if (root.askDjClearConfirmOpen && messages.length === 0) {
                 root.askDjClearConfirmOpen = false
             }
         }
@@ -6379,6 +6407,13 @@ BrandWindow {
                 askDjPanel.updateMessages()
                 askDjPanel.answerContextRevision += 1
             }
+            function onAskDjFavoriteConfirmed(payload, statusKey) {
+                const pending = askDjPanel.pendingStructuredAction
+                if (!askDjPanel.visible || !root.active || root.screenBlanked || !djconnect.askDjBusy
+                        || !pending || pending.payload !== payload || !askDjPanel.hasStructuredAction(pending)) return
+                root.askDjCompletedFavorites = root.askDjCompletedFavorites.concat(Object.assign({status: statusKey}, pending))
+                djconnect.showToastForContext(root.tr(statusKey), "askdj")
+            }
             function onAskDjHelpSelected(text, placeholder, revision) {
                 if (!askDjPanel.helpOpen || revision !== askDjPanel.draftEditRevision
                         || askDjChatInput.text !== "" || !askDjChatInput.enabled) return
@@ -6526,17 +6561,9 @@ BrandWindow {
             if (readingAnchor) Qt.callLater(restoreReadingAnchor)
         }
 
-        function structuredActionMessageKey(message) {
-            if (message.id) return "id:" + message.id
-            if (message._arrival_index !== undefined) return "arrival:" + message._arrival_index
-            return "source:" + message._source_index
-        }
-
         function structuredActionMatches(pending, message, actionIndex, action, itemIndex) {
-            return pending && message && action && (action.isMedia || (action.isFavorite && !action.favoriteActive))
-                && pending.messageKey === structuredActionMessageKey(message)
-                && pending.actionIndex === actionIndex && pending.itemIndex === itemIndex
-                && pending.payload === action.payload
+            return message && root.matchesAskDjActionRow(pending, message, actionIndex, action)
+                && pending.itemIndex === itemIndex && (action.isMedia || (action.isFavorite && !action.favoriteActive))
         }
 
         function hasStructuredAction(pending) {
@@ -6552,7 +6579,7 @@ BrandWindow {
 
         function sendTrackedAction(message, actionIndex, payload, itemIndex) {
             const pending = {
-                messageKey: structuredActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
+                messageKey: root.askDjActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
             }
             const revision = profileContextRevision
             if (djconnect.sendAskDjAction(payload) && djconnect.askDjBusy && revision === profileContextRevision
@@ -7596,6 +7623,14 @@ BrandWindow {
                                             readonly property bool starting: djconnect.askDjBusy
                                                 && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
                                                     askDjMessage.modelData, index, modelData, -1)
+                                            readonly property string favoriteStatus: {
+                                                if (!modelData.isFavorite) return ""
+                                                if (modelData.favoriteActive)
+                                                    return modelData.favoriteRemoves ? "favorite_removed" : "favorite_saved"
+                                                const completed = root.askDjCompletedFavorites.find(ticket =>
+                                                    root.matchesAskDjActionRow(ticket, askDjMessage.modelData, index, modelData))
+                                                return completed ? completed.status : ""
+                                            }
                                             readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
                                             readonly property var mediaType: root.askDjMediaTypes[modelData.mediaType] || root.askDjMediaTypes.track
                                             Layout.fillWidth: true
@@ -7735,11 +7770,11 @@ BrandWindow {
                                                         : modelData.isFavorite ? "askDjFavoriteAction" : ""
                                                     text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")
                                                         : modelData.isMedia ? root.tr("play_now")
-                                                        : modelData.isFavorite ? (modelData.favoriteActive ? root.tr("favorite_saved")
+                                                        : modelData.isFavorite ? (askDjActionRow.favoriteStatus ? root.tr(askDjActionRow.favoriteStatus)
                                                             : modelData.favoriteLabel || root.tr(modelData.favoriteRemoves ? "session_favorite_remove" : "favorite_action"))
                                                         : modelData.title || root.tr("start")
                                                     enabled: modelData.isMedia ? !djconnect.askDjBusy
-                                                        : modelData.isFavorite ? !djconnect.askDjBusy && !modelData.favoriteActive
+                                                        : modelData.isFavorite ? !djconnect.askDjBusy && !askDjActionRow.favoriteStatus
                                                         : !modelData.isOutput || !modelData.outputActive
                                                     Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName
                                                         : modelData.isMedia && modelData.title ? text + " · " + modelData.title : text
@@ -7783,7 +7818,7 @@ BrandWindow {
                                                         FeatureIcon {
                                                             objectName: "askDjFavoriteIcon"
                                                             visible: !!modelData.isFavorite && !askDjActionRow.starting
-                                                            iconName: modelData.favoriteActive ? "checkmark" : "heart_filled"
+                                                            iconName: askDjActionRow.favoriteStatus ? "checkmark" : "heart_filled"
                                                             Accessible.ignored: true
                                                             Layout.preferredWidth: 18
                                                             Layout.preferredHeight: 18

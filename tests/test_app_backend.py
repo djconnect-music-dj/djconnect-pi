@@ -2289,6 +2289,66 @@ def test_ask_dj_active_favorite_is_read_only_but_toggle_removal_sends_original_p
     assert not backend.askDjBusy
 
 
+@pytest.mark.parametrize(("target", "response", "key"), [
+    (True, {"success": True, "playback": {"uri": "track", "favorite_status": True}}, "favorite_saved"),
+    (False, {"success": True, "playback": {"uri": "track", "favorite_status": False, "is_liked": False}},
+     "favorite_removed"),
+    (False, {"success": False, "playback": {"uri": "track", "favorite_status": False}}, ""),
+    (False, {"success": True}, ""),
+    (False, {"success": True, "playback": {"uri": "track", "favorite_status": False, "is_liked": True}}, ""),
+    (False, {"success": True, "playback": {"uri": "track", "favorite_status": "false"}}, ""),
+    (False, {"success": True, "playback": {"uri": "different", "favorite_status": False}}, ""),
+    (None, {"success": True, "playback": {"uri": "track", "favorite_status": True}}, ""),
+])
+def test_ask_dj_favorite_completion_requires_matching_core_observation(tmp_path: Path, target, response, key):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend.playback.uri = "track"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    backend.client.ask_dj_action = Mock(return_value=response)
+    confirmation = Mock()
+    backend.askDjFavoriteConfirmed.connect(confirmation)
+    action = {"kind": "control", "command": "set_current_track_favorite", "value": target}
+    payload = json.dumps(action)
+
+    assert backend.sendAskDjAction(payload)
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    backend.client.ask_dj_action.assert_called_once_with(action)
+    if key:
+        confirmation.assert_called_once_with(payload, key)
+    else:
+        confirmation.assert_not_called()
+    assert not backend.askDjBusy
+
+
+def test_ask_dj_favorite_confirmation_is_discarded_after_track_change(tmp_path: Path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend.playback.uri = "original"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    confirmation = Mock()
+    backend.askDjFavoriteConfirmed.connect(confirmation)
+
+    def acknowledge(_action):
+        backend.playback.uri = "successor"
+        return {"success": True, "playback": {"uri": "original", "favorite_status": True}}
+
+    backend.client.ask_dj_action = Mock(side_effect=acknowledge)
+    payload = json.dumps({"kind": "control", "command": "save_current_track"})
+    assert backend.sendAskDjAction(payload)
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    confirmation.assert_not_called()
+    assert not backend.askDjBusy
+
+
 def test_ask_dj_action_accepts_music_assistant_payload_without_spotify_uri(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
