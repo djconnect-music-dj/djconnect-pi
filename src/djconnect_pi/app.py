@@ -95,7 +95,9 @@ from .queue_projection import (
     compact_adjacent_tracks,
     media_display_name,
     queue_artist_and_album,
+    queue_context_uri,
     queue_duration_ms,
+    queue_items_and_context,
     queue_track_uri,
 )
 from .session_controller import SessionController
@@ -6085,15 +6087,7 @@ def parse_queue_items(data: dict[str, object]) -> list[dict[str, object]]:
 
 
 def _parse_queue_snapshot(data: dict[str, object]) -> list[dict[str, object]] | None:
-    raw_queue = _first_present(data, ("queue",))
-    context_uri = str(_first_present(data, ("context_uri", "contextUri")) or "")
-    if isinstance(raw_queue, dict):
-        raw_items = raw_queue.get("items")
-        context_uri = str(raw_queue.get("context_uri") or raw_queue.get("contextUri") or raw_queue.get("queue_context") or raw_queue.get("queueContext") or context_uri)
-    elif isinstance(raw_queue, list):
-        raw_items = raw_queue
-    else:
-        raw_items = None
+    raw_items, context_uri = queue_items_and_context(data) or (None, "")
     if not isinstance(raw_items, list):
         return None
     return compact_adjacent_tracks([
@@ -6147,7 +6141,7 @@ def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
     }
 
 
-def _queue_item(item: object, queue_context_uri: str = "") -> dict[str, object] | None:
+def _queue_item(item: object, fallback_context: str = "") -> dict[str, object] | None:
     if isinstance(item, str) and item.strip():
         item = {"title": item}
     if not isinstance(item, dict):
@@ -6155,7 +6149,7 @@ def _queue_item(item: object, queue_context_uri: str = "") -> dict[str, object] 
     title = str(item.get("title") or item.get("name") or item.get("display_title") or item.get("track_name") or "")
     artist, album = queue_artist_and_album(item)
     uri = queue_track_uri(item)
-    context_uri = str(item.get("context_uri") or item.get("contextUri") or item.get("queue_context") or item.get("queueContext") or queue_context_uri)
+    context_uri = queue_context_uri(item) or fallback_context
     index = item.get("index")
     image_url = _queue_image_url_from(item)
     duration = queue_duration_ms(item)
@@ -6201,13 +6195,7 @@ def media_item_payload(command: str, item: object) -> dict[str, object]:
     value: dict[str, object] = {"uri": uri}
     title = str(item_data.get("title") or "").strip()
     artist = str(item_data.get("artist") or item_data.get("subtitle") or "").strip()
-    context_uri = str(
-        item_data.get("context_uri")
-        or item_data.get("contextUri")
-        or item_data.get("queue_context")
-        or item_data.get("queueContext")
-        or ""
-    ).strip()
+    context_uri = queue_context_uri(item_data)
     index = item_data.get("index")
     if type(index) is not int or index < 0:
         index = item_data.get("sourceIndex")

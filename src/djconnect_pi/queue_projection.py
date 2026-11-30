@@ -2,6 +2,36 @@
 
 import re
 
+_CONTEXT_KEYS = ("context_uri", "contextUri", "queue_context", "queueContext")
+
+
+def queue_context_uri(source: dict[str, object], keys: tuple[str, ...] = _CONTEXT_KEYS) -> str:
+    for key in keys:
+        value = source.get(key)
+        if isinstance(value, str):
+            context = value.strip()
+            if context and not any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in context):
+                return context
+    return ""
+
+
+def queue_items_and_context(
+    response: dict[str, object], inherited_context: str = "",
+) -> tuple[object, str] | None:
+    context = inherited_context or queue_context_uri(response)
+    queue = response.get("queue")
+    if isinstance(queue, dict):
+        return queue.get("items"), queue_context_uri(queue, ("context", *_CONTEXT_KEYS)) or context
+    if queue is not None:
+        return queue, context
+    for key in ("data", "result"):
+        envelope = response.get(key)
+        if isinstance(envelope, dict):
+            snapshot = queue_items_and_context(envelope, context)
+            if snapshot is not None:
+                return snapshot
+    return None
+
 
 def media_display_name(item: dict[str, object], keys: tuple[str, ...]) -> str:
     """Return the first usable display name, joining multipart names."""

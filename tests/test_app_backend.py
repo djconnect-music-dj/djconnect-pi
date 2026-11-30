@@ -2708,6 +2708,41 @@ def test_queue_parser_preserves_optional_context_and_episode_uri() -> None:
     assert queue[1]["index"] == 4
 
 
+@pytest.mark.parametrize(
+    ("queue_context", "response_context", "row_context", "expected_context", "has_offset"),
+    [
+        ({"context": " spotify:playlist:original "}, {}, {}, "spotify:playlist:original", True),
+        ({}, {"queue_context": "spotify:album:original"}, {}, "spotify:album:original", True),
+        ({"context": "spotify:playlist:original"}, {"context_uri": "spotify:album:other"},
+         {"queueContext": "spotify:show:row"}, "spotify:show:row", True),
+        ({"context": "library://playlist/original"}, {}, {}, "library://playlist/original", False),
+        ({"context": {"uri": "spotify:playlist:bad"}, "context_uri": "   "},
+         {"queueContext": "spotify:playlist:valid"}, {"context_uri": 42}, "spotify:playlist:valid", True),
+        ({"context": "spotify:playlist:bad path"}, {}, {"queue_context": ["spotify:album:unrelated"]}, "", False),
+    ],
+)
+def test_queue_keeps_only_explicit_context_across_touch_and_portal(
+    queue_context, response_context, row_context, expected_context, has_offset,
+) -> None:
+    from djconnect_pi.client_api_daemon import _parse_queue_items
+
+    track = {"title": "Original Track", "uri": "spotify:track:original", **row_context}
+    response = {
+        **response_context,
+        "result": {"queue": {"items": [None, track], **queue_context}},
+        "playback": {"context_uri": "spotify:playlist:unrelated"},
+    }
+
+    for parser in (parse_queue_items, _parse_queue_items):
+        row, = parser(response)
+        assert row["contextUri"] == expected_context
+        assert row["sourceIndex"] == 1
+        value = media_item_payload("play_context_at", row)["value"]
+        assert value["index"] == 1
+        assert value.get("context_uri", "") == expected_context
+        assert value.get("offset_uri") == (track["uri"] if has_offset else None)
+
+
 def test_queue_parser_renders_artist_album_identity_and_artwork_aliases() -> None:
     queue = parse_queue_items(
         {
