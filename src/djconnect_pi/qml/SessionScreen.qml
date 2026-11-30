@@ -3491,8 +3491,9 @@ Item {
         readonly property int seekRow: overArtwork ? 2 : 0
         readonly property var playbackControl: screen.state.playback_control
         readonly property string overlayOutput: screen.backend.outputDeviceId || ""
-        readonly property var overlayState: playbackControl.overlay_output === overlayOutput
-            ? playbackControl.overlay_state : ({})
+        readonly property var overlayState: Object.assign({},
+            playbackControl.overlay_output === overlayOutput ? playbackControl.overlay_state : {},
+            playbackControl.overlay_preview_output === overlayOutput ? playbackControl.overlay_preview : {})
         readonly property string overlayScope: {
             const commands = (playbackControl.overlay_commands || []).filter(
                 command => command === "shuffle" || command === "repeat" || command === "toggle_favorite")
@@ -3833,6 +3834,8 @@ Item {
             }
         }
         enabled: visible && screen.liveViewOpen && !!screen.state.playback_control.enabled
+            && !(screen.state.playback_control.overlay_preview_output === screen.backend.outputDeviceId
+                && commandName in (screen.state.playback_control.overlay_preview || {}))
             && (basicTransport || (screen.state.playback_control.overlay_commands || []).includes(commandName))
         onPressed: pressedEpoch = screen.state.playback_control.transport_epoch || 0
         onCanceled: pressedEpoch = 0

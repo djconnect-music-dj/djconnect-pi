@@ -27,7 +27,8 @@ COMMANDS = frozenset({"play", "pause", "previous", "next", "save_current_track"}
 VOLUME_COMMANDS = frozenset({"volume_read", "set_volume"})
 FAVORITE_COMMANDS = frozenset({"favorite_read", "set_favorite"})
 OUTPUT_COMMANDS = frozenset({"outputs_read", "set_output"})
-OBSERVED_OVERLAY_COMMANDS = frozenset({"shuffle", "repeat", "toggle_favorite"})
+PLAYBACK_MODE_COMMANDS = frozenset({"shuffle", "repeat"})
+OBSERVED_OVERLAY_COMMANDS = PLAYBACK_MODE_COMMANDS | {"toggle_favorite"}
 OBSERVATION_COMMANDS = frozenset({"volume_read", "favorite_read", "outputs_read", "overlay_read"})
 OUTPUT_CONFIRMATION_DELAYS = (0, 0.35, 0.70)
 
@@ -183,6 +184,11 @@ class PlaybackControl(QObject):
         self.favorite_serial = 0
         self.overlay_state = None
         self.overlay_revision = 0
+        self._mode_preview = None
+        self._mode_preview_timer = QTimer(self)
+        self._mode_preview_timer.setSingleShot(True)
+        self._mode_preview_timer.setInterval(12000)
+        self._mode_preview_timer.timeout.connect(self._expire_mode_preview)
         self._transport_context = None
         self._transport_epoch = 0
         self._seek_refresh_serial = 0
@@ -198,6 +204,7 @@ class PlaybackControl(QObject):
                     and request["reference"] == reference(self.owner)
                     and (request["command"] != "seek_to"
                          or request["value"][1] == getattr(self.owner.backend, "outputDeviceId", ""))
+                    and ("mode_output" not in request or request["mode_output"] == self.owner.backend.outputDeviceId)
                     and (request["command"] != "save_current_track" or self.favorite_supported())
                     and (request["command"] not in VOLUME_COMMANDS or self.volume_supported())
                     and (request["command"] not in FAVORITE_COMMANDS or self.favorite_read_supported())
@@ -310,11 +317,22 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         self.owner.changed.emit()
 
+    def _clear_mode_preview(self):
+        self._mode_preview = None
+        self._mode_preview_timer.stop()
+
+    def _expire_mode_preview(self):
+        self._clear_mode_preview()
+        self.owner.changed.emit()
+
     def output_changed(self):
         command = self.request["command"] if self.request else ""
         if command == "seek_to":
             self.sync()
         current_output = getattr(self.owner.backend, "outputDeviceId", "")
+        mode_changed = self._mode_preview is not None and current_output != self._mode_preview["output_id"]
+        if mode_changed:
+            self._clear_mode_preview()
         if (command == "set_output" and output_id(current_output)
                 and current_output not in {self.request["origin"], self.request["value"]}):
             self.request = None
@@ -330,11 +348,12 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         if volume_request:
             self.request = None
-        return command in {"seek_to", "set_output"} or had_volume
+        return command in {"seek_to", "set_output"} or had_volume or mode_changed
 
     def hide(self, *, reset=False, keep_volume_display=False):
         self._transport_context = None
         self.overlay_state = None
+        self._clear_mode_preview()
         self.outputs = None
         self.outputs_status = ""
         self.favorite_state = None
@@ -376,6 +395,12 @@ class PlaybackControl(QObject):
             self.overlay_state = None
         overlay_state = ({mode: self.overlay_state[mode] for mode in OBSERVED_OVERLAY_COMMANDS.intersection(overlay_commands)
                   if mode in self.overlay_state} if self.overlay_state else {})
+        if self._mode_preview and (self._mode_preview["context"] != online_context
+                or self._mode_preview["output_id"] != self.owner.backend.outputDeviceId
+                or self._mode_preview["command"] not in overlay_commands):
+            self._clear_mode_preview()
+        overlay_preview = ({self._mode_preview["command"]: self._mode_preview["target"]}
+                           if self._mode_preview else {})
         if self._volume_display and (self._volume_display["context"] != context or not self.volume_supported()):
             self._clear_volume_display()
         busy = bool(self.running or self.owner._running or self.owner._question_running or self.owner._artwork_prepare.running
@@ -388,6 +413,8 @@ class PlaybackControl(QObject):
                 "transport_epoch": self._transport_epoch if online_context is not None else 0,
                 "overlay_commands": overlay_commands,
                 "overlay_state": overlay_state, "overlay_output": self.overlay_state["output_id"] if overlay_state else "",
+                "overlay_preview": overlay_preview,
+                "overlay_preview_output": self._mode_preview["output_id"] if self._mode_preview else "",
                 "overlay_revision": self.overlay_revision,
                 "favorite": self.favorite_read_supported(), "running": self.running,
                 "favorite_observation": {"liked": self.favorite_state["liked"], "lease": self.favorite_state["serial"]} if self.favorite_valid() else {},
@@ -487,6 +514,7 @@ class PlaybackControl(QObject):
         current = reference(self.owner)
         if (current is None or current[:2] != (session_id, item_id)
                 or command in OVERLAY_CAPABILITIES and command not in state["overlay_commands"]
+                or command in state["overlay_preview"]
                 or command == "save_current_track" and not self.favorite_supported()
                 or command == "play" and current[2] != "paused"
                 or command == "pause" and current[2] != "playing"):
@@ -496,6 +524,20 @@ class PlaybackControl(QObject):
         except SessionError:
             return False
         self.request = {"binding": binding, "reference": current, "command": command}
+        if command != "overlay_read":
+            self._clear_mode_preview()
+        if command in PLAYBACK_MODE_COMMANDS:
+            mode_output = getattr(self.owner.backend, "outputDeviceId", "")
+            if output_id(mode_output):
+                self.request["mode_output"] = mode_output
+            if command in state["overlay_state"]:
+                previous = state["overlay_state"][command]
+                self.request["previous_mode"] = previous
+                self._mode_preview = {
+                    "context": (current, binding), "output_id": mode_output, "command": command,
+                    "target": not previous if command == "shuffle" else REPEAT_NEXT[previous],
+                }
+                self._mode_preview_timer.start()
         if command == "volume_read":
             self.request["rejected_output"] = self._volume_rejection
         if command == "set_volume":
@@ -509,8 +551,9 @@ class PlaybackControl(QObject):
         if command == "overlay_read":
             self.request["overlay_revision"] = self.overlay_revision
         if command in OBSERVED_OVERLAY_COMMANDS or command == "set_output":
-            self.overlay_state = None
             self.overlay_revision += 1
+            if command not in PLAYBACK_MODE_COMMANDS:
+                self.overlay_state = None
         if command != "overlay_read":
             self.outputs = None
             self.outputs_status = ""
@@ -673,6 +716,8 @@ class PlaybackControl(QObject):
         if not isinstance(caps, dict) or caps.get(OVERLAY_CAPABILITIES[command]) is not True:
             raise SessionError("unavailable")
         device = self._overlay_device(request, playback, observed)
+        if request.get("mode_output", device["id"]) != device["id"]:
+            raise SessionError("context_changed")
         if command == "toggle_favorite":
             wire_command, value = "set_current_track_favorite", not favorite_observation(status, backend)
         elif command == "seek_to":
@@ -686,11 +731,15 @@ class PlaybackControl(QObject):
             shuffle = observed.get("shuffle")
             if type(shuffle) is not bool:
                 raise SessionError("unavailable")
+            if request.get("previous_mode", shuffle) != shuffle:
+                return False
             wire_command, value = "set_shuffle", not shuffle
         elif command == "repeat":
             repeat = observed.get("repeat_state")
             if not isinstance(repeat, str) or repeat not in REPEAT_NEXT:
                 raise SessionError("unavailable")
+            if request.get("previous_mode", repeat) != repeat:
+                return False
             wire_command, value = "set_repeat", REPEAT_NEXT[repeat]
         else:
             wire_command, value = "seek_relative", -15000 if command == "seek_back_15" else 15000
@@ -710,6 +759,8 @@ class PlaybackControl(QObject):
         valid = self.valid()
         command = self.request["command"] if self.request else ""
         self.running = False
+        if command in PLAYBACK_MODE_COMMANDS and (not valid or result.get("error") or result.get("unchanged")):
+            self._clear_mode_preview()
         if not valid:
             self.request = None
             self.status = ""
@@ -717,10 +768,12 @@ class PlaybackControl(QObject):
             self.owner.invalidate()
             self.owner._error = "denied" if result.get("error") == "denied" else "context_changed"
         elif command == "overlay_read":
-            if (not result.get("error") and self.request["value"] == self.owner.backend.outputDeviceId
+            if (self.request["value"] == self.owner.backend.outputDeviceId
                     and self.request["overlay_revision"] == self.overlay_revision):
-                self.overlay_state = {**result["overlay_state"], "output_id": self.request["value"],
-                              "context": (self.request["reference"], self.request["binding"])}
+                self._clear_mode_preview()
+                if not result.get("error"):
+                    self.overlay_state = {**result["overlay_state"], "output_id": self.request["value"],
+                                  "context": (self.request["reference"], self.request["binding"])}
         elif command == "outputs_read" or command == "set_output" and not result.get("error"):
             self.status = "accepted" if command == "set_output" and result.get("choices") else ""
             self.outputs_status = "unavailable" if result.get("error") else ""
