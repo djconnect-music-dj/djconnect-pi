@@ -466,6 +466,8 @@ class DJConnectBackend(QObject):
         self._control_volume_serial = 0
         self._playback_seek_epoch = 0
         self._playback_seek_gesture = None
+        self._playback_seek_session_id = self._session_controller.runtimeHeader["session_id"]
+        self._session_controller.changed.connect(self._playback_seek_session_changed)
         self._control_volume_intent = None
         self._control_volume_pending = False
         self._pending_playback_mode: tuple[tuple, str, bool | str] | None = None
@@ -2249,7 +2251,14 @@ class DJConnectBackend(QObject):
                 or not output_id(playback.output_device_id)):
             return None
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
-                playback.uri, playback.output_device_id)
+                playback.uri, playback.output_device_id, self._session_controller.runtimeHeader["session_id"])
+
+    @Slot()
+    def _playback_seek_session_changed(self) -> None:
+        session_id = self._session_controller.runtimeHeader["session_id"]
+        if session_id != self._playback_seek_session_id:
+            self._playback_seek_session_id = session_id
+            self.cancelPlaybackSeek()
 
     @Slot()
     def cancelPlaybackSeek(self) -> None:
@@ -2321,7 +2330,7 @@ class DJConnectBackend(QObject):
         def worker() -> None:
             if not current():
                 return
-            _, backend, revision, uri, output = context
+            _, backend, revision, uri, output, _ = context
             try:
                 status = transport.playback_status(binding)
                 observed = status.get("playback")

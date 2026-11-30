@@ -5834,6 +5834,67 @@ def test_now_playing_seek_requires_the_same_observed_output(
         assert notifications == [(backend.tr_key("playback_seek_unconfirmed"), 3500, "connectivity")]
 
 
+@pytest.mark.parametrize("phase", ["unchanged", "held", "queued", "returned", "during_status"])
+def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, phase: str) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_available = True
+    backend.cfg.music_backend_revision = 3
+    backend.cfg.music_backend_capabilities = {"supports_seek": True}
+    backend._apply_playback(Playback(uri="fixture:track", duration_seconds=240, output_device_id="speaker-a"))
+    backend._run = Mock()
+    backend._refresh_worker = Mock()
+    owner = backend.djSession
+
+    def observe(session_id):
+        owner._session = {"session_id": session_id, "runtime_state": "active"}
+        owner.changed.emit()
+
+    observe("original")
+    transport = owner.transport
+
+    def status(_binding):
+        if phase == "during_status":
+            observe("successor")
+        return {
+            "music_backend": "spotify_direct", "music_backend_revision": 3,
+            "backend_available": True, "music_backend_available": True,
+            "music_backend_capabilities": {"supports_seek": True},
+            "playback": {"uri": "fixture:track", "has_playback": True, "progress_ms": 18000,
+                         "duration_ms": 240000, "device": {"id": "speaker-a", "active": True, "is_restricted": False}},
+        }
+
+    transport.playback_status = Mock(side_effect=status)
+    transport.playback_seek_offset = Mock()
+    cancelled = Mock()
+    backend.playbackSeekCancelled.connect(cancelled)
+    gesture = backend.beginPlaybackSeek()
+    assert gesture
+    if phase == "held":
+        observe("successor")
+        cancelled.assert_called_once()
+    backend.commitPlaybackSeek(gesture, 40)
+    if phase == "held":
+        backend._run.assert_not_called()
+    else:
+        backend._run.assert_called_once()
+        if phase in {"queued", "returned"}:
+            observe("successor")
+        if phase == "returned":
+            observe("original")
+        backend._run.call_args.args[1]()
+    if phase == "unchanged":
+        transport.playback_seek_offset.assert_called_once_with(transport.binding(), 22000)
+    else:
+        transport.playback_seek_offset.assert_not_called()
+    assert transport.playback_status.call_count == int(phase in {"unchanged", "during_status"})
+
+
 @pytest.mark.parametrize("transition", ["none", "speaker", "profile", "item", "foreground", "fresh_speaker"])
 def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path, transition: str) -> None:
     ensure_app()
