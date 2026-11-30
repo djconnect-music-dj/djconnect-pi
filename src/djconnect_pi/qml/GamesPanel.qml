@@ -16,6 +16,7 @@ Rectangle {
     SessionMoodCanvas { anchors.fill: parent; mood: root.gameMood; activeSession: true }
 
     signal closeRequested()
+    signal activity()
 
     property int trVersion: djconnect.translationVersion
 
@@ -143,6 +144,7 @@ Rectangle {
 
     function startGame() {
         if (!gameplayActive) return false
+        activity()
         if (!playing) {
             playing = true
             playSfx("start")

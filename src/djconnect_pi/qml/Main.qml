@@ -8312,6 +8312,7 @@ BrandWindow {
         foreground: root.active && !root.screenBlanked && !root.splashVisible
         z: 18
         onCloseRequested: root.activeScreen = "more"
+        onActivity: root.recordActivity()
     }
 
     GlassSurface {
