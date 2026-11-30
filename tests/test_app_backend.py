@@ -3845,6 +3845,38 @@ def test_backend_version_mismatch_blocks_ui_and_triggers_update(tmp_path: Path) 
     popen.assert_called_once_with(["systemctl", "start", "djconnect-updater.service"])
 
 
+def test_version_mismatch_requires_a_confirmed_compatible_status(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="token-1", ha_url="http://ha.local:8123"))
+    backend = DJConnectBackend(config_path)
+    legacy_playback = {"playback": {"title": "Legacy", "output_device": "Studio", "output_devices": ["Studio"]}}
+    backend.client.command = Mock(return_value=legacy_playback)
+    backend.client.status = Mock(return_value={"success": True})
+    backend._refresh_worker()
+    assert backend.playback.title == "Legacy"
+
+    old_status_context = backend._version_recovery_context()
+    with patch.object(backend, "_trigger_update_service"):
+        backend._apply_version_mismatch(backend.cfg.version, "99.99.0")
+    backend._apply_compatible_status(old_status_context)
+    backend._apply_playback(Playback(title="Delayed playback"))
+    assert backend.versionMismatchVisible and not backend.backendAvailable
+
+    version = backend.cfg.version
+    for status in ({}, {"success": True}, {"success": False, "ha_version": version},
+                   {"success": True, "ha_version": version, "backend_available": False}):
+        backend.client.status.return_value = status
+        backend._refresh_worker()
+        assert backend.versionMismatchVisible and not backend.backendAvailable
+        assert backend.playback.title == "Legacy"
+
+    backend.client.status.return_value = {"success": True, "ha_major_minor": version.rsplit(".", 1)[0]}
+    backend._refresh_worker()
+    assert not backend.versionMismatchVisible and backend.backendAvailable
+    assert backend.paired and load_config(config_path).device_token == "token-1"
+
+
 def test_backend_volume_clamps_and_dispatches_command(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

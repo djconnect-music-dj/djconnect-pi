@@ -82,6 +82,7 @@ from .ha import (
     StaleBackendAction,
     StatusObservation,
     UnsupportedBackendCapability,
+    confirms_ha_version,
     playlist_command_target,
 )
 from .i18n import LANGUAGES, normalize_language, translate
@@ -283,6 +284,7 @@ class DJConnectBackend(QObject):
     _pairingReady = Signal(bool, str)
     _busyReady = Signal(bool)
     _versionMismatchReady = Signal(str, str)
+    _compatibleStatusReady = Signal(object)
     _mediaListReady = Signal(str, object, object)
     _mediaArtworkReady = Signal(str, object, object)
     _outputDeviceRejected = Signal(str, str)
@@ -335,6 +337,7 @@ class DJConnectBackend(QObject):
         self._toast_visible = False
         self._translation_version = 0
         self._version_mismatch_visible = False
+        self._version_mismatch_generation = 0
         self._version_mismatch_text = ""
         self._pairing_success_visible = False
         self._update_service_triggered = False
@@ -483,6 +486,7 @@ class DJConnectBackend(QObject):
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
         self._versionMismatchReady.connect(self._apply_version_mismatch)
+        self._compatibleStatusReady.connect(self._apply_compatible_status)
         self._mediaListReady.connect(self._apply_media_list)
         self._mediaArtworkReady.connect(self._apply_cached_media_list)
         self._mediaListFinished.connect(self._finish_media_list_load)
@@ -3986,6 +3990,7 @@ class DJConnectBackend(QObject):
     def _refresh_worker(self, *, ticket=None, expected_output: str = "") -> bool | None:
         if ticket is not None and ticket != self._private_read_context():
             return
+        version_context = self._version_recovery_context()
         started = time.monotonic()
         about_started = elapsed_time()
         about_binding = self._private_read_context() if self.paired else None
@@ -3997,6 +4002,7 @@ class DJConnectBackend(QObject):
         active_origin = ""
         status_via_websocket = isinstance(data, StatusObservation) and data.via_websocket
         music_available = data.get("music_backend_available") if data.get("success") is not False else None
+        compatible_status = confirms_ha_version(self.cfg.version, data)
         self._persist_backend_summary()
         playback = self.client.playback_from_status(data)
         if self._pending_output_device and time.monotonic() < self._pending_output_until:
@@ -4027,6 +4033,7 @@ class DJConnectBackend(QObject):
             if ticket is not None and ticket != self._private_read_context():
                 return
             status = self.client.status(playback, queue_items=self._queue_items)
+            compatible_status = compatible_status or confirms_ha_version(self.cfg.version, status)
             if isinstance(status, StatusObservation):
                 active_origin = status.authenticated_origin
             self._persist_backend_summary()
@@ -4034,6 +4041,8 @@ class DJConnectBackend(QObject):
             playback.image_url = cached_image_url(playback.image_url, timeout_seconds=3)
         if ticket is not None and ticket != self._private_read_context():
             return
+        if compatible_status:
+            self._compatibleStatusReady.emit(version_context)
         self._playbackReady.emit(playback)
         if about_binding is not None and about_binding == about_scope[0]:
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
@@ -4899,13 +4908,9 @@ class DJConnectBackend(QObject):
 
     @Slot(object)
     def _apply_playback(self, playback: Playback) -> None:
-        if self._demo_mode:
+        if self._demo_mode or self._version_mismatch_visible:
             return
         self._set_backend_available(True)
-        if self._version_mismatch_visible:
-            self._version_mismatch_visible = False
-            self._version_mismatch_text = ""
-            self.versionMismatchChanged.emit()
         old = self.playback
         old_volume_context = self._control_volume_context(old)
         if self._playback_seek_context(old) != self._playback_seek_context(playback):
@@ -5573,11 +5578,6 @@ class DJConnectBackend(QObject):
     def _apply_pairing(self, paired: bool, message: str) -> None:
         if paired:
             self._set_backend_available(True)
-        if self._version_mismatch_visible:
-            self._version_mismatch_visible = False
-            self._version_mismatch_text = ""
-            self.versionMismatchChanged.emit()
-        if paired:
             self._pairing_success_visible = True
             self.pairedChanged.emit()
             self.settingsChanged.emit()
@@ -5592,7 +5592,7 @@ class DJConnectBackend(QObject):
         self.statusTextChanged.emit()
 
     def _set_backend_available(self, value: bool) -> None:
-        if self._backend_available == value:
+        if self._backend_available == value or (value and self._version_mismatch_visible):
             return
         if not value:
             self._about_music_request_time = elapsed_time()
@@ -5618,6 +5618,7 @@ class DJConnectBackend(QObject):
 
     @Slot(str, str)
     def _apply_version_mismatch(self, client_version: str, ha_version: str) -> None:
+        self._version_mismatch_generation += 1
         self._version_mismatch_text = self.tr_key(
             "version_mismatch_message",
             client=client_version,
@@ -5625,9 +5626,22 @@ class DJConnectBackend(QObject):
             required=f"{client_version.rsplit('.', 1)[0]}.x",
         )
         self._version_mismatch_visible = True
+        self._set_backend_available(False)
         self.versionMismatchChanged.emit()
         self.showToastForContext(self.tr_key("version_mismatch_title"), "updates")
         self._trigger_update_service()
+
+    def _version_recovery_context(self) -> tuple[int, str, str, str]:
+        return self._version_mismatch_generation, self.cfg.ha_url, self.cfg.device_id, self.cfg.device_token
+
+    @Slot(object)
+    def _apply_compatible_status(self, context: tuple[int, str, str, str]) -> None:
+        if (self._shutting_down or not self._version_mismatch_visible
+                or context != self._version_recovery_context()):
+            return
+        self._version_mismatch_visible = False
+        self._version_mismatch_text = ""
+        self.versionMismatchChanged.emit()
 
     def _trigger_update_service(self) -> None:
         if self._update_service_triggered:

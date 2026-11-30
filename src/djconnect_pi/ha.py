@@ -887,13 +887,22 @@ class HAClient:
         return data
 
     def _validate_ha_version(self, data: dict[str, Any]) -> None:
-        ha_version = str(data.get("ha_version") or data.get("ha_major_minor") or "").strip()
+        ha_version = _reported_ha_version(data)
         if not ha_version:
             return
         if _compatible_ha_version(self.cfg.version, ha_version):
             return
         _LOGGER.warning("Home Assistant version %s is incompatible with client %s", ha_version, self.cfg.version)
         raise ProtocolVersionMismatch(self.cfg.version, ha_version)
+
+
+def confirms_ha_version(client_version: str, data: dict[str, Any]) -> bool:
+    return (data.get("success") is True and data.get("backend_available") is not False
+            and _compatible_ha_version(client_version, _reported_ha_version(data)))
+
+
+def _reported_ha_version(data: dict[str, Any]) -> str:
+    return str(data.get("ha_version") or "").strip() or str(data.get("ha_major_minor") or "").strip()
 
 
 def _major_minor(version: str) -> tuple[int, int] | None:
