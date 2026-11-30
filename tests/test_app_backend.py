@@ -3991,8 +3991,8 @@ def test_compact_output_refresh_updates_inventory_without_changing_playback(tmp_
     backend.playback = Playback(output_device="Active speaker", output_device_id="active", output_devices=("Old",))
     devices = [{"id": "new", "name": "New"}] if outcome == "success" else []
     backend.client.command = Mock(return_value={"success": outcome != "failed", "devices": devices})
-    backend.refreshControlOutputs()
-    backend.refreshControlOutputs()
+    backend.refreshControlOutputs(False)
+    backend.refreshControlOutputs(False)
     assert backend.controlOutputsRefreshing
     backend._run.assert_called_once()
     backend._run.call_args.args[1]()
@@ -4002,6 +4002,47 @@ def test_compact_output_refresh_updates_inventory_without_changing_playback(tmp_
     assert backend.controlOutputsStatus == ("unavailable" if outcome == "failed" else "ready")
     assert backend.outputDevice == "Active speaker"
     assert backend.outputDevices == {"success": ["New"], "empty": [], "failed": ["Old"]}[outcome]
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "inactive", "cached", "failed", "stale", "profile", "inventory_failed"])
+def test_manual_control_output_refresh_rechecks_the_active_device_without_replacing_playback(tmp_path: Path, outcome: str) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend._set_backend_available(True)
+    backend._run = Mock()
+    backend.playback = Playback(title="Original track", uri="fixture:original", output_device="Previous",
+                                output_device_id="before", output_device_active=True, volume_output_id="before")
+    inventory = {"success": outcome != "inventory_failed", "devices": [
+        {"id": "decoy", "name": "Unrelated", "active": True},
+        {"id": "after", "name": "New speaker"},
+    ]}
+    status = {"success": True, "backend_available": True, "playback": {
+        "title": "Ignored track from speaker query",
+        "device": {"id": "after", "name": "New speaker", "active": outcome != "inactive", "cached": outcome == "cached"},
+    }}
+    backend.client.command = Mock(return_value=inventory)
+    transport = backend.djSession.transport
+    binding = transport.binding()
+    transport.playback_status = Mock(return_value=status, side_effect=SessionError("offline") if outcome == "failed" else None)
+    backend.refreshControlOutputs()
+    task = backend._run.call_args
+    task.args[1]()
+    if outcome == "stale":
+        backend._apply_playback(Playback(title="Newer track", output_device="Newer speaker",
+                                         output_device_id="newer", output_device_active=True))
+    elif outcome == "profile":
+        backend.cfg.active_profile_id = "another-profile"
+    task.kwargs["done"]()
+    backend.client.command.assert_called_once_with("devices")
+    transport.playback_status.assert_called_once_with(binding)
+    expected_output = {"confirmed": "after", "inventory_failed": "after", "stale": "newer"}.get(outcome, "before")
+    assert backend.outputDeviceId == expected_output
+    assert backend.playback.title == ("Newer track" if outcome == "stale" else "Original track")
+    assert backend.playback.volume_output_id == ("before" if expected_output == "before" else "")
+    assert not backend.controlOutputsRefreshing
 
 
 def test_backend_manual_refresh_clears_pending_output_device(tmp_path: Path) -> None:

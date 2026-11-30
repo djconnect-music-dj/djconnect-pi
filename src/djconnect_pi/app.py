@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.resources import files
 from itertools import islice
@@ -433,6 +434,7 @@ class DJConnectBackend(QObject):
         self._unconfirmed_output_choice = ""
         self._control_outputs_request = None
         self._control_outputs_status = ""
+        self._playback_output_revision = 0
         self._last_display_wake_at = 0.0
         self._game_sound_objects: list[tuple[object, QBuffer]] = []
         self._game_settings = QSettings(str(config_path.with_suffix(".games.ini")), QSettings.Format.IniFormat, self)
@@ -2577,6 +2579,7 @@ class DJConnectBackend(QObject):
     def setOutputDevice(self, value: str) -> None:
         value = value.strip()
         if not value:
+            self._playback_output_revision += 1
             self.playback.output_device = ""
             self.cancelPlaybackSeek()
             self.outputDeviceChanged.emit()
@@ -2596,40 +2599,68 @@ class DJConnectBackend(QObject):
                 or self._control_outputs_request is not None):
             return
         context = self._private_read_context()
+        output_revision = self._playback_output_revision
         self._control_outputs_request = context
         self.outputDeviceChanged.emit()
-        observed = None
+        inventory = active = None
 
         def worker() -> None:
-            nonlocal observed
+            nonlocal inventory, active
             if self._control_outputs_request is not context or context != self._private_read_context():
                 return
             result = self.client.command("devices")
-            if result.get("success") is False:
-                return
-            playback = result.get("playback")
-            containers = (result, playback) if isinstance(playback, dict) else (result,)
-            rows = next((container[key] for container in containers
-                         for key in ("output_devices", "devices", "available_devices", "outputs")
-                         if isinstance(container.get(key), (list, dict))), None)
-            if rows is not None:
-                observed = self.client.playback_from_status({"output_devices": rows})
+            if result.get("success") is not False:
+                playback = result.get("playback")
+                containers = (result, playback) if isinstance(playback, dict) else (result,)
+                rows = next((container[key] for container in containers
+                             for key in ("output_devices", "devices", "available_devices", "outputs")
+                             if isinstance(container.get(key), (list, dict))), None)
+                if rows is not None:
+                    inventory = self.client.playback_from_status({"output_devices": rows})
+            if manual and self._control_outputs_request is context and context == self._private_read_context():
+                active = self._read_active_control_output()
 
         self._run(self.tr_key("session_output_refresh"), worker,
-                  done=lambda: self._controlOutputsFinished.emit(context, observed, manual), interactive=False)
+                  done=lambda: self._controlOutputsFinished.emit(context, (inventory, active, output_revision), manual),
+                  interactive=False)
+
+    def _read_active_control_output(self) -> Playback | None:
+        transport = self._session_controller.transport
+        try:
+            data = transport.playback_status(transport.binding())
+        except SessionError:
+            return None
+        if (not isinstance(data, dict) or data.get("success") is False or data.get("backend_available") is False
+                or data.get("music_backend_available") is False):
+            return None
+        snapshot = data.get("playback") if isinstance(data.get("playback"), dict) else data
+        device = snapshot.get("device")
+        if (isinstance(device, dict) and device.get("active") is True
+                and device.get("cached") is not True and output_id(device.get("id"))):
+            return self.client.playback_from_status({"device": device})
+        return None
 
     @Slot(object, object, bool)
-    def _finish_control_outputs(self, context, observed: Playback | None, manual: bool) -> None:
+    def _finish_control_outputs(self, context, observations, manual: bool) -> None:
         if self._control_outputs_request is not context:
             return
         self._control_outputs_request = None
         if context == self._private_read_context():
-            self._control_outputs_status = "ready" if observed is not None else "unavailable"
-            if observed is not None:
-                self.playback.output_devices = observed.output_devices
-                self.playback.output_device_details = observed.output_device_details
+            inventory, active, output_revision = observations
+            self._control_outputs_status = "ready" if inventory is not None else "unavailable"
+            if inventory is not None:
+                self.playback.output_devices = inventory.output_devices
+                self.playback.output_device_details = inventory.output_device_details
+            if (active is not None and output_revision == self._playback_output_revision
+                    and self.backendAvailable and not self._pending_output_choice
+                    and not (self._pending_output_device and time.monotonic() < self._pending_output_until)):
+                self._apply_playback(replace(self.playback,
+                    output_device=active.output_device, output_device_id=active.output_device_id,
+                    output_device_active=True, output_device_identifier_label=active.output_device_identifier_label,
+                    volume_output_id=self.playback.volume_output_id
+                    if self.playback.output_device_id == active.output_device_id else ""))
             if manual:
-                key = "session_output_updated" if observed is not None else "session_output_unavailable"
+                key = "session_output_updated" if inventory is not None else "session_output_unavailable"
                 self.showToastForContext(self.tr_key(key), "playback")
         self.outputDeviceChanged.emit()
 
@@ -2679,6 +2710,7 @@ class DJConnectBackend(QObject):
 
     def _select_output(self, value: str) -> None:
         previous = self.playback.output_device
+        self._playback_output_revision += 1
         self.playback.output_device = value
         self._pending_output_device = value
         self._pending_output_until = time.monotonic() + 20
@@ -4947,6 +4979,9 @@ class DJConnectBackend(QObject):
             return
         self._set_backend_available(True)
         old = self.playback
+        if ((old.output_device_id, old.output_device_active, old.output_device)
+                != (playback.output_device_id, playback.output_device_active, playback.output_device)):
+            self._playback_output_revision += 1
         old_volume_context = self._control_volume_context(old)
         if self._playback_seek_context(old) != self._playback_seek_context(playback):
             self.cancelPlaybackSeek()
