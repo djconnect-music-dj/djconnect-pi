@@ -2544,6 +2544,12 @@ class SessionController(QObject):
             self._error = "unsupported"
             self.changed.emit()
             return
+        saved_revalidation = (action == "timeline_refresh"
+            or (action == "timeline_extend" and value.get("revalidation") is True))
+        saved_deadline = None
+        if saved_revalidation and self._confirmed_saved_timeline(value["session_id"], binding):
+            saved_deadline = self._timeline["_session_deadline"]
+        keep_saved_error = saved_deadline is not None and not manual_refresh and self._error == "offline"
         view_epoch = self._view_epoch
         receipt_snapshot = deepcopy(self._question_receipt)
         selection_source = value.get("selection_source") if action == "question" and value.get("preserve_selection") else self._selection_source
@@ -2581,7 +2587,7 @@ class SessionController(QObject):
         question_epoch = self._question_epoch
         if not background:
             self._saved_open_retry = None
-        if action != "refresh":
+        if action != "refresh" and not keep_saved_error:
             self._error = ""
         if action == "question":
             self._clear_question_recovery()
@@ -2616,8 +2622,10 @@ class SessionController(QObject):
                 result["manual_runtime_refresh"] = True
             if playback_confirmation:
                 result["playback_confirmation"] = True
-            if manual_refresh and (action == "timeline_refresh" or (action == "timeline_extend" and value.get("revalidation"))):
-                result["manual_saved_refresh"] = True
+            if saved_revalidation:
+                result["manual_saved_refresh"] = manual_refresh
+                result["saved_read_deadline"] = saved_deadline
+                result["keep_saved_error"] = keep_saved_error
             if action in {"history", "history_refresh"} and value.get("manual_refresh"):
                 result["manual_archive_refresh"] = True
             def read_active(*, isolated=False):
@@ -2631,7 +2639,7 @@ class SessionController(QObject):
 
             if action == "timeline":
                 result["saved_read_target"] = value
-            elif action == "timeline_refresh" or (action == "timeline_extend" and value.get("revalidation")):
+            elif saved_revalidation:
                 result["saved_read_target"] = value["session_id"]
                 result["saved_read_value"] = value
             try:
@@ -3009,6 +3017,11 @@ class SessionController(QObject):
                 return
         if "archive_capabilities" in result and "error" not in result:
             self._caps = result["archive_capabilities"]
+        saved_deadline = result.get("saved_read_deadline")
+        if "timeline" in result and saved_deadline is not None and saved_deadline <= self._clock.now():
+            # The GUI may have withdrawn the header while the read was pending.
+            del result["timeline"]
+            result["error"] = "unavailable"
         if "history" in result and "error" not in result:
             try:
                 page = result["history"]
@@ -3209,6 +3222,8 @@ class SessionController(QObject):
             if "search" in result:
                 self._search = self._filter_withdrawn_history(result["search"], "matches")
             if "timeline" in result:
+                if result.get("keep_saved_error") and self._error == "offline":
+                    self._error = ""
                 incoming = result["timeline"]
                 if not result.get("timeline_prefix"):
                     incoming = {key: value for key, value in incoming.items() if key != "_prefix_pages"}

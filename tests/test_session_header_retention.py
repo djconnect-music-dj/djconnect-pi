@@ -85,8 +85,8 @@ def test_list_expiring_on_gui_queue_clears_previous_headers(controller):
     assert owner.state["error"] == "unavailable"
 
 
-@pytest.mark.parametrize("failure", ["offline", "denied", "rejected_cursor", "profile_changed"])
-def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(controller, failure):
+@pytest.fixture
+def opened_terminal_timeline(controller):
     owner, backend = controller
     host = clock_fixture(owner)
     enable_search(owner)
@@ -101,6 +101,12 @@ def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(controll
     owner.transport.timeline = Mock(return_value=tail)
     owner.openSaved("saved")
     backend.jobs.pop()()
+    return owner, backend, host
+
+
+@pytest.mark.parametrize("failure", ["offline", "denied", "rejected_cursor", "profile_changed"])
+def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(opened_terminal_timeline, failure):
+    owner, backend, host = opened_terminal_timeline
     selected = owner.state["timeline"]["entries"][0]["entry_id"]
     owner._timeline["selected_entry_id"] = selected
     original = owner.state["timeline"]
@@ -133,6 +139,34 @@ def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(controll
     assert not owner.state["timeline"]
 
 
+@pytest.mark.parametrize(("manual", "outcome"), [
+    (False, "success"), (False, "offline"), (False, "denied"), (False, "expired"), (True, "success"),
+])
+def test_saved_timeline_auto_retry_keeps_failure_until_recovery(opened_terminal_timeline, manual, outcome):
+    owner, backend, host = opened_terminal_timeline
+    timeline = owner.state["timeline"]
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refreshSaved()
+    backend.jobs.pop()()
+    assert owner.state["error"] == "offline"
+    finished = Mock()
+    owner.savedRefreshFinished.connect(finished)
+    owner.transport.timeline.side_effect = SessionError(outcome) if outcome in {"offline", "denied"} else None
+    owner.refreshSaved(manual=manual)
+    assert owner.busy and owner.state["timeline"] == timeline
+    assert owner.state["error"] == ("" if manual else "offline")
+    if outcome == "expired":
+        host.tick = 5
+        assert not owner.state["timeline"]
+    backend.jobs.pop()()
+    assert owner.state["error"] == {"success": "", "expired": "unavailable"}.get(outcome, outcome)
+    assert owner.state["timeline"] == (timeline if outcome in {"offline", "success"} else {})
+    if manual:
+        finished.assert_called_once_with(True)
+    else:
+        finished.assert_not_called()
+
+
 @pytest.mark.parametrize(("action", "failure"), [
     ("search", SessionError("offline")),
     ("moreSearch", SessionError("offline")),
@@ -142,21 +176,8 @@ def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(controll
     ("refreshSearch", SessionError("unavailable", "history_unavailable")),
     ("refreshSearch", SessionError("unavailable", "history_contract_upgrade_required")),
 ])
-def test_saved_search_failure_does_not_reuse_prior_results(controller, action, failure):
-    owner, backend = controller
-    host = clock_fixture(owner)
-    enable_search(owner)
-    archive = page(host.wall)
-    owner.transport.history = Mock(return_value=archive)
-    owner.loadHistory()
-    backend.jobs.pop()()
-    tail = timeline_fixture()
-    tail["session"] = {**archive["sessions"][0], "read_only": True}
-    for row in tail["entries"]:
-        row.update(session_id="saved", retained_until="9999-01-01T00:00:00Z")
-    owner.transport.timeline = Mock(return_value=tail)
-    owner.openSaved("saved")
-    backend.jobs.pop()()
+def test_saved_search_failure_does_not_reuse_prior_results(opened_terminal_timeline, action, failure):
+    owner, backend, host = opened_terminal_timeline
     timeline = owner.state["timeline"]
 
     match_page = search_fixture()
