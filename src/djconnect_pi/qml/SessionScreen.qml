@@ -26,7 +26,19 @@ Item {
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
     onLiveViewOpenChanged: {
         syncSessionVisibility()
+        syncSavedImpressionView()
         if (!liveViewOpen && composerPanel) composerPanel.closeExamples()
+    }
+    component PhotoRetainedEntry: SessionRetainedEntry {
+        id: photoEntry
+        required property string sourceView
+        readonly property var selectedPhoto: screen.savedImpressionPhoto || ({})
+        savedPhotoAvailable: selectedPhoto.available === true && selectedPhoto.view === sourceView
+        savedPhoto: selectedPhoto.view === sourceView && selectedPhoto.session_id === photoEntry.entry.session_id
+            && selectedPhoto.entry_id === photoEntry.entry.entry_id ? selectedPhoto : ({})
+        compactPhoto: screen.compact
+        lowMemoryPhoto: screen.lowMemoryProfile
+        onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
     }
     property Item revealedFlowAction: null
     readonly property bool trackArtworkAvailable: playbackMetadata.visible && playbackSources.ready
@@ -482,11 +494,10 @@ Item {
     onHistoryPullScopeChanged: clearHistoryRefreshIndicators()
     onHistoryViewOpenChanged: {
         if (!historyViewOpen) clearHistoryRefreshIndicators()
-        syncSavedImpressionVisibility()
+        syncSavedImpressionView()
     }
-    onCurrentHistoryChanged: syncSavedImpressionVisibility()
-    function syncSavedImpressionVisibility() {
-        if (owner) owner.setSavedImpressionVisible(historyViewOpen && !currentHistory)
+    function syncSavedImpressionView() {
+        if (owner) owner.setSavedImpressionView(historyViewOpen ? "timeline" : liveViewOpen && !showForecast ? "flow" : "")
     }
     function refreshFromPull(view) {
         owner.refresh(true)
@@ -520,12 +531,13 @@ Item {
         syncDisplayedFlow()
         syncSessionVisibility()
         syncMediaVisibility()
-        syncSavedImpressionVisibility()
+        syncSavedImpressionView()
     }
     onShowForecastChanged: {
         if (showForecast) closePlaybackPanels()
         else if (forecastScroll && forecastScroll.contentItem) forecastScroll.contentItem.cancelFlick()
         syncMediaVisibility()
+        syncSavedImpressionView()
     }
     onStateChanged: {
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
@@ -2436,8 +2448,9 @@ Item {
                     }
                     Component {
                         id: retained
-                        SessionRetainedEntry {
+                        PhotoRetainedEntry {
                             objectName: "sessionConversationCard"
+                            sourceView: "flow"
                             readonly property var modelData: flowRow.modelData.contribution
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
@@ -2630,15 +2643,10 @@ Item {
                 id: historyRows
                 objectName: "sessionHistoryRows"
                 model: screen.historical ? (screen.state.timeline.entries || []) : []
-                SessionRetainedEntry {
+                PhotoRetainedEntry {
+                    sourceView: "timeline"
                     required property var modelData
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
-                    savedPhotoAvailable: !!(screen.savedImpressionPhoto || {}).available
-                    savedPhoto: (screen.savedImpressionPhoto || {}).session_id === modelData.session_id
-                        && screen.savedImpressionPhoto.entry_id === modelData.entry_id ? screen.savedImpressionPhoto : ({})
-                    compactPhoto: screen.compact
-                    lowMemoryPhoto: screen.lowMemoryProfile
-                    onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
                     selectionAvailable: screen.state.composer_available || (screen.state.standalone_saved_composer
                         && screen.backend.canAskAboutSavedEntry(modelData.session_id, modelData.entry_id))
                     musicOriginDiscoveryAvailable: screen.state.composer_available && modelData.session_id === screen.state.session_id

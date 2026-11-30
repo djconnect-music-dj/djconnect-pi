@@ -486,9 +486,9 @@ class SessionController(QObject):
     def savedImpressionPhoto(self):
         return self._saved_impression_images.state()
 
-    @Slot(bool)
-    def setSavedImpressionVisible(self, visible):
-        self._saved_impression_images.set_visible(visible)
+    @Slot(str)
+    def setSavedImpressionView(self, view):
+        self._saved_impression_images.set_view(view)
 
     @Slot(str, str, result=bool)
     def showSavedImpressionPhoto(self, session_id, entry_id):

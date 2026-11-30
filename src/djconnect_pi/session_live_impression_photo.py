@@ -150,6 +150,16 @@ class SavedImpressionImages(ForecastImages):
         super().__init__(owner)
         self.asset_deadline = None
         self.was_available = False
+        self.view = ""
+
+    def set_view(self, view):
+        if view not in ("flow", "timeline", "") or view == self.view:
+            return
+        self.view = view
+        self.visible = bool(view)
+        self._set_lease(None, None)
+        self.sync()
+        self.changed.emit()
 
     def available(self):
         artwork = self.owner._caps.get("session_artwork")
@@ -165,20 +175,35 @@ class SavedImpressionImages(ForecastImages):
     def reference(self, session_id, entry_id, binding):
         if not self.available() or not private_binding_allowed(binding):
             return None
-        header = self.owner._timeline.get("session", {})
-        if (header.get("read_only") is not True or header.get("lifecycle_status") not in ("ENDED", "INTERRUPTED")
-                or self.owner._session.get("session_id") == session_id):
-            return None
-        entry = self.owner._entry_selection_row({"session_id": session_id, "entry_id": entry_id}, "timeline")
+        runtime = self.owner._session
+        same_session = runtime.get("session_id") == session_id
+        active = same_session and runtime.get("runtime_state") == "active"
+        if self.view == "flow":
+            if not active or not self.owner._view_active:
+                return None
+            historical = False
+            session_retained_until = None
+        else:
+            timeline = self.owner._timeline
+            header = timeline.get("session", {})
+            historical = header.get("read_only") is True
+            if historical:
+                if same_session or header.get("lifecycle_status") not in ("ENDED", "INTERRUPTED"):
+                    return None
+            elif not active or header.get("read_only") is not False:
+                return None
+            session_retained_until = timeline.get("_session_deadline")
+        entry = self.owner._entry_selection_row({"session_id": session_id, "entry_id": entry_id}, self.view)
         if (not entry or entry.get("archive_basis") != "public_live_impression_v1"
                 or not entry.get("live_impression_display") or entry.get("current_display_allowed") is not False
                 or entry.get("historical_view_only") is not True):
             return None
         expiry = timestamp(entry.get("retained_until"))
-        deadline = min(expiry, self.owner._timeline.get("_session_deadline") or expiry)
+        deadline = min(expiry, session_retained_until or expiry)
         photo = original_photo(entry.get("live_impression"), normalize_language(binding.language))
         if photo and deadline > self.owner._clock.now():
-            return {"session_id": session_id, "entry_id": entry_id, "retained_deadline": deadline, "photo": photo}
+            return {"session_id": session_id, "entry_id": entry_id, "retained_deadline": deadline, "photo": photo,
+                    "view": self.view, "audience": "historical" if historical else "active_flow"}
         return None
 
     def sync(self):
@@ -229,7 +254,7 @@ class SavedImpressionImages(ForecastImages):
         if (not allowed() or reply.get("success") is not True or type(reply.get("contract_version")) is not int
                 or reply["contract_version"] != 3 or not isinstance(rows, list) or len(rows) != 1):
             return None
-        asset = prepared_photo_lease(photo, rows, sid, ("entry_id", eid), "historical", self.owner._clock.now(),
+        asset = prepared_photo_lease(photo, rows, sid, ("entry_id", eid), reference["audience"], self.owner._clock.now(),
                                      reference["retained_deadline"])
         if not asset:
             return None
@@ -247,9 +272,10 @@ class SavedImpressionImages(ForecastImages):
         self.changed.emit()
 
     def state(self):
+        output = {"available": self.available(), "view": self.view}
         if self.desired and self._valid(self.generation):
             photo = dict(self.public)
             reference = self.desired["reference"]
-            return {"available": self.available(), "session_id": reference["session_id"], "entry_id": reference["entry_id"],
+            return {**output, "session_id": reference["session_id"], "entry_id": reference["entry_id"],
                     "status": "ready" if photo else "loading" if self.running else "unavailable", **photo}
-        return {"available": self.available()}
+        return output

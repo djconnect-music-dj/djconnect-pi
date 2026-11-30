@@ -62,6 +62,43 @@ def test_runtime_header_matches_full_state_and_withdraws_old_owner(controller):
     assert header == {key: owner.state[key] for key in header}
 
 
+def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audience(controller):
+    owner, _ = controller
+    owner._caps = {
+        "capabilities": {"session_conversation_history": True},
+        "contract_versions": {"session_history_entries": 2},
+        "session_artwork": {"owner_only": True, "explicit_prepare": True, "image_requires_device_auth": True,
+                            "live_impression": {"schema_version": 1, "contract_version": 3}},
+    }
+    entry = {"session_id": "session-a", "entry_id": "entry-a", "archive_basis": "public_live_impression_v1",
+             "live_impression_display": {"lead": "A story"}, "retained_until": "2099-01-01T00:00:00Z",
+             "historical_view_only": True, "current_display_allowed": False,
+             "live_impression": {"photos": [{"photo_id": "photo-a", "revision": "a" * 64,
+                 "license_url": "https://fixture.invalid/license", "source_url": "https://fixture.invalid/source",
+                 "credit": "Photo credit", "alt_text": {"nl": "Foto"}}]}}
+    owner._view_active = True
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    owner._timeline = {"session": {"session_id": "session-a", "read_only": False}, "entries": [entry]}
+    worker = owner._saved_impression_images
+    binding = owner.transport.binding()
+    owner.setSavedImpressionView("flow")
+    assert worker.reference("session-a", "entry-a", binding) is None
+    owner._retained_flow = [entry]
+    flow = worker.reference("session-a", "entry-a", binding)
+    assert flow["audience"] == "active_flow" and flow["view"] == "flow"
+
+    owner.setSavedImpressionView("timeline")
+    owner._view_active = False
+    current = worker.reference("session-a", "entry-a", binding)
+    assert current["audience"] == "active_flow" and current["view"] == "timeline"
+    owner._session = {}
+    assert worker.reference("session-a", "entry-a", binding) is None
+    owner._timeline["session"].update(read_only=True, lifecycle_status="ENDED")
+    assert worker.reference("session-a", "entry-a", binding)["audience"] == "historical"
+    entry["state"] = "source_withdrawn"
+    assert worker.reference("session-a", "entry-a", binding) is None
+
+
 @pytest.mark.parametrize("profile", ["personal", "household"])
 def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
     owner, backend = controller
