@@ -6385,6 +6385,31 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         assert backend.controlVolumeAvailable is (transition != "rejection")
 
 
+def test_output_row_volume_rejection_requires_the_exact_active_sink(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.music_backend = "spotify_direct"
+    backend.cfg.music_backend_revision = 3
+    playback = Playback(output_device_id="other-output", output_device_active=True, volume_output_id="rejected-output")
+    backend._apply_playback(playback)
+    owner = backend.djSession
+    owner.record_playback_volume_rejection(owner.transport.binding(), ("spotify_direct", 3), "rejected-output")
+    assert backend.controlVolumeRejected and not backend.activeOutputVolumeRejected
+
+    backend._apply_playback(replace(playback, output_device_id="rejected-output", output_device_active=False))
+    assert not backend.activeOutputVolumeRejected
+    change = Mock()
+    backend.controlVolumeChanged.connect(change)
+    backend._apply_playback(replace(playback, output_device_id="rejected-output", output_device_active=True))
+    assert backend.activeOutputVolumeRejected
+    change.assert_called_once()
+    backend._apply_playback(replace(playback, volume_output_id="other-output"))
+    assert not backend.activeOutputVolumeRejected
+
+
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])
 @pytest.mark.parametrize("observation", ["zero", "missing", "conflicting", "restricted", "no_capability"])
 def test_control_volume_requires_observed_volume_and_writable_output(tmp_path: Path, provider: str, observation: str) -> None:

@@ -2509,6 +2509,11 @@ class DJConnectBackend(QObject):
             self.playback.volume_output_id or self.playback.output_device_id)
 
     @Property(bool, notify=controlVolumeChanged)
+    def activeOutputVolumeRejected(self) -> bool:
+        return (not self._demo_mode and self.playback.output_device_active
+                and self._session_controller.playback_volume_rejected(self.outputDeviceId))
+
+    @Property(bool, notify=controlVolumeChanged)
     def controlAudioAvailable(self) -> bool:
         return self._demo_mode or (self.paired and self._backend_available
                                    and self.musicBackendAvailable and not self._version_mismatch_visible)
@@ -5233,6 +5238,8 @@ class DJConnectBackend(QObject):
         self.playback = playback
         if old_volume_context != self._control_volume_context(playback):
             self.cancelControlVolume()
+        elif (old.output_device_id, old.output_device_active) != (playback.output_device_id, playback.output_device_active):
+            self.controlVolumeChanged.emit()
         if old.output_device_id != playback.output_device_id:
             self.djSession.playback_output_changed()
         track_changed = old.title != playback.title or old.artist != playback.artist or old.image_url != playback.image_url or old.uri != playback.uri

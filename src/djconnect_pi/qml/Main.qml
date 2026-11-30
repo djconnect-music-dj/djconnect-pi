@@ -2526,8 +2526,16 @@ BrandWindow {
                         required property int index
                         readonly property var choice: controlOutputDeviceCombo.deviceChoices[index]
                         readonly property bool confirmedOutput: index > 0 && index === controlOutputDeviceCombo.confirmedOutputIndex
+                        readonly property bool cached: !!choice && choice.cached === true
+                        readonly property var percent: choice && choice.volume_percent
+                        readonly property bool volumeRejected: confirmedOutput && !!djconnect.outputDeviceId
+                            && controlOutputDeviceCombo.choiceValue(choice) === djconnect.outputDeviceId
+                            && djconnect.activeOutputVolumeRejected
+                        readonly property string statusLabel: cached ? root.tr("playback_output_recently_seen")
+                            : typeof percent === "number" && !volumeRejected ? percent + "%" : "–"
                         width: controlOutputDeviceCombo.width
                         text: controlOutputDeviceCombo.displayName(index)
+                        Accessible.description: index > 0 && statusLabel !== "–" ? statusLabel : ""
                         font.pixelSize: 28
                         highlighted: confirmedOutput || index === controlOutputDeviceCombo.highlightedIndex
                         contentItem: RowLayout {
@@ -2551,16 +2559,14 @@ BrandWindow {
                             }
                             Text {
                                 objectName: "controlOutputChoiceStatus"
-                                readonly property var percent: controlOutputRow.choice && controlOutputRow.choice.volume_percent
-                                readonly property bool cached: !!controlOutputRow.choice && controlOutputRow.choice.cached === true
                                 visible: controlOutputRow.index > 0
-                                text: cached ? root.tr("playback_output_recently_seen")
-                                    : typeof percent === "number" ? percent + "%" : "–"
+                                text: controlOutputRow.statusLabel
                                 textFormat: Text.PlainText
                                 color: BrandTheme.colors.muted
                                 font.pixelSize: 18
                                 elide: Text.ElideRight
                                 Layout.maximumWidth: controlOutputRow.width * 0.45
+                                Accessible.ignored: true
                             }
                             Text {
                                 objectName: "controlOutputChoiceCurrent"
