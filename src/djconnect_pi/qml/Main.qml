@@ -8092,34 +8092,66 @@ BrandWindow {
                 objectName: "askDjChatBar"
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
-                Layout.preferredHeight: 66
+                Layout.preferredHeight: Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
                 radius: 30; elevated: true
 
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 8
                     spacing: 8
-                    TextField {
-                        id: askDjChatInput
-                        objectName: "askDjChatInput"
-                        property bool draftReady: false
-                        text: root.askDjDraft
-                        onTextChanged: {
-                            if (!draftReady) return
-                            askDjPanel.draftEditRevision += 1
-                            askDjPanel.rememberDraftAnswerContext(text)
-                            if (text !== root.askDjDraft) root.askDjDraft = text
-                        }
-                        Component.onCompleted: draftReady = true
+                    ScrollView {
+                        id: askDjComposeScroll
                         Layout.fillWidth: true; Layout.fillHeight: true
-                        enabled: djconnect.paired || djconnect.demoMode
-                        maximumLength: 4000
-                        placeholderText: root.tr("session_question_placeholder")
-                        Accessible.name: placeholderText
-                        font.pixelSize: 21
-                        selectByMouse: true
-                        background: GlassSurface { radius: 24; interactive: true; focused: askDjChatInput.activeFocus }
-                        TapHandler { onTapped: askDjPanel.chatKeyboardOpen = true }
-                        onAccepted: askDjPanel.sendQuestion()
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        TextArea {
+                            id: askDjChatInput
+                            objectName: "askDjChatInput"
+                            readonly property int maximumLength: 4000
+                            property bool draftReady: false
+                            width: askDjComposeScroll.availableWidth
+                            text: root.askDjDraft
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.Wrap
+                            onTextChanged: {
+                                if (text.length > maximumLength) {
+                                    // Preserve the existing suffix when an insertion exceeds the limit.
+                                    const next = text
+                                    const previous = root.askDjDraft === next ? "" : root.askDjDraft
+                                    let suffix = 0
+                                    while (suffix < Math.min(previous.length, maximumLength)
+                                            && next[next.length - suffix - 1] === previous[previous.length - suffix - 1])
+                                        ++suffix
+                                    let start = maximumLength - suffix
+                                    let end = next.length - suffix
+                                    const high = next.charCodeAt(start - 1)
+                                    const low = next.charCodeAt(end)
+                                    if (high >= 0xd800 && high <= 0xdbff) --start
+                                    if (low >= 0xdc00 && low <= 0xdfff) ++end
+                                    remove(start, end)
+                                    return
+                                }
+                                if (!draftReady) return
+                                askDjPanel.draftEditRevision += 1
+                                askDjPanel.rememberDraftAnswerContext(text)
+                                if (text !== root.askDjDraft) root.askDjDraft = text
+                            }
+                            Component.onCompleted: draftReady = true
+                            enabled: djconnect.paired || djconnect.demoMode
+                            placeholderText: root.tr("session_question_placeholder")
+                            Accessible.name: placeholderText
+                            font.pixelSize: 21
+                            selectByMouse: true
+                            background: GlassSurface { radius: 24; interactive: true; focused: askDjChatInput.activeFocus }
+                            TapHandler { onTapped: askDjPanel.chatKeyboardOpen = true }
+                            Keys.onPressed: function(event) {
+                                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                                const modifiers = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier | Qt.ShiftModifier)
+                                if (modifiers && modifiers !== Qt.ControlModifier) return
+                                event.accepted = true
+                                if (!event.isAutoRepeat) askDjPanel.sendQuestion()
+                            }
+                        }
                     }
                     GlassButton {
                         objectName: "askDjHelpToggle"
@@ -8167,6 +8199,9 @@ BrandWindow {
                 backend: djconnect
                 target: askDjChatInput
                 keyboardName: "askDjChatKeyboard"
+                allowLineBreak: true
+                submitIcon: "send"
+                submitLabel: root.tr("session_send")
                 onSubmitted: askDjPanel.sendQuestion()
                 onDismissed: askDjPanel.chatKeyboardOpen = false
             }

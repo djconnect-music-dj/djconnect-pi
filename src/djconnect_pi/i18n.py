@@ -1748,6 +1748,7 @@ _KEYBOARD_TRANSLATIONS = {
     "keyboard_space": ("Space", "Spatie", "Leerzeichen", "Espace", "Espacio"),
     "keyboard_delete": ("Delete character", "Teken wissen", "Zeichen löschen", "Effacer le caractère", "Borrar carácter"),
     "keyboard_hide": ("Hide keyboard", "Toetsenbord verbergen", "Tastatur ausblenden", "Masquer le clavier", "Ocultar teclado"),
+    "keyboard_newline": ("New line", "Nieuwe regel", "Neue Zeile", "Nouvelle ligne", "Nueva línea"),
 }
 for _key, _values in _KEYBOARD_TRANSLATIONS.items():
     for _language, _value in zip(("en", "nl", "de", "fr", "es"), _values):
