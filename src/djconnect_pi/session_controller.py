@@ -1989,6 +1989,12 @@ class SessionController(QObject):
         except SessionError:
             return False
 
+    def _confirmed_saved_timeline(self, session_id, binding):
+        return (self._timeline.get("session", {}).get("session_id") == session_id
+            and self._timeline.get("_session_deadline", 0) > self._clock.now()
+            and self._saved_timeline_binding == binding
+            and self._history_supported() and private_binding_allowed(binding))
+
     @Slot(str)
     def confirmProfile(self, expected_profile_id):
         cfg = self.backend.cfg
@@ -2331,7 +2337,7 @@ class SessionController(QObject):
 
     @Slot()
     def refreshSearch(self):
-        if self._search.get("query"):
+        if "matches" in self._search and self._search.get("query"):
             self._launch("search_refresh", {"session_id": self._search["session_id"],
                 "query": self._search["query"], "pages": self._search.get("_pages", 1)})
 
@@ -2779,6 +2785,7 @@ class SessionController(QObject):
                         result["timeline_trail"] = value.get("trail", [])
                     result["reading_anchor"] = value.get("entry_id", "")
                 elif action in {"search", "search_more", "search_refresh"}:
+                    result["search_target"] = {"session_id": value["session_id"], "query": value["query"]}
                     result["search"] = self._read_search(binding, value, view_epoch)
                 elif action == "archive_search":
                     result["archive_search"] = self._read_archive_search(binding, value, view_epoch)
@@ -3033,13 +3040,18 @@ class SessionController(QObject):
             self._history_trail = []
             self._history_reset = False
         if "error" in result and history_action and result["error"] not in {"denied", "context_changed", "unpaired"}:
+            target = result.get("search_target")
+            if (target and result["error"] in {"offline", "invalid"}
+                    and self._confirmed_saved_timeline(target["session_id"], result["binding"])):
+                # The failed read can neither replace the timeline nor authorize old search results.
+                self._search = {**target, "error": result["error"]}
+                self._expire()
+                self.changed.emit()
+                self.searchUpdated.emit()
+                return
             request = result.get("saved_read_value")
-            header = self._timeline.get("session", {})
             if (result["error"] == "offline" and request and not result.get("saved_cursor_rejected")
-                    and header.get("session_id") == result["saved_read_target"]
-                    and self._timeline.get("_session_deadline", 0) > self._clock.now()
-                    and self._saved_timeline_binding == result["binding"]
-                    and self._history_supported() and private_binding_allowed(result["binding"])):
+                    and self._confirmed_saved_timeline(result["saved_read_target"], result["binding"])):
                 # Keep the confirmed page through a timeout without renewing any retention.
                 self._expire()
                 self._error = "offline"
@@ -3222,7 +3234,8 @@ class SessionController(QObject):
                 # Search separately re-reads every displayed page; changed scope/revision withdraws it.
                 if not (result["action"] in {"timeline_refresh", "timeline_extend"}
                         and incoming.get("session", {}).get("session_id") == self._search.get("session_id")
-                        and incoming["revision"] == self._search.get("revision")):
+                        and (incoming["revision"] == self._search.get("revision")
+                            or (self._search.get("error") and self._saved_timeline_binding == result["binding"]))):
                     self._search = {}
         if scope_changed:
             # Announce the complete new scope, never new authority with old bodies.

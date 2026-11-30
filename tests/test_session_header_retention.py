@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 from test_session_controller import clock_fixture, enable_search
-from test_session_history_view import timeline_fixture
+from test_session_history_view import search_fixture, timeline_fixture
 
 from djconnect_pi.session_projection import history_page
 from djconnect_pi.session_transport import SessionError
@@ -131,6 +131,73 @@ def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(controll
         assert owner.transport.timeline.call_args.kwargs == {"window": "anchor", "anchor_entry_id": selected}
         assert not owner.state["saved_open_retry"]
     assert not owner.state["timeline"]
+
+
+@pytest.mark.parametrize(("action", "failure"), [
+    ("search", SessionError("offline")),
+    ("moreSearch", SessionError("offline")),
+    ("refreshSearch", SessionError("invalid")),
+    ("refreshSearch", SessionError("conflict")),
+    ("refreshSearch", SessionError("denied")),
+    ("refreshSearch", SessionError("unavailable", "history_unavailable")),
+    ("refreshSearch", SessionError("unavailable", "history_contract_upgrade_required")),
+])
+def test_saved_search_failure_does_not_reuse_prior_results(controller, action, failure):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    archive = page(host.wall)
+    owner.transport.history = Mock(return_value=archive)
+    owner.loadHistory()
+    backend.jobs.pop()()
+    tail = timeline_fixture()
+    tail["session"] = {**archive["sessions"][0], "read_only": True}
+    for row in tail["entries"]:
+        row.update(session_id="saved", retained_until="9999-01-01T00:00:00Z")
+    owner.transport.timeline = Mock(return_value=tail)
+    owner.openSaved("saved")
+    backend.jobs.pop()()
+    timeline = owner.state["timeline"]
+
+    match_page = search_fixture()
+    match_page.update(session_id="saved", complete=False, next_cursor="search-cursor", total_count=None)
+    match_page["matches"][0].update(session_id="saved", retained_until="9999-01-01T00:00:00Z")
+    query = match_page["query"]
+    owner.transport.search = Mock(return_value=match_page)
+    if action != "search":
+        owner.search("saved", query)
+        backend.jobs.pop()()
+        assert owner.state["search"]["next_cursor"] == "search-cursor"
+    if action == "moreSearch":
+        owner.transport.search.side_effect = [match_page, failure]
+        owner.moreSearch()
+    elif action == "refreshSearch":
+        owner.transport.search.side_effect = failure
+        owner.refreshSearch()
+    else:
+        owner.transport.search.side_effect = failure
+        owner.search("saved", query)
+    backend.jobs.pop()()
+
+    if failure.category not in {"offline", "invalid"}:
+        assert not owner.state["timeline"] and not owner.state["search"]
+        return
+    assert owner.state["timeline"] == timeline
+    assert owner.state["search"] == {"session_id": "saved", "query": query, "error": failure.category}
+    assert not owner.state["error"]
+    owner.refreshSearch()
+    owner.moreSearch()
+    assert not backend.jobs
+    owner.refreshSaved()
+    backend.jobs.pop()()
+    assert owner.state["search"]["error"] == failure.category
+    owner.transport.search.side_effect = None
+    owner.search("saved", query)
+    backend.jobs.pop()()
+    assert owner.transport.search.call_args.kwargs["cursor"] == ""
+    assert owner.state["search"]["matches"] and not owner.state["search"].get("error")
+    host.tick = 5
+    assert not owner.state["timeline"] and not owner.state["search"]
 
 
 def test_offline_archive_refresh_retains_only_original_headers_until_expiry(controller):
