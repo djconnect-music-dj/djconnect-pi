@@ -247,6 +247,7 @@ class DJConnectBackend(QObject):
     musicDiscoveryPlayed = Signal(str, str)
     musicDiscoveryFeedbackConfirmed = Signal(str, str)
     trackInsightChanged = Signal()
+    trackInsightLoadingChanged = Signal()
     trackInsightClipChanged = Signal()
     trackInsightClipFrameRequested = Signal(float)
     trackInsightExportFinished = Signal(str, bool)
@@ -309,6 +310,7 @@ class DJConnectBackend(QObject):
     _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
     _trackInsightReady = Signal(object)
+    _trackInsightRequestFinished = Signal()
 
     def __init__(self, config_path: Path) -> None:
         super().__init__()
@@ -521,6 +523,7 @@ class DJConnectBackend(QObject):
         self._musicDiscoveryPlayConfirmed.connect(self._apply_music_discovery_play)
         self._musicDiscoveryFeedbackAccepted.connect(self._remove_music_discovery_item)
         self._trackInsightReady.connect(self._apply_track_insight_data)
+        self._trackInsightRequestFinished.connect(self._finish_track_insight_request)
         self._track_insight_expiry_timer = QTimer(self)
         self._track_insight_expiry_timer.setSingleShot(True)
         self._track_insight_expiry_timer.timeout.connect(self._expire_track_insight)
@@ -871,7 +874,7 @@ class DJConnectBackend(QObject):
     def askDjBusy(self) -> bool:
         return self._ask_dj_busy
 
-    @Property(bool, notify=askDjChanged)
+    @Property(bool, notify=trackInsightLoadingChanged)
     def trackInsightLoading(self) -> bool:
         return self._track_insight_loading
 
@@ -2191,7 +2194,7 @@ class DJConnectBackend(QObject):
             self._show_demo_track_insight()
             return
         self._sync_config_from_disk()
-        if self._demo_mode or not self.paired or self._ask_dj_busy or not self._application_foreground:
+        if self._demo_mode or not self.paired or self._track_insight_loading or not self._application_foreground:
             return
         _LOGGER.info("User requested Track Insight for current track")
         scope = self._track_insight_scope()
@@ -2203,13 +2206,14 @@ class DJConnectBackend(QObject):
         if manual:
             self.showToastForContext(self.tr_key("refreshing"), "trackinsight")
         self._track_insight_loading = True
-        self._set_ask_dj_busy(True)
+        self.trackInsightLoadingChanged.emit()
         self._run(self.tr_key("track_insight"), lambda: self._track_insight_worker(playback, scope, force_refresh=manual),
-                  done=self._finish_track_insight_request)
+                  done=self._trackInsightRequestFinished.emit, interactive=False)
 
+    @Slot()
     def _finish_track_insight_request(self) -> None:
         self._track_insight_loading = False
-        self._set_ask_dj_busy(False)
+        self.trackInsightLoadingChanged.emit()
 
     def _playback_seek_context(self, playback: Playback) -> tuple | None:
         if (not self.paired or not session_profile_id(self.cfg) or not self.musicBackendAvailable

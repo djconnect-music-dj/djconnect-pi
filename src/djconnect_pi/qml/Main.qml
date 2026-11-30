@@ -3751,7 +3751,7 @@ BrandWindow {
             || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0
         readonly property bool canRequestAnalysis: visible && root.active && !root.screenBlanked && !root.splashVisible
             && !djconnect.versionMismatchVisible && djconnect.paired && !djconnect.demoMode
-            && djconnect.hasTrackTitle && !djconnect.askDjBusy
+            && djconnect.hasTrackTitle && !djconnect.trackInsightLoading
         readonly property bool canChooseVisualMood: visible && root.active && !root.screenBlanked && !hasLiveSession
         readonly property bool canChooseSessionMood: visible && root.active && !root.screenBlanked
             && !root.splashVisible && !djconnect.logsVisible && !djconnect.versionMismatchVisible
@@ -3765,7 +3765,7 @@ BrandWindow {
             && !root.screenBlanked && !root.splashVisible && !djconnect.versionMismatchVisible
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
         onCanShareInsightChanged: if (!canShareInsight && insightSharePopup) insightSharePopup.close()
-        readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive && !djconnect.askDjBusy
+        readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
             && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing
                 && djconnect.backendAvailable && djconnect.musicBackendAvailable))
         readonly property string autoInsightKey: djconnect.hasTrackTitle

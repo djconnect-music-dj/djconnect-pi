@@ -4026,7 +4026,8 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     backend.cfg.device_token = "token"
     calls: list[tuple[str, object, object]] = []
 
-    def fake_run(label: str, worker, done=None) -> None:
+    def fake_run(label: str, worker, done=None, *, interactive=True) -> None:
+        assert not interactive
         calls.append((label, worker, done))
 
     backend._run = fake_run  # type: ignore[method-assign]
@@ -4034,6 +4035,7 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     backend._persist_backend_summary = Mock()
     backend.client.track_insight = Mock(return_value={"error": "transient"})
 
+    backend._set_ask_dj_busy(True)
     backend.refreshTrackInsight()
 
     assert backend.trackInsightLoading and backend.askDjBusy
@@ -4041,13 +4043,12 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     assert backend.toastIcon == "trackInsight"
     assert calls
     assert calls[0][0] == backend.t("track_insight")
+    backend.refreshTrackInsight()
+    assert len(calls) == 1
     worker = calls[0][1]
     worker()
     backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=True)
     calls[0][2]()
-    assert not backend.trackInsightLoading and not backend.askDjBusy
-
-    backend._set_ask_dj_busy(True)
     assert backend.askDjBusy and not backend.trackInsightLoading
 
 
@@ -4059,7 +4060,8 @@ def test_backend_track_insight_auto_open_requires_playing_track(tmp_path: Path, 
     backend.cfg.device_token = "token"
     calls: list[tuple[str, object, object]] = []
 
-    def fake_run(label: str, worker, done=None) -> None:
+    def fake_run(label: str, worker, done=None, *, interactive=True) -> None:
+        assert not interactive
         calls.append((label, worker, done))
 
     backend._run = fake_run  # type: ignore[method-assign]
@@ -4072,6 +4074,7 @@ def test_backend_track_insight_auto_open_requires_playing_track(tmp_path: Path, 
     backend.openTrackInsight(explicit)
     assert calls
     assert calls[0][0] == backend.t("track_insight")
+    assert backend.trackInsightLoading and not backend.askDjBusy
 
 
 def test_track_insight_reuses_current_analysis_after_artwork_update(tmp_path: Path) -> None:
