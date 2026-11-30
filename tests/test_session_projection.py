@@ -130,19 +130,67 @@ def test_legacy_admission_requires_both_playback_identity_fields_to_be_absent():
     assert live_moments(data, now=0)[0]["current"] is False
 
 
-def test_valid_settings_confirmation_remains_current_when_paused():
-    data = live_fixture()
-    wire = data["broadcast"]
-    wire["playback"] = {"state": "paused", "item_id": "track-a"}
-    created_at = "2026-10-19T01:00:00Z"
-    moment = wire["dj_moments"][0]
-    moment.update(type="session", created_at=created_at,
-                  settings_confirmation={"schema_version": 1, "accepted_at": created_at})
-    assert live_moments(data, now=0)[0]["current"]
-    grant = wire["native_delivery"]["admissions"][0]
+def settings_confirmation_session(index=0):
+    path = Path(__file__).parent / "fixtures/session_core/settings-confirmation-moment-v1.json"
+    example = json.loads(path.read_text())["examples"][index]
+    moment = example["moment"]
+    authority = example["native_delivery"]
+    runtime = {"session_id": moment["session_id"], "runtime_state": "active"}
+    wire = {"session": runtime, "native_delivery": authority, "dj_moments": [moment],
+            "session_flow": {"items": [{"item_type": "dj_moment", "moment_id": moment["moment_id"]}]},
+            "playback": {"state": "paused", "item_id": "track-a"}}
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment["moment_id"])
+    return {**runtime, "broadcast": wire}, moment, grant
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_valid_settings_confirmation_remains_current_when_paused(index):
+    data, moment, grant = settings_confirmation_session(index)
+    now = timestamp(moment["created_at"])
+    assert live_moments(data, now=now)[0]["current"]
     assert live_moments(data, now=timestamp(grant["display_expires_at"])) == []
-    moment["settings_confirmation"]["accepted_at"] = "2026-10-19T00:59:00Z"
-    assert live_moments(data, now=0)[0]["current"] is False
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("confirmation_id", None),
+    ("confirmation_id", "settings-" + "a" * 32),
+    ("changed_fields", ["mood", "mood"]),
+    ("changed_fields", ["playlist"]),
+    ("changed_fields", [{}]),
+    ("accepted_at", "2026-10-19T00:59:00Z"),
+])
+def test_partial_or_wrong_settings_identity_cannot_be_resurfaced_in_flow(field, value):
+    data, moment, _ = settings_confirmation_session()
+    moment["settings_confirmation"][field] = value
+    assert live_moments(data, now=timestamp(moment["created_at"])) == []
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("source_references", ["accepted_settings", "session_direction"]),
+    ("visibility", "session_shared"),
+    ("presentation_intent", {"visibility": "owner_only", "delivery_channels": ["broadcast"]}),
+    ("knowledge_intent", {"type": "track"}),
+    ("generation_metadata", {"purpose": "accepted_settings_change", "validated": "false"}),
+    ("artwork", {"url": "https://example.invalid/cover"}),
+    ("actions", [{"type": "play"}]),
+    ("settings_confirmation", None),
+])
+def test_settings_confirmation_requires_the_owner_publication_shape_even_during_playback(field, value):
+    data, moment, _ = settings_confirmation_session()
+    data["broadcast"]["playback"]["state"] = "playing"
+    moment.update(playback_item_id="track-a")
+    moment[field] = value
+    assert live_moments(data, now=timestamp(moment["created_at"])) == []
+
+
+def test_settings_confirmation_uses_original_display_and_no_source_grant():
+    data, moment, grant = settings_confirmation_session()
+    now = timestamp(moment["created_at"])
+    grant["source_expires_at"] = "2099-01-01T00:00:00Z"
+    assert live_moments(data, now=now) == []
+    grant["source_expires_at"] = None
+    grant["requires_spotify_attribution"] = True
+    assert live_moments(data, now=now, spotify_attribution_available=True) == []
 
 
 def test_music_announcement_uses_its_media_uri_for_current_playback():

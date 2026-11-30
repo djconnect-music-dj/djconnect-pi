@@ -124,22 +124,18 @@ def search_fixture():
 
 @pytest.mark.parametrize("version", [1, True, 2, None])
 def test_live_settings_confirmation_uses_core_marker_without_rewriting_prose(version):
-    path = Path(__file__).parent / "fixtures/session_core/native-expressive-snapshots.json"
-    snapshot = json.loads(path.read_text())["formation"]["nl"]["home_dj"][-1]
-    authority = snapshot["native_delivery"]
-    current_id = authority["current_moment_id"]
-    moment = next(row for row in snapshot["dj_moments"] if row["moment_id"] == current_id)
-    grant = next(row for row in authority["admissions"] if row["moment_id"] == current_id)
+    from test_session_projection import settings_confirmation_session
+
+    session, moment, grant = settings_confirmation_session()
     now = timestamp(grant["display_expires_at"]) - 1
-    moment.update(type="session", title="Even afstemmen", settings_confirmation={
-        "schema_version": version, "accepted_at": moment["created_at"],
-    })
-    session = {**snapshot["session"], "broadcast": snapshot}
-    row = next(item for item in live_presentations(session, now=now) if item["moment_id"] == current_id)
-    assert row["title"] == "Even afstemmen" and row["body"] == moment["content"]
-    assert row.get("settings_confirmation", False) is (type(version) is int and version == 1)
+    moment["settings_confirmation"]["schema_version"] = version
+    rows = live_presentations(session, now=now)
     if type(version) is int and version == 1:
-        assert row["occurred_at"] == moment["created_at"]
+        row, = rows
+        assert row["title"] == moment["title"] and row["body"] == moment["content"]
+        assert row["settings_confirmation"] is True and row["occurred_at"] == moment["created_at"]
+    else:
+        assert rows == []
 
 
 def test_attribution_keeps_primary_previous_and_revision_urls_without_changing_prose():

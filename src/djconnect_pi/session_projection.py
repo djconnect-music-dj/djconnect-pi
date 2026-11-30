@@ -81,15 +81,32 @@ def requested_moment_provenance(value):
 
 def settings_confirmation(moment):
     confirmation = moment.get("settings_confirmation")
-    return (moment.get("type") == "session" and isinstance(confirmation, dict)
-            and type(confirmation.get("schema_version")) is int and confirmation["schema_version"] == 1
-            and timestamp(confirmation.get("accepted_at")) is not None
-            and confirmation["accepted_at"] == moment.get("created_at"))
+    if (moment.get("type") != "session" or not isinstance(confirmation, dict)
+            or type(confirmation.get("schema_version")) is not int or confirmation["schema_version"] != 1):
+        return False
+    confirmation_id = text(confirmation.get("confirmation_id"), 41)
+    fields = confirmation.get("changed_fields")
+    accepted = timestamp(confirmation.get("accepted_at"))
+    if (not re.fullmatch(r"settings-[a-f0-9]{32}", confirmation_id)
+            or moment.get("moment_id") != "moment-" + confirmation_id.removeprefix("settings-")
+            or not isinstance(fields, list) or not 1 <= len(fields) <= 3
+            or any(field not in ("mood", "persona", "presence") for field in fields)
+            or len(set(fields)) != len(fields)
+            or accepted is None or timestamp(moment.get("created_at")) != accepted):
+        return False
+    presentation = moment.get("presentation_intent")
+    knowledge = moment.get("knowledge_intent")
+    metadata = moment.get("generation_metadata")
+    return (moment.get("visibility") == "owner_only" and moment.get("delivery_channels") == ["owner"]
+            and isinstance(presentation, dict) and presentation.get("visibility") == "owner_only"
+            and presentation.get("delivery_channels") == ["owner"]
+            and moment.get("source_references") == ["accepted_settings"] and moment.get("source_attribution") is None
+            and isinstance(knowledge, dict) and knowledge.get("type") == "session_direction"
+            and isinstance(metadata, dict) and metadata.get("purpose") == "accepted_settings_change"
+            and metadata.get("validated") == "true" and moment.get("artwork") is None and moment.get("actions") == [])
 
 
 def _matches_current_playback(moment, snapshot):
-    if settings_confirmation(moment):
-        return True
     announcement = moment.get("type") == "music_announcement"
     if not announcement and "playback" not in snapshot and "playback_item_id" not in moment:
         return True  # Older snapshots provide the server's native admission only.
@@ -310,10 +327,14 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         display_expiry = timestamp(grant.get("display_expires_at"))
         if grant.get("source_expires_at") is not None and (source_expiry is None or now >= source_expiry):
             continue
-        if settings_confirmation(moment) and (display_expiry is None or now >= display_expiry):
+        references = moment.get("source_references")
+        claims_confirmation = (moment.get("settings_confirmation") is not None
+                               or (isinstance(references, list) and "accepted_settings" in references))
+        if claims_confirmation and (not settings_confirmation(moment) or grant.get("requires_spotify_attribution") is True
+                                    or grant["source_expires_at"] is not None or display_expiry is None or now >= display_expiry):
             continue
         current = (moment_id == current_id and authority.get("current_silence_moment_id") is None
-                   and _matches_current_playback(moment, snapshot))
+                   and (claims_confirmation or _matches_current_playback(moment, snapshot)))
         if current:
             current_allowed = grant.get("current_display_allowed")
             if type(current_allowed) is not bool or display_expiry is None:

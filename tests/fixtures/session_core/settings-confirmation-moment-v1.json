@@ -1,0 +1,179 @@
+{
+  "core_repository_commit": "d24cb4ad46015cdc89ae5cbfa866f07a73139663",
+  "examples": [
+    {
+      "source": "examples/client_contracts/settings_confirmation_v1/actual-ha-wire.json",
+      "source_sha256": "70b3a5dea676b97d75525e747df64d7553a2abe119886c37d1b63781b58552d4",
+      "path": [
+        "examples",
+        0
+      ],
+      "moment": {
+        "moment_id": "moment-5379581bf2ea80397f2b8a4c3b89b044",
+        "session_id": "session-246ece85900d48f099fc901b95d65b25",
+        "created_at": "2026-10-31T19:48:12.727000+00:00",
+        "type": "session",
+        "knowledge_intent": {
+          "type": "session_direction",
+          "goal": "Confirm accepted user settings."
+        },
+        "presentation_intent": {
+          "source_session_mood": "party",
+          "dj_persona": "radio_dj",
+          "tone_of_voice": "polished and concise",
+          "energy_level": "party",
+          "delivery_style": "short contextual music story",
+          "voice_style": "persona-guided",
+          "visual_theme": "music-context",
+          "importance": "normal",
+          "maximum_duration_seconds": 15,
+          "delivery_channels": [
+            "owner"
+          ],
+          "visibility": "owner_only"
+        },
+        "title": "Even afstemmen",
+        "summary": "Even afstemmen",
+        "content": "We slaan een nieuwe toon aan: je mood is nu Party. Mijn manier van vertellen wordt energiek en speels.",
+        "artwork": null,
+        "actions": [],
+        "visibility": "owner_only",
+        "delivery_channels": [
+          "owner"
+        ],
+        "importance": "normal",
+        "source_references": [
+          "accepted_settings"
+        ],
+        "generation_metadata": {
+          "purpose": "accepted_settings_change",
+          "validated": "true"
+        },
+        "settings_confirmation": {
+          "schema_version": 1,
+          "confirmation_id": "settings-5379581bf2ea80397f2b8a4c3b89b044",
+          "changed_fields": [
+            "mood"
+          ],
+          "accepted_at": "2026-10-31T19:48:12.727000+00:00"
+        }
+      },
+      "native_delivery": {
+        "schema_version": 1,
+        "session_id": "session-246ece85900d48f099fc901b95d65b25",
+        "current_moment_id": "moment-5379581bf2ea80397f2b8a4c3b89b044",
+        "current_silence_moment_id": null,
+        "active_flow_moment_ids": [
+          "moment-5379581bf2ea80397f2b8a4c3b89b044"
+        ],
+        "admissions": [
+          {
+            "moment_id": "moment-5379581bf2ea80397f2b8a4c3b89b044",
+            "qualification": "qualified",
+            "current_display_allowed": true,
+            "active_flow_display_allowed": true,
+            "source_expires_at": null,
+            "display_expires_at": "2026-10-31T19:48:27.727000+00:00",
+            "executable_actions": [],
+            "requires_spotify_attribution": false
+          }
+        ],
+        "revocation_scope": "session",
+        "revision": "c7b6cd1cc1f0ebbe84665a3b"
+      }
+    },
+    {
+      "source": "examples/client_contracts/settings_confirmation_v1/actual-ha-wire-live-impression-20261119-requested-moments-20261120.json",
+      "source_sha256": "99bdd6b1e9d35025e45b2d361f53c17c593e92aa51c4519e2ff2f3626d9a0dba",
+      "path": [
+        "extension",
+        "examples",
+        1
+      ],
+      "moment": {
+        "moment_id": "moment-c231e4b7af31408729d680a727b53ca7",
+        "session_id": "session-7e9a2cd6913846688b711ea2f4e8835a",
+        "created_at": "2026-11-20T18:28:25.808000+00:00",
+        "type": "session",
+        "knowledge_intent": {
+          "type": "session_direction",
+          "goal": "Confirm accepted user settings."
+        },
+        "presentation_intent": {
+          "source_session_mood": "party",
+          "dj_persona": "festival_dj",
+          "tone_of_voice": "celebratory and expansive",
+          "energy_level": "party",
+          "delivery_style": "short contextual music story",
+          "voice_style": "persona-guided",
+          "visual_theme": "music-context",
+          "importance": "normal",
+          "maximum_duration_seconds": 15,
+          "delivery_channels": [
+            "owner"
+          ],
+          "visibility": "owner_only"
+        },
+        "title": "Even afstemmen",
+        "summary": "Even afstemmen",
+        "content": "Daar gaan we: ik vertel nu als je Festival DJ. Je speelse en gastvrije gastheer.",
+        "artwork": null,
+        "actions": [],
+        "visibility": "owner_only",
+        "delivery_channels": [
+          "owner"
+        ],
+        "importance": "normal",
+        "source_references": [
+          "accepted_settings"
+        ],
+        "generation_metadata": {
+          "purpose": "accepted_settings_change",
+          "validated": "true"
+        },
+        "settings_confirmation": {
+          "schema_version": 1,
+          "confirmation_id": "settings-c231e4b7af31408729d680a727b53ca7",
+          "changed_fields": [
+            "persona"
+          ],
+          "accepted_at": "2026-11-20T18:28:25.808000+00:00"
+        }
+      },
+      "native_delivery": {
+        "schema_version": 1,
+        "session_id": "session-7e9a2cd6913846688b711ea2f4e8835a",
+        "current_moment_id": "moment-c231e4b7af31408729d680a727b53ca7",
+        "current_silence_moment_id": null,
+        "active_flow_moment_ids": [
+          "moment-27b233543867b0b55625d48b7fc3b47b",
+          "moment-c231e4b7af31408729d680a727b53ca7"
+        ],
+        "admissions": [
+          {
+            "moment_id": "moment-27b233543867b0b55625d48b7fc3b47b",
+            "qualification": "qualified",
+            "current_display_allowed": false,
+            "active_flow_display_allowed": true,
+            "source_expires_at": null,
+            "display_expires_at": "2026-11-20T18:28:40.798000+00:00",
+            "executable_actions": [],
+            "requires_spotify_attribution": false
+          },
+          {
+            "moment_id": "moment-c231e4b7af31408729d680a727b53ca7",
+            "qualification": "qualified",
+            "current_display_allowed": true,
+            "active_flow_display_allowed": true,
+            "source_expires_at": null,
+            "display_expires_at": "2026-11-20T18:28:40.808000+00:00",
+            "executable_actions": [],
+            "requires_spotify_attribution": false
+          }
+        ],
+        "revocation_scope": "session",
+        "revision": "3700d5caa0c64071ad89d134"
+      }
+    }
+  ]
+}
