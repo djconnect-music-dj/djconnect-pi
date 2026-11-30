@@ -133,6 +133,7 @@ class MusicCanvas(QObject):
         self.preview = QUrl()
         self.preview_key = None
         self.preview_read = None
+        self.preview_render = None
         self.requested_preview = None
         self.cleanup_failed = ""
         self.generation = 0
@@ -263,6 +264,7 @@ class MusicCanvas(QObject):
     def clear_preview(self):
         self.preview_key = None
         self.preview_read = None
+        self.preview_render = None
         if not self.preview.isEmpty():
             self.preview = QUrl()
             self.previewChanged.emit()
@@ -463,6 +465,8 @@ class MusicCanvas(QObject):
         elif (target and self.requested_preview and not target.get("artwork_request_pending")
                 and (not target.get("artwork_preview_revision") or target["state"].startswith("canvas_"))):
             self.requested_preview = None
+        if self.requested_preview is None:
+            self.preview_render = None
         self.changed.emit()
         self.refresh_preview(target)
 
@@ -476,7 +480,7 @@ class MusicCanvas(QObject):
         key = (self.snapshot["binding"], target["id"], target.get("preview_revision"), artwork_revision)
         if self.preview_read is not None and self.preview_read[0] == key:
             return
-        if key == self.preview_key and key[2] is not None:
+        if key == self.preview_key and (key[2] is not None or self.preview_render is not None):
             return
         body = {"target_id": target["id"]}
         if self.requested_preview and artwork_revision:
@@ -505,8 +509,32 @@ class MusicCanvas(QObject):
         if preview is None:
             return
         key = ticket[0]
+        self.preview_render = None
+        requested = self.requested_preview
+        if requested and requested[0] == key[1] and key[3] and requested[1] != key[3]:
+            # Distinguish the loads even if the decoded JPEG bytes are identical.
+            preview = QUrl(preview)
+            preview.setFragment(uuid4().hex)
+            self.preview_render = (self.generation, scope, key, preview)
         self.preview_key, self.preview = key, preview
-        if self.requested_preview and key[3] and self.requested_preview[1] != key[3]:
-            self.requested_preview = None
         self.previewChanged.emit()
         self.changed.emit()
+
+    @Slot(QUrl, bool)
+    def reportPreviewRendered(self, source: QUrl, ready: bool) -> None:
+        if self.preview_render is None or self.snapshot is None or self.requested_preview is None:
+            return
+        generation, scope, key, expected_source = self.preview_render
+        target = self.current_target()
+        if (source != expected_source or generation != self.generation or scope != self.scope or scope != self.basis()
+                or target is None or target.get("preview_available") is not True
+                or key != (self.snapshot["binding"], target["id"], target.get("preview_revision"),
+                           target.get("artwork_preview_revision"))):
+            return
+        self.preview_render = None
+        if ready:
+            self.requested_preview = None
+            self.changed.emit()
+        else:
+            # Poll the preview again without replaying the original operation.
+            self.clear_preview()

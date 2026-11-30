@@ -221,6 +221,10 @@ GlassSheet {
                             fillMode: Image.PreserveAspectFit
                             cache: false
                             asynchronous: true
+                            onStatusChanged: {
+                                if (panel.visible && panel.controller && (status === Image.Ready || status === Image.Error))
+                                    panel.controller.reportPreviewRendered(source, status === Image.Ready)
+                            }
                         }
                     }
                     GlassButton {

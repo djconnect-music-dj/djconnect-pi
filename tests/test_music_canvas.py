@@ -2,7 +2,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QUrl, Signal
 
 from djconnect_pi.i18n import SUPPORTED_LANGUAGES, translate
 from djconnect_pi.music_canvas import MusicCanvas, validate_snapshot
@@ -60,6 +60,8 @@ class Owner(QObject):
         self.calls.append((action, deepcopy(payload)))
         if action == "read":
             return deepcopy(self.document)
+        if action == "preview":
+            return b"synthetic-jpeg"
         if action == "update":
             self.document["preferences"].update(payload["patch"])
             self.document["revision"] += 1
@@ -144,6 +146,78 @@ def test_lost_update_looks_up_original_operation_and_does_not_replay(canvas):
     assert update[0] == "update"
     assert operation == ("operation", {key: update[1][key] for key in ("binding", "operation_id")})
     assert panel.state["selected"] == ["frame"]
+
+
+def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):
+    panel, owner = canvas
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    owner.document["manual_artwork_refresh"] = True
+    target = owner.document["targets"][0]
+    target.update(can_request_artwork=True, preview_available=True, artwork_preview_revision="a" * 64)
+    panel.select("tv")
+    owner.flush()
+    assert panel.state["target"]["can_request_artwork"]
+    assert panel.previewSource == image
+
+    panel.newArtwork()
+    target["artwork_request_pending"] = True
+    owner.flush()
+    target.update(artwork_request_pending=False, artwork_preview_revision="b" * 64)
+    panel.refresh()
+    owner.flush()
+    first_load = QUrl(panel.previewSource)
+    assert first_load.hasFragment() and first_load != image
+    assert owner.calls[-1] == ("preview", {"target_id": "tv", "preview_revision": "b" * 64})
+    assert panel.state["target"]["artwork_pending"]
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.reportPreviewRendered(image, True)
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("read", {})
+    assert panel.previewSource == first_load
+
+    panel.reportPreviewRendered(first_load, False)
+    assert panel.previewSource.isEmpty()
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+    panel.refresh()
+    owner.flush()
+    retry_load = QUrl(panel.previewSource)
+    assert retry_load.hasFragment() and retry_load != first_load
+    panel.reportPreviewRendered(first_load, True)
+    assert panel.state["target"]["artwork_pending"]
+
+    target["artwork_preview_revision"] = "c" * 64
+    panel.refresh()
+    owner.flush()
+    successor_load = panel.previewSource
+    panel.reportPreviewRendered(retry_load, True)
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.reportPreviewRendered(successor_load, True)
+    assert panel.state["target"]["can_request_artwork"]
+    assert not panel.state["target"]["artwork_pending"]
+    assert [kind for kind, _ in owner.calls].count("new_artwork") == 1
+
+
+def test_canvas_ignores_render_from_a_closed_session(canvas, monkeypatch):
+    panel, owner = canvas
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: QUrl("data:image/jpeg;base64,AAAA"))
+    owner.document["manual_artwork_refresh"] = True
+    target = owner.document["targets"][0]
+    target["can_request_artwork"] = True
+    panel.select("tv")
+    owner.flush()
+    assert panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+    target.update(preview_available=True, artwork_preview_revision="a" * 64)
+    owner.flush()
+    assert panel.state["target"]["artwork_pending"]
+    previous = QUrl(panel.previewSource)
+    owner._session = {"session_id": "successor"}
+    owner.changed.emit()
+    panel.reportPreviewRendered(previous, True)
+    assert not panel.opened and panel.previewSource.isEmpty()
 
 
 def test_session_switch_withdraws_snapshot_and_cancels_queued_effect(canvas):
