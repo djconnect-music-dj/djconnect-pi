@@ -7492,6 +7492,8 @@ BrandWindow {
                                         model: modelData.actions || []
 
                                         GlassSurface {
+                                            id: askDjActionRow
+                                            readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: (modelData.isMedia || modelData.isOutput) ? 88 : 50
                                             radius: 8
@@ -7523,12 +7525,22 @@ BrandWindow {
                                                         cache: false
                                                     }
 
+                                                    FeatureIcon {
+                                                        anchors.centerIn: parent
+                                                        visible: modelData.isOutput
+                                                        width: 34
+                                                        height: 34
+                                                        iconName: "output_device"
+                                                        iconColor: BrandTheme.colors.muted
+                                                        Accessible.ignored: true
+                                                    }
+
                                                     Text {
                                                         anchors.centerIn: parent
-                                                        visible: modelData.isOutput || !modelData.imageUrl || modelData.imageUrl.length === 0
-                                                        text: modelData.isOutput ? "OUT" : "♪"
+                                                        visible: !modelData.isOutput && (!modelData.imageUrl || modelData.imageUrl.length === 0)
+                                                        text: "♪"
                                                         color: BrandTheme.colors.muted
-                                                        font.pixelSize: modelData.isOutput ? 18 : 28
+                                                        font.pixelSize: 28
                                                         font.bold: true
                                                     }
                                                 }
@@ -7539,7 +7551,9 @@ BrandWindow {
                                                     spacing: 3
 
                                                     Text {
-                                                        text: modelData.title || root.tr("start")
+                                                        objectName: modelData.isOutput ? "askDjOutputName" : ""
+                                                        text: modelData.isOutput ? askDjActionRow.outputName : (modelData.title || root.tr("start"))
+                                                        textFormat: modelData.isOutput ? Text.PlainText : Text.AutoText
                                                         color: BrandTheme.colors.text
                                                         font.pixelSize: 18
                                                         font.bold: true
@@ -7549,17 +7563,19 @@ BrandWindow {
                                                     }
 
                                                     Text {
-                                                        text: modelData.subtitle || ""
+                                                        objectName: modelData.isOutput ? "askDjOutputKind" : ""
+                                                        text: modelData.isOutput ? root.tr("ask_dj_output_speaker") : (modelData.subtitle || "")
                                                         color: BrandTheme.colors.muted
                                                         font.pixelSize: 16
                                                         font.bold: true
                                                         elide: Text.ElideRight
                                                         maximumLineCount: 1
-                                                        visible: text.length > 0
+                                                        visible: modelData.isOutput ? !!modelData.outputName : text.length > 0
                                                         Layout.fillWidth: true
                                                     }
 
                                                     Rectangle {
+                                                        visible: !modelData.isOutput
                                                         Layout.preferredHeight: 24
                                                         Layout.preferredWidth: Math.max(78, actionKindLabel.implicitWidth + 24)
                                                         radius: 12
@@ -7579,7 +7595,11 @@ BrandWindow {
 
                                                 AskDjGradientButton {
                                                     id: askDjActionButton
-                                                    text: modelData.isOutput ? root.tr("activate") : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))
+                                                    objectName: modelData.isOutput ? "askDjOutputAction" : ""
+                                                    text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")
+                                                        : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))
+                                                    enabled: !modelData.isOutput || !modelData.outputActive
+                                                    Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName : text
                                                     font.pixelSize: (modelData.isMedia || modelData.isOutput) ? 16 : 18
                                                     Layout.fillWidth: !(modelData.isMedia || modelData.isOutput)
                                                     Layout.preferredWidth: (modelData.isMedia || modelData.isOutput) ? 118 : 0
@@ -7617,7 +7637,7 @@ BrandWindow {
                                                             Layout.fillWidth: true
                                                         }
                                                     }
-                                                    onClicked: djconnect.sendAskDjAction(modelData.payload || "{}")
+                                                    onClicked: if (enabled) djconnect.sendAskDjAction(modelData.payload || "{}")
                                                 }
                                             }
                                         }

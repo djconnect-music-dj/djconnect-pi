@@ -3132,6 +3132,8 @@ class DJConnectBackend(QObject):
         if not isinstance(action, dict):
             _LOGGER.warning("Ignoring non-object Ask DJ action payload")
             return
+        if _is_active_output_action(action):
+            return
         _LOGGER.info("User triggered Ask DJ structured action kind=%s", action.get("kind") or action.get("action_style") or action.get("type") or "")
         self._set_ask_dj_busy(True)
         self._run(self.tr_key("ask_dj"), lambda: self._send_ask_dj_action_worker(action), done=lambda: self._set_ask_dj_busy(False))
@@ -6763,6 +6765,7 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
         "subtitle": str(item.get("subtitle") or item.get("artist") or item.get("description") or "").strip(),
         "kind": kind,
         "isOutput": is_output,
+        **({"outputName": _ask_dj_output_name(item), "outputActive": _is_active_output_action(item)} if is_output else {}),
         "isMedia": is_recommendation and not is_output and not is_confirmation,
         "imageUrl": cached_image_url(image_url) if image_url and is_recommendation else "",
         "payload": json.dumps(item, ensure_ascii=True),
@@ -6862,11 +6865,44 @@ def _is_output_action(item: dict[str, object]) -> bool:
     return bool(values & {"speaker", "speakers", "output", "outputs", "output_device", "set_output", "select_output"})
 
 
+def _is_active_output_action(item: dict[str, object]) -> bool:
+    return item.get("active") is True and _is_output_action(item)
+
+
+def _ask_dj_output_name(item: dict[str, object]) -> str:
+    value = item.get("value")
+    sources = (item, value) if isinstance(value, dict) else (item,)
+    machine_values = {
+        "unknown", "speaker", "speakers", "output", "outputs", "output_device", "computer", "phone",
+        "smartphone", "tablet", "tv", "cast", "cast_audio", "spotify", "spotify connect", "music_assistant",
+    }
+    machine_values.update(
+        candidate.strip().casefold()
+        for source in sources
+        for key in ("id", "device_id", "output_id", "player_id", "type", "device_type", "kind", "command", "action", "action_style")
+        if isinstance(candidate := source.get(key), str)
+    )
+    for key in ("device_name", "title", "subtitle"):
+        candidate = item.get(key)
+        if not isinstance(candidate, str):
+            continue
+        name = candidate.strip()
+        if (not 1 <= len(name) <= 256 or name.casefold() in machine_values
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)
+                or re.fullmatch(r"[0-9a-fA-F-]{24,}|[A-Za-z0-9_-]{32,}", name)
+                or re.match(r"(?:https?://|spotify:|media_player\.|ask_dj_|set_output:|play_on_output:)", name, re.IGNORECASE)):
+            continue
+        return name
+    return ""
+
+
 def _ask_dj_display_text(text: str, actions: list[dict[str, object]]) -> str:
     output_titles = {
-        _normalized_action_title(str(action.get("title") or ""))
+        _normalized_action_title(str(action[key]))
         for action in actions
         if action.get("isOutput")
+        for key in ("title", "outputName")
+        if action.get(key)
     }
     if not text or not output_titles:
         return text

@@ -1164,6 +1164,30 @@ def test_ask_dj_output_actions_render_as_rows_without_duplicate_bullets() -> Non
     assert all(action["isMedia"] is False for action in messages[0]["actions"])
 
 
+@pytest.mark.parametrize(("fields", "name"), [
+    ({"device_name": " Keuken ", "title": "Fallback", "subtitle": "Tuin"}, "Keuken"),
+    ({"device_name": "Unknown", "title": "Tuin"}, "Tuin"),
+    ({"device_name": "d" * 43, "title": "media_player.internal", "subtitle": "Boven"}, "Boven"),
+    ({"device_name": "plain-output-id", "device_id": "plain-output-id", "title": "set_output:private",
+      "subtitle": "computer"}, ""),
+    ({"title": "nested-target", "value": {"output_id": "nested-target"}, "subtitle": "Spotify Connect"}, ""),
+    ({"device_name": "f" * 24, "title": "speaker", "subtitle": "backend-code", "device_type": "backend-code"}, ""),
+])
+def test_ask_dj_output_takes_only_a_human_display_name_and_preserves_payload(fields, name):
+    action = {"kind": "output", "command": "set_output", "active": True, **fields}
+    row = _ask_dj_actions([action], None)[0]
+    assert row["outputName"] == name and row["outputActive"] is True
+    assert json.loads(row["payload"]) == action
+
+
+def test_ask_dj_output_removes_the_duplicate_speaker_bullet_when_a_button_label_is_supplied():
+    [reply] = parse_ask_dj_messages({"messages": [{
+        "id": "speakers", "role": "assistant", "text": "Je kunt hier afspelen:\n- Keuken",
+        "playback_actions": [{"kind": "output", "button_label": "Speel hier", "device_name": "Keuken"}],
+    }]})
+    assert reply["text"] == "Je kunt hier afspelen:"
+
+
 def test_ask_dj_control_status_has_no_art_or_audio_button() -> None:
     messages = parse_ask_dj_messages(
         {
@@ -2082,6 +2106,30 @@ def test_ask_dj_action_tap_sends_structured_payload_only(tmp_path: Path) -> None
     backend._send_ask_dj_action_worker({"kind": "confirmation", "response_value": "yes"})
 
     backend.client.ask_dj_action.assert_called_once_with({"kind": "confirmation", "response_value": "yes"})
+
+
+def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_payload(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    backend.client.ask_dj_action = Mock(return_value={"success": True, "messages": []})
+    action = {"kind": "output", "command": "set_output", "device_id": "selected-output",
+              "value": "selected-output", "active": True}
+    backend.sendAskDjAction(json.dumps(action))
+    backend._run.assert_not_called()
+    assert not backend.askDjBusy
+    assert _ask_dj_actions([{**action, "active": "true"}], None)[0]["outputActive"] is False
+    action["active"] = False
+    backend.sendAskDjAction(json.dumps(action))
+    assert backend.askDjBusy
+    backend._run.call_args.args[1]()
+    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.sendAskDjAction(json.dumps(action))
+    backend._run.assert_called_once()
+    backend._run.call_args.kwargs["done"]()
 
 
 def test_ask_dj_action_accepts_music_assistant_payload_without_spotify_uri(tmp_path: Path) -> None:

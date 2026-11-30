@@ -2255,6 +2255,8 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "session_output_empty": ("No other outputs are available.", "Er zijn geen andere uitvoerapparaten beschikbaar.", "Keine weiteren Ausgaben verfügbar.", "Aucune autre sortie disponible.", "No hay otras salidas disponibles."),
     "playback_outputs_none_found": ("No output devices found.", "Geen uitvoerapparaten gevonden.", "Keine Ausgabegeräte gefunden.", "Aucune sortie audio trouvée.", "No se encontraron dispositivos de salida."),
     "playback_output_name_unavailable": ("Name unavailable", "Naam niet beschikbaar", "Name nicht verfügbar", "Nom indisponible", "Nombre no disponible"),
+    "ask_dj_output_speaker": ("Speaker", "Luidspreker", "Lautsprecher", "Enceinte", "Altavoz"),
+    "ask_dj_output_active": ("Active", "Actief", "Aktiv", "Actif", "Activo"),
     "seek_back_15": ("Back 15 seconds", "15 seconden terug", "15 Sekunden zurück", "Reculer de 15 secondes", "Retroceder 15 segundos"),
     "seek_forward_15": ("Forward 15 seconds", "15 seconden vooruit", "15 Sekunden vor", "Avancer de 15 secondes", "Avanzar 15 segundos"),
     "toggle_favorite": ("Toggle favorite", "Favoriet aan of uit", "Favorit umschalten", "Basculer le favori", "Cambiar favorito"),
