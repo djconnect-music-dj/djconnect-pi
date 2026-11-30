@@ -4901,6 +4901,8 @@ class DJConnectBackend(QObject):
         self.playback = playback
         if old_volume_context != self._control_volume_context(playback):
             self.cancelControlVolume()
+        if old.output_device_id != playback.output_device_id:
+            self.djSession.volume_output_changed()
         track_changed = old.title != playback.title or old.artist != playback.artist or old.image_url != playback.image_url or old.uri != playback.uri
         observation_changed = ((self._uses_current_track_insight() or self._needs_track_insight_capabilities())
                                and (old.is_playing != playback.is_playing

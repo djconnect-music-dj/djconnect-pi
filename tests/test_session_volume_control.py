@@ -40,7 +40,7 @@ def read_ready(owner, backend):
     return observation
 
 
-@pytest.mark.parametrize("withdrawal", ["timer", "output", "hide"])
+@pytest.mark.parametrize("withdrawal", ["timer", "output", "output_identity", "hide"])
 def test_closed_volume_keeps_a_short_display_sample_without_a_write_lease(controller, withdrawal):
     owner, backend, _ = setup_volume(controller, percent=0)
     observation = read_ready(owner, backend)
@@ -57,6 +57,8 @@ def test_closed_volume_keeps_a_short_display_sample_without_a_write_lease(contro
         QTest.qWait(20)
     elif withdrawal == "output":
         owner._session["broadcast"]["playback"]["target_name"] = "Replacement output"
+    elif withdrawal == "output_identity":
+        owner.volume_output_changed()
     else:
         owner.setPlaybackControlsVisible(False)
     assert owner.state["playback_control"]["display_volume_percent"] is None
@@ -149,7 +151,7 @@ def test_fresh_status_change_rejects_queued_volume_without_any_effect(controller
     assert not backend.jobs
 
 
-@pytest.mark.parametrize("reason", ["hide", "close", "foreground", "profile", "item", "backend", "capability", "end"])
+@pytest.mark.parametrize("reason", ["hide", "close", "foreground", "profile", "item", "output_identity", "backend", "capability", "end"])
 def test_local_withdrawal_cancels_queued_volume_before_owner_or_status_read(controller, reason):
     owner, backend, _ = setup_volume(controller)
     observation = read_ready(owner, backend)
@@ -161,6 +163,7 @@ def test_local_withdrawal_cancels_queued_volume_before_owner_or_status_read(cont
     elif reason == "foreground": owner.setForeground(False)
     elif reason == "profile": backend.cfg.active_profile_id = "other"
     elif reason == "item": owner._session["broadcast"]["playback"]["item_id"] = "other"
+    elif reason == "output_identity": owner.volume_output_changed()
     elif reason == "backend": backend.cfg.music_backend_revision += 1
     elif reason == "capability": backend.cfg.music_backend_capabilities["supports_volume"] = False
     else: owner.end(SID)

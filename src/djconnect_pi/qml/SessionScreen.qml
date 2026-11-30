@@ -3639,6 +3639,8 @@ Item {
         id: volumePanel
         objectName: "sessionVolumePanel"
         wideWidth: 320
+        readonly property string observedOutput: screen.backend ? screen.backend.outputDeviceId : ""
+        onObservedOutputChanged: if (visible) close()
         function openForCurrentItem(source) {
             openFromControl(source, () => screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id))
         }

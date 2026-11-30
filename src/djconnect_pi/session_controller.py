@@ -574,6 +574,10 @@ class SessionController(QObject):
         if self._playback_control.overlay_observation_changed(uri, output_id):
             self.changed.emit()
 
+    def volume_output_changed(self):
+        if self._playback_control.volume_output_changed():
+            self.changed.emit()
+
     @Slot(str, str, int, str, result=bool)
     def readPlaybackOverlay(self, session_id, item_id, transport_epoch, expected_output):
         return self._playback_control.read_overlay(session_id, item_id, transport_epoch, expected_output)

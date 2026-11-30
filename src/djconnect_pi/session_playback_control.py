@@ -242,6 +242,16 @@ class PlaybackControl(QObject):
         self._clear_volume_display()
         self.owner.changed.emit()
 
+    def volume_output_changed(self):
+        volume_request = self.request is not None and self.request["command"] in VOLUME_COMMANDS
+        had_volume = bool(self.volume or self._volume_display or self.volume_status or volume_request)
+        self.volume = None
+        self.volume_status = ""
+        self._clear_volume_display()
+        if volume_request:
+            self.request = None
+        return had_volume
+
     def hide(self, *, reset=False, keep_volume_display=False):
         self._transport_context = None
         self.overlay_state = None
