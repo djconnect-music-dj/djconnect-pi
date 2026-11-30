@@ -9,7 +9,7 @@ from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 from .i18n import normalize_language
 from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
-from .session_history_view import sources, spotify_source
+from .session_history_view import bulletin_display, sources, spotify_source
 from .session_live_impression_photo import (
     ImpressionImages,
     requested_photo_lease,
@@ -97,6 +97,11 @@ def admitted_card(data, session, moment_type, now):
         "display_sources": sources(moment), "requires_spotify_attribution": grant["requires_spotify_attribution"],
         "spotify_source_url": spotify_source({**moment, "requires_spotify_attribution": grant["requires_spotify_attribution"]}),
     }
+    if moment_type == "dj_bulletin":
+        bulletin = bulletin_display(moment, card, grant.get("source_expires_at"))
+        if not bulletin or moment.get("visibility") != "owner_only":
+            raise SessionError("invalid")
+        card.update(bulletin)
     if moment_type == "music_origin":
         origin = music_origin_moment(moment)
         if not origin:

@@ -43,7 +43,8 @@ def live_fixture():
                 'source_expires_at':None,'display_expires_at':'2026-10-20T01:00:00+00:00'}]}}}
 
 
-def test_bulletin_links_preserve_producer_credit_only_during_live_admission():
+def test_bulletin_links_preserve_producer_credit_only_during_admission():
+    from djconnect_pi.requested_moments import admitted_card
     from djconnect_pi.session_history_view import live_presentations
 
     data = live_fixture()
@@ -68,9 +69,27 @@ def test_bulletin_links_preserve_producer_credit_only_during_live_admission():
          "accessible_label": f"CBS · {source['title']} · CC BY 4.0", "published_at": source["published_at"]}
         for source in (first, second)
     ]
+    requested = {"moment_id": "m1", "result": {"moment": moment, "presentation_admission": {
+        "contract_version": 1, "moment_id": "m1", "display_allowed": True, "owner_only": True,
+        "expires_at": admission["display_expires_at"], "source_expires_at": expiry,
+        "requires_spotify_attribution": False,
+    }}}
+    requested_card, deadline = admitted_card(requested, "s1", "dj_bulletin", 0)
+    assert requested_card["flow_bulletin"]
+    assert requested_card["bulletin_sources"] == card["bulletin_sources"]
+    assert deadline == timestamp(expiry)
+    with pytest.raises(SessionError, match="invalid"):
+        admitted_card(requested, "s1", "dj_bulletin", deadline)
     assert live_presentations(data, now=9999999999) == []
     second["url"] = "https://user:password@example.org/second"
     assert live_presentations(data, now=0) == []
+    with pytest.raises(SessionError, match="invalid"):
+        admitted_card(requested, "s1", "dj_bulletin", 0)
+    second["url"] = "https://example.org/second"
+    moment.update(visibility="session_shared", delivery_channels=["broadcast", "owner", "shared"])
+    moment["presentation_intent"] = {"visibility": moment["visibility"], "delivery_channels": moment["delivery_channels"]}
+    with pytest.raises(SessionError, match="invalid"):
+        admitted_card(requested, "s1", "dj_bulletin", 0)
 
 
 def test_current_grant_expires_independently_of_historical_permission():

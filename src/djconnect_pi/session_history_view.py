@@ -395,10 +395,10 @@ def live_presentations(session, *, now=None):
         if settings_confirmation(raw):
             card.update(settings_confirmation=True, occurred_at=raw["created_at"])
         if raw.get("type") == "dj_bulletin":
-            if not _valid_bulletin(raw, card):
+            bulletin = bulletin_display(raw, card, card["source_expires_at"])
+            if not bulletin:
                 continue
-            card.update(flow_bulletin=True, occurred_at=raw["created_at"],
-                        bulletin_sources=_bulletin_sources(raw["sources"]))
+            card.update(bulletin)
         if raw.get("type") == "music_origin":
             origin = music_origin_moment(raw)
             if not origin:
@@ -425,14 +425,14 @@ def _bulletin_sources(references):
     return list(by_url.values())
 
 
-def _valid_bulletin(raw, card):
+def bulletin_display(raw, card, source_expires_at):
     metadata = raw.get("generation_metadata")
     intent = raw.get("knowledge_intent")
     presentation = raw.get("presentation_intent")
     visibility = raw.get("visibility")
     channels = ["owner"] if visibility == "owner_only" else ["broadcast", "owner", "shared"]
     references = raw.get("sources")
-    return (
+    valid = (
         visibility in ("owner_only", "session_shared")
         and isinstance(presentation, dict) and presentation.get("visibility") == visibility
         and presentation.get("delivery_channels") == raw.get("delivery_channels") == channels
@@ -443,7 +443,7 @@ def _valid_bulletin(raw, card):
         and raw.get("artwork") is None and raw.get("source_attribution") is None
         and raw.get("settings_confirmation") is None and raw.get("actions") == []
         and timestamp(raw.get("created_at")) is not None and 0 < len(card["body"]) <= 1200
-        and not card["requires_spotify_attribution"] and timestamp(card["source_expires_at"]) is not None
+        and not card["requires_spotify_attribution"] and timestamp(source_expires_at) is not None
         and isinstance(references, list) and 2 <= len(references) <= 16
         and all(isinstance(source, dict)
                 and all(isinstance(source.get(key), str) and source[key].strip()
@@ -451,6 +451,9 @@ def _valid_bulletin(raw, card):
                 and safe_link(source.get("url")) and timestamp(source.get("published_at")) is not None
                 for source in references)
     )
+    if not valid:
+        return {}
+    return {"flow_bulletin": True, "occurred_at": raw["created_at"], "bulletin_sources": _bulletin_sources(references)}
 
 
 def spotify_source(subject):
