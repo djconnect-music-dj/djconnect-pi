@@ -1792,15 +1792,18 @@ class DJConnectBackend(QObject):
         self.cfg.language_follows_system = follows_system
         save_config(self.config_path, self.cfg)
         if language_changed:
-            self._invalidate_track_insight_language()
-            self._translation_version += 1
-            self.languageChanged.emit()
-            self.translationsChanged.emit()
-            self.titleChanged.emit()
+            self._notify_language_changed()
         self.settingsChanged.emit()
         _LOGGER.info("User changed language to %s", language)
         self.showToastForContext(self.tr_key("language_saved"), "settings")
         self._set_status_text(self.tr_key("language_saved"))
+
+    def _notify_language_changed(self) -> None:
+        self._invalidate_track_insight_language()
+        self._translation_version += 1
+        self.languageChanged.emit()
+        self.translationsChanged.emit()
+        self.titleChanged.emit()
 
     @Slot(str)
     def setUpdateChannel(self, value: str) -> None:
@@ -2001,10 +2004,7 @@ class DJConnectBackend(QObject):
         if glass_changed:
             self.glassChanged.emit()
         if language_changed:
-            self._invalidate_track_insight_language()
-            self._translation_version += 1
-            self.languageChanged.emit()
-            self.translationsChanged.emit()
+            self._notify_language_changed()
 
     @Slot()
     def startAfterPairing(self) -> None:

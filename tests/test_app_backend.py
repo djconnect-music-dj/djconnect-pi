@@ -3208,10 +3208,13 @@ def test_backend_language_choice_follows_system_until_explicitly_overridden(tmp_
         assert backend.languageFollowsSystem and backend.language == "de"
         assert backend.translationVersion == 1
 
+        displayed_titles = []
+        backend.titleChanged.connect(lambda: displayed_titles.append(backend.title))
         system_locale.return_value = ("fr_FR", "UTF-8")
         backend._sync_config_from_disk()
         assert backend.languageFollowsSystem and backend.language == "fr"
         assert backend.translationVersion == 2
+        assert displayed_titles == [backend.t("nothing_playing")]
         cfg = load_config(config_path)
         cfg.language_follows_system = False
         save_config(config_path, cfg)
