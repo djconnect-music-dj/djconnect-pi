@@ -106,3 +106,32 @@ def test_spotify_album_headline_stays_closed_in_flow_even_with_a_flow_grant():
     grant["current_display_allowed"] = False
     grant["active_flow_display_allowed"] = True
     assert moment_id not in {card["moment_id"] for card in live_presentations(session, now=now)}
+
+
+@pytest.mark.parametrize(("target", "key", "value"), [
+    ("source", "url", "https://open.spotify.com/track/0000000000000000000000"),
+    ("source", "url", "https://open.spotify.com/album/short"),
+    ("source", "url", "https://open.spotify.com:443/album/0000000000000000000000"),
+    ("source", "url", "https://open.spotify.com/album/0000000000000000000000?campaign=probe"),
+    ("source", "url", "https://open.spotify.com/album/0000000000000000000000#fragment"),
+    ("source", "provider", "MusicBrainz"),
+    ("source", "license", "CC0-1.0"),
+    ("grant", "requires_spotify_attribution", False),
+    ("grant", "source_expires_at", None),
+    ("grant", "source_expires_at", "invalid"),
+    ("grant", "display_expires_at", None),
+])
+def test_spotify_album_headline_requires_the_original_attribution_and_deadlines(target, key, value):
+    session, now = producer_frame("edition", "nl", "home_dj", 1)
+    wire = session["broadcast"]
+    authority = wire["native_delivery"]
+    moment_id = authority["current_moment_id"]
+    moment = next(row for row in wire["dj_moments"] if row["moment_id"] == moment_id)
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment_id)
+    source = moment["source_attribution"]
+    headline = next(card for card in live_presentations(session, now=now) if card["current"])
+    assert headline["spotify_source_url"] == source["url"]
+    # A separate valid link cannot replace the album's own source tuple.
+    source["url_previous"] = source["url"]
+    {"source": source, "grant": grant}[target][key] = value
+    assert moment_id not in {card["moment_id"] for card in live_presentations(session, now=now)}

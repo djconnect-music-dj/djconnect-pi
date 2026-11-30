@@ -380,7 +380,8 @@ def live_presentations(session, *, now=None):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
         try:
             card["display_sources"] = sources(raw)
-            card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
+            if "spotify_source_url" not in card:
+                card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
         except SessionError:
             continue
         if settings_confirmation(raw):

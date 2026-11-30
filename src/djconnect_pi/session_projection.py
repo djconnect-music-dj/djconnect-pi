@@ -13,6 +13,8 @@ from .session_transport import SessionError, identifier, moment_insight_referenc
 HISTORY_KINDS = {"playback_observed", "dj_moment", "conversation_user", "conversation_dj", "dj_publication", "dj_silence"}
 NATIVE_FLOW_TYPES = ("track", "artist", "album", "genre", "session", "transition",
                      "dj_bulletin", "music_origin", "live_impression")
+SPOTIFY_ALBUM_URL = re.compile(r"https://open\.spotify\.com/album/[A-Za-z0-9]{22}")
+SPOTIFY_METADATA_LICENSE = "Spotify metadata display"
 ARCHIVE_BASES = {
     "cc0_normalized_fields_v1", "runtime_authored_direction_v1", "runtime_accepted_settings_v1",
     "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1", "public_live_impression_v1",
@@ -351,15 +353,28 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         links = [safe_link(attribution.get(key)) for key in ("url", "url_previous") if attribution.get(key)]
         if any(not value for value in links):
             continue
-        if grant.get("requires_spotify_attribution") and (not spotify_attribution_available or not current or not links or not any(urlsplit(value).hostname == "open.spotify.com" for value in links)):
+        requires_spotify = grant.get("requires_spotify_attribution") is True
+        has_spotify_link = any(urlsplit(value).hostname == "open.spotify.com" for value in links)
+        spotify_album_url = ""
+        if moment.get("type") == "album" and (requires_spotify or has_spotify_link
+                                             or attribution.get("provider") == "Spotify"
+                                             or attribution.get("license") == SPOTIFY_METADATA_LICENSE):
+            spotify_album_url = safe_link(attribution.get("url"))
+            if (not requires_spotify or attribution.get("provider") != "Spotify"
+                    or attribution.get("license") != SPOTIFY_METADATA_LICENSE or source_expiry is None
+                    or not SPOTIFY_ALBUM_URL.fullmatch(spotify_album_url)):
+                continue
+        if requires_spotify and (not spotify_attribution_available or not current or not has_spotify_link):
             continue
         card = {"moment_id": moment_id, "title": text(moment.get("title"), 512),
             "body": moment["content"], "current": current, "source_links": links,
             "source_provider": text(attribution.get("provider"), 128),
             "source_license": text(attribution.get("license"), 256),
-            "requires_spotify_attribution": grant.get("requires_spotify_attribution") is True,
+            "requires_spotify_attribution": requires_spotify,
             "display_expires_at": grant.get("display_expires_at"),
             "source_expires_at": grant.get("source_expires_at")}
+        if spotify_album_url:
+            card["spotify_source_url"] = spotify_album_url
         if current and source_expiry is not None and moment.get("type") == "track":
             navigation = _moment_insight_navigation(moment, grant, now, source_expiry)
             if navigation:
