@@ -239,7 +239,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData))" in main_qml
     assert 'onClicked: root.activeScreen = "now"' not in main_qml[main_qml.index('visible: root.activeScreen === "queue"') : main_qml.index('visible: root.activeScreen === "playlists"')]
     assert 'readonly property bool hasPlayableUri: String(modelData.uri || "").trim().length > 0' in media_list_component
-    assert "enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading && !djconnect.mediaPlaybackBusy" in media_list_component
+    assert "enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading" in media_list_component
+    assert "&& !panel.modelUpdatePending && !djconnect.mediaPlaybackBusy" in media_list_component
     assert "visible: panel.matches.length === 0" in main_qml
     assert "djconnect.loadQueue()" in main_qml
     assert "djconnect.loadPlaylists()" in main_qml
@@ -307,7 +308,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'objectName: "mediaPlayIndicator"' in main_qml
     assert 'objectName: "mediaSearchInput"' in main_qml
     assert 'keyboardName: "mediaSearchKeyboard"' in main_qml
-    assert "model: panel.matches" in main_qml
+    assert "mediaRows.model = matches" in main_qml
     assert "component PlaybackPositionControl: RowLayout" in main_qml
     assert main_qml.count("PlaybackPositionControl {") == 2
     assert "seekPointer.lease > 0 ? seekPointer.draft : djconnect.positionSeconds" in main_qml

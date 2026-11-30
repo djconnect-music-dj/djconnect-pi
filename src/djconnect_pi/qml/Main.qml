@@ -1123,7 +1123,9 @@ BrandWindow {
         property var items: []
         property bool searching: false
         property bool keyboardOpen: false
-        property var refreshReading: null
+        property var pendingMediaReading: null
+        property bool renderingSearch: false
+        property bool modelUpdatePending: false
         property int selectedMatchIndex: 0
         property var selectedMediaMatch: null
         readonly property int mediaProfileRevision: djconnect.musicDnaContextRevision
@@ -1147,6 +1149,7 @@ BrandWindow {
             profileReloadRequested()
         }
         onMediaProfileRevisionChanged: {
+            pendingMediaReading = null
             profileReloadPending = visible && !djconnect.demoMode
             if (profileReloadPending) Qt.callLater(reloadForProfile)
         }
@@ -1207,22 +1210,28 @@ BrandWindow {
             return -1
         }
         function refreshList() {
-            if (!refreshAvailable) return
-            if (!query && mediaRows.count) {
-                const y = mediaRows.contentY
-                const first = mediaRows.indexAt(1, y)
-                const index = first >= 0 ? first : mediaRows.indexAt(1, y + mediaRows.spacing)
-                const row = mediaRows.itemAtIndex(index)
-                if (row) refreshReading = {index: index, item: row.modelData, offset: row.y - y}
-            }
-            refreshRequested()
-            if (!loading) refreshReading = null
+            if (refreshAvailable) refreshRequested()
         }
-        function restoreMediaReading(anchor) {
-            if (!visible || query || !matches.length) return
-            const match = matches.findIndex(item => trackQueue
+        function captureMediaReading() {
+            if (!visible || mediaRows.atYBeginning || mediaRows.moving) return null
+            const y = mediaRows.contentY
+            const first = mediaRows.indexAt(1, y)
+            const index = first >= 0 ? first : mediaRows.indexAt(1, y + mediaRows.spacing)
+            const row = index >= 0 ? mediaRows.itemAtIndex(index) : null
+            return row ? {index: index, item: row.modelData, offset: row.y - y, profile: mediaProfileRevision} : null
+        }
+        function restoreMediaReading() {
+            const anchor = pendingMediaReading
+            pendingMediaReading = null
+            if (!anchor || !visible || query || !matches.length || mediaRows.moving
+                    || anchor.profile !== mediaProfileRevision) return
+            let match = matches.findIndex(item => trackQueue
                 ? sameQueueTrack(item, anchor.item) && queueIndex(item) === queueIndex(anchor.item)
                 : item.rowKey && item.rowKey === anchor.item.rowKey)
+            if (match < 0 && trackQueue && !Number.isInteger(anchor.item.index)) {
+                const matchingTracks = matches.filter(item => sameQueueTrack(item, anchor.item))
+                if (matchingTracks.length === 1) match = matches.indexOf(matchingTracks[0])
+            }
             const index = match < 0 ? Math.min(anchor.index, matches.length - 1) : match
             mediaRows.positionViewAtIndex(index, ListView.Beginning)
             mediaRows.forceLayout()
@@ -1238,7 +1247,7 @@ BrandWindow {
         }
         function closeSearch(resetReading) {
             const restoreFocus = !resetReading && searching && visible
-            if (resetReading) refreshReading = null
+            if (resetReading) pendingMediaReading = null
             keyboardOpen = false
             searching = false
             searchInput.clear()
@@ -1284,23 +1293,32 @@ BrandWindow {
                 if (!trackQueue && root.pendingMediaStart?.command === playCommand) root.pendingMediaStart = null
                 profileReloadPending = false
                 closeSearch(true)
+                if (modelUpdatePending) updateMediaRows()
             }
         }
-        onMatchesChanged: {
+        function updateMediaRows() {
+            if (visible && !query && !renderingSearch && matches.length && mediaRows.moving) {
+                modelUpdatePending = true
+                return
+            }
+            modelUpdatePending = false
+            // Capture the old delegate before replacing the list model.
+            const anchor = !query && !renderingSearch ? pendingMediaReading || captureMediaReading() : null
+            renderingSearch = !!query
+            mediaRows.model = matches
+            pendingMediaReading = matches.length ? anchor : null
             const previous = findRememberedMatch()
             selectedMatchIndex = previous >= 0 ? previous : Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
             if (query) Qt.callLater(centerMatch)
-            else if (refreshReading) {
-                Qt.callLater(restoreMediaReading, refreshReading)
-                refreshReading = null
-            }
+            else if (anchor && matches.length) Qt.callLater(restoreMediaReading)
             else mediaRows.positionViewAtBeginning()
         }
+        onMatchesChanged: updateMediaRows()
+        Component.onCompleted: updateMediaRows()
         onItemsChanged: {
             if (!trackQueue && root.pendingMediaStart?.command === playCommand
                     && !items.some(isPendingMediaItem)) root.pendingMediaStart = null
         }
-        onLoadingChanged: if (!loading) refreshReading = null
         onQueryChanged: {
             selectedMatchIndex = 0
             selectedMediaMatch = null
@@ -1435,10 +1453,11 @@ BrandWindow {
                     id: mediaRows
                     objectName: "mediaRows"
                     anchors.fill: parent
-                    model: panel.matches
                     clip: true
                     flickableDirection: Flickable.VerticalFlick
                     spacing: panel.compact ? 10 : 14
+                    onMovementStarted: panel.pendingMediaReading = null
+                    onMovementEnded: if (panel.modelUpdatePending) Qt.callLater(panel.updateMediaRows)
                     ScrollBar.vertical: ScrollBar {}
 
                     PullToRefresh {
@@ -1465,7 +1484,8 @@ BrandWindow {
                         text: modelData.title || ""
                         Accessible.name: text
                         Accessible.description: starting ? root.tr("loading") : ""
-                        enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading && !djconnect.mediaPlaybackBusy
+                        enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
+                            && !panel.modelUpdatePending && !djconnect.mediaPlaybackBusy
                         opacity: enabled || starting ? 1 : 0.58
                         onClicked: {
                             if (djconnect.mediaPlaybackBusy) return
