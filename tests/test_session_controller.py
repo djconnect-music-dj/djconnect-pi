@@ -405,6 +405,9 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert submit.kwargs["selection"]["subject_ref"] == "original-recording"
     assert submit.kwargs["selection"]["type_id"] == "recording_story"
     assert control.presentation["outcome_unknown"]
+    assert not control.presentation["can_reload_choices"]
+    control.reloadChoices()
+    assert not backend.jobs
     owner.transport.moments_read.return_value = {
         "success": True, "contract_version": 1, "state": "pending", "session_id": "session-a",
         "operation_id": submit.args[3], "type_id": "recording_story", "pending_text": "De DJ werkt eraan.",
@@ -463,6 +466,66 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert control.presentation["card"]["moment_id"] == "moment-a"
     owner.setViewActive(False)
     assert not control.available and not control.presentation
+
+
+@pytest.mark.parametrize("terminal", ["temporarily_unavailable", "not_found", "denied", "authority_lost"])
+def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_result(controller, terminal):
+    owner, backend = controller
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    capability = {"available": True, "contract_version": 1, "owner_only": True, "client_types": ["raspberry_pi"]}
+    owner._caps = {"ask_dj_moments": capability}
+    owner.transport.moments_context = Mock(return_value={
+        "success": True, "ask_dj_moments": capability, "operation_epoch": "fixture-epoch",
+        "read_operations": ["ask_dj/moments", "ask_dj/moments/status"],
+        "http_operations": ["ask_dj/moments/request", "ask_dj/moments/cancel"],
+    })
+    owner.transport.moments_read = Mock(return_value={
+        "success": True, "contract_version": 1, "session_id": "session-a",
+        "types": [{"type_id": "recording_story", "moment_type": "track", "order": 0,
+                   "available": True, "label": {"nl": "Opnameverhaal"}, "subject": {"subject_ref": "current"}}],
+    })
+
+    def request(_binding, session, _epoch, operation, *, selection):
+        if terminal == "authority_lost":
+            raise SessionError("denied")
+        return {"success": False, "contract_version": 1, "session_id": session, "operation_id": operation,
+                "type_id": selection["type_id"], "state": terminal}
+
+    owner.transport.moments_action = Mock(side_effect=request)
+    control = owner.requestedMoments
+    assert control.open()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    scope, generation = control._scope, control._generation
+    control.choose("recording_story")
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    if terminal == "authority_lost":
+        assert not control.presentation
+        control.reloadChoices()
+        assert not backend.jobs
+        return
+
+    operation = owner.transport.moments_action.call_args.args[3]
+    assert control.presentation["state"] == terminal and control.presentation["can_reload_choices"]
+    owner._connection_offline = True
+    control.reloadChoices()
+    assert not backend.jobs
+    owner._connection_offline = False
+    control.reloadChoices()
+    control.reloadChoices()
+    assert len(backend.jobs) == 1 and control.presentation["state"] == "loading"
+    assert not control.presentation["choices"]
+    control._apply(scope, generation, "status", SessionError("denied"))
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choices"
+    owner.transport.moments_action.assert_called_once()
+    control.choose("recording_story")
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_action.call_count == 2
+    assert owner.transport.moments_action.call_args.args[3] != operation
 
 
 def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch):

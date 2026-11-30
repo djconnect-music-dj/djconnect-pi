@@ -4241,7 +4241,7 @@ Item {
                         Layout.fillWidth: true
                         visible: screen.connectionOffline
                             && (momentsPanel.detail.state === "choices" || momentsPanel.pending
-                                || momentsPanel.detail.state === "choice_expired")
+                                || !!momentsPanel.detail.can_reload_choices)
                         text: screen.tr("session_connection_offline")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 19
@@ -4412,7 +4412,7 @@ Item {
             }
             GlassButton {
                 objectName: "refreshRequestedMomentChoices"
-                visible: momentsPanel.detail.state === "choice_expired"
+                visible: !!momentsPanel.detail.can_reload_choices
                 enabled: !screen.connectionOffline
                 text: screen.tr("ask_moments_refresh_choices")
                 Layout.fillWidth: true

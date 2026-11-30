@@ -27,6 +27,7 @@ READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
 RESPONSE_STATES = {"pending", "accepted", "accepted_result_unavailable", "cancelled", "denied",
                    "not_found", "temporarily_unavailable"}
+RELOADABLE_STATES = {"choice_expired", "not_found", "temporarily_unavailable", "denied"}
 HIDDEN_CHOICE_REASONS = ("subject_evidence_unavailable", "capability_unavailable", "producer_unavailable")
 STATUS_INTERVAL = 2
 AUTHORITY_LOSS = {"denied", "unpaired", "context_changed", "profile_unavailable", "https_required"}
@@ -204,6 +205,7 @@ class RequestedMoments(QObject):
         if self._scope is None or self._scope != self._current_scope():
             return {}
         return {"state": self._state, "message": self._message, "subject": self._subject,
+                "can_reload_choices": self._state in RELOADABLE_STATES,
                 "dialogue_available": bool(self._card and self.dialogue_reference(self._scope[1], self._card["moment_id"])),
                 "outcome_unknown": self._state == "pending" and self._outcome_unknown,
                 "checking_status": self._state == "pending" and self._polling,
@@ -293,13 +295,14 @@ class RequestedMoments(QObject):
 
     @Slot()
     def reloadChoices(self):
-        if (self._state == "choice_expired" and self._scope == self._current_scope()
+        if (self._state in RELOADABLE_STATES and self._scope == self._current_scope()
                 and not self._connection_offline()):
             self._load_choices(self._scope)
 
     def _load_choices(self, scope):
-        self._state = "loading"
-        self.changed.emit()
+        self._epoch = self._subject = ""
+        self._choices = {}
+        self._return_to_catalogue("loading")
         binding, session, _ = scope
         transport = self.owner.transport
 
@@ -447,7 +450,7 @@ class RequestedMoments(QObject):
             self.close()
 
     def _return_to_catalogue(self, state):
-        # Ignore queued status reads for the request that Core never started.
+        # A previous operation's completion cannot update the catalogue.
         self._generation += 1
         self._polling = self._outcome_unknown = False
         self._operation = self._message = ""
