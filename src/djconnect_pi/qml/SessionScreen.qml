@@ -3725,6 +3725,12 @@ Item {
         property Item opener: null
         readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
         readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
+        readonly property string resultId: (detail.card || {}).moment_id || ""
+        readonly property bool readingHeld: opened && resultId.length > 0
+            && ((momentsScroll.contentItem && momentsScroll.contentItem.moving)
+                || (requestedCard.item && requestedCard.item.impressionExpanded))
+        onReadingHeldChanged: if (resultId && screen.requestedMoments)
+            screen.requestedMoments.setReadingHeld(resultId, readingHeld)
         x: (screen.width - width) / 2
         y: (screen.height - height) / 2
         width: Math.min(screen.width - 32, 660)
@@ -3820,6 +3826,7 @@ Item {
                         Accessible.role: Accessible.StatusBar
                     }
                     Loader {
+                        id: requestedCard
                         Layout.fillWidth: true
                         active: !!momentsPanel.detail.card && !!momentsPanel.detail.card.moment_id
                         visible: active

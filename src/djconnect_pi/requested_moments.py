@@ -116,6 +116,9 @@ class RequestedMoments(QObject):
         self._message = ""
         self._card = {}
         self._deadline = 0.0
+        self._card_expires_at = 0.0
+        self._card_expires_monotonic = 0.0
+        self._held_remaining = None
         self._timer = QTimer(self, interval=2000)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
@@ -243,16 +246,38 @@ class RequestedMoments(QObject):
         self._epoch = self._subject = self._operation = self._message = self._state = ""
         self._selection = None
         self._choices, self._card = {}, {}
+        self._held_remaining = None
         self._polling = False
         self.changed.emit()
 
+    @Slot(str, bool)
+    def setReadingHeld(self, moment_id, held):
+        if (not self._card or self._card["moment_id"] != moment_id
+                or self._scope is None or self._scope != self._current_scope()):
+            return
+        now = monotonic()
+        if now >= self._deadline or time() >= self._card_expires_at:
+            self._tick()
+            return
+        if held and self._held_remaining is None:
+            self._held_remaining = self._deadline - now
+            self._deadline = self._card_expires_monotonic
+        elif not held and self._held_remaining is not None:
+            self._deadline = min(self._card_expires_monotonic, now + self._held_remaining)
+            self._held_remaining = None
+        else:
+            return
+        self._tick()
+
     def _tick(self):
+        now = monotonic()
         if self._scope is None or self._scope != self._current_scope():
             self.close()
-        elif monotonic() >= self._deadline:
+        elif now >= self._deadline or (self._card and time() >= self._card_expires_at):
             self._timer.stop()
             self._state = "expired" if self._card else "unavailable"
             self._message, self._card = "", {}
+            self._held_remaining = None
             self.changed.emit()
         elif self._state == "pending" and not self._polling:
             binding, session, _ = self._scope
@@ -260,7 +285,9 @@ class RequestedMoments(QObject):
             self._polling = True
             self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation))
         elif self._card:
-            self._timer.start(max(1, ceil((self._deadline - monotonic()) * 1000)))
+            # Recheck absolute expiry during a hold, including wall-clock adjustments.
+            remaining = min(20, self._deadline - now, self._card_expires_at - time())
+            self._timer.start(max(1, ceil(remaining * 1000)))
 
     @Slot(object, int, str, object)
     def _apply(self, scope, generation, job, value):
@@ -300,8 +327,12 @@ class RequestedMoments(QObject):
                 if value.get("success") is not True:
                     raise SessionError("invalid")
                 self._card, expiry = admitted_card(value, session, self._selection["moment_type"], now)
-                self._deadline = monotonic() + min(20, expiry - now)
-                self._timer.start(max(1, ceil((self._deadline - monotonic()) * 1000)))
+                elapsed = monotonic()
+                self._card_expires_at = expiry
+                self._card_expires_monotonic = elapsed + expiry - now
+                self._deadline = min(self._card_expires_monotonic, elapsed + 20)
+                self._held_remaining = None
+                self._timer.start(max(1, ceil((self._deadline - elapsed) * 1000)))
             except SessionError:
                 self._state = "accepted_result_unavailable"
         if state in {"accepted", "accepted_result_unavailable"}:

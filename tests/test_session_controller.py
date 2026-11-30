@@ -166,6 +166,46 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
     launch.assert_not_called()
 
 
+@pytest.mark.parametrize(("grant_seconds", "expires_while_reading"), [(65, False), (30, True), (3_000_000, False)])
+def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_grant(
+        controller, monkeypatch, grant_seconds, expires_while_reading):
+    owner, _ = controller
+    control = owner.requestedMoments
+    owner.refresh = Mock()
+    elapsed = 0.0
+    wall_clock = 2_000_000_000
+    scope = ("fixture-binding", "session-a", 1)
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    monkeypatch.setattr("djconnect_pi.requested_moments.monotonic", lambda: elapsed)
+    monkeypatch.setattr("djconnect_pi.requested_moments.time", lambda: wall_clock + elapsed)
+    monkeypatch.setattr("djconnect_pi.requested_moments.admitted_card",
+                        lambda *args: ({"moment_id": "moment-a"}, wall_clock + grant_seconds))
+    control._scope = scope
+    control._selection = {"type_id": "live_impression", "moment_type": "live_impression"}
+    control._operation = "original-operation"
+    control._apply_request("session-a", "request", {"success": True, "state": "accepted", "contract_version": 1,
+        "session_id": "session-a", "operation_id": "original-operation", "type_id": "live_impression"})
+
+    elapsed = 8
+    control.setReadingHeld("older-moment", True)
+    assert control._held_remaining is None
+    control.setReadingHeld("moment-a", True)
+    assert 0 < control._timer.interval() <= 20_000
+    elapsed = 32
+    control._tick()
+    if expires_while_reading:
+        assert not control.presentation["card"] and control.presentation["state"] == "expired"
+        return
+    assert control.presentation["card"]["moment_id"] == "moment-a"
+    control.setReadingHeld("moment-a", False)
+    elapsed = 43
+    control._tick()
+    assert control.presentation["card"]["moment_id"] == "moment-a"
+    elapsed = 44
+    control._tick()
+    assert not control.presentation["card"] and control.presentation["state"] == "expired"
+
+
 @pytest.mark.parametrize("confirmed_owner", [None, "another-profile"])
 def test_requested_moments_requires_confirmed_household_owner(controller, confirmed_owner):
     owner, backend = controller
