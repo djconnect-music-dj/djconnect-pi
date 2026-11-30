@@ -2095,6 +2095,34 @@ def test_raw_context_revocation_hides_all_private_models_without_gui_tick(contro
 
 
 
+def test_current_idle_changes_at_the_deadline_even_if_the_headline_is_already_hidden(controller):
+    from test_session_projection import live_fixture
+
+    owner, backend = controller
+    host = clock_fixture(owner)
+    owner._session = live_fixture()
+    wire = owner._session["broadcast"]
+    wire["session"] = {"session_id": "s1", "runtime_state": "active"}
+    wire["playback"] = {"state": "playing", "item_id": "different", "title": "Now",
+                        "updated_at": "2026-10-20T00:00:00Z"}
+    wire["dj_moments"][0]["playback_item_id"] = "previous"
+    authority = wire["native_delivery"]
+    authority["current_silence_moment_id"] = None
+    authority["admissions"][0].update(display_expires_at="2026-10-20T00:00:03Z",
+                                      active_flow_display_allowed=False)
+    owner._expire()
+    events = []
+    owner.flowIdleHeaderAboutToChange.connect(lambda: events.append("about"))
+    owner.changed.connect(lambda: events.append("changed"))
+    assert not owner.screenState["current_moment_idle"] and not owner.screenState["moments"]
+    host.tick = 3
+    owner._expire()
+    assert owner.screenState["current_moment_idle"]
+    assert events == ["about", "changed"] and not backend.jobs
+    owner._expire()
+    assert events == ["about", "changed"]
+
+
 def test_flow_native_join_falls_back_only_to_independently_retained_original_body(controller):
     from copy import deepcopy
 

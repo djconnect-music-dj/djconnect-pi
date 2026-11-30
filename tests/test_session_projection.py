@@ -81,6 +81,30 @@ def test_current_grant_expires_independently_of_historical_permission():
     assert live_moments(data,now=0)==[]
 
 
+def test_current_idle_uses_a_valid_admission_deadline_or_withdrawal():
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["session"] = {"session_id": "s1", "runtime_state": "active"}
+    authority = wire["native_delivery"]
+    authority["current_silence_moment_id"] = None
+    grant = authority["admissions"][0]
+    deadline = timestamp(grant["display_expires_at"])
+    assert not session_current_idle(data, now=deadline - 1)
+    assert session_current_idle(data, now=deadline)
+
+    grant["source_expires_at"] = "2026-10-20T00:00:00Z"
+    assert session_current_idle(data, now=timestamp(grant["source_expires_at"]))
+    grant["current_display_allowed"] = False
+    assert session_current_idle(data, now=0)
+    grant["source_expires_at"] = "malformed"
+    assert not session_current_idle(data, now=deadline)
+    wire["dj_moments"] = []
+    assert not session_current_idle(data, now=deadline)
+    assert session_current_idle(data, now=0, withdrawn=True)
+    authority["current_silence_moment_id"] = "silence"
+    assert not session_current_idle(data, now=deadline, withdrawn=True)
+
+
 @pytest.mark.parametrize(("state", "item_id"), [("playing", "track-b"), ("paused", "track-a")])
 def test_current_moment_requires_matching_playing_item_but_can_remain_in_flow(state, item_id):
     data = live_fixture()
@@ -149,10 +173,10 @@ def test_explicit_request_does_not_become_a_native_contribution_on_an_older_snap
 
     wire["native_delivery"]["current_moment_id"] = "m1"
     moment["session_id"] = "other-session"
-    assert not session_current_idle(data)
+    assert not session_current_idle(data, now=0)
     moment["session_id"] = "s1"
     moment["user_requested"] = None
-    assert not session_current_idle(data)
+    assert not session_current_idle(data, now=0)
     assert live_moments(data, now=0)[0]["current"]
 
 

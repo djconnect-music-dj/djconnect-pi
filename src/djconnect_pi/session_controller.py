@@ -146,6 +146,7 @@ class SessionController(QObject):
         self._forecast = ForecastReceiver()
         self._forecast_dirty = False
         self._moments = []
+        self._flow_idle_observation = (None, None)
         self._moment_insight = None
         self._conversation = []
         self._retained_flow = []
@@ -365,7 +366,7 @@ class SessionController(QObject):
         return {**header,
             "started_at": text(session.get("started_at"), 64),
             "playback": self._demo_playback() if self.backend.demoMode else session_playback(session),
-            "current_moment_idle": session_current_idle(session),
+            "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
             "moment_insight_offer": self.moment_insight_offer(),
             "artwork_prepare": self._artwork_prepare.snapshot(),
             "playback_control": self._playback_control.snapshot(),
@@ -697,6 +698,26 @@ class SessionController(QObject):
             return {**page, field: self._without_withdrawn_entries(page[field])}
         return page
 
+    def _current_moment_idle(self, session, now):
+        snapshot = session.get("broadcast")
+        authority = snapshot.get("native_delivery") if isinstance(snapshot, dict) else None
+        current_id = text(authority.get("current_moment_id"), 512) if isinstance(authority, dict) else ""
+        key = (session.get("session_id"), current_id)
+        withdrawn = (key in self._withdrawn_moments
+                     and self._withdrawn_content_scope == self._content_withdrawal_scope())
+        return session_current_idle(session, now=now, withdrawn=withdrawn)
+
+    def _observe_flow_idle(self, now):
+        header, session, _ = self._runtime_header()
+        scope = (header["session_id"], header["owner_epoch"])
+        state = session_playback(session).get("state") if self._current_moment_idle(session, now) else None
+        previous_scope, previous_state = self._flow_idle_observation
+        self._flow_idle_observation = (scope, state)
+        if previous_scope == scope and previous_state != state:
+            self.flowIdleHeaderAboutToChange.emit()
+            return True
+        return False
+
     def applyContentWithdrawal(self, preview):
         scope = self._content_withdrawal_scope()
         if self._withdrawn_content_scope != scope:
@@ -706,7 +727,9 @@ class SessionController(QObject):
         self._withdrawn_moments.update(preview.moments)
         self._withdrawn_entries.update({(sid, entry): disposition for sid, entry, disposition in preview.entries})
         self._session = self._without_withdrawn_moments(self._session)
-        self._moments = live_presentations(self._session, now=self._clock.now())
+        now = self._clock.now()
+        self._observe_flow_idle(now)
+        self._moments = live_presentations(self._session, now=now)
         self._retained_flow = self._without_withdrawn_entries(self._retained_flow)
         self._conversation = self._without_withdrawn_entries(self._conversation)
         self._timeline = self._filter_withdrawn_history(self._timeline, "entries")
@@ -1086,9 +1109,11 @@ class SessionController(QObject):
             self._question_receipt = {}
             self._question_status = ""
         projected = live_presentations(self._session, now=now)
+        idle_changed = self._observe_flow_idle(now)
         forecast_changed = self._forecast.expire(now) or self._forecast_dirty
         self._forecast_dirty = False
-        changed = headers_expired or forecast_changed or receipt_expired or projected != self._moments or self._current_reply_dirty
+        changed = (headers_expired or forecast_changed or receipt_expired or idle_changed
+                   or projected != self._moments or self._current_reply_dirty)
         self._current_reply_dirty = False
         if self._pending_question and not self._pending_question_valid():
             self._withdraw_question()
@@ -2747,13 +2772,6 @@ class SessionController(QObject):
                 incoming_session = result["session"]
                 if self._session.get("session_id") != incoming_session.get("session_id"):
                     self._withdraw_question()
-                elif not scope_changed:
-                    old_idle_state = (session_playback(self._session).get("state")
-                                      if session_current_idle(self._session) else None)
-                    new_idle_state = (session_playback(incoming_session).get("state")
-                                      if session_current_idle(incoming_session) else None)
-                    if old_idle_state != new_idle_state:
-                        self.flowIdleHeaderAboutToChange.emit()
                 self._loaded = True
                 self._session = self._without_withdrawn_moments(incoming_session)
                 if result.get("playback_confirmation") and result["view_epoch"] == self._view_epoch:

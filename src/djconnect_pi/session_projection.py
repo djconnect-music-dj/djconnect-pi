@@ -135,7 +135,7 @@ def active_session(response):
     return session
 
 
-def session_current_idle(session):
+def session_current_idle(session, *, now=None, withdrawn=False):
     """The compact listening header when no automatic contribution can be shown."""
     if not session or session.get("runtime_state") != "active":
         return False
@@ -156,12 +156,35 @@ def session_current_idle(session):
     current_id = authority.get("current_moment_id", False)
     if current_id is None:
         return True
+    if not text(current_id, 512):
+        return False
+    if withdrawn:
+        return True
     moments = snapshot.get("dj_moments")
-    if not text(current_id, 512) or not isinstance(moments, list) or len(moments) > 512:
+    if not isinstance(moments, list) or len(moments) > 512:
         return False
     matches = [moment for moment in moments if isinstance(moment, dict) and moment.get("moment_id") == current_id]
-    return (len(matches) == 1 and matches[0].get("session_id") == session_id
-            and matches[0].get("user_requested") is not None)
+    if len(matches) != 1 or matches[0].get("session_id") != session_id:
+        return False
+    if matches[0].get("user_requested") is not None:
+        return True
+    admissions = authority.get("admissions")
+    if not isinstance(admissions, list) or len(admissions) > 512:
+        return False
+    grants = [grant for grant in admissions if isinstance(grant, dict) and grant.get("moment_id") == current_id]
+    if len(grants) != 1:
+        return False
+    grant = grants[0]
+    if (grant.get("qualification") != "qualified" or type(grant.get("current_display_allowed")) is not bool
+            or "source_expires_at" not in grant):
+        return False
+    display_deadline = timestamp(grant.get("display_expires_at"))
+    source_deadline = timestamp(grant["source_expires_at"])
+    if display_deadline is None or (grant["source_expires_at"] is not None and source_deadline is None):
+        return False
+    now = datetime.now(UTC).timestamp() if now is None else now
+    return (not grant["current_display_allowed"] or display_deadline <= now
+            or (source_deadline is not None and source_deadline <= now))
 
 
 def session_playback(session):
