@@ -2425,6 +2425,69 @@ def test_content_erasure_discards_prepared_scope_after_profile_switch(controller
     owner.transport.delete_content.assert_not_called()
 
 
+@pytest.mark.parametrize("change", ["none", "expired", "queued_expiry", "withdrawn", "closed", "denied", "unlisted"])
+def test_requested_moment_erasure_preserves_the_original_card_authority(controller, monkeypatch, change):
+    from test_session_content_delete import preview
+
+    owner, backend = controller
+    _content_delete_fixture(owner, monkeypatch)
+    owner._session["runtime_state"] = "active"
+    owner._caps = {**owner._caps, "ask_dj_moments": {"available": True, "contract_version": 1,
+                      "owner_only": True, "client_types": ["raspberry_pi"]}}
+    control = owner.requestedMoments
+    control._scope = control._current_scope()
+    assert control._scope
+    control._state = "accepted"
+    control._operation = "original-request"
+    control._card = {"moment_id": "original-moment"}
+    control._deadline = control._card_expires_at = float("inf")
+    target = {"kind": "moment", "session_id": "saved", "target_id": "original-moment"}
+    owner.transport.prepare_content_delete.return_value = preview(
+        owner.transport.binding(), target=target, unit=target, affected_moments=[] if change == "unlisted" else [
+            {"session_id": "saved", "moment_id": "original-moment"}])
+    assert not owner.beginRequestedMomentDelete("saved", "other-moment")
+    assert not owner.beginRequestedMomentDelete("different-session", "original-moment")
+    assert owner.beginRequestedMomentDelete("saved", "original-moment")
+    if change == "denied":
+        owner.transport.prepare_content_delete.side_effect = SessionError("denied")
+    backend.jobs.pop()()
+    owner.transport.prepare_content_delete.assert_called_once_with(owner.transport.binding(), target)
+    review = owner.state["content_delete"]
+    owner.transport.delete_content.assert_not_called()
+    if change in {"denied", "unlisted"}:
+        assert review["status"] == "failed"
+        assert not review["lease"]
+        return
+    assert review["status"] == "confirm"
+    if change == "expired":
+        control._card_expires_at = 0
+    elif change == "withdrawn":
+        owner._withdrawn_content_scope = owner._content_withdrawal_scope()
+        owner._withdrawn_moments.add(("saved", "original-moment"))
+    elif change == "closed":
+        # A regular live inventory copy cannot authorize the old card's confirmation.
+        owner._moments = [{"moment_id": "original-moment"}]
+        control.close()
+    if change in {"expired", "withdrawn", "closed"}:
+        assert not owner.confirmContentDelete(review["lease"])
+        owner.transport.delete_content.assert_not_called()
+        return
+    assert owner.confirmContentDelete(review["lease"])
+    if change == "queued_expiry":
+        control._card_expires_at = 0
+        backend.jobs.pop()()
+        owner.transport.delete_content.assert_not_called()
+        assert owner.state["content_delete"]["status"] == "failed"
+        return
+    backend.jobs.pop()()
+    assert control.presentation["card"]["moment_id"] == "original-moment"
+    assert owner.checkContentDeleteStatus()
+    backend.jobs.pop()()
+    assert not control.presentation
+    owner.transport.delete_content.assert_called_once()
+    assert owner.transport.content_delete_status.call_args.args[1] is owner.transport.delete_content.call_args.args[1]
+
+
 @pytest.fixture
 def vibecast_sender(controller):
     owner, backend = controller

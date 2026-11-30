@@ -323,11 +323,19 @@ Item {
             objectName: "sessionDeleteLiveMoment"
             card: liveCard
             dismissalSurface: screen
-            allowed: !liveCard.requestedResult && !!screen.contentDeletion.available && liveSources.ready
+            allowed: !!screen.contentDeletion.available && liveSources.ready
                 && !screen.owner.busy && !screen.owner.questionBusy && !screen.showForecast
+                && (!liveCard.requestedResult || !screen.connectionOffline)
             scope: screen.composerContext + "|" + modelData.moment_id
             actionLabel: screen.tr("session_content_delete_action")
-            onDeleteRequested: screen.deleteContent("moment", screen.state.session_id, modelData.moment_id)
+            onDeleteRequested: {
+                if (liveCard.requestedResult) {
+                    if (screen.owner.beginRequestedMomentDelete(screen.state.session_id, modelData.moment_id))
+                        contentDeletePanel.open()
+                } else {
+                    screen.deleteContent("moment", screen.state.session_id, modelData.moment_id)
+                }
+            }
         }
         RowLayout {
             visible: liveSources.ready
@@ -4132,7 +4140,7 @@ Item {
         readonly property string resultId: (detail.card || {}).moment_id || ""
         readonly property bool manualReadingHeld: resultId.length > 0 && resultId === manuallyHeldResult
         readonly property bool readingHeld: opened && resultId.length > 0
-            && (manualReadingHeld || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
+            && (manualReadingHeld || contentDeletePanel.visible || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
                 || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
         onResultIdChanged: manuallyHeldResult = ""
         onReadingHeldChanged: if (resultId && screen.requestedMoments)

@@ -700,6 +700,10 @@ class SessionController(QObject):
     def beginContentDelete(self, kind, session_id, identifier):
         return self._content_delete.begin(kind, session_id, identifier)
 
+    @Slot(str, str, result=bool)
+    def beginRequestedMomentDelete(self, session_id, moment_id):
+        return self._content_delete.begin("moment", session_id, moment_id, from_requested_card=True)
+
     @Slot(int, result=bool)
     def confirmContentDelete(self, lease):
         return self._content_delete.confirm(lease)

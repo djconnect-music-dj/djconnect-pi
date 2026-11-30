@@ -224,6 +224,14 @@ class RequestedMoments(QObject):
             return self._flow_reference
         return None
 
+    def content_delete_target(self, session_id, moment_id):
+        if (self._state == "accepted" and self._scope and self._scope[1] == session_id
+                and self._scope == self._current_scope() and self._card.get("moment_id") == moment_id
+                and not self._card_withdrawn() and not self._connection_offline()
+                and monotonic() < self._deadline and time() < self._card_expires_at):
+            return self._scope, self._generation, self._operation
+        return None
+
     def _set_flow_reference(self, reference):
         if self._flow_reference != reference:
             self._flow_reference = reference
