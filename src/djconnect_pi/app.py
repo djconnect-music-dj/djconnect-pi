@@ -3351,8 +3351,6 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if action == "settings":
                 self._set_demo_music_dna(bool(payload["enabled"]))
-            elif action == "clear":
-                self._set_demo_music_dna(False)
             return
         confirmation_context = self._private_read_context() if revision is not None else None
         self._sync_config_from_disk()

@@ -9082,6 +9082,7 @@ BrandWindow {
 
     GlassSheet {
         id: musicDnaClearConfirmPanel
+        objectName: "musicDnaClearConfirmPanel"
         visible: root.musicDnaClearConfirmOpen
         z: 86
 
@@ -9111,7 +9112,9 @@ BrandWindow {
                 }
 
                 Text {
-                    text: root.tr("music_dna_clear_confirm_message")
+                    objectName: "musicDnaClearConfirmMessage"
+                    text: djconnect.demoMode ? root.tr("music_dna_clear_demo_message")
+                        : root.tr("music_dna_clear_confirm_message")
                     color: BrandTheme.colors.text
                     font.pixelSize: 24
                     wrapMode: Text.WordWrap
@@ -9119,7 +9122,9 @@ BrandWindow {
                 }
 
                 DangerButton {
+                    objectName: "musicDnaClearConfirmAction"
                     text: root.tr("music_dna_clear")
+                    visible: !djconnect.demoMode
                     enabled: djconnect.musicDnaEnabled && !djconnect.musicDnaBusy
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
@@ -9127,6 +9132,16 @@ BrandWindow {
                         root.musicDnaClearConfirmOpen = false
                         djconnect.clearMusicDna(root.musicDnaConfirmationRevision)
                     }
+                }
+
+                GlassButton {
+                    objectName: "musicDnaKeepDemoProfile"
+                    visible: djconnect.demoMode
+                    text: root.tr("music_dna_keep_demo_profile")
+                    primary: true
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 56
+                    onClicked: root.closeMusicDnaConfirmation()
                 }
 
                 PurpleButton {
@@ -9179,6 +9194,7 @@ BrandWindow {
                 }
 
                 DangerButton {
+                    objectName: "musicDnaDisableConfirmAction"
                     text: root.tr("music_dna_disable")
                     enabled: djconnect.musicDnaEnabled && !djconnect.musicDnaBusy
                     Layout.fillWidth: true

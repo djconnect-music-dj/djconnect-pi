@@ -3256,6 +3256,12 @@ def test_backend_demo_mode_is_local_only(tmp_path: Path) -> None:
     assert backend.trackInsightText
     assert backend.askDjMessages and backend.musicDiscoveryItems
     assert backend.musicDnaEnabled and backend.musicDnaSections
+    demo_profile = (backend.musicDnaSummary, backend.musicDnaSections, backend.musicDiscoveryItems)
+    backend.client.music_dna_clear = Mock()
+    backend.clearMusicDna(backend.musicDnaContextRevision)
+    backend.client.music_dna_clear.assert_not_called()
+    assert backend.musicDnaEnabled
+    assert (backend.musicDnaSummary, backend.musicDnaSections, backend.musicDiscoveryItems) == demo_profile
     assert backend.volume == 33
     assert [item["title"] for item in backend.queueItems] == ["Midnight City", "Sweet Disposition", "Electric Feel"]
     assert [item["title"] for item in backend.playlistItems] == ["Friday Night", "Dinner Vibes", "DJConnect"]

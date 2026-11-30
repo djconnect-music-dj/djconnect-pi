@@ -1693,6 +1693,17 @@ _KEYBOARD_TRANSLATIONS = {
         "En mode démo, seules des données d’exemple fictives s’affichent sur cet appareil.",
         "En el modo demo, esto solo muestra datos de ejemplo ficticios en este dispositivo.",
     ),
+    "music_dna_clear_demo_message": (
+        "In a paired app, this clears the learned profile in Home Assistant. The demo profile stays available.",
+        "In een gekoppelde app wist dit het geleerde profiel in Home Assistant. Het demoprofiel blijft beschikbaar.",
+        "In einer gekoppelten App wird dadurch das gelernte Profil in Home Assistant gelöscht. Das Demoprofil bleibt verfügbar.",
+        "Dans une application associée, cette action efface le profil appris dans Home Assistant. Le profil de démo reste disponible.",
+        "En una aplicación vinculada, esta acción borra el perfil aprendido en Home Assistant. El perfil de demostración sigue disponible.",
+    ),
+    "music_dna_keep_demo_profile": (
+        "Keep demo profile", "Demoprofiel behouden", "Demoprofil behalten",
+        "Conserver le profil de démo", "Conservar el perfil de demostración",
+    ),
     "settings_profile": ("Profile", "Profiel", "Profil", "Profil", "Perfil"),
     "ask_dj_export": ("Export Ask DJ history", "Ask DJ-geschiedenis exporteren", "Ask-DJ-Verlauf exportieren", "Exporter l’historique Ask DJ", "Exportar el historial de Ask DJ"),
     "ask_dj_export_saved": ("Ask DJ history saved", "Ask DJ-geschiedenis opgeslagen", "Ask-DJ-Verlauf gespeichert", "Historique Ask DJ enregistré", "Historial de Ask DJ guardado"),
