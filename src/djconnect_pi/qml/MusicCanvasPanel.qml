@@ -95,7 +95,7 @@ GlassSheet {
             Layout.margins: 12
             GlassButton {
                 objectName: "musicCanvasBack"
-                visible: !!panel.target.id
+                visible: !!panel.state.detail_open
                 iconName: "back"
                 Accessible.name: panel.tr("screens")
                 implicitWidth: 52
@@ -150,17 +150,17 @@ GlassSheet {
                     Accessible.name: panel.tr("working")
                 }
                 CanvasText {
-                    visible: !!panel.state.loaded && !panel.target.id
+                    visible: !!panel.state.loaded && !panel.state.detail_open
                     text: panel.tr("description")
                     color: BrandTheme.colors.muted
                 }
                 CanvasText {
-                    visible: !!panel.state.loaded && !panel.target.id
+                    visible: !!panel.state.loaded && !panel.state.detail_open
                     text: panel.tr(panel.state.targets && panel.state.targets.length ? "choose_screens" : "no_screens")
                     font.bold: true
                 }
                 Repeater {
-                    model: panel.state.loaded && !panel.target.id ? panel.state.targets : []
+                    model: panel.state.loaded && !panel.state.detail_open ? panel.state.targets : []
                     RowLayout {
                         id: screenRow
                         required property var modelData
@@ -190,13 +190,12 @@ GlassSheet {
                                 implicitHeight: panel.compact ? 56 : 68
                                 wrapText: true
                                 textAlignment: Text.AlignLeft
-                                enabled: !!panel.state.can_navigate
+                                enabled: !!panel.state.can_open_screen
                                 onClicked: panel.selectScreen(screenRow.modelData.id)
                             }
                             CanvasText {
                                 objectName: "musicCanvasScreenSetupHint"
-                                visible: screenRow.modelData.adapter === "switchbot"
-                                         && screenRow.modelData.needs_geometry && !panel.state.can_manage
+                                visible: !!screenRow.modelData.show_setup_hint
                                 text: panel.tr("switchbot_ha_setup")
                                 font.pixelSize: panel.compact ? 14 : 18
                                 color: BrandTheme.colors.muted
@@ -396,7 +395,7 @@ GlassSheet {
                 }
 
                 CanvasText {
-                    visible: !!panel.state.loaded && !panel.state.generation_available
+                    visible: !!panel.state.needs_provider
                     text: panel.tr("provider_required")
                     color: BrandTheme.colors.muted
                 }
@@ -406,6 +405,7 @@ GlassSheet {
                     color: BrandTheme.colors.warning
                 }
                 GlassButton {
+                    objectName: "musicCanvasRetry"
                     visible: !!panel.state.notice
                     enabled: !panel.state.busy
                     Layout.fillWidth: true

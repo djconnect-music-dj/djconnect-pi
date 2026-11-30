@@ -344,6 +344,58 @@ def test_canvas_requires_a_fresh_snapshot_after_connection_changes_during_a_read
     assert reads == 2 and panel.state["can_edit"] and panel.state["selected"] == ["frame"]
 
 
+@pytest.mark.parametrize("status", [429, 503, 403, 404])
+def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypatch, status):
+    panel, owner = canvas
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    owner.document["targets"][1].update(preview_available=True)
+    assert panel.select("frame")
+    owner.flush()
+    assert panel.state["can_manage"] and panel.previewSource == image
+
+    class HTTPSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def request(self, method, url, **options):
+            assert url.endswith("/music_canvas/read")
+            return SimpleNamespace(status_code=status, close=lambda: None)
+
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session", HTTPSession)
+    transport = SessionTransport(lambda: None)
+    monkeypatch.setattr(transport, "binding", lambda: BINDING)
+    owner.transport.music_canvas = transport.music_canvas
+    panel.refresh()
+    owner.flush()
+
+    transient = status in {429, 503}
+    assert panel.state["loaded"] == transient
+    assert bool(panel.state.get("detail_open")) == transient
+    assert panel.state["notice"] == ("read_failed" if transient else "unavailable")
+    assert not panel.state.get("can_manage") and not panel.state.get("can_edit")
+    assert not panel.state.get("target") and panel.previewSource.isEmpty()
+    assert not panel.select("tv")
+    panel.setup("1200", "1600", "portrait")
+    panel.forget(False)
+    assert not owner.tasks
+    if transient:
+        assert panel.select("")
+        owner.flush()
+        assert [row["id"] for row in panel.state["targets"]] == ["tv", "frame"]
+        assert panel.state["selected"] == ["tv", "frame"]
+
+    owner.transport.music_canvas = owner.call
+    owner.document["can_manage_devices"] = False
+    panel.refresh()
+    owner.flush()
+    assert not panel.state["notice"] and not panel.state["can_manage"]
+    assert panel.state["can_open_screen"] and panel.state["can_edit"]
+
+
 def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):
     panel, owner = canvas
     image = QUrl("data:image/jpeg;base64,AAAA")

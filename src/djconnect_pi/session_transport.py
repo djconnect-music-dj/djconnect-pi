@@ -321,6 +321,8 @@ class SessionTransport:
                 if canvas and response.status_code != 200:
                     if response.status_code == 409:
                         raise SessionError("conflict")
+                    if response.status_code == 429 and route == "music_canvas/read":
+                        raise SessionError("rate_limited")
                     if response.status_code >= 500:
                         raise SessionError("uncertain")
                     raise SessionError("unavailable" if response.status_code in (404, 405, 426) else "rejected")

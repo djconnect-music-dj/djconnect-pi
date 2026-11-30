@@ -186,14 +186,23 @@ class MusicCanvas(QObject):
             return result
         snapshot = self.snapshot
         prefs = snapshot["preferences"]
-        target = self.current_target()
+        confirmed = self.snapshot_connection is not None
+        can_manage = snapshot.get("can_manage_devices") is True
+        targets = [self.project_target(item) for item in snapshot["targets"]]
+        for item in targets:
+            item["show_setup_hint"] = item["adapter"] == "switchbot" and item["needs_geometry"] and not can_manage
         result.update({
             "selected": prefs["selected_targets"], "enabled": prefs["enabled"],
-            "targets": [self.project_target(item) for item in snapshot["targets"]],
-            "can_manage": snapshot.get("can_manage_devices") is True,
-            "generation_available": snapshot.get("image_generation_available") is True,
+            "targets": targets,
+            "detail_open": bool(self.target_id),
+            "can_open_screen": confirmed and result["can_navigate"],
+            "can_manage": confirmed and can_manage,
+            "needs_provider": confirmed and snapshot.get("image_generation_available") is not True,
             "can_edit": self.can_edit(),
         })
+        if not confirmed:
+            return result
+        target = self.current_target()
         if target is None:
             return result
         style = presentation(prefs, target)
@@ -295,7 +304,8 @@ class MusicCanvas(QObject):
     @Slot(str, result=bool)
     def select(self, target_id):
         if (not self.can_navigate() or self.target_id == target_id
-                or (target_id and not any(target["id"] == target_id for target in self.snapshot["targets"]))):
+                or (target_id and (self.snapshot_connection is None
+                                   or not any(target["id"] == target_id for target in self.snapshot["targets"])))):
             return False
         self.target_id = target_id
         self.requested_preview = None
@@ -482,7 +492,7 @@ class MusicCanvas(QObject):
             try:
                 snapshot = validate_snapshot(call("read", {}))
             except SessionError as error:
-                keep_snapshot = error.category in {"offline", "uncertain"}
+                keep_snapshot = error.category in {"offline", "uncertain", "rate_limited"}
                 notice = notice or ("unavailable" if error.category in {"unavailable", "denied"} else "read_failed")
             if not self.closed:
                 self.completed.emit((generation, scope, pending, unresolved, notice, snapshot,
@@ -520,9 +530,9 @@ class MusicCanvas(QObject):
             self.requested_preview = None
         if self.requested_preview is None:
             self.preview_render = None
-        self.changed.emit()
-        if self.snapshot is None:
+        if snapshot is None:
             self.clear_preview()
+        self.changed.emit()
         if not self.owner._connection_offline:
             if read_connection != self.connection_generation:
                 self.refresh()
