@@ -389,7 +389,7 @@ class RequestedMoments(QObject):
         if self._state == "pending" and self._outcome_unknown:
             self.changed.emit()
 
-    def _observe_accepted_status(self, session_id, value):
+    def _observe_accepted_response(self, session_id, value):
         if isinstance(value, SessionError):
             if value.category in AUTHORITY_LOSS:
                 self.close()
@@ -438,9 +438,9 @@ class RequestedMoments(QObject):
                 return
         if job == "status":
             self._polling = False
-            if self._state == "accepted" and self._card:
-                self._observe_accepted_status(scope[1], value)
-                return
+        if self._state == "accepted" and self._card and job in {"status", "cancel"}:
+            self._observe_accepted_response(scope[1], value)
+            return
         if job == "inventory" and self._state == "loading":
             if isinstance(value, SessionError):
                 self._state = value.category if value.category == "https_required" else "unavailable"
@@ -448,7 +448,7 @@ class RequestedMoments(QObject):
                 self._epoch, self._choices, self._subject = value
                 self._state = "choices"
             self.changed.emit()
-        elif self._state == ("cancelling" if job == "cancel" else "pending"):
+        elif self._state == "cancelling" or (self._state == "pending" and job in {"request", "status"}):
             self._apply_request(scope[1], job, value)
 
     def _apply_request(self, session, job, value):
@@ -459,8 +459,11 @@ class RequestedMoments(QObject):
                      and (state != "pending" or value.get("success") is True)
                      and (value.get("type_id") == self._selection["type_id"]
                           or (job == "cancel" and state == "cancelled")))
-        self._outcome_unknown = not confirmed
+        racing_cancel = self._state == "cancelling" and job != "cancel"
+        if racing_cancel and (not confirmed or state != "accepted"):
+            return
         if not confirmed or state == "pending":
+            self._outcome_unknown = not confirmed
             if confirmed:
                 self._state = state
                 self._message = text(value.get("pending_text"), 1024) or self._selection.get("pending_text", "")
@@ -470,38 +473,46 @@ class RequestedMoments(QObject):
                 self._timer.start(STATUS_INTERVAL * 1000)
             self.changed.emit()
             return
-        self._timer.stop()
-        self._state, self._message = state, text(value.get("message"), 1024)
         if state == "accepted":
             now = time()
-            reference = None
             try:
                 if value.get("success") is not True:
                     raise SessionError("invalid")
-                self._card, expiry = admitted_card(value, session, self._selection["moment_type"], now)
-                elapsed = monotonic()
-                self._card_expires_at = expiry
-                self._card_expires_monotonic = elapsed + expiry - now
-                self._deadline = min(self._card_expires_monotonic, elapsed + 20)
-                self._held_remaining = None
-                self._next_status_read = elapsed + STATUS_INTERVAL
-                self._timer.start(max(1, ceil(min(STATUS_INTERVAL, self._deadline - elapsed) * 1000)))
+                card, expiry = admitted_card(value, session, self._selection["moment_type"], now)
                 result = value["result"]
                 expected = (self._operation, self._selection["type_id"], self._selection["subject_ref"])
-                entry_id = text(result.get("entry_id"), 512)
-                self._accepted_entry_id = entry_id if entry_id == value.get("entry_id") else ""
-                if requested_moment_provenance(result["moment"].get("user_requested")) == expected:
-                    reference = self._card["moment_id"], self._accepted_entry_id, expected
-                    if retention := confirmed_retention(result, value.get("entry_id")):
-                        self._card["retention"] = retention
-                if self._card.get("live_impression_display"):
-                    binding = self._scope[0]
-                    lease = requested_photo_lease(result, session, self._card["moment_id"],
-                                                  normalize_language(binding.language), now, expiry)
-                    if lease:
-                        self._photos.show(binding, lease)
+                original = requested_moment_provenance(result["moment"].get("user_requested")) == expected
+                if racing_cancel and not original:
+                    return
             except SessionError:
-                self._state = "accepted_result_unavailable"
+                if racing_cancel:
+                    return
+                state = "accepted_result_unavailable"
+        self._outcome_unknown = False
+        self._timer.stop()
+        self._state, self._message = state, text(value.get("message"), 1024)
+        if state == "accepted":
+            self._card = card
+            elapsed = monotonic()
+            self._card_expires_at = expiry
+            self._card_expires_monotonic = elapsed + expiry - now
+            self._deadline = min(self._card_expires_monotonic, elapsed + 20)
+            self._held_remaining = None
+            self._next_status_read = elapsed + STATUS_INTERVAL
+            self._timer.start(max(1, ceil(min(STATUS_INTERVAL, self._deadline - elapsed) * 1000)))
+            entry_id = text(result.get("entry_id"), 512)
+            self._accepted_entry_id = entry_id if entry_id == value.get("entry_id") else ""
+            reference = None
+            if original:
+                reference = card["moment_id"], self._accepted_entry_id, expected
+                if retention := confirmed_retention(result, value.get("entry_id")):
+                    card["retention"] = retention
+            if card.get("live_impression_display"):
+                binding = self._scope[0]
+                lease = requested_photo_lease(result, session, card["moment_id"],
+                                              normalize_language(binding.language), now, expiry)
+                if lease:
+                    self._photos.show(binding, lease)
             self._set_flow_reference(reference)
         if state in {"accepted", "accepted_result_unavailable"}:
             self.owner.refresh()

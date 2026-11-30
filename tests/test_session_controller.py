@@ -206,6 +206,46 @@ def test_accepted_moment_watches_only_the_original_operation_until_withdrawn(con
     owner.transport.moments_action.assert_not_called()
 
 
+def test_original_moment_can_be_accepted_while_cancellation_is_pending(controller, monkeypatch):
+    owner, _ = controller
+    control = owner.requestedMoments
+    sid, mid, eid, operation = "session-a", "moment-a", "entry-a", "operation-a"
+    scope = (owner.transport.binding(), sid, 1)
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    monkeypatch.setattr("djconnect_pi.requested_moments.monotonic", lambda: 10.0)
+    owner.refresh = Mock()
+    control._scope = scope
+    control._operation = operation
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    control._state = "cancelling"
+    control._deadline = 300.0
+    receipt = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": operation,
+               "type_id": "recording_story", "moment_id": mid, "entry_id": eid}
+    moment = {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story"}
+    grant = {"contract_version": 1, "moment_id": mid, "owner_only": True, "display_allowed": True,
+             "expires_at": "2099-01-01T00:00:00Z", "requires_spotify_attribution": False}
+    accepted = {**receipt, "state": "accepted",
+                "result": {"moment": moment, "entry_id": eid, "presentation_admission": grant}}
+    generation = control._generation
+    control._apply(scope, generation, "request", accepted)
+    assert control.presentation["state"] == "cancelling"
+    assert not control.presentation["card"]
+    moment["user_requested"] = {"contract_version": 1, "operation_id": operation,
+                                "type_id": "recording_story", "subject_ref": "original-track"}
+    control._apply(scope, generation, "request", accepted)
+    assert control.presentation["card"]["moment_id"] == mid
+    deadline = control._deadline
+    control._apply(scope, generation, "cancel", SessionError("uncertain"))
+    withdrawn = {**receipt, "state": "accepted_result_unavailable", "result": None}
+    control._apply(scope, generation, "cancel", {**withdrawn, "operation_id": "other-operation"})
+    assert control.presentation["card"]["moment_id"] == mid
+    assert control._deadline == deadline
+    control._apply(scope, generation, "cancel", withdrawn)
+    assert not control.presentation and not control.photo
+    assert not control._timer.isActive()
+    owner.refresh.assert_called_once()
+
+
 @pytest.mark.parametrize("profile", ["personal", "household"])
 def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
     owner, backend = controller
