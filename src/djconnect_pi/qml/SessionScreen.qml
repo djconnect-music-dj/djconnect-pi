@@ -1209,7 +1209,11 @@ Item {
         if (!archiveSearchAvailable || !searchPanel.matchingQuery || owner.busy) return
         const index = searchPanel.findMatchIndex(sessionId, -1)
         if (index < 0) return
-        archiveSearchHandoff = {sessionId: sessionId, query: searchPanel.result.query, scope: composerContext, index: index}
+        const card = archiveSearchRows.itemAt(index)
+        if (!card) return
+        const offset = card.mapToItem(searchScroll.contentItem, 0, 0).y
+        archiveSearchHandoff = {sessionId: sessionId, query: searchPanel.result.query,
+            scope: composerContext, index: index, offset: offset}
         openingArchiveSessionId = sessionId
         owner.openArchiveSearchResult(sessionId)
         if (!owner.busy) openingArchiveSessionId = ""
@@ -4494,16 +4498,18 @@ Item {
         function restoreArchiveMatch() {
             if (!pendingArchiveMatch || !opened || !screen.archiveSearchAvailable || !hasSearchResults) return
             const index = findMatchIndex(pendingArchiveMatch.sessionId, pendingArchiveMatch.index)
-            if (index < 0 || revealMatch(index)) pendingArchiveMatch = null
+            const sameSession = index >= 0 && matchId(matches[index]) === pendingArchiveMatch.sessionId
+            if (index < 0 || revealMatch(index, sameSession ? pendingArchiveMatch.offset : 0))
+                pendingArchiveMatch = null
         }
-        function revealMatch(index) {
+        function revealMatch(index, offset = 0) {
             const card = (screen.archiveSearchAvailable ? archiveSearchRows : searchRows).itemAt(index)
             if (!card) return false
             selectedMatchId = matchId(card.modelData)
             var flick = searchScroll.contentItem
             flick.cancelFlick()
             searchPosition.stop()
-            var top = flick.contentY + card.mapToItem(flick, 0, 0).y
+            var top = flick.contentY + card.mapToItem(flick, 0, 0).y - offset
             flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height))
             screen.rememberSearch()
             return true
