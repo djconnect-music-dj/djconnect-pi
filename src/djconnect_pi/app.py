@@ -2462,14 +2462,14 @@ class DJConnectBackend(QObject):
     def _playback_mode_context(self) -> tuple:
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
                 self.cfg.music_target_player.get("id", ""), self.playback.output_device_id,
-                self.playback.output_device, self._demo_mode)
+                self.playback.output_device, self._demo_mode, self._pending_output_choice is not None)
 
     def _request_playback_mode(self, mode: str, value: bool | str) -> None:
         context = self._playback_mode_context()
         if self._demo_mode:
             self._apply_playback_mode(mode, value)
             return
-        if self.busy or self.playbackModePending or not self.paired:
+        if self.busy or self.playbackModePending or not self.paired or self._pending_output_choice:
             return
 
         request = (context, mode, value)
@@ -2497,13 +2497,14 @@ class DJConnectBackend(QObject):
         context, mode, value = request
         if self._pending_playback_mode is not request or context != self._playback_mode_context():
             return None
+        output = self.playback.output_device_id
         data = self.client.command(f"set_{mode}", value=value)
         self._persist_backend_summary()
         if context != self._playback_mode_context():
             return None
         if data.get("success") is False or data.get("backend_available") is False:
             return "rejected"
-        if not self._playback_mode_matches(data, mode, value):
+        if not self._playback_mode_matches(data, mode, value, output):
             # A provider can acknowledge the command before its playback state propagates.
             time.sleep(0.35)
             if self._pending_playback_mode is not request or context != self._playback_mode_context():
@@ -2511,14 +2512,17 @@ class DJConnectBackend(QObject):
             data = self.client.command("status")
             self._persist_backend_summary()
         if (data.get("success") is not False and data.get("backend_available") is not False
-                and self._playback_mode_matches(data, mode, value)):
+                and self._playback_mode_matches(data, mode, value, output)):
             return "confirmed"
-        return None
+        return "unconfirmed"
 
     @staticmethod
-    def _playback_mode_matches(data: dict, mode: str, value: bool | str) -> bool:
+    def _playback_mode_matches(data: dict, mode: str, value: bool | str, output: str) -> bool:
         playback = data.get("playback")
         snapshot = playback if isinstance(playback, dict) else data
+        device = snapshot.get("device")
+        if output and (not isinstance(device, dict) or device.get("id") != output):
+            return False
         observed = snapshot.get("repeat_state", snapshot.get(mode)) if mode == "repeat" else snapshot.get(mode)
         return type(observed) is type(value) and observed == value
 
@@ -2532,6 +2536,8 @@ class DJConnectBackend(QObject):
                 self._apply_playback_mode(mode, value)
             elif outcome == "rejected":
                 self.showToastForContext(self.tr_key("command_failed"), "connectivity")
+            elif outcome == "unconfirmed":
+                self.showToastForContext(self.tr_key("session_uncertain"), "connectivity")
         self._set_pending_playback_mode(None)
 
     def _apply_playback_mode(self, mode: str, value: bool | str) -> None:

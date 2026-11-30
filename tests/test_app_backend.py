@@ -5355,6 +5355,35 @@ def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize("reported", ["speaker-a", "speaker-b", None])
+@pytest.mark.parametrize(("mode", "value"), [("shuffle", True), ("repeat", "track")])
+def test_playback_mode_confirmation_is_bound_to_the_observed_output(
+    tmp_path: Path, reported: str | None, mode: str, value: bool | str,
+) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture-token"
+    backend._apply_playback(Playback(output_device="Kitchen", output_device_id="speaker-a"))
+    backend._executor.submit = lambda worker: worker()
+    response = {"success": True, "playback": {mode: value, "device": {"name": "Kitchen", "id": reported}}}
+    backend.client.command = Mock(return_value=response)
+
+    if mode == "shuffle":
+        backend.toggleShuffle()
+    else:
+        backend.cycleRepeat()
+
+    assert not backend.playbackModePending
+    assert (getattr(backend, mode) == value) == (reported == "speaker-a")
+    if reported != "speaker-a":
+        assert backend.toastText == backend.tr_key("session_uncertain")
+    command = call(f"set_{mode}", value=value)
+    assert backend.client.command.call_args_list == (
+        [command] if reported == "speaker-a" else [command, call("status")]
+    )
+
+
 def test_shared_settings_quick_controls_do_not_persist_or_optimistically_confirm(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -5612,7 +5641,10 @@ def test_queued_discovery_consent_does_not_enable_music_dna_in_another_profile(t
 
 @pytest.mark.parametrize("reported_device", ["speaker-a", "speaker-b"])
 @pytest.mark.parametrize("mode", ["relative", "position"])
-def test_now_playing_seek_requires_the_same_observed_output(tmp_path: Path, reported_device: str, mode: str) -> None:
+@pytest.mark.parametrize("playing", [True, False])
+def test_now_playing_seek_requires_the_same_observed_output(
+    tmp_path: Path, reported_device: str, mode: str, playing: bool,
+) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
@@ -5623,7 +5655,8 @@ def test_now_playing_seek_requires_the_same_observed_output(tmp_path: Path, repo
     backend.cfg.music_backend_available = True
     backend.cfg.music_backend_revision = 3
     backend.cfg.music_backend_capabilities = {"supports_seek": True}
-    backend._apply_playback(Playback(uri="fixture:track", duration_seconds=240, output_device_id="speaker-a"))
+    backend._apply_playback(Playback(uri="fixture:track", duration_seconds=240, output_device_id="speaker-a",
+                                     is_playing=playing))
     backend._run = Mock()
     backend._refresh_worker = Mock()
     notifications = []
@@ -5633,7 +5666,7 @@ def test_now_playing_seek_requires_the_same_observed_output(tmp_path: Path, repo
         "music_backend": "spotify_direct", "music_backend_revision": 3,
         "backend_available": True, "music_backend_available": True,
         "music_backend_capabilities": {"supports_seek": True},
-        "playback": {"uri": "fixture:track", "has_playback": True,
+        "playback": {"uri": "fixture:track", "has_playback": True, "is_playing": playing,
                      "progress_ms": 18125, "duration_ms": 240000,
                      "device": {"id": reported_device, "active": True, "is_restricted": False}},
     })

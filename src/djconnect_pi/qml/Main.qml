@@ -1742,8 +1742,11 @@ BrandWindow {
     readonly property bool compactPlaybackActionsAvailable: djconnect.demoMode
         || (djconnect.paired && djconnect.backendAvailable && !djconnect.versionMismatchVisible)
     readonly property bool playbackSeekActionsAvailable: compactPlaybackActionsAvailable
-        && djconnect.durationSeconds > 0 && !djconnect.busy
+        && djconnect.durationSeconds > 0 && !djconnect.busy && !djconnect.pendingOutputChoiceName.length
         && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.playbackSeekOutputKnown))
+    readonly property bool playbackModeActionsAvailable: compactPlaybackActionsAvailable
+        && !djconnect.busy && !djconnect.playbackModePending && !djconnect.pendingOutputChoiceName.length
+        && (djconnect.demoMode || djconnect.musicBackendAvailable)
 
     component PlaybackSeekStepButton: GlassButton {
         id: stepButton
@@ -2088,8 +2091,7 @@ BrandWindow {
                     iconName: "shuffle"
                     visible: djconnect.demoMode || djconnect.musicBackendSupportsShuffle
                     checked: djconnect.shuffle
-                    enabled: nowPanel.playbackActionsAvailable && !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                    enabled: root.playbackModeActionsAvailable
                     Accessible.name: root.tr("shuffle")
                     Accessible.description: modeLabel
                     ToolTip.text: modeLabel
@@ -2103,8 +2105,7 @@ BrandWindow {
                     iconName: djconnect.repeat === "track" ? "repeat_one" : "repeat"
                     visible: djconnect.demoMode || djconnect.musicBackendSupportsRepeat
                     checked: djconnect.repeat !== "off"
-                    enabled: nowPanel.playbackActionsAvailable && !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                    enabled: root.playbackModeActionsAvailable
                     Accessible.name: root.tr("repeat")
                     Accessible.description: modeLabel
                     ToolTip.text: modeLabel
@@ -2582,8 +2583,7 @@ BrandWindow {
                     objectName: "playbackControlShuffle"
                     iconName: "shuffle"
                     active: djconnect.shuffle
-                    enabled: !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.musicBackendSupportsShuffle))
+                    enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsShuffle)
                     onClicked: djconnect.toggleShuffle()
                 }
 
@@ -2606,8 +2606,7 @@ BrandWindow {
                     objectName: "playbackControlRepeat"
                     iconName: djconnect.repeat === "track" ? "repeatOne" : djconnect.repeat === "context" ? "repeat" : "repeatOff"
                     active: djconnect.repeat !== "off"
-                    enabled: !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.musicBackendSupportsRepeat))
+                    enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsRepeat)
                     onClicked: djconnect.cycleRepeat()
                 }
             }
