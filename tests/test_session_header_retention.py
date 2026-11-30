@@ -85,6 +85,64 @@ def test_list_expiring_on_gui_queue_clears_previous_headers(controller):
     assert owner.state["error"] == "unavailable"
 
 
+def test_offline_archive_refresh_retains_only_original_headers_until_expiry(controller):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    owner.transport.history = Mock(return_value=page(host.wall))
+    owner.loadHistory()
+    backend.jobs.pop()()
+    original_rows = owner.archiveRows
+    assert original_rows and owner.state["has_more_sessions"]
+    finished = Mock()
+    owner.archiveRefreshFinished.connect(finished)
+    owner.transport.history.side_effect = SessionError("offline")
+    owner.refreshArchive(True)
+    backend.jobs.pop()()
+    finished.assert_called_once_with(False)
+    assert owner.archiveRows == original_rows and owner.state["error"] == "offline"
+    assert owner.state["history_loaded"] and not owner.state["timeline"]
+    host.tick = 5
+    assert not owner.archiveRows and not owner.state["has_more_sessions"]
+
+
+@pytest.mark.parametrize("change", ["denied", "different_owner", "conflict", "open"])
+def test_offline_archive_rows_never_authorize_stale_content_or_cursors(controller, change):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    owner.transport.history = Mock(return_value=page(host.wall))
+    owner.loadHistory()
+    backend.jobs.pop()()
+    if change == "different_owner":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "another-owner"
+        assert not owner.archiveRows and not owner.state["has_more_sessions"]
+        owner.moreHistory()
+        backend.jobs.pop()()
+        assert [call.kwargs["cursor"] for call in owner.transport.history.call_args_list] == ["", ""]
+        return
+    if change == "open":
+        owner.transport.history.side_effect = SessionError("offline")
+        owner.refreshArchive(True)
+        backend.jobs.pop()()
+        assert owner.archiveRows
+        owner.transport.timeline = Mock(side_effect=SessionError("denied"))
+        owner.openSaved("saved")
+        backend.jobs.pop()()
+        owner.transport.timeline.assert_called_once_with(owner.transport.binding(), "saved")
+    else:
+        if change == "conflict":
+            owner._history_start = "rejected-cursor"
+            owner.transport.history.side_effect = [SessionError("conflict"), SessionError("offline")]
+        else:
+            owner.transport.history.side_effect = SessionError("denied")
+        owner.refreshArchive(True)
+        backend.jobs.pop()()
+        if change == "conflict":
+            assert [call.kwargs["cursor"] for call in owner.transport.history.call_args_list] == ["", "rejected-cursor", ""]
+    assert not owner.archiveRows and not owner.state["timeline"] and not owner.state["has_more_sessions"]
+
+
 
 def test_header_getter_withdrawal_does_not_swallow_selected_context_notification(controller):
     owner, backend = controller

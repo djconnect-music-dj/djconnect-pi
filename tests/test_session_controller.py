@@ -642,6 +642,8 @@ def test_screen_state_omits_archive_and_conversation_but_keeps_separate_scoped_r
     owner._bootstrap_binding = owner.transport.binding()
     owner._bootstrap_owner = "profile-a"
     owner._bootstrap_private = True
+    enable_search(owner)
+    owner._archive_binding = owner.transport.binding()
     owner._sessions = [{"session_id": "saved-session"}]
     owner._conversation = [{"text": "Fixture reply"}]
     project = Mock(wraps=owner._archive_view)
@@ -732,7 +734,7 @@ def test_saved_summary_requires_a_current_owner_binding_and_coherent_final_metri
     assert owner.state["sessions"][0]["summary_metrics"][0]["value"] == 0
     backend.cfg.active_profile_id = "different-owner"
     assert owner.state["saved_summary"] == []
-    assert "summary_metrics" not in owner.state["sessions"][0]
+    assert owner.state["sessions"] == []
 
 
 def test_same_context_refresh_marks_empty_only_after_success(controller):

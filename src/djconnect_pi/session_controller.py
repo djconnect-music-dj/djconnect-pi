@@ -195,6 +195,7 @@ class SessionController(QObject):
         self._question_status = ""
         self._question_receipt = {}
         self._sessions = []
+        self._archive_binding = None
         self._archive_summary_binding = None
         self._history_dirty = False
         self._history_selection_dirty = False
@@ -397,6 +398,7 @@ class SessionController(QObject):
         header, session, revoked = self._runtime_header()
         flow = self._demo_flow if self.backend.demoMode else self._retained_flow
         active_history = session.get("runtime_state") == "active" and self._history_supported()
+        archive_current = not revoked and (self.backend.demoMode or self._archive_binding_current())
         return {**header,
             "started_at": text(session.get("started_at"), 64),
             "playback": self._demo_playback() if self.backend.demoMode else session_playback(session),
@@ -434,14 +436,15 @@ class SessionController(QObject):
             "connection_offline": not revoked and self._connection_offline,
             "saved_open_retry": not revoked and bool(self._saved_open_target()),
             "history_available": self._history_supported(), "search_available": self._search_supported(),
-            "loaded": self._loaded and not revoked, "history_loaded": self._history_loaded and not revoked,
+            "loaded": self._loaded and not revoked, "history_loaded": self._history_loaded and archive_current,
             "has_previous_entries": bool(self._timeline_trail),
             "search_limit_reached": bool(self._search.get("next_cursor")) and self._search.get("_pages", 1) >= 5,
-            "history_limit_reached": bool(self._history_cursor) and self._history_pages >= 5,
-            "has_older_sessions": bool(self._history_cursor) and self._history_pages >= 5,
-            "has_newer_sessions": bool(self._history_trail), "archive_older_window": bool(self._history_start),
-            "archive_window_reset": self._history_reset,
-            "has_more_sessions": bool(self._history_cursor) and self._history_pages < 5}
+            "history_limit_reached": archive_current and bool(self._history_cursor) and self._history_pages >= 5,
+            "has_older_sessions": archive_current and bool(self._history_cursor) and self._history_pages >= 5,
+            "has_newer_sessions": archive_current and bool(self._history_trail),
+            "archive_older_window": archive_current and bool(self._history_start),
+            "archive_window_reset": archive_current and self._history_reset,
+            "has_more_sessions": archive_current and bool(self._history_cursor) and self._history_pages < 5}
 
     @Slot(str, result=str)
     @Slot(str, bool, result=str)
@@ -931,6 +934,7 @@ class SessionController(QObject):
         self._selection_source = "timeline"
         self._question_status = ""
         self._sessions = []
+        self._archive_binding = None
         self._archive_summary_binding = None
         self._timeline = {}
         self._saved_summary_binding = None
@@ -1954,13 +1958,25 @@ class SessionController(QObject):
         return saved_session_summary(self._timeline)
 
     def _archive_view(self):
-        rows = deepcopy(self._sessions)
+        if not self.backend.demoMode and not self._archive_binding_current():
+            return []
+        now = self._clock.now()
+        rows = [deepcopy(row) for row in self._sessions
+                if row.get("_history_deadline") is None or row["_history_deadline"] > now]
         can_show_summary = self._summary_binding_current(self._archive_summary_binding)
         for row in rows:
             row.pop("summary_metrics", None)
             if can_show_summary and row.get("_history_deadline") is not None:
                 row["summary_metrics"] = archive_session_summary(row)
         return rows
+
+    def _archive_binding_current(self):
+        if self._archive_binding is None or not self._history_supported():
+            return False
+        try:
+            return self._archive_binding == self.transport.binding()
+        except SessionError:
+            return False
 
     @Slot(str)
     def confirmProfile(self, expected_profile_id):
@@ -2016,6 +2032,7 @@ class SessionController(QObject):
         self._view_epoch += 1
         self._saved_open_retry = None
         self._sessions = []
+        self._archive_binding = None
         self._archive_search = {}
         self._archive_summary_binding = None
         self._history_loaded = False
@@ -2310,7 +2327,12 @@ class SessionController(QObject):
             if not value.get("start") or exc.category != "conflict":
                 raise
             # No session-list anchor endpoint exists. A revoked window cursor returns to newest.
-            fresh = self._read_history_window(binding, {"pages": 1, "window_change": True}, view_epoch)
+            try:
+                fresh = self._read_history_window(binding, {"pages": 1, "window_change": True}, view_epoch)
+            except SessionError as failure:
+                if failure.category == "offline":
+                    raise SessionError("conflict") from failure
+                raise
             fresh["_window_reset"] = True
             return fresh
 
@@ -2484,6 +2506,10 @@ class SessionController(QObject):
             self.invalidate()
             self._error = exc.category
             self.changed.emit()
+            return
+        if action in {"history_more", "history_refresh"} and self._archive_binding != binding:
+            self._clear_archive(notify=False)
+            self.loadHistory(manual=bool(value.get("manual_refresh")))
             return
         if bootstrap and self._bootstrap_binding != raw_binding:
             self.invalidate()
@@ -2971,7 +2997,17 @@ class SessionController(QObject):
             except SessionError as exc:
                 result["error"] = exc.category
         if "error" in result and result["action"] in {"history", "history_more", "history_refresh"}:
+            if result["error"] == "offline" and not self._timeline and self._archive_binding_current():
+                self._sessions = [row for row in self._sessions if row.get("_history_deadline") is not None]
+                self._error = "offline"
+                self._expire()
+                self.changed.emit()
+                self.historyUpdated.emit()
+                if result.get("manual_archive_refresh"):
+                    self.archiveRefreshFinished.emit(False)
+                return
             self._sessions = []
+            self._archive_binding = None
             self._archive_summary_binding = None
             self._history_cursor = ""
             self._history_pages = 1
@@ -3038,6 +3074,7 @@ class SessionController(QObject):
             self._saved_summary_binding = None
             self._timeline_trail = []
             self._sessions = []
+            self._archive_binding = None
             self._archive_summary_binding = None
             self._history_cursor = ""
             self._history_pages = 1
@@ -3090,6 +3127,7 @@ class SessionController(QObject):
                     self._flow_window = None
                     self._incomplete_flow_limit = 0
                     self._sessions = []
+                    self._archive_binding = None
                     self._archive_summary_binding = None
                     self._history_cursor = ""
                     self._history_pages = 1
@@ -3112,6 +3150,7 @@ class SessionController(QObject):
                     if old is not None:
                         row["_history_deadline"] = min(old, row["_history_deadline"]) if row.get("_history_deadline") is not None else old
                 self._sessions = rows
+                self._archive_binding = result["binding"]
                 self._archive_summary_binding = result["binding"] if self._summary_supported() else None
                 self._history_pages = result["history"].get("_pages", 1)
                 self._history_start = result["history"].get("_start", "")
