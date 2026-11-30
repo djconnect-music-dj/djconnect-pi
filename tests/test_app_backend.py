@@ -2809,8 +2809,9 @@ def test_playlist_parser_accepts_aliases_and_ignores_unplayable_items() -> None:
         }
     )
 
-    assert playlists == [
+    assert [{key: value for key, value in item.items() if key != "rowKey"} for item in playlists] == [
         {
+            "id": "catalog-row-alias",
             "title": "Alias Playlist",
             "subtitle": "Peter",
             "uri": "spotify:playlist:alias",
@@ -2834,6 +2835,30 @@ def test_playlist_explicit_playable_aliases_take_precedence_over_catalog_id() ->
     assert [item["uri"] for item in items] == ["spotify:playlist:uri", "spotify:playlist:value", "provider-id"]
 
 
+def test_playlist_rows_keep_distinct_identity_when_sharing_one_playback_target():
+    uri = "spotify:playlist:fixture"
+    raw = [
+        {"id": "unique-a", "name": "First", "uri": uri},
+        {"id": "unique-b", "name": "Second", "uri": uri},
+        {"id": "duplicated", "name": "Third", "uri": uri},
+        {"id": "duplicated", "name": "Fourth", "uri": uri},
+        {"name": "Repeated", "uri": uri},
+        {"name": "Repeated", "uri": uri},
+    ]
+    items = parse_playlist_items({"playlists": raw})
+    assert len({item["rowKey"] for item in items}) == len(raw)
+    assert [item.get("id") for item in items] == [row.get("id") for row in raw]
+    assert [item["rowKey"] for item in items] == [
+        item["rowKey"] for item in parse_playlist_items({"playlists": raw})
+    ]
+    reordered = parse_playlist_items({"playlists": list(reversed(raw))})
+    by_title = {item["title"]: item["rowKey"] for item in reordered if item.get("id")}
+    assert all(by_title[item["title"]] == item["rowKey"] for item in items if item.get("id"))
+    assert all(media_item_payload("start_playlist", item) == {
+        "value": uri, "uri": uri, "context_uri": uri,
+    } for item in items)
+
+
 def test_playlist_parser_limits_to_100_items() -> None:
     playlists = parse_playlist_items(
         {
@@ -2852,7 +2877,8 @@ def test_playlist_parser_limits_to_100_items() -> None:
     )
 
     assert len(playlists) == 100
-    assert playlists[0] == {
+    assert {key: value for key, value in playlists[0].items() if key != "rowKey"} == {
+        "id": "spotify:playlist:0",
         "title": "Playlist 0",
         "subtitle": "Peter",
         "uri": "spotify:playlist:0",

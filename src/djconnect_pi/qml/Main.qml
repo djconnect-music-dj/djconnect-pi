@@ -1122,6 +1122,7 @@ BrandWindow {
         property bool keyboardOpen: false
         property var refreshReading: null
         property int selectedMatchIndex: 0
+        property string selectedPlaylistMatchKey: ""
         readonly property int mediaProfileRevision: djconnect.musicDnaContextRevision
         property bool profileReloadPending: false
         readonly property bool compact: width < 900
@@ -1181,6 +1182,7 @@ BrandWindow {
         }
         function centerMatch() {
             if (!visible || !query || !matches.length) return
+            if (!trackQueue) selectedPlaylistMatchKey = matches[selectedMatchIndex]?.rowKey || ""
             mediaRows.positionViewAtIndex(selectedMatchIndex, ListView.Center)
         }
         function refreshList() {
@@ -1197,8 +1199,9 @@ BrandWindow {
         }
         function restoreMediaReading(anchor) {
             if (!visible || query || !matches.length) return
-            const match = matches.findIndex(item => item.uri && item.uri === anchor.item.uri
-                && (!trackQueue || queueIndex(item) === queueIndex(anchor.item)))
+            const match = matches.findIndex(item => trackQueue
+                ? item.uri && item.uri === anchor.item.uri && queueIndex(item) === queueIndex(anchor.item)
+                : item.rowKey && item.rowKey === anchor.item.rowKey)
             const index = match < 0 ? Math.min(anchor.index, matches.length - 1) : match
             mediaRows.positionViewAtIndex(index, ListView.Beginning)
             mediaRows.forceLayout()
@@ -1226,7 +1229,7 @@ BrandWindow {
             if (!start || start.command !== playCommand) return false
             const pending = start.item
             if (pending === item) return true
-            if (playCommand === "start_playlist") return !!pending.uri && pending.uri === item.uri
+            if (!trackQueue) return !!pending.rowKey && pending.rowKey === item.rowKey && pending.uri === item.uri
             return trackQueue && Number.isInteger(queueIndex(pending))
                 && queueIndex(pending) === queueIndex(item) && pending.uri === item.uri && pending.contextUri === item.contextUri
         }
@@ -1257,12 +1260,15 @@ BrandWindow {
         onVisibleChanged: {
             if (visible) mediaRows.positionViewAtBeginning()
             else {
+                if (!trackQueue && root.pendingMediaStart?.command === playCommand) root.pendingMediaStart = null
                 profileReloadPending = false
                 closeSearch(true)
             }
         }
         onMatchesChanged: {
-            selectedMatchIndex = Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
+            const previous = !trackQueue && query && selectedPlaylistMatchKey
+                ? matches.findIndex(item => item.rowKey === selectedPlaylistMatchKey) : -1
+            selectedMatchIndex = previous >= 0 ? previous : Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
             if (query) Qt.callLater(centerMatch)
             else if (refreshReading) {
                 Qt.callLater(restoreMediaReading, refreshReading)
@@ -1270,9 +1276,14 @@ BrandWindow {
             }
             else mediaRows.positionViewAtBeginning()
         }
+        onItemsChanged: {
+            if (!trackQueue && root.pendingMediaStart?.command === playCommand
+                    && !items.some(isPendingMediaItem)) root.pendingMediaStart = null
+        }
         onLoadingChanged: if (!loading) refreshReading = null
         onQueryChanged: {
             selectedMatchIndex = 0
+            selectedPlaylistMatchKey = ""
             if (query) Qt.callLater(centerMatch)
         }
         Connections {
@@ -1438,6 +1449,10 @@ BrandWindow {
                         opacity: enabled || starting ? 1 : 0.58
                         onClicked: {
                             if (djconnect.mediaPlaybackBusy) return
+                            if (!panel.trackQueue && panel.query) {
+                                panel.selectedMatchIndex = index
+                                panel.selectedPlaylistMatchKey = modelData.rowKey || ""
+                            }
                             root.pendingMediaStart = {command: panel.playCommand, item: modelData}
                             djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData))
                             if (!djconnect.mediaPlaybackBusy) root.pendingMediaStart = null

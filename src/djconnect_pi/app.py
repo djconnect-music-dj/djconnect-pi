@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -5891,11 +5892,11 @@ def demo_queue_items() -> list[dict[str, object]]:
 
 
 def demo_playlist_items() -> list[dict[str, object]]:
-    return [
+    return _identify_playlist_rows([
         {"title": "Friday Night", "subtitle": "", "uri": "demo:playlist:night", "imageUrl": "", "tint": "#d946ef"},
         {"title": "Dinner Vibes", "subtitle": "", "uri": "demo:playlist:dinner", "imageUrl": "", "tint": "#64748b"},
         {"title": "DJConnect", "subtitle": "", "uri": "demo:playlist:djconnect", "imageUrl": "", "tint": "#8b5cf6"},
-    ]
+    ])
 
 
 def parse_queue_items(data: dict[str, object]) -> list[dict[str, object]]:
@@ -5929,7 +5930,22 @@ def _parse_playlist_snapshot(data: dict[str, object]) -> list[dict[str, object]]
     raw_items = _first_present(data, ("playlists", "items"))
     if not isinstance(raw_items, list):
         return None
-    return [parsed for item in raw_items[:100] if isinstance(item, dict) and (parsed := _playlist_item(item))]
+    items = [parsed for item in raw_items[:100] if isinstance(item, dict) and (parsed := _playlist_item(item))]
+    return _identify_playlist_rows(items)
+
+
+def _identify_playlist_rows(items: list[dict[str, object]]) -> list[dict[str, object]]:
+    id_counts = Counter(item["id"] for item in items if item.get("id"))
+    occurrences: Counter[tuple] = Counter()
+    for item in items:
+        playlist_id = item.get("id")
+        if playlist_id and id_counts[playlist_id] == 1:
+            identity = ("id", playlist_id)
+        else:
+            identity = ("metadata", playlist_id, item["uri"], item["title"], item["subtitle"])
+        occurrences[identity] += 1
+        item["rowKey"] = json.dumps((*identity, occurrences[identity]), ensure_ascii=True)
+    return items
 
 
 def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
@@ -5940,7 +5956,9 @@ def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
     subtitle = str(item.get("owner") or item.get("owner_name") or item.get("description")
                    or item.get("artist") or item.get("artist_name") or item.get("artists")
                    or item.get("subtitle") or item.get("album") or "")
+    playlist_id = item.get("id")
     return {
+        **({"id": playlist_id} if isinstance(playlist_id, str) and playlist_id.strip() else {}),
         "title": title,
         "subtitle": subtitle,
         "uri": uri,
