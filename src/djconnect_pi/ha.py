@@ -526,11 +526,22 @@ class HAClient:
         started = time.monotonic()
         response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
-        data = self._json(response)
+        data = (self._discovery_refresh_not_found(response)
+                if path == "music_discovery/refresh" and response.status_code == 404 else self._json(response))
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
+
+    def _discovery_refresh_not_found(self, response: requests.Response) -> dict[str, Any]:
+        plain_not_found = {"not found", "404 not found", "404: not found"}
+        data = {} if response.text.strip().casefold() in plain_not_found else _response_json_data(response)
+        error = data.get("error") or data.get("message") or ""
+        if (data.get("success") is not True and "action_outcome" not in data and isinstance(error, str)
+                and error.strip().casefold() in (plain_not_found | {"", "route_missing", "route_not_found", "not_found"})):
+            self._validate_ha_version(data)
+            raise BackendUnavailable("Music Discovery refresh route unavailable")
+        return _http_error_response(response, data)
 
     def music_discovery_feedback_supported(self) -> bool:
         self._refresh_websocket_capabilities()

@@ -4400,6 +4400,38 @@ def test_backend_music_discovery_refresh_shows_toast(tmp_path: Path) -> None:
     assert calls[0][0] == backend.t("music_discovery")
 
 
+@pytest.mark.parametrize("change", ["none", "profile", "consent", "timeout"])
+def test_missing_discover_refresh_reads_existing_feed_with_current_scope(tmp_path: Path, change: str) -> None:
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(paired=True, device_token="test-token", ha_url="http://fixture.invalid",
+                            active_profile_id="profile", explicit_profile_id="profile",
+                            websocket_fast_path_enabled=False))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.client.music_discovery_feed = Mock(return_value={"success": True, "enabled": True, "sections": []})
+
+    def missing_refresh(*_args, **_kwargs):
+        if change == "timeout":
+            raise requests.Timeout("refresh result was not received")
+        if change == "profile":
+            backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+        elif change == "consent":
+            backend._music_discovery_consent_epoch += 1
+        response = requests.Response()
+        response.status_code = 404
+        response._content = b'{"error":"route_not_found"}'
+        return response
+
+    backend.refreshMusicDiscovery()
+    backend._executor.submit.assert_called_once()
+    with patch("djconnect_pi.ha.requests.post", side_effect=missing_refresh) as post:
+        backend._executor.submit.call_args.args[0]()
+    post.assert_called_once()
+    assert backend.paired and backend.cfg.device_token == "test-token"
+    assert backend.client.music_discovery_feed.call_count == int(change == "none")
+
+
 def test_backend_sync_config_updates_live_settings(tmp_path: Path, monkeypatch) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"

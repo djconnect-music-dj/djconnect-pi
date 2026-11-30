@@ -18,6 +18,7 @@ from djconnect_pi.ha import (
     DJConnectError,
     HAClient,
     Playback,
+    ProfileContextError,
     ProtocolVersionMismatch,
     StaleBackendAction,
     UnsupportedBackendCapability,
@@ -707,6 +708,33 @@ def test_music_discovery_refresh_and_play_use_contract_endpoints() -> None:
     assert "source" not in captured[1][1]
     assert captured[1][1]["client_type"] == "raspberry_pi"
     assert captured[1][1]["device_id"] == "djconnect-raspberry-pi-ABCDEF123456"
+
+
+@pytest.mark.parametrize(("response", "error"), [
+    (FakeResponse(404), BackendUnavailable),
+    (FakeResponse(404, {"error": "route_not_found"}), BackendUnavailable),
+    (FakeResponse(404, text="404: Not Found", raw_content=b"404: Not Found"), BackendUnavailable),
+    (FakeResponse(401, {"error": "invalid_token"}), AuthenticationError),
+    (FakeResponse(403, {"error": "forbidden"}), AuthenticationError),
+    (FakeResponse(404, {"error": "stale_pairing"}), AuthenticationError),
+    (FakeResponse(404, {"error": "profile_access_denied"}), ProfileContextError),
+    (FakeResponse(404, {"error": "route_not_found", "ha_version": "99.99.0"}), ProtocolVersionMismatch),
+    (FakeResponse(426, {"error": "protocol_version_mismatch"}), ProtocolVersionMismatch),
+])
+def test_optional_discovery_refresh_distinguishes_missing_route_from_other_failures(response, error) -> None:
+    client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
+    with patch("djconnect_pi.ha.requests.post", return_value=response) as post, pytest.raises(error):
+        client.music_discovery_refresh()
+    post.assert_called_once()
+
+
+def test_discovery_play_and_feedback_keep_existing_not_found_handling() -> None:
+    client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
+    with patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(404, {"error": "route_not_found"})):
+        with pytest.raises(AuthenticationError):
+            client.music_discovery_play({"id": "test-item"})
+        with pytest.raises(AuthenticationError):
+            client.music_discovery_feedback({"id": "test-item"}, "not_interested")
 
 
 def test_music_discovery_feedback_uses_contract_endpoint() -> None:
