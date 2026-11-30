@@ -6532,19 +6532,28 @@ BrandWindow {
             return "source:" + message._source_index
         }
 
-        function mediaActionMatches(pending, message, actionIndex, action) {
+        function mediaActionMatches(pending, message, actionIndex, action, itemIndex) {
             return pending && message && action && action.isMedia
                 && pending.messageKey === mediaActionMessageKey(message)
-                && pending.actionIndex === actionIndex && pending.payload === action.payload
+                && pending.actionIndex === actionIndex && pending.itemIndex === itemIndex
+                && pending.payload === action.payload
         }
 
         function hasMediaAction(pending) {
-            return displayedMessages.some(message => mediaActionMatches(pending, message,
-                pending.actionIndex, (message.actions || [])[pending.actionIndex]))
+            return displayedMessages.some(message => {
+                const items = message.items || []
+                const item = items[pending.itemIndex]
+                const hasTarget = pending.itemIndex >= 0 ? item && item.playbackActionIndex === pending.actionIndex
+                    : !items.some(candidate => candidate.playbackActionIndex === pending.actionIndex)
+                return hasTarget && mediaActionMatches(pending, message,
+                    pending.actionIndex, (message.actions || [])[pending.actionIndex], pending.itemIndex)
+            })
         }
 
-        function sendMediaAction(message, actionIndex, payload) {
-            const pending = {messageKey: mediaActionMessageKey(message), actionIndex: actionIndex, payload: payload}
+        function sendMediaAction(message, actionIndex, payload, itemIndex) {
+            const pending = {
+                messageKey: mediaActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
+            }
             const revision = profileContextRevision
             if (djconnect.sendAskDjAction(payload) && djconnect.askDjBusy && revision === profileContextRevision
                     && visible && !root.screenBlanked && hasMediaAction(pending)) pendingMediaAction = pending
@@ -6828,6 +6837,7 @@ BrandWindow {
                         id: askDjMessage
                         required property var modelData
                         required property int index
+                        readonly property var inlineActionIndices: (modelData.items || []).map(item => item.playbackActionIndex)
                         width: ListView.view.width
                         height: bubble.implicitHeight
 
@@ -7327,10 +7337,21 @@ BrandWindow {
                                         model: modelData.items || []
 
                                         GlassSurface {
+                                            id: askDjItemRow
+                                            required property var modelData
+                                            required property int index
+                                            readonly property int actionIndex: modelData.playbackActionIndex ?? -1
+                                            readonly property var action: (askDjMessage.modelData.actions || [])[actionIndex]
+                                            readonly property bool playable: !!action && action.isMedia
+                                            readonly property bool starting: playable && djconnect.askDjBusy
+                                                && !!askDjPanel.mediaActionMatches(askDjPanel.pendingMediaAction,
+                                                    askDjMessage.modelData, actionIndex, action, index)
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 70
                                             radius: 8
                                             clip: true
+                                            focused: askDjItemPlay.activeFocus
+                                            pressed: askDjItemPlay.down
 
                                             RowLayout {
                                                 anchors.fill: parent
@@ -7402,6 +7423,43 @@ BrandWindow {
                                                     Layout.preferredWidth: 112
                                                     visible: text.length > 0
                                                 }
+
+                                                Item {
+                                                    visible: askDjItemRow.playable
+                                                    Layout.preferredWidth: 44
+                                                    Layout.preferredHeight: 44
+                                                    Accessible.ignored: true
+
+                                                    FeatureIcon {
+                                                        anchors.centerIn: parent
+                                                        width: 26
+                                                        height: 26
+                                                        iconName: "play"
+                                                        visible: !askDjItemRow.starting
+                                                    }
+                                                    BusyIndicator {
+                                                        objectName: "askDjInlineMediaSpinner"
+                                                        anchors.centerIn: parent
+                                                        width: 22
+                                                        height: 22
+                                                        visible: askDjItemRow.starting
+                                                        running: visible
+                                                    }
+                                                }
+                                            }
+
+                                            Button {
+                                                id: askDjItemPlay
+                                                objectName: "askDjInlineMediaAction"
+                                                anchors.fill: parent
+                                                visible: askDjItemRow.playable
+                                                enabled: visible && !djconnect.askDjBusy
+                                                background: null
+                                                contentItem: null
+                                                Accessible.name: root.tr("play_now") + " · " + askDjItemRow.modelData.title
+                                                Accessible.description: askDjItemRow.starting ? root.tr("loading") : ""
+                                                onClicked: if (enabled) askDjPanel.sendMediaAction(askDjMessage.modelData,
+                                                    askDjItemRow.actionIndex, askDjItemRow.action.payload, askDjItemRow.index)
                                             }
                                         }
                                     }
@@ -7522,7 +7580,8 @@ BrandWindow {
                                 }
 
                                 ColumnLayout {
-                                    visible: modelData.actions && modelData.actions.length > 0
+                                    visible: (modelData.actions || []).some((action, index) =>
+                                        !askDjMessage.inlineActionIndices.includes(index))
                                     Layout.fillWidth: true
                                     spacing: 8
 
@@ -7536,10 +7595,11 @@ BrandWindow {
                                             objectName: modelData.isMedia ? "askDjMediaCard" : ""
                                             readonly property bool starting: djconnect.askDjBusy
                                                 && !!askDjPanel.mediaActionMatches(askDjPanel.pendingMediaAction,
-                                                    askDjMessage.modelData, index, modelData)
+                                                    askDjMessage.modelData, index, modelData, -1)
                                             readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
                                             readonly property var mediaType: root.askDjMediaTypes[modelData.mediaType] || root.askDjMediaTypes.track
                                             Layout.fillWidth: true
+                                            visible: !askDjMessage.inlineActionIndices.includes(index)
                                             implicitHeight: modelData.isMedia
                                                 ? Math.max(88, actionRowContent.implicitHeight + 2 * actionRowContent.anchors.margins)
                                                 : modelData.isOutput ? 88 : 50
@@ -7730,7 +7790,7 @@ BrandWindow {
                                                         if (!enabled) return
                                                         const payload = modelData.payload || "{}"
                                                         if (modelData.isMedia)
-                                                            askDjPanel.sendMediaAction(askDjMessage.modelData, askDjActionRow.index, payload)
+                                                            askDjPanel.sendMediaAction(askDjMessage.modelData, askDjActionRow.index, payload, -1)
                                                         else djconnect.sendAskDjAction(payload)
                                                     }
                                                 }

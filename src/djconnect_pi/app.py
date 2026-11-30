@@ -6035,7 +6035,10 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "text": text,
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
         "images": _ask_dj_images(item.get("images")),
-        "items": _ask_dj_message_items(item, assistant_payload, track_insight_data, track_insight, recent_history),
+        "items": _ask_dj_message_items(
+            item, assistant_payload, track_insight_data, track_insight, recent_history,
+            actions if role == "assistant" else [],
+        ),
         "links": _ask_dj_links(item.get("links"), item.get("sources")),
         "actions": actions,
         "announcementDelivery": str(announcement.get("delivery") or ""),
@@ -6107,13 +6110,14 @@ def _ask_dj_message_items(
     track_insight_data: dict[str, object],
     track_insight: bool,
     recent_history: bool,
+    actions: list[dict[str, object]],
 ) -> list[dict[str, object]]:
     if track_insight:
         return _track_insight_items(track_insight_data)
     items = _first_present(item, ("items",))
     if recent_history:
         return _ask_dj_recently_played_items(items, assistant_payload.get("items"))
-    return _ask_dj_items(items, assistant_payload.get("items"))
+    return _ask_dj_items(items, assistant_payload.get("items"), actions=actions, raw_actions=item.get("playback_actions"))
 
 
 def _ask_dj_announcement(item: dict[str, object]) -> dict[str, object]:
@@ -6580,7 +6584,46 @@ def _ask_dj_links(*values: object) -> list[dict[str, object]]:
     return links[:8]
 
 
-def _ask_dj_items(*values: object) -> list[dict[str, object]]:
+def _ask_dj_result_identity(item: dict[str, object]) -> tuple[str, str] | None:
+    nested = item.get("value")
+    fields = []
+    for key in ("result_set_id", "action_id"):
+        values = [source[key] for source in (item, nested) if isinstance(source, dict) and key in source]
+        if any(not isinstance(value, str) or not value.strip() for value in values) or len(set(values)) > 1:
+            return None
+        fields.append(values[0] if values else "")
+    result_set, action_id = fields
+    return (result_set, action_id) if bool(result_set) == bool(action_id) else None
+
+
+def _ask_dj_item_action_index(
+    item: dict[str, object],
+    kind: str,
+    candidates: list[tuple[int, str, tuple[str, str] | None, object]],
+) -> int | None:
+    if kind not in {"track", "album", "artist", "playlist"} or item.get("played_at"):
+        return None
+    identity = _ask_dj_result_identity(item)
+    uri = item.get("uri")
+    if identity is None or (uri is not None and (not isinstance(uri, str) or not uri.strip())):
+        return None
+    if not identity[0] and uri is None:
+        return None
+    matches = [
+        index for index, action_kind, action_identity, action_uri in candidates
+        if action_kind == kind and action_identity == identity and (uri is None or uri == action_uri)
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _ask_dj_items(*values: object, actions: list[dict[str, object]], raw_actions: object) -> list[dict[str, object]]:
+    candidates = []
+    if actions and isinstance(raw_actions, list):
+        for index, action in enumerate(action for action in raw_actions if isinstance(action, dict)):
+            if action.get("action_style") == "confirmation" or _is_output_action(action):
+                continue
+            candidates.append((index, str(action.get("kind") or "").lower(),
+                               _ask_dj_result_identity(action), action.get("uri")))
     items: list[dict[str, object]] = []
     for value in values:
         if not isinstance(value, list):
@@ -6594,6 +6637,8 @@ def _ask_dj_items(*values: object) -> list[dict[str, object]]:
             when = str(item.get("played_at") or item.get("time") or item.get("timestamp") or item.get("created_at") or "").strip()
             image_url = _image_url_from(item)
             if title or subtitle or image_url:
+                action_index = _ask_dj_item_action_index(item, item_kind.lower(), candidates)
+                has_action = action_index is not None and action_index < len(actions) and actions[action_index].get("isMedia")
                 items.append(
                     {
                         "title": title,
@@ -6606,6 +6651,7 @@ def _ask_dj_items(*values: object) -> list[dict[str, object]]:
                         "imageUrl": cached_image_url(image_url) if image_url else "",
                         "trackInsightMetric": False,
                         "musicDna": False,
+                        **({"playbackActionIndex": action_index} if has_action else {}),
                     }
                 )
     return items[:20]

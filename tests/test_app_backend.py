@@ -1299,6 +1299,55 @@ def test_ask_dj_media_subtitle_falls_back_without_rewriting_playback_action(meta
     assert json.loads(row["payload"]) == action
 
 
+@pytest.mark.parametrize(("item_fields", "action_fields", "duplicate", "expected"), [
+    ({}, {}, False, 0),
+    ({}, {"value": {"result_set_id": "set", "action_id": "choice"}}, False, 0),
+    ({"uri": None}, {}, False, 0),
+    ({"uri": "spotify:track:other"}, {}, False, None),
+    ({"action_id": ""}, {}, False, None),
+    ({}, {"action_id": ""}, False, None),
+    ({}, {"value": {"result_set_id": "different"}}, False, None),
+    ({}, {}, True, None),
+    ({"played_at": "2026-07-01T00:00:00Z"}, {}, False, None),
+    ({"result_set_id": "other"}, {}, False, None),
+])
+def test_ask_dj_links_only_unambiguous_catalogue_rows(item_fields, action_fields, duplicate, expected):
+    identity = {"kind": "track", "result_set_id": "set", "action_id": "choice", "uri": "spotify:track:fixture"}
+    item = {**identity, "title": "Result", **item_fields}
+    action = {**identity, "command": "ask_dj_play_recommendation", **action_fields}
+    actions = [action, action] if duplicate else [action]
+    [message] = parse_ask_dj_messages({"messages": [{
+        "id": "reply", "role": "assistant", "text": "Result", "items": [item, item], "playback_actions": actions,
+    }]})
+    assert [item.get("playbackActionIndex") for item in message["items"]] == [expected, expected]
+    assert [json.loads(row["payload"]) for row in message["actions"]] == actions
+
+
+def test_ask_dj_inline_legacy_playback_needs_an_explicit_matching_action_in_the_same_reply():
+    item = {"title": "Result", "kind": "album", "uri": "spotify:album:fixture"}
+    action = {"kind": "album", "uri": "spotify:album:fixture"}
+    messages = parse_ask_dj_messages({"messages": [
+        {"id": "first", "role": "assistant", "text": "Result", "items": [item], "playback_actions": [action]},
+        {"id": "second", "role": "assistant", "text": "Result", "items": [item]},
+        {"id": "recent", "role": "assistant", "text": "Result", "intent": "recently_played_history",
+         "items": [item], "playback_actions": [action]},
+    ]})
+    assert messages[0]["items"][0]["playbackActionIndex"] == 0
+    assert "playbackActionIndex" not in messages[1]["items"][0]
+    assert "playbackActionIndex" not in messages[2]["items"][0]
+
+
+def test_ask_dj_inline_uniqueness_checks_actions_beyond_the_display_limit():
+    identity = {"kind": "track", "result_set_id": "set", "action_id": "choice", "uri": "spotify:track:fixture"}
+    filler = {"kind": "track", "uri": "spotify:track:other"}
+    [message] = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": "Results", "items": [{**identity, "title": "Result"}],
+        "playback_actions": [identity, *([filler] * 7), identity],
+    }]})
+    assert len(message["actions"]) == 8
+    assert "playbackActionIndex" not in message["items"][0]
+
+
 def test_track_insight_analysis_keeps_metadata_sections_and_limit() -> None:
     analysis = _track_insight_analysis(
         {
