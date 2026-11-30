@@ -287,6 +287,78 @@ def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controlle
     assert not owner.artworkToggleCommand
 
 
+@pytest.mark.parametrize("outcome", ["fast", "delayed", "stale", "other_output", "offline", "profile",
+                                    "read_error", "newer_status", "late_read", "already_confirmed", "not_accepted"])
+def test_artwork_command_confirms_once_with_bounded_independent_reads(controller, monkeypatch, outcome):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    clock = 100.0
+    waits = []
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: clock)
+    monkeypatch.setattr("djconnect_pi.session_playback_control.sleep", waits.append)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=False)
+    owner._session["broadcast"]["playback"].update(state="paused", target_name="Speaker")
+    status = owner.transport.playback_status.return_value
+    status["playback"].update(is_playing=False, device={"id": "speaker-id", "active": True, "name": "Speaker"})
+    after_send = []
+
+    def observe(binding, *, timeout=None):
+        nonlocal clock
+        if timeout is None:
+            return status
+        assert 0 < timeout[0] <= 1 and 0 < timeout[1] <= 1.5
+        after_send.append(binding)
+        if outcome == "read_error":
+            raise SessionError("offline")
+        if outcome == "profile":
+            backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+            owner.changed.emit()
+        if outcome == "newer_status":
+            clock += 0.1
+            owner.record_artwork_status(owner.artwork_status_ticket(), clock, clock, status)
+        if outcome == "late_read":
+            clock += 4.1
+        observed = deepcopy(status)
+        observed["playback"]["is_playing"] = outcome != "stale" and (outcome != "delayed" or len(after_send) == 2)
+        if outcome == "other_output":
+            observed["playback"]["device"]["id"] = "other-same-name"
+        return observed
+
+    def play_once(*args):
+        if outcome == "offline":
+            owner._set_connection_offline(True)
+        if outcome == "not_accepted":
+            raise SessionError("uncertain")
+        # A command payload that claims playing is never independent evidence.
+        return {"success": True, "playback": {"is_playing": True}}
+
+    owner.transport.playback_status = Mock(side_effect=observe)
+    owner.transport.playback_command.side_effect = play_once
+    if outcome == "already_confirmed":
+        def capture_periodic_confirmation(result):
+            if not result.get("error"):
+                confirmed = deepcopy(status)
+                confirmed["playback"]["is_playing"] = True
+                owner.record_artwork_status(owner.artwork_status_ticket(), clock, clock, confirmed)
+
+        owner._playback_control.ready.connect(capture_periodic_confirmation)
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "play", epoch, "speaker-id")
+    backend.jobs.pop(0)()
+    owner.transport.playback_command.assert_called_once()
+    assert len(after_send) == (0 if outcome in {"offline", "not_accepted", "already_confirmed"} else
+                               2 if outcome in {"delayed", "stale"} else 1)
+    assert waits == ([0.35] if outcome in {"delayed", "stale"} else [])
+    assert owner.artworkToggleCommand == ("pause" if outcome in {"fast", "delayed", "already_confirmed"} else
+                                          "play" if outcome == "newer_status" else "")
+    assert owner.screenState["playback"]["state"] == "paused"
+    if outcome in {"fast", "delayed", "stale", "read_error", "other_output", "newer_status"}:
+        assert owner.screenState["playback_control"]["status"] == "accepted"
+        assert owner._running_action == "refresh"
+
+
 @pytest.mark.parametrize("completion", ["accepted", "uncertain", "rejected", "expired", "output_changed", "new_track"])
 def test_artwork_skip_holds_only_resume_until_its_scoped_completion(controller, completion):
     owner, backend = setup(controller)

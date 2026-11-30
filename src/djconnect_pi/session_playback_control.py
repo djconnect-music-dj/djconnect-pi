@@ -19,6 +19,8 @@ from .session_projection import (
 from .session_transport import SessionError, private_scope_allowed
 
 ARTWORK_STATUS_MAX_AGE_SECONDS = 6
+ARTWORK_CONFIRMATION_WINDOW = 4
+ARTWORK_CONFIRMATION_DELAY = 0.35
 
 OVERLAY_CAPABILITIES = {
     "seek_back_15": "supports_seek",
@@ -180,6 +182,7 @@ class PlaybackControl(QObject):
     volumeRejectionChanged = Signal()
     progressChanged = Signal()
     artworkPresentationChanged = Signal()
+    artworkConfirmationReady = Signal(object)
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -231,6 +234,7 @@ class PlaybackControl(QObject):
         self._artwork_status_timer = QTimer(self)
         self._artwork_status_timer.setSingleShot(True)
         self._artwork_status_timer.timeout.connect(self._clear_artwork_status)
+        self._playback_write_serial = 0
         self._artwork_skip = None
         self._artwork_skip_serial = 0
         self._artwork_skip_timer = QTimer(self)
@@ -240,6 +244,7 @@ class PlaybackControl(QObject):
         self._progress_timer.setInterval(250)
         self._progress_timer.timeout.connect(self.sync_progress)
         self.ready.connect(self.finish)
+        self.artworkConfirmationReady.connect(self._apply_artwork_confirmation)
 
     def valid(self):
         try:
@@ -759,14 +764,25 @@ class PlaybackControl(QObject):
         if ticket != self.artwork_status_ticket() or ticket is None or started <= self._artwork_status_started:
             return
         self._artwork_status_started = started
+        now = monotonic()
+        age = now - started
+        playing = self._qualified_artwork_playing(ticket, status)
+        if not 0 <= age < ARTWORK_STATUS_MAX_AGE_SECONDS or not started <= observed <= now or playing is None:
+            self._clear_artwork_status()
+            return
+        self._artwork_status = (ticket, started, playing)
+        self._artwork_status_timer.start(max(1, int((ARTWORK_STATUS_MAX_AGE_SECONDS - age) * 1000)))
+        self.artworkPresentationChanged.emit()
+
+    @staticmethod
+    def _qualified_artwork_playing(ticket, status):
+        if not isinstance(status, dict):
+            return None
         _, _, (_, item, _, provider, revision, target), device_id = ticket[0]
         playback = status.get("playback")
         device = playback.get("device") if isinstance(playback, dict) else None
         identity = playback.get("uri") if isinstance(playback, dict) else None
-        now = monotonic()
-        age = now - started
-        if (not 0 <= age < ARTWORK_STATUS_MAX_AGE_SECONDS or not started <= observed <= now
-                or status.get("success") is not True or status.get("backend_available") is not True
+        if (status.get("success") is not True or status.get("backend_available") is not True
                 or status.get("music_backend_available") is not True or status.get("music_backend") != provider
                 or type(status.get("music_backend_revision")) is not int or status["music_backend_revision"] != revision
                 or not isinstance(identity, str) or not 1 <= len(identity) <= 2048
@@ -776,11 +792,42 @@ class PlaybackControl(QObject):
                 or device.get("active") is not True or device.get("cached", False) is not False
                 or device.get("is_restricted") is True
                 or not target or target not in (device_id, device.get("name"))):
-            self._clear_artwork_status()
-            return
-        self._artwork_status = (ticket, started, playback["is_playing"])
-        self._artwork_status_timer.start(max(1, int((ARTWORK_STATUS_MAX_AGE_SECONDS - age) * 1000)))
-        self.artworkPresentationChanged.emit()
+            return None
+        return playback["is_playing"]
+
+    def _confirm_artwork_toggle(self, ticket, serial, binding, expected, accepted_at):
+        deadline = accepted_at + ARTWORK_CONFIRMATION_WINDOW
+        for delay in (0, ARTWORK_CONFIRMATION_DELAY):
+            if delay:
+                sleep(delay)
+            started = monotonic()
+            if (started >= deadline or serial != self._playback_write_serial
+                    or ticket != self.artwork_status_ticket()):
+                return
+            previous = self._artwork_status
+            if previous and previous[0] == ticket and previous[1] >= accepted_at and previous[2] is expected:
+                return  # The regular status reader already confirmed this write.
+            timeout = min(1.5, (deadline - started) / 2)
+            try:
+                status = self.owner.transport.playback_status(binding, timeout=(min(1.0, timeout), timeout))
+            except SessionError:
+                return
+            observed = monotonic()
+            if (observed >= deadline or serial != self._playback_write_serial
+                    or ticket != self.artwork_status_ticket()):
+                return
+            playing = self._qualified_artwork_playing(ticket, status)
+            if playing is None:
+                return
+            if playing is expected:
+                self.artworkConfirmationReady.emit((serial, ticket, started, observed, status, deadline))
+                return
+
+    @Slot(object)
+    def _apply_artwork_confirmation(self, result):
+        serial, ticket, started, observed, status, deadline = result
+        if serial == self._playback_write_serial and monotonic() < deadline:
+            self.record_artwork_status(ticket, started, observed, status)
 
     @Slot()
     def _clear_artwork_status(self):
@@ -959,6 +1006,11 @@ class PlaybackControl(QObject):
             self.status = ""
         request = deepcopy(self.request)
         self.running = True
+        if command in {"play", "pause", "next", "previous", "set_output"}:
+            self._playback_write_serial += 1
+        write_serial = self._playback_write_serial
+        confirmation = (self.artwork_status_ticket()
+                        if artwork_scope is not None and command in {"play", "pause"} else None)
         artwork_skip_ticket = None
         if artwork_scope is not None:
             self._show_artwork_feedback(command)
@@ -970,6 +1022,7 @@ class PlaybackControl(QObject):
 
         def worker():
             result = {"artwork_command": True} if artwork_scope is not None else {}
+            accepted_at = None
             if artwork_skip_ticket is not None:
                 result["artwork_skip_ticket"] = artwork_skip_ticket
             try:
@@ -1023,13 +1076,17 @@ class PlaybackControl(QObject):
                         if confirmed_volume is not None:
                             result["confirmed_volume"] = confirmed_volume
                 else:
-                    self.owner.transport.playback_command(binding, command)
+                    reply = self.owner.transport.playback_command(binding, command)
+                    if confirmation and isinstance(reply, dict) and reply.get("success") is True:
+                        accepted_at = monotonic()
             except SessionError as exc:
                 result["error"] = exc.category
             except Exception:  # noqa: BLE001 - a failed write callback cannot be retried or report success.
                 result["error"] = "uncertain"
             try:
                 self.ready.emit(result)
+                if accepted_at is not None:
+                    self._confirm_artwork_toggle(confirmation, write_serial, binding, command == "play", accepted_at)
             except RuntimeError:
                 pass
         if self.executor is None:

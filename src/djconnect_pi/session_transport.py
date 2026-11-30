@@ -589,9 +589,10 @@ class SessionTransport:
             "contract_version": 3, "session_id": session_id, "targets": [{"entry_id": entry_id, "photo_id": photo_id}],
         }, isolated=True, timeout=(5, 22))
 
-    def playback_status(self, binding):
+    def playback_status(self, binding, *, timeout=None):
         return self._request(binding, "POST", "command", {
-            "command": "status", "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "command": "status", "request_source": "device_command", "app_version": PROTOCOL_VERSION},
+            isolated=True, timeout=timeout)
 
     def playback_command(self, binding, command: str):
         if not isinstance(command, str) or command not in {"play", "pause", "previous", "next", "save_current_track"}:
