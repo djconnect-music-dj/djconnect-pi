@@ -28,10 +28,11 @@ CHOICES = {
     "frame_finish": ("white", "teak", "walnut", "sand_gold", "terracotta"),
 }
 KNOWN_STATES = frozenset({
-    "disabled", "waiting_music", "preparing", "delivering", "displayed", "delivered_unknown",
+    "disabled", "waiting_music", "waiting_screen", "preparing", "delivering", "displayed", "delivered_unknown",
     "needs_setup", "discovered", "ready", "busy", "image_provider_required",
     "canvas_image_provider_billing", "canvas_image_provider_failed", "canvas_image_invalid",
     "canvas_alternative_unchanged", "canvas_manual_takeover", "canvas_public_asset_required",
+    "canvas_upload_unknown", "canvas_switchbot_setup_required",
 })
 FEATURES = {
     "composition": "per_screen_composition_and_cadence",

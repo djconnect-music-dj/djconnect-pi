@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication, QObject, Signal
 
+from djconnect_pi.i18n import SUPPORTED_LANGUAGES, translate
 from djconnect_pi.music_canvas import MusicCanvas, validate_snapshot
 from djconnect_pi.session_transport import (
     SessionBinding,
@@ -81,6 +82,31 @@ def canvas():
     yield panel, owner
     panel.shutdown()
     app.processEvents()
+
+
+@pytest.mark.parametrize(("observed", "presented", "adapter"), [
+    ("waiting_screen", "waiting_screen", "switchbot"),
+    ("canvas_upload_unknown", "canvas_upload_unknown", "samsung"),
+    ("canvas_switchbot_setup_required", "canvas_switchbot_setup_required", "switchbot"),
+    ("unexpected_provider_detail", "unavailable", "samsung"),
+])
+def test_canvas_displays_only_known_screen_states_without_triggering_effects(canvas, observed, presented, adapter):
+    panel, owner = canvas
+    owner.document["targets"][0].update(state=observed, adapter=adapter)
+    panel.select("tv")
+    owner.flush()
+
+    assert panel.state["targets"][0]["status"] == presented
+    assert panel.state["target"]["status"] == presented
+    assert not panel.state["target"]["needs_setup"]
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.newArtwork()
+    assert owner.calls == [("read", {}), ("read", {})]
+    key = "canvas_state_" + presented
+    for language in SUPPORTED_LANGUAGES:
+        assert translate(language, key) != key
+        if presented != "unavailable":
+            assert translate(language, key + "_help") != key + "_help"
 
 
 def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(canvas):

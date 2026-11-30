@@ -10,6 +10,9 @@ GlassSheet {
     property var translate
     readonly property var state: controller ? controller.state : ({})
     readonly property var target: state.target || ({})
+    readonly property bool hasTargetStatusHelp: [
+        "waiting_screen", "canvas_upload_unknown", "canvas_switchbot_setup_required"
+    ].includes(target.status)
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})
     property bool confirmForget: false
@@ -187,7 +190,14 @@ GlassSheet {
                         font.pixelSize: panel.compact ? 22 : 30
                     }
                     CanvasText {
+                        objectName: "musicCanvasTargetStatus"
                         text: panel.target.status ? panel.status(panel.target.status) : ""
+                        color: BrandTheme.colors.muted
+                    }
+                    CanvasText {
+                        objectName: "musicCanvasTargetStatusHelp"
+                        visible: panel.hasTargetStatusHelp
+                        text: visible ? panel.status(panel.target.status + "_help") : ""
                         color: BrandTheme.colors.muted
                     }
                     Item {
