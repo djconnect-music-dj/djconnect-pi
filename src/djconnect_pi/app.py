@@ -288,6 +288,7 @@ class DJConnectBackend(QObject):
     _toastReady = Signal(str, int, str)
     _updateCheckFinished = Signal(str)
     _askDjReady = Signal(object)
+    _askDjActionFinished = Signal(object)
     _askDjContextReady = Signal(object, object, object)
     _askDjContextWithdrawn = Signal(object, object)
     _askDjRefreshReady = Signal(object)
@@ -355,6 +356,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_delivery_key = ""
         self._ask_dj_clear_revision = 0
         self._ask_dj_busy = False
+        self._ask_dj_action_request: object | None = None
         self._ask_dj_help_request = None
         self._ask_dj_help_busy = False
         self._ask_dj_help_sections = []
@@ -489,6 +491,7 @@ class DJConnectBackend(QObject):
         self._toastReady.connect(self._show_toast)
         self._updateCheckFinished.connect(self._finish_update_check)
         self._askDjReady.connect(self._apply_ask_dj_data)
+        self._askDjActionFinished.connect(self._finish_ask_dj_action)
         self._askDjContextReady.connect(self._apply_ask_dj_context_rows)
         self._askDjContextWithdrawn.connect(self._apply_ask_dj_context_withdrawal)
         self._askDjUnsentDraftReady.connect(self._restore_unsent_ask_dj_draft)
@@ -3119,24 +3122,34 @@ class DJConnectBackend(QObject):
         if key:
             self._show_toast(self.tr_key(key), 5000, "askdj")
 
-    @Slot(str)
-    def sendAskDjAction(self, action_payload: str) -> None:
+    @Slot(str, result=bool)
+    def sendAskDjAction(self, action_payload: str) -> bool:
         self._sync_config_from_disk()
         if self._demo_mode or not self.paired or self._ask_dj_busy:
-            return
+            return False
         try:
             action = json.loads(action_payload)
         except json.JSONDecodeError:
             _LOGGER.warning("Ignoring malformed Ask DJ action payload")
-            return
+            return False
         if not isinstance(action, dict):
             _LOGGER.warning("Ignoring non-object Ask DJ action payload")
-            return
+            return False
         if _is_active_output_action(action):
-            return
+            return False
         _LOGGER.info("User triggered Ask DJ structured action kind=%s", action.get("kind") or action.get("action_style") or action.get("type") or "")
+        request = object()
+        self._ask_dj_action_request = request
         self._set_ask_dj_busy(True)
-        self._run(self.tr_key("ask_dj"), lambda: self._send_ask_dj_action_worker(action), done=lambda: self._set_ask_dj_busy(False))
+        self._run(self.tr_key("ask_dj"), lambda: self._send_ask_dj_action_worker(action),
+                  done=lambda: self._askDjActionFinished.emit(request))
+        return True
+
+    @Slot(object)
+    def _finish_ask_dj_action(self, request: object) -> None:
+        if self._ask_dj_action_request is request:
+            self._ask_dj_action_request = None
+            self._set_ask_dj_busy(False)
 
     @Slot()
     def loadMusicDna(self) -> None:

@@ -2139,6 +2139,29 @@ def test_ask_dj_action_tap_sends_structured_payload_only(tmp_path: Path) -> None
     backend.client.ask_dj_action.assert_called_once_with({"kind": "confirmation", "response_value": "yes"})
 
 
+def test_ask_dj_action_ignores_completion_from_an_earlier_request(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    payload = '{"kind":"track","uri":"spotify:track:fixture"}'
+
+    assert not backend.sendAskDjAction("[]")
+    assert backend.sendAskDjAction(payload)
+    first_completion = backend._run.call_args.kwargs["done"]
+    assert not backend.sendAskDjAction(payload)
+    first_completion()
+    assert not backend.askDjBusy
+
+    assert backend.sendAskDjAction(payload)
+    first_completion()
+    assert backend.askDjBusy
+    backend._run.call_args.kwargs["done"]()
+    assert not backend.askDjBusy
+
+
 def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_payload(tmp_path):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
