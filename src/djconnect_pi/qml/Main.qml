@@ -5035,6 +5035,7 @@ BrandWindow {
         onProfileRevisionChanged: {
             closeDetail()
             renewedArtworkThrough = 0
+            retriedExpiredArtwork = false
             clearDiscoveryReading()
         }
         onRequiresMusicDnaChanged: if (requiresMusicDna) clearDiscoveryReading()
@@ -5047,13 +5048,18 @@ BrandWindow {
             && !djconnect.versionMismatchVisible && !djconnect.musicDiscoveryBusy
             && !requiresMusicDna
         property real renewedArtworkThrough: 0
+        property bool retriedExpiredArtwork: false
         readonly property var visibleRecommendations: requiresMusicDna ? [] : djconnect.musicDiscoveryItems.filter(function(item) {
             return item.sectionId && item.sectionTitle && item.discoveryItemId && item.title
         })
+        onVisibleRecommendationsChanged: {
+            if (!visibleRecommendations.some(item => !item.imageUrl && item.imageExpiresAt > 0))
+                retriedExpiredArtwork = false
+        }
         readonly property real nextArtworkExpiry: {
             let deadline = 0
             for (const item of visibleRecommendations) {
-                if (item.imageUrl && item.imageExpiresAt > renewedArtworkThrough
+                if ((item.imageUrl || !retriedExpiredArtwork) && item.imageExpiresAt > renewedArtworkThrough
                         && (deadline === 0 || item.imageExpiresAt < deadline))
                     deadline = item.imageExpiresAt
             }
@@ -5080,6 +5086,9 @@ BrandWindow {
                     return
                 }
                 // A failed read can leave the same leases in the feed.
+                if (musicDiscoveryPanel.visibleRecommendations.some(item => !item.imageUrl
+                        && item.imageExpiresAt === musicDiscoveryPanel.nextArtworkExpiry))
+                    musicDiscoveryPanel.retriedExpiredArtwork = true
                 musicDiscoveryPanel.renewedArtworkThrough = now
                 djconnect.loadMusicDiscovery()
             }

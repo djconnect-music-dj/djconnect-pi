@@ -7778,7 +7778,7 @@ def parse_music_discovery_feed(data: dict[str, object], *, ha_url: str = "") -> 
     return {"items": items, "empty_text": empty_text}
 
 
-def _discovery_artwork(raw: dict[str, object], ha_url: str) -> dict[str, object]:
+def _discovery_artwork(raw: dict[str, object], ha_url: str, *, renew_expired: bool = False) -> dict[str, object]:
     empty = {"imageUrl": "", "imageExpiresAt": 0, "imageSourceUrl": ""}
     source = raw.get("image_url")
     if not isinstance(source, str) or not source or any(c.isspace() or ord(c) < 32 for c in source):
@@ -7814,7 +7814,7 @@ def _discovery_artwork(raw: dict[str, object], ha_url: str) -> dict[str, object]
     expires = raw.get("image_expires_at")
     now = time.time()
     attribution = raw.get("image_attribution")
-    if (type(expires) not in (int, float) or not now < expires <= now + 900
+    if (type(expires) not in (int, float) or not max(0, now - 900) < expires <= now + 900
             or not isinstance(attribution, dict)
             or attribution.get("provider") != "spotify"):
         return empty
@@ -7824,6 +7824,9 @@ def _discovery_artwork(raw: dict[str, object], ha_url: str) -> dict[str, object]
     spotify_url = "https://open.spotify.com/" + media.removeprefix("spotify:").replace(":", "/")
     if attribution.get("source_url") != spotify_url:
         return empty
+    if expires <= now:
+        # A Discover feed can arrive just after the source has expired.
+        return {**empty, "imageExpiresAt": expires * 1000} if renew_expired else empty
     return {"imageUrl": source, "imageExpiresAt": expires * 1000, "imageSourceUrl": spotify_url}
 
 
@@ -7861,7 +7864,7 @@ def _music_discovery_item(raw: dict[str, object], *, section_id: str, section_ti
         "subtitle": subtitle,
         "kind": kind,
         "kindLabel": kind.title(),
-        **_discovery_artwork(raw, ha_url),
+        **_discovery_artwork(raw, ha_url, renew_expired=True),
         "qualityScore": quality_score,
         "qualityBand": quality_band,
         "qualityFactors": quality_factors,

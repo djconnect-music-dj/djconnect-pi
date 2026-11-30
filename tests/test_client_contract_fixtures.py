@@ -158,13 +158,25 @@ def test_music_discovery_resolves_only_valid_scoped_artwork_against_ha() -> None
     legacy_path = path.replace("/v1/", "/")
     for rejected in (legacy_path, origin + legacy_path, origin + path):
         raw["image_url"] = rejected
-        assert parse_music_discovery_feed(payload, ha_url=origin)["items"][0]["imageUrl"] == ""
+        invalid = parse_music_discovery_feed(payload, ha_url=origin)["items"][0]
+        assert invalid["imageUrl"] == invalid["imageSourceUrl"] == "" and invalid["imageExpiresAt"] == 0
 
     raw["image_url"] = path
     raw["image_expires_at"] = time.time() - 1
-    assert parse_music_discovery_feed(payload, ha_url=origin)["items"][0]["imageUrl"] == ""
+    expired = parse_music_discovery_feed(payload, ha_url=origin)["items"][0]
+    assert expired["imageUrl"] == expired["imageSourceUrl"] == ""
+    assert expired["imageExpiresAt"] == raw["image_expires_at"] * 1000
+    for rejected_origin in ("", "http://ha.local:8123/untrusted"):
+        assert parse_music_discovery_feed(payload, ha_url=rejected_origin)["items"][0]["imageExpiresAt"] == 0
+    raw["image_attribution"]["source_url"] = "https://other.invalid"
+    assert parse_music_discovery_feed(payload, ha_url=origin)["items"][0]["imageExpiresAt"] == 0
+    raw["image_attribution"]["source_url"] = spotify_url
     raw["image_url"] = "//other.test" + path
-    assert parse_music_discovery_feed(payload, ha_url=origin)["items"][0]["imageUrl"] == ""
+    assert parse_music_discovery_feed(payload, ha_url=origin)["items"][0]["imageExpiresAt"] == 0
+    raw["image_url"] = path
+    for implausible in (time.time() - 1000, time.time() + 1000):
+        raw["image_expires_at"] = implausible
+        assert parse_music_discovery_feed(payload, ha_url=origin)["items"][0]["imageExpiresAt"] == 0
 
 
 def test_music_discovery_play_and_feedback_use_fixture_backend_ids_only() -> None:
