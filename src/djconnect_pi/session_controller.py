@@ -48,7 +48,7 @@ from .session_history_view import (
     retained_contribution_preview,
     search_page,
 )
-from .session_live_impression_photo import FlowImpressionImages
+from .session_live_impression_photo import FlowImpressionImages, SavedImpressionImages
 from .session_playback_artwork import PlaybackArtwork
 from .session_playback_control import PlaybackControl
 from .session_projection import (
@@ -100,6 +100,7 @@ class SessionController(QObject):
     forecastImageAboutToChange = Signal()
     artworkChanged = Signal()
     flowImpressionPhotoChanged = Signal()
+    savedImpressionPhotoChanged = Signal()
     artworkAboutToChange = Signal()
     flowIdleHeaderAboutToChange = Signal()
     flowExpansionAboutToChange = Signal()
@@ -207,6 +208,9 @@ class SessionController(QObject):
         self._flow_impression_images = FlowImpressionImages(self)
         self._flow_impression_images.changed.connect(self.flowImpressionPhotoChanged.emit)
         self.changed.connect(self._flow_impression_images.sync)
+        self._saved_impression_images = SavedImpressionImages(self)
+        self._saved_impression_images.changed.connect(self.savedImpressionPhotoChanged.emit)
+        self.changed.connect(self._saved_impression_images.sync)
         self._playback_artwork = PlaybackArtwork(self)
         self._playback_artwork.changed.connect(self.playbackArtworkChanged.emit)
         self.changed.connect(self._playback_artwork.sync)
@@ -478,6 +482,18 @@ class SessionController(QObject):
     def flowImpressionPhoto(self):
         return self._flow_impression_images.snapshot()
 
+    @Property("QVariantMap", notify=savedImpressionPhotoChanged)
+    def savedImpressionPhoto(self):
+        return self._saved_impression_images.state()
+
+    @Slot(bool)
+    def setSavedImpressionVisible(self, visible):
+        self._saved_impression_images.set_visible(visible)
+
+    @Slot(str, str, result=bool)
+    def showSavedImpressionPhoto(self, session_id, entry_id):
+        return self._saved_impression_images.select(session_id, entry_id)
+
     @Slot(bool)
     def setMomentArtworkVisible(self, visible):
         if not visible:
@@ -721,6 +737,7 @@ class SessionController(QObject):
         self._visibility_notify.stop()
         self._requested_moments.shutdown()
         self._flow_impression_images.shutdown()
+        self._saved_impression_images.shutdown()
         self._forecast_images.shutdown()
         self._moment_images.shutdown()
         self._playback_artwork.shutdown()

@@ -1,12 +1,20 @@
 from copy import deepcopy
+from unittest.mock import Mock
 
 import pytest
 
 from djconnect_pi.session_live_impression_photo import (
     flow_photo_lease,
+    original_photo,
+    prepared_photo_lease,
     requested_photo_lease,
 )
 from djconnect_pi.session_projection import timestamp
+from djconnect_pi.session_transport import (
+    SessionBinding,
+    SessionError,
+    SessionTransport,
+)
 
 
 @pytest.fixture
@@ -93,3 +101,40 @@ def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepar
     assert flow_photo_lease(session, "nl", now)["moment_id"] == mid
     grant["active_flow_display_allowed"] = False
     assert flow_photo_lease(session, "nl", now) is None
+
+
+def test_retained_photo_accepts_only_the_exact_entry_and_audience(prepared_photo):
+    input_photo = original_photo(prepared_photo["moment"]["live_impression"], "nl")
+    media = prepared_photo["session_media"][0]
+    media.pop("moment_id")
+    media["entry_id"] = "entry-a"
+    media["artwork"].update(historical_display_allowed=True, current_display_allowed=False,
+                            active_flow_display_allowed=False)
+    now, deadline = timestamp("2026-11-30T10:01:00Z"), timestamp("2026-11-30T10:02:00Z")
+    rows = prepared_photo["session_media"]
+    assert prepared_photo_lease(input_photo, rows, "session-a", ("entry_id", "entry-a"), "historical",
+                                now, deadline)["deadline"] == deadline
+    assert prepared_photo_lease(input_photo, rows, "session-a", ("entry_id", "entry-b"), "historical",
+                                now, deadline) is None
+    media["artwork"]["active_flow_display_allowed"] = True
+    assert prepared_photo_lease(input_photo, rows, "session-a", ("entry_id", "entry-a"), "historical",
+                                now, deadline) is None
+
+
+def test_saved_photo_prepare_requires_an_authorized_profile_and_closed_target():
+    transport = SessionTransport(lambda: None)
+    transport._request = Mock()
+    binding = SessionBinding("https://fixture.invalid", "device", "test-token", "profile", "profile", False,
+                             "personal", "private", "nl")
+    transport.prepare_saved_impression_photo(binding, "session-a", "entry-a", "photo-a")
+    transport._request.assert_called_once_with(binding, "POST", "session/media/prepare", {
+        "contract_version": 3, "session_id": "session-a", "targets": [{"entry_id": "entry-a", "photo_id": "photo-a"}],
+    }, isolated=True, timeout=(5, 22))
+    transport._request.reset_mock()
+    unauthorized = SessionBinding("https://fixture.invalid", "device", "test-token", "profile", "other-profile", False,
+                                  "personal", "private", "nl")
+    with pytest.raises(SessionError):
+        transport.prepare_saved_impression_photo(unauthorized, "session-a", "entry-a", "photo-a")
+    with pytest.raises(SessionError):
+        transport.prepare_saved_impression_photo(binding, "session-a", "../entry-a", "photo-a")
+    transport._request.assert_not_called()

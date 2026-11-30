@@ -20,6 +20,7 @@ Item {
     onMusicCanvasAvailableChanged: if (!musicCanvasAvailable && musicCanvasPanel) musicCanvasPanel.close()
     readonly property var requestedMoments: owner ? owner.requestedMoments : null
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
+    readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) momentsPanel.close()
@@ -288,33 +289,11 @@ Item {
             impression: liveCard.impression
             translate: screen.tr
         }
-        ColumnLayout {
-            visible: liveSources.ready && !!liveCard.impressionPhoto.source && eventPhoto.status === Image.Ready
-            Layout.fillWidth: true
-            spacing: 4
-            Image {
-                id: eventPhoto
-                objectName: liveCard.requestedResult ? "requestedLiveImpressionPhoto" : "flowLiveImpressionPhoto"
-                source: liveCard.impressionPhoto.source || ""
-                cache: false
-                asynchronous: true
-                fillMode: Image.PreserveAspectFit
-                sourceSize: screen.lowMemoryProfile ? Qt.size(720, 720) : Qt.size(0, 0)
-                Layout.fillWidth: true
-                Layout.maximumWidth: liveCard.impressionPhoto.width || 0
-                Layout.preferredHeight: Math.min(screen.compact ? 240 : 360,
-                    width * (liveCard.impressionPhoto.height || 1) / (liveCard.impressionPhoto.width || 1))
-                Accessible.name: liveCard.impressionPhoto.alt || ""
-            }
-            Text {
-                objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotoCredit" : "flowLiveImpressionPhotoCredit"
-                Layout.fillWidth: true
-                text: liveCard.impressionPhoto.credit || ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font.pixelSize: 15
-                color: BrandTheme.colors.muted
-            }
+        LiveImpressionPhoto {
+            photo: liveSources.ready ? liveCard.impressionPhoto : ({})
+            namePrefix: liveCard.requestedResult ? "requestedLiveImpression" : "flowLiveImpression"
+            compact: screen.compact
+            lowMemory: screen.lowMemoryProfile
         }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"
@@ -501,7 +480,14 @@ Item {
     }
     onHistoryReadOutstandingChanged: if (!historyReadOutstanding) clearHistoryRefreshIndicators()
     onHistoryPullScopeChanged: clearHistoryRefreshIndicators()
-    onHistoryViewOpenChanged: if (!historyViewOpen) clearHistoryRefreshIndicators()
+    onHistoryViewOpenChanged: {
+        if (!historyViewOpen) clearHistoryRefreshIndicators()
+        syncSavedImpressionVisibility()
+    }
+    onCurrentHistoryChanged: syncSavedImpressionVisibility()
+    function syncSavedImpressionVisibility() {
+        if (owner) owner.setSavedImpressionVisible(historyViewOpen && !currentHistory)
+    }
     function refreshFromPull(view) {
         owner.refresh(true)
         if (owner.refreshing) pullRefreshView = view
@@ -534,6 +520,7 @@ Item {
         syncDisplayedFlow()
         syncSessionVisibility()
         syncMediaVisibility()
+        syncSavedImpressionVisibility()
     }
     onShowForecastChanged: {
         if (showForecast) closePlaybackPanels()
@@ -2646,6 +2633,12 @@ Item {
                 SessionRetainedEntry {
                     required property var modelData
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
+                    savedPhotoAvailable: !!(screen.savedImpressionPhoto || {}).available
+                    savedPhoto: (screen.savedImpressionPhoto || {}).session_id === modelData.session_id
+                        && screen.savedImpressionPhoto.entry_id === modelData.entry_id ? screen.savedImpressionPhoto : ({})
+                    compactPhoto: screen.compact
+                    lowMemoryPhoto: screen.lowMemoryProfile
+                    onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
                     selectionAvailable: screen.state.composer_available || (screen.state.standalone_saved_composer
                         && screen.backend.canAskAboutSavedEntry(modelData.session_id, modelData.entry_id))
                     musicOriginDiscoveryAvailable: screen.state.composer_available && modelData.session_id === screen.state.session_id

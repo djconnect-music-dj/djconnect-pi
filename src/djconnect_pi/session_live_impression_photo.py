@@ -2,6 +2,9 @@
 
 import re
 
+from PySide6.QtCore import Slot
+
+from .i18n import normalize_language
 from .session_artwork import PATH, fetch_artwork
 from .session_forecast_image import ForecastImages
 from .session_history_view import live_presentations
@@ -14,15 +17,14 @@ from .session_transport import (
 
 
 def requested_photo_lease(result, session_id, moment_id, language, now, card_expiry):
-    return prepared_photo_lease(result["moment"]["live_impression"], result.get("session_media"),
-                                session_id, moment_id, language, now, card_expiry)
+    photo = original_photo(result["moment"]["live_impression"], language)
+    return prepared_photo_lease(photo, result.get("session_media"), session_id, ("moment_id", moment_id),
+                                "active_flow", now, card_expiry)
 
 
-def prepared_photo_lease(impression, rows, session_id, moment_id, language, now, card_expiry, *, current=False):
-    photos = impression.get("photos")
+def original_photo(impression, language):
+    photos = impression.get("photos") if isinstance(impression, dict) else None
     if not isinstance(photos, list) or not 1 <= len(photos) <= 3 or not isinstance(photos[0], dict):
-        return None
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 64:
         return None
     photo = photos[0]
     photo_id = text(photo.get("photo_id"), 128)
@@ -34,28 +36,40 @@ def prepared_photo_lease(impression, rows, session_id, moment_id, language, now,
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", photo_id) or not re.fullmatch(r"[a-f0-9]{64}", revision)
             or not source or not safe_link(photo.get("license_url")) or not alt or not credit):
         return None
+    return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit}
+
+
+def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry):
+    if not photo or not isinstance(rows, list) or not 1 <= len(rows) <= 64:
+        return None
+    field, target_id = target
+    other_field = "entry_id" if field == "moment_id" else "moment_id"
+    photo_id = photo["photo_id"]
     matching = [row for row in rows if isinstance(row, dict) and row.get("photo_id") == photo_id
-                and row.get("moment_id") == moment_id]
+                and row.get(field) == target_id]
     if len(matching) != 1:
         return None
     row = matching[0]
     artwork = row.get("artwork")
     if (type(row.get("schema_version")) is not int or row["schema_version"] != 3
             or row.get("session_id") != session_id
-            or "entry_id" in row or not isinstance(artwork, dict)):
+            or other_field in row or not isinstance(artwork, dict)):
         return None
     expected = {
         "state": "ready", "subject": {"provider": "public_research", "type": "event_photo", "uri": photo_id},
         "role": "live_impression", "resolution_basis": "original_bound", "edition_basis": "not_applicable",
-        "source_url": source, "media_revision": revision, "usage_basis": "licensed_event_image_owner_display",
+        "source_url": photo["source_url"], "media_revision": photo["revision"],
+        "usage_basis": "licensed_event_image_owner_display",
         "cache_policy": "no-store",
     }
     captured, expiry = timestamp(artwork.get("captured_at")), timestamp(artwork.get("expires_at"))
     path = artwork.get("url")
     width, height = artwork.get("width"), artwork.get("height")
     if (any(artwork.get(field) != value for field, value in expected.items())
-            or artwork.get("current_display_allowed" if current else "active_flow_display_allowed") is not True
-            or artwork.get("historical_display_allowed") is not False
+            or artwork.get(audience + "_display_allowed") is not True
+            or artwork.get("historical_display_allowed") is not (audience == "historical")
+            or (audience == "historical" and (artwork.get("current_display_allowed") is not False
+                                               or artwork.get("active_flow_display_allowed") is not False))
             or artwork.get("requires_device_auth") is not True
             or artwork.get("crop_allowed") is not False or artwork.get("upscale_allowed") is not False
             or not isinstance(path, str) or not re.fullmatch(PATH, path) or path.split("/")[-2] != session_id
@@ -65,7 +79,7 @@ def prepared_photo_lease(impression, rows, session_id, moment_id, language, now,
             or width * height > 4_000_000):
         return None
     return {"session_id": session_id, "path": path, "deadline": min(expiry, card_expiry),
-            "width": width, "height": height, "alt": alt, "credit": credit}
+            "width": width, "height": height, "alt": photo["alt"], "credit": photo["credit"]}
 
 
 def flow_photo_lease(session, language, now):
@@ -89,8 +103,9 @@ def flow_photo_lease(session, language, now):
         if card["current"]:
             ends.append(timestamp(card["display_expires_at"]))
         deadline = min((value for value in ends if value is not None), default=float("inf"))
-        lease = prepared_photo_lease(raw["live_impression"], rows, sid, mid, language, now, deadline,
-                                     current=card["current"])
+        photo = original_photo(raw["live_impression"], language)
+        lease = prepared_photo_lease(photo, rows, sid, ("moment_id", mid), "current" if card["current"] else "active_flow",
+                                     now, deadline)
         if lease:
             return {**lease, "moment_id": mid}
     return None
@@ -128,3 +143,113 @@ class FlowImpressionImages(ImpressionImages):
 
     def public_pixels(self, pixels):
         return {**super().public_pixels(pixels), "moment_id": self.desired["moment_id"]}
+
+
+class SavedImpressionImages(ForecastImages):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.asset_deadline = None
+        self.was_available = False
+
+    def available(self):
+        artwork = self.owner._caps.get("session_artwork")
+        impression = artwork.get("live_impression") if isinstance(artwork, dict) else None
+        return (self.visible and self.owner._foreground and private_scope_allowed(self.owner)
+                and not self.owner.backend.demoMode and self.owner._history_supported()
+                and artwork is not None and isinstance(impression, dict)
+                and artwork.get("owner_only") is True and artwork.get("explicit_prepare") is True
+                and artwork.get("image_requires_device_auth") is True
+                and type(impression.get("schema_version")) is int and impression["schema_version"] == 1
+                and type(impression.get("contract_version")) is int and impression["contract_version"] == 3)
+
+    def reference(self, session_id, entry_id, binding):
+        if not self.available() or not private_binding_allowed(binding):
+            return None
+        header = self.owner._timeline.get("session", {})
+        if (header.get("read_only") is not True or header.get("lifecycle_status") not in ("ENDED", "INTERRUPTED")
+                or self.owner._session.get("session_id") == session_id):
+            return None
+        entry = self.owner._entry_selection_row({"session_id": session_id, "entry_id": entry_id}, "timeline")
+        if (not entry or entry.get("archive_basis") != "public_live_impression_v1"
+                or not entry.get("live_impression_display") or entry.get("current_display_allowed") is not False
+                or entry.get("historical_view_only") is not True):
+            return None
+        expiry = timestamp(entry.get("retained_until"))
+        deadline = min(expiry, self.owner._timeline.get("_session_deadline") or expiry)
+        photo = original_photo(entry.get("live_impression"), normalize_language(binding.language))
+        if photo and deadline > self.owner._clock.now():
+            return {"session_id": session_id, "entry_id": entry_id, "retained_deadline": deadline, "photo": photo}
+        return None
+
+    def sync(self):
+        if self.desired and not self._valid(self.generation):
+            self._set_lease(None, None)
+        available = self.available()
+        if self.was_available != available:
+            self.was_available = available
+            self.changed.emit()
+
+    def _valid(self, generation):
+        if not super()._valid(generation):
+            return False
+        try:
+            original = self.desired["reference"]
+            return ((self.asset_deadline is None or self.owner._clock.now() < self.asset_deadline)
+                    and self.reference(original["session_id"], original["entry_id"], self.binding) == original)
+        except (SessionError, KeyError, TypeError, AttributeError, ValueError):
+            return False
+
+    def select(self, session_id, entry_id):
+        if self.closed or self.running:
+            return False
+        if self.public and self.desired["reference"]["entry_id"] == entry_id and self.desired["session_id"] == session_id:
+            self._set_lease(None, None)
+            return True
+        try:
+            binding = self.owner.transport.binding()
+            reference = self.reference(session_id, entry_id, binding)
+        except (SessionError, TypeError, AttributeError, ValueError):
+            return False
+        if not reference:
+            return False
+        self._set_lease(None, None)
+        self.asset_deadline = None
+        deadline = min(reference["retained_deadline"], self.owner._clock.now() + 300)
+        self._set_lease(binding, {"session_id": session_id, "reference": reference, "deadline": deadline})
+        self.changed.emit()
+        return True
+
+    def fetch(self, binding, lease, allowed):
+        reference = lease["reference"]
+        sid, eid, photo = reference["session_id"], reference["entry_id"], reference["photo"]
+        if not allowed():
+            return None
+        reply = self.owner.transport.prepare_saved_impression_photo(binding, sid, eid, photo["photo_id"])
+        rows = reply.get("session_media")
+        if (not allowed() or reply.get("success") is not True or type(reply.get("contract_version")) is not int
+                or reply["contract_version"] != 3 or not isinstance(rows, list) or len(rows) != 1):
+            return None
+        asset = prepared_photo_lease(photo, rows, sid, ("entry_id", eid), "historical", self.owner._clock.now(),
+                                     reference["retained_deadline"])
+        if not asset:
+            return None
+        pixels = fetch_artwork(binding, asset, lambda: allowed() and self.owner._clock.now() < asset["deadline"])
+        return (pixels, asset) if pixels else None
+
+    def public_pixels(self, result):
+        pixels, asset = result
+        self.asset_deadline = asset["deadline"]
+        return {"source": pixels, **{key: asset[key] for key in ("width", "height", "alt", "credit")}}
+
+    @Slot(object)
+    def _finish(self, result):
+        super()._finish(result)
+        self.changed.emit()
+
+    def state(self):
+        if self.desired and self._valid(self.generation):
+            photo = dict(self.public)
+            reference = self.desired["reference"]
+            return {"available": self.available(), "session_id": reference["session_id"], "entry_id": reference["entry_id"],
+                    "status": "ready" if photo else "loading" if self.running else "unavailable", **photo}
+        return {"available": self.available()}

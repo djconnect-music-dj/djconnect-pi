@@ -13,6 +13,10 @@ GlassCard {
     property bool selectionBusy: false
     property bool explorationAvailable: false
     property bool musicOriginDiscoveryAvailable: false
+    property bool savedPhotoAvailable: false
+    property var savedPhoto: ({})
+    property bool compactPhoto: false
+    property bool lowMemoryPhoto: false
     property bool deletionAvailable: false
     property string flowDeletionScope: ""
     property Item flowSurface: null
@@ -23,6 +27,7 @@ GlassCard {
     signal askAbout(string sessionId, string entryId)
     signal tellMore(string sessionId, string entryId)
     signal discoverOriginal(string sessionId, string entryId)
+    signal savedPhotoRequested(string sessionId, string entryId)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
@@ -78,6 +83,31 @@ GlassCard {
         visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
         impression: historyCard.impression
         translate: historyCard.translate
+    }
+    LiveImpressionPhoto {
+        photo: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.savedPhoto : ({})
+        namePrefix: "historyLiveImpression"
+        compact: historyCard.compactPhoto
+        lowMemory: historyCard.lowMemoryPhoto
+    }
+    GlassButton {
+        objectName: "sessionSavedImpressionPhotoAction"
+        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
+            && !!historyCard.impression.lead && !!((entry.live_impression || {}).photos || []).length
+        enabled: historyCard.savedPhoto.status !== "loading"
+        text: historyCard.translate(historyCard.savedPhoto.status === "ready" ? "close"
+            : historyCard.savedPhoto.status === "loading" ? "loading" : "live_impression_view_photo")
+        tertiary: true
+        wrapText: true
+        onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id)
+    }
+    Text {
+        visible: historyCard.savedPhoto.status === "unavailable"
+        text: historyCard.translate("live_impression_photo_unavailable")
+        textFormat: Text.PlainText
+        color: BrandTheme.colors.muted
+        wrapMode: Text.Wrap
+        Layout.fillWidth: true
     }
     RowLayout {
         visible: retainedBody.hasBody
