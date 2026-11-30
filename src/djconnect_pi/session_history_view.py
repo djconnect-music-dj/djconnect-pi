@@ -510,7 +510,7 @@ def conversation_entries(page):
     return presented_history({"entries": rows})["entries"]
 
 
-def confirmed_question_entry(rows, receipt):
+def confirmed_question_entry(rows, receipt, *, role="assistant"):
     """Exact typed history readback, never a text match or optimistic receipt bubble."""
     ids = set(receipt.get("entry_ids", []))
     matches = [row for row in rows if row["entry_id"] in ids]
@@ -520,4 +520,4 @@ def confirmed_question_entry(rows, receipt):
                 and row["turn_id"] == receipt["turn_id"] and row["input_type"] == "text"
                 and row["text"].strip() for row in matches)):
         return ""
-    return next(row["entry_id"] for row in matches if row["role"] == "assistant")
+    return next((row["entry_id"] for row in matches if row["role"] == role), "")

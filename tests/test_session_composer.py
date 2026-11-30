@@ -104,6 +104,41 @@ def test_timeout_keeps_runtime_but_never_optimistically_adds_a_bubble(controller
     owner.transport.question.assert_called_once()
 
 
+def test_submitted_question_target_follows_the_exact_pending_and_retained_user_row(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    previous_id = ""
+    for index in range(2):
+        question, answer = page["entries"]
+        question["entry_id"] = f"question-{index}"
+        answer["entry_id"] = f"answer-{index}"
+        assert owner.sendQuestion("Identical question text")
+        pending = owner.screenState["pending_question"]
+        request_id = pending["client_message_id"]
+        assert request_id != previous_id
+        target_identity = {"session_id": "s1", "client_message_id": request_id}
+        assert owner.screenState["submitted_question_target"] == {**target_identity, "kind": "pending"}
+        backend.jobs.pop()()
+        assert owner.screenState["submitted_question_target"] == {
+            **target_identity, "kind": "retained", "entry_id": question["entry_id"],
+        }
+        previous_id = request_id
+    owner.setViewActive(False)
+    assert not owner.screenState["submitted_question_target"]
+
+
+def test_submitted_question_target_withdraws_when_the_original_user_row_disappears(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+    assert owner.sendQuestion("Original question")
+    backend.jobs.pop()()
+    assert owner.screenState["submitted_question_target"]["kind"] == "retained"
+    owner._conversation = [row for row in owner._conversation if row["role"] == "assistant"]
+    assert not owner.screenState["submitted_question_target"]
+
+
 def uncertain_question(owner, backend, *, selected=False):
     page = setup_composer(owner)
     owner._loaded = True

@@ -76,7 +76,10 @@ Item {
     onLiveViewOpenChanged: {
         syncSessionVisibility()
         syncSavedImpressionView()
-        if (!liveViewOpen && composerPanel) composerPanel.closeExamples()
+        if (!liveViewOpen) {
+            stopSubmittedQuestionFollowing()
+            if (composerPanel) composerPanel.closeExamples()
+        }
     }
     component PhotoRetainedEntry: SessionRetainedEntry {
         id: photoEntry
@@ -519,6 +522,26 @@ Item {
     property int draftEditRevision: 0
     property bool followQuestionReply: false
     property string pendingReplyId: ""
+    property bool submittingManualQuestion: false
+    property var submittedQuestion: null
+    readonly property bool followingQuestion: followQuestionReply || !!submittedQuestionAnchor
+    readonly property string submittedQuestionAnchor: {
+        const target = state.submitted_question_target || {}
+        if (!submittedQuestion || target.session_id !== submittedQuestion.session_id
+                || target.client_message_id !== submittedQuestion.client_message_id) return ""
+        return target.kind === "retained" ? "retained:" + target.entry_id : target.kind
+    }
+    onSubmittedQuestionAnchorChanged: {
+        submittedQuestionPosition.stop()
+        if (!submittedQuestionAnchor) return
+        submittedQuestionPosition.tries = 0
+        submittedQuestionPosition.lastGeometry = ""
+        submittedQuestionPosition.restart()
+    }
+    function stopSubmittedQuestionFollowing() {
+        if (submittedQuestionPosition) submittedQuestionPosition.stop()
+        submittedQuestion = null
+    }
     readonly property string composerContext: state.session_id + "|" + scopeProfileId + "|" + (state.owner_epoch || 0)
     readonly property string playbackMenuScope: JSON.stringify([
         state.playback.item_id || "", state.playback.source_url || "", state.playback.target_name || ""
@@ -597,12 +620,17 @@ Item {
         syncSavedImpressionView()
     }
     onShowForecastChanged: {
-        if (showForecast) closePlaybackPanels()
+        if (showForecast) {
+            stopSubmittedQuestionFollowing()
+            closePlaybackPanels()
+        }
         else if (forecastScroll && forecastScroll.contentItem) forecastScroll.contentItem.cancelFlick()
         syncMediaVisibility()
         syncSavedImpressionView()
     }
     onStateChanged: {
+        if (submittedQuestion && ["", "uncertain", "failed", "reference_unavailable"].includes(state.question_status))
+            stopSubmittedQuestionFollowing()
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
                 && (!state.content_delete.status
                     || (!state.content_delete.available && !state.content_delete.status_available)))
@@ -627,7 +655,7 @@ Item {
             navigate("session")
         }
     }
-    function clearComposer() { followQuestionReply = false; pendingReplyId = ""; draft = ""; if (composeInput) composeInput.clear(); if (composerPanel) composerPanel.close(); if (owner) owner.clearSelection() }
+    function clearComposer() { stopSubmittedQuestionFollowing(); followQuestionReply = false; pendingReplyId = ""; draft = ""; if (composeInput) composeInput.clear(); if (composerPanel) composerPanel.close(); if (owner) owner.clearSelection() }
     function discoverMusicOrigin(sessionId, contributionId, source) {
         followQuestionReply = true
         if (!owner.discoverMusicOrigin(sessionId, contributionId, source)) {
@@ -639,12 +667,14 @@ Item {
     function submitQuestion() {
         // A local demo answer can arrive before sendQuestion returns.
         if (backend.demoMode) followQuestionReply = true
-        if (!owner.sendQuestion(composeInput.text)) {
+        submittingManualQuestion = !backend.demoMode
+        const sent = owner.sendQuestion(composeInput.text)
+        submittingManualQuestion = false
+        if (!sent) {
             if (backend.demoMode) followQuestionReply = false
             return
         }
         forecastMode = false
-        followQuestionReply = true
         draft = ""
         composeInput.clear()
         composerPanel.close()
@@ -698,6 +728,7 @@ Item {
         clearFlowReturn()
         if (historical || showForecast || !state.session_id) return
         followQuestionReply = false
+        stopSubmittedQuestionFollowing()
         replyRestore.stop()
         currentReplyPosition.stop()
         pendingQuestionPosition.stop()
@@ -806,7 +837,7 @@ Item {
             var saved = screen.flowReturn
             if (!saved) return
             var flick = historyScroll.contentItem
-            if (!screen.visible || screen.historical || screen.showForecast || screen.followQuestionReply || flick.dragging || flick.moving) { screen.clearFlowReturn(); return }
+            if (!screen.visible || screen.historical || screen.showForecast || screen.followingQuestion || flick.dragging || flick.moving) { screen.clearFlowReturn(); return }
             // Re-resolve admission and the visual item on every bounded attempt.
             if (saved.session !== screen.state.session_id || saved.profile !== screen.scopeProfileId || !screen.flowIdentityPresent(saved)) {
                 if (resetIfMissing) flick.contentY = 0
@@ -1280,6 +1311,47 @@ Item {
     }
     Timer { objectName: "sessionHistoryRevalidationTimer"; interval: 15000; running: screen.historyViewOpen && screen.backend.paired; repeat: true; onTriggered: { if (!screen.state.saved_open_retry) screen.refreshHistory() } }
     Timer {
+        id: submittedQuestionPosition
+        interval: 32
+        property int tries: 0
+        property string lastGeometry: ""
+        onTriggered: {
+            const anchor = screen.submittedQuestionAnchor
+            const flick = historyScroll.contentItem
+            if (!anchor || !screen.liveViewOpen || screen.showForecast || searchPanel.visible) return
+            if (flick.dragging || flick.moving) {
+                screen.stopSubmittedQuestionFollowing()
+                return
+            }
+            historyContent.ensurePolished()
+            let card = anchor === "pending" ? pendingQuestionCard : anchor === "current" ? currentQuestionCard : null
+            if (anchor.startsWith("retained:")) {
+                const target = screen.state.submitted_question_target
+                card = screen.findFlowCard("entry_id", target.entry_id, row =>
+                    row.session_id === target.session_id && row.kind === "conversation_user"
+                        && row.client_message_id === target.client_message_id)
+            }
+            ++tries
+            if (!card || !card.visible) {
+                if (tries < 8) restart()
+                else if (anchor !== "pending") screen.stopSubmittedQuestionFollowing()
+                return
+            }
+            card.ensurePolished()
+            const bottom = Math.max(44, flick.height - historyScroll.dockClearance)
+            const offset = card.height <= bottom - 12 ? bottom - card.height : 12
+            const delta = card.mapToItem(flick, 0, 0).y - offset
+            flick.contentY = Math.max(0, Math.min(flick.contentY + delta, Math.max(0, flick.contentHeight - flick.height)))
+            const geometry = [flick.contentHeight, flick.height, card.height, card.y, offset].join("|")
+            if (geometry !== lastGeometry && tries < 8) {
+                lastGeometry = geometry
+                restart()
+            } else if (anchor !== "pending") {
+                screen.stopSubmittedQuestionFollowing()
+            }
+        }
+    }
+    Timer {
         id: replyRestore
         interval: 32
         onTriggered: {
@@ -1340,8 +1412,12 @@ Item {
             archivePosition.stop()
             screen.archiveReturn = null
             screen.followQuestionReply = false
+            screen.stopSubmittedQuestionFollowing()
             readingRestore.stop()
             if (!screen.historical) screen.clearFlowReturn()
+        }
+        function onMovementStarted() {
+            if (screen.submittedQuestion) screen.stopSubmittedQuestionFollowing()
         }
         function onMovementEnded() {
             var dragContext = flowDragContext
@@ -1374,7 +1450,7 @@ Item {
             if (!screen.owner.refreshing) screen.pullRefreshView = null
         }
         function onFlowExpansionAboutToChange() {
-            if (!screen.visible || screen.historical || screen.showForecast || screen.followQuestionReply
+            if (!screen.visible || screen.historical || screen.showForecast || screen.followingQuestion
                     || historyScroll.contentItem.moving || screen.flowReturn) return
             screen.rememberFlow()
             if (screen.flowReturn) {
@@ -1383,16 +1459,32 @@ Item {
             }
         }
         function onFlowIdleHeaderAboutToChange() {
-            if (screen.historical || !jumpCurrent.visible || screen.followQuestionReply || historyScroll.contentItem.moving || screen.flowReturn) return
+            if (screen.historical || !jumpCurrent.visible || screen.followingQuestion || historyScroll.contentItem.moving || screen.flowReturn) return
             screen.rememberArtworkReading()
             if (screen.flowReturn) {
                 flowReturnRestore.resetIfMissing = false
                 flowReturnRestore.restart()
             }
         }
-        function onArtworkAboutToChange() { if (screen.visible && !screen.historical && !screen.showForecast && !screen.followQuestionReply && !historyScroll.contentItem.moving && !screen.flowReturn) screen.rememberArtworkReading() }
-        function onArtworkChanged() { if (screen.visible && !screen.historical && !screen.showForecast && !screen.followQuestionReply && !historyScroll.contentItem.moving && screen.flowReturn) { flowReturnRestore.artworkTries = 0; flowReturnRestore.artworkLayout = ""; flowReturnRestore.restart() } }
-        function onPendingQuestionReady() { pendingQuestionPosition.messageId = screen.state.pending_question.client_message_id || ""; pendingQuestionPosition.tries = 0; pendingQuestionPosition.layoutMark = ""; pendingQuestionPosition.restart() }
+        function onArtworkAboutToChange() { if (screen.visible && !screen.historical && !screen.showForecast && !screen.followingQuestion && !historyScroll.contentItem.moving && !screen.flowReturn) screen.rememberArtworkReading() }
+        function onArtworkChanged() { if (screen.visible && !screen.historical && !screen.showForecast && !screen.followingQuestion && !historyScroll.contentItem.moving && screen.flowReturn) { flowReturnRestore.artworkTries = 0; flowReturnRestore.artworkLayout = ""; flowReturnRestore.restart() } }
+        function onPendingQuestionReady() {
+            screen.stopSubmittedQuestionFollowing()
+            const pending = screen.state.pending_question
+            if (screen.submittingManualQuestion && pending.client_message_id && pending.session_id) {
+                screen.followQuestionReply = false
+                screen.pendingReplyId = ""
+                replyRestore.stop()
+                currentReplyPosition.stop()
+                pendingQuestionPosition.stop()
+                screen.submittedQuestion = {session_id: pending.session_id, client_message_id: pending.client_message_id}
+                return
+            }
+            pendingQuestionPosition.messageId = pending.client_message_id || ""
+            pendingQuestionPosition.tries = 0
+            pendingQuestionPosition.layoutMark = ""
+            pendingQuestionPosition.restart()
+        }
         function onCurrentReplyReady() { currentReplyPosition.restart() }
         function onQuestionConfirmed(entryId) { if (screen.followQuestionReply) { screen.pendingReplyId = entryId; replyRestore.restart() } }
         function onSelectionInvalidated() { screen.clearComposer() }
@@ -2504,6 +2596,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 12
                 GlassCard {
+                    id: currentQuestionCard
                     objectName: "sessionCurrentQuestion"
                     visible: !!screen.state.current_reply.question_text
                     Layout.fillWidth: true
@@ -2950,6 +3043,7 @@ Item {
                 screen.readingOffset = 0
             }
             screen.followQuestionReply = false
+            screen.stopSubmittedQuestionFollowing()
             screen.pendingReplyId = ""
             replyRestore.stop()
             currentReplyPosition.stop()
@@ -4192,6 +4286,7 @@ Item {
     GlassPopup {
         id: searchPanel
         objectName: "sessionSearchPanel"
+        onVisibleChanged: if (visible) screen.stopSubmittedQuestionFollowing()
         property bool keyboardVisible: false
         property bool openTouchKeyboard: true
         property bool keyboardDismissalDrag: false

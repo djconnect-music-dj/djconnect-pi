@@ -46,7 +46,25 @@ def test_selected_live_credit_renders_current_text_without_history_read_or_media
     assert owner.state["question_status"] == "current_answer"
     assert owner.transport.timeline.call_count == before
     assert owner._question_receipt == {} and not owner.state["conversation"]
-    assert set(reply) == {"text", "question_text", "reply_id", "session_id", "reference", "display_sources", "requires_spotify_attribution", "spotify_source_url"}
+    assert set(reply) == {"text", "question_text", "reply_id", "session_id", "client_message_id",
+                          "reference", "display_sources", "requires_spotify_attribution", "spotify_source_url"}
+
+
+def test_submitted_question_target_tracks_temporary_replies_by_the_original_request(controller):
+    owner, backend = controller
+    host, _, _ = setup_reply(owner)
+    request_ids = []
+    for _ in range(2):
+        assert owner.selectMoment("s1", "m1")
+        assert owner.sendQuestion("Who composed this?")
+        pending = owner.screenState["submitted_question_target"]
+        assert pending["kind"] == "pending"
+        backend.jobs.pop()()
+        assert owner.screenState["submitted_question_target"] == {**pending, "kind": "current"}
+        request_ids.append(pending["client_message_id"])
+    assert request_ids[0] != request_ids[1]
+    host.tick = 3600
+    assert not owner.screenState["submitted_question_target"]
 
 
 def test_temporary_reply_feedback_only_exports_the_explicit_excerpt(controller):

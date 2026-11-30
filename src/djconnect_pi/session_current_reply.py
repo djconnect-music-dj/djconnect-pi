@@ -43,6 +43,7 @@ def current_reply(response, binding, request, session, *, now):
     if not attribution or any(row["provider"] != "MusicBrainz" or row["license"] != "CC0-1.0" or not row["links"] for row in attribution):
         raise SessionError("invalid")
     return {"text": body, "question_text": question, "reply_id": receipt["turn_id"], "session_id": request["session_id"],
+        "client_message_id": request["client_message_id"],
         "reference": reference, "display_sources": attribution,
         "requires_spotify_attribution": reference["requires_spotify_attribution"], "spotify_source_url": reference["spotify_source_url"]}
 

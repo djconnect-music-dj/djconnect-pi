@@ -395,6 +395,7 @@ class SessionController(QObject):
             "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
             "current_reply_actions_available": not revoked and bool(self._current_reply) and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
+            "submitted_question_target": {} if revoked else self._submitted_question_target(header["session_id"]),
             "moment_insight_offer": self.moment_insight_offer(),
             "artwork_prepare": self._artwork_prepare.snapshot(),
             "playback_control": self._playback_control.snapshot(),
@@ -1227,6 +1228,25 @@ class SessionController(QObject):
                 and reply_valid(self._current_reply, self._session, now=self._clock.now()))
         except SessionError:
             return False
+
+    def _submitted_question_target(self, session_id):
+        if not session_id or not self._foreground or not self._view_active or not self._composer_supported():
+            return {}
+        pending = self._pending_question
+        if pending.get("session_id") == session_id:
+            return {"session_id": session_id, "client_message_id": pending["client_message_id"], "kind": "pending"}
+        reply = self._current_reply
+        if reply.get("session_id") == session_id and reply.get("client_message_id"):
+            return {"session_id": session_id, "client_message_id": reply["client_message_id"], "kind": "current"}
+        receipt = self._question_receipt
+        if (receipt.get("confirmed") and receipt.get("session_id") == session_id
+                and receipt.get("retained_until", 0) > self._clock.now()
+                and self._retained_conversation_scope()):
+            entry_id = confirmed_question_entry(self._conversation, receipt, role="user")
+            if entry_id:
+                return {"session_id": session_id, "client_message_id": receipt["client_message_id"],
+                        "kind": "retained", "entry_id": entry_id}
+        return {}
 
     def _composer_supported(self):
         if self.backend.demoMode:
