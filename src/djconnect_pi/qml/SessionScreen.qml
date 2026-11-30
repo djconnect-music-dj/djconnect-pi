@@ -4174,6 +4174,20 @@ Item {
         focus: true
         closePolicy: Popup.CloseOnEscape
         background: GlassSurface { elevated: true }
+        function choiceIcon(type) {
+            switch (type) {
+            case "artist_story":
+            case "artist_discovery": return "persona"
+            case "album_story":
+            case "album_continuity": return "playlists"
+            case "shared_producer":
+            case "producer_recommendation":
+            case "recording_story": return "control"
+            case "music_origin": return "search"
+            case "dj_bulletin": return "newspaper"
+            default: return "music"
+            }
+        }
         function openFrom(avatar) {
             if (screen.momentsMenuAvailable && screen.requestedMoments.open()) {
                 opener = avatar
@@ -4268,27 +4282,42 @@ Item {
                             text: modelData.title
                             Accessible.name: [text, modelData.subject_title, modelData.subject_subtitle, reason]
                                 .filter(line => !!line).join(", ")
-                            contentItem: ColumnLayout {
-                                spacing: 4
-                                Text {
-                                    text: momentChoice.text
-                                    textFormat: Text.PlainText
-                                    font: momentChoice.font
-                                    color: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
-                                    wrapMode: Text.Wrap
-                                    Layout.fillWidth: true
+                            contentItem: RowLayout {
+                                spacing: 12
+                                FeatureIcon {
+                                    objectName: "requestedMomentChoiceIcon"
+                                    iconName: momentsPanel.choiceIcon(momentChoice.modelData.type_id)
+                                    iconColor: momentChoice.enabled
+                                        ? MoodTheme.moodColor(screen.state.mood || "default", "focus")
+                                        : BrandTheme.colors.muted
+                                    Layout.preferredWidth: 30
+                                    Layout.preferredHeight: 30
+                                    Accessible.ignored: true
                                 }
-                                Repeater {
-                                    model: [momentChoice.modelData.subject_title, momentChoice.modelData.subject_subtitle,
-                                            momentChoice.reason].filter(line => !!line)
-                                    delegate: Text {
-                                        required property string modelData
-                                        text: modelData
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 4
+                                    Text {
+                                        text: momentChoice.text
                                         textFormat: Text.PlainText
-                                        font.pixelSize: 17
-                                        color: BrandTheme.colors.muted
+                                        font: momentChoice.font
+                                        color: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
                                         wrapMode: Text.Wrap
                                         Layout.fillWidth: true
+                                    }
+                                    Repeater {
+                                        model: [momentChoice.modelData.subject_title, momentChoice.modelData.subject_subtitle,
+                                                momentChoice.reason].filter(line => !!line)
+                                        delegate: Text {
+                                            required property string modelData
+                                            text: modelData
+                                            textFormat: Text.PlainText
+                                            font.pixelSize: 17
+                                            color: BrandTheme.colors.muted
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
                                     }
                                 }
                             }
