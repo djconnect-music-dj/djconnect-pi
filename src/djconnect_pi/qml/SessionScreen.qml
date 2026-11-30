@@ -3564,7 +3564,9 @@ Item {
                         const inset = slider.leftPadding + slider.handle.width / 2
                         const travel = Math.max(1, slider.availableWidth - slider.handle.width)
                         const fraction = Math.max(0, Math.min(1, (x - inset) / travel))
-                        return Math.round(slider.valueAt(slider.mirrored ? 1 - fraction : fraction))
+                        const position = slider.mirrored ? 1 - fraction : fraction
+                        // Keep the keyboard step separate from the touch position.
+                        return Math.round(slider.from + position * (slider.to - slider.from))
                     }
                     onPressed: function(mouse) {
                         playbackPositionSlider.forceActiveFocus(Qt.MouseFocusReason)

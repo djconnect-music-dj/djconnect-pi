@@ -147,7 +147,9 @@ def test_same_playback_change_fences_an_older_overlay_observation(controller):
 @pytest.mark.parametrize(("output_id", "progress_ms", "offset"), [
     ("speaker-id", 18_000, 42_000),
     ("other-id", 18_000, None),
-    ("speaker-id", 59_800, None),
+    ("speaker-id", 59_301, 699),
+    ("speaker-id", 59_500, 500),
+    ("speaker-id", 59_501, None),
     ("speaker-id", True, None),
 ])
 def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controller, output_id, progress_ms, offset):
@@ -169,7 +171,7 @@ def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controll
     backend.jobs.pop()()
     if offset is None:
         owner.transport.playback_seek_offset.assert_not_called()
-        if progress_ms == 59_800:
+        if progress_ms == 59_501:
             assert owner.state["playback_control"]["status"] == ""
     else:
         owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), offset)
