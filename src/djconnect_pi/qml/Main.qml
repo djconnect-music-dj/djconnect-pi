@@ -5813,20 +5813,36 @@ BrandWindow {
         readonly property bool hasProfileContent: djconnect.musicDnaSections.length > 0
             || djconnect.musicDnaSummary.length > 0
 
+        function refreshProfile() {
+            musicDnaRecovery.attempt = 0
+            djconnect.refreshMusicDna()
+        }
+
         ProfileReadOnOpen {
             id: musicDnaProfileRead
             surfaceVisible: musicDnaPanel.visible
             busy: djconnect.musicDnaBusy
             loaded: djconnect.musicDnaLoaded
             onRequested: djconnect.loadMusicDna()
+            onProfileRevisionChanged: musicDnaRecovery.attempt = 0
+            onProfileViewActiveChanged: if (!profileViewActive) musicDnaRecovery.attempt = 0
         }
 
         Timer {
+            id: musicDnaRecovery
             objectName: "musicDnaRecoveryTimer"
-            interval: 30000
-            running: musicDnaProfileRead.canLoadProfile && djconnect.musicDnaNeedsRecovery
+            readonly property var retryDelays: [1000, 3000, 8000, 30000]
+            readonly property bool recoveryNeeded: djconnect.musicDnaNeedsRecovery
+            property int attempt: 0
+            onRecoveryNeededChanged: if (!recoveryNeeded) attempt = 0
+            interval: retryDelays[attempt]
+            running: musicDnaProfileRead.canLoadProfile && recoveryNeeded
             repeat: true
-            onTriggered: djconnect.loadMusicDna()
+            onTriggered: {
+                if (!musicDnaProfileRead.canLoadProfile || !recoveryNeeded) return
+                attempt = Math.min(attempt + 1, retryDelays.length - 1)
+                djconnect.loadMusicDna()
+            }
         }
 
         ModalBlocker {}
@@ -5852,7 +5868,7 @@ BrandWindow {
                     text: root.tr("refresh_music_dna")
                     loading: djconnect.musicDnaBusy
                     enabled: !loading && djconnect.paired && !djconnect.demoMode && !djconnect.versionMismatchVisible
-                    onClicked: djconnect.refreshMusicDna()
+                    onClicked: musicDnaPanel.refreshProfile()
                 }
             }
 
@@ -5876,7 +5892,7 @@ BrandWindow {
                     iconName: "refresh"
                     enabled: musicDnaRefreshButton.enabled
                     Layout.alignment: Qt.AlignLeft
-                    onClicked: djconnect.refreshMusicDna()
+                    onClicked: musicDnaPanel.refreshProfile()
                 }
             }
 
@@ -5943,7 +5959,7 @@ BrandWindow {
                     canRefresh: musicDnaScroll.visible && root.active && !root.screenBlanked
                         && djconnect.paired && !djconnect.demoMode && !djconnect.musicDnaBusy
                         && musicDnaPanel.hasProfileContent
-                    onRefreshRequested: djconnect.refreshMusicDna()
+                    onRefreshRequested: musicDnaPanel.refreshProfile()
                 }
 
                 GridLayout {
