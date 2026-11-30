@@ -1518,6 +1518,41 @@ def test_forecast_uses_captured_active_read_and_expires_before_gui_state(control
     assert not owner.state['forecast_supported'] and not owner.state['forecast']['sections']
 
 
+@pytest.mark.parametrize("interval", [5, 60])
+def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(controller, interval):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    frame = FRAMES[0]
+    clock = SimpleNamespace(value=frame["now"])
+    owner._clock = SimpleNamespace(now=lambda: clock.value)
+    backend.cfg.session_refresh_seconds = interval
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": session(frame)})
+    owner.refresh()
+    backend.jobs.pop()()
+    deadline = owner._forecast.deadline
+
+    clock.value = deadline - 4
+    owner._deadline_timer.timeout.emit()
+    assert not backend.jobs  # Flow does not accelerate the regular poll.
+    owner.setForecastVisible(True)
+    owner._set_running(99, "refresh")
+    owner._deadline_timer.timeout.emit()
+    assert not backend.jobs  # The in-flight read already owns the Session poll.
+    owner._set_running()
+    owner._deadline_timer.timeout.emit()
+    assert len(backend.jobs) == int(interval == 60)
+    if backend.jobs:
+        backend.jobs.pop()()
+    clock.value = deadline - 1
+    owner._deadline_timer.timeout.emit()
+    assert not backend.jobs
+    clock.value = deadline
+    owner._deadline_timer.timeout.emit()
+    assert not owner.state["forecast"]["sections"]
+
+
 def test_empty_view_clears_keep_ticket_fence_without_recursive_gui_notification(controller):
     owner, _backend = controller
     notified = Mock(); owner.changed.connect(notified)

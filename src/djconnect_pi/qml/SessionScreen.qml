@@ -1811,6 +1811,8 @@ Item {
         id: forecastScroll
         objectName: "sessionForecastScroll"
         visible: screen.showForecast
+        readonly property bool liveForecastVisible: visible && screen.liveViewOpen
+        onLiveForecastVisibleChanged: if (screen.owner) screen.owner.setForecastVisible(liveForecastVisible)
         property bool openingReadPending: false
         readonly property bool canRefreshForecast: visible && screen.liveViewOpen && screen.backend.paired
             && !screen.backend.demoMode && !screen.owner.busy && !screen.owner.refreshing

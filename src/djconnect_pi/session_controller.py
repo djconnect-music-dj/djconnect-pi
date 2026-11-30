@@ -81,6 +81,7 @@ _HISTORY_READ_ACTIONS = frozenset({
     "timeline_previous", "timeline_extend", "search", "search_more", "search_refresh", "open_entry",
 })
 _CONNECTION_READ_ACTIONS = _HISTORY_READ_ACTIONS | {"refresh", "archive_search"}
+_FORECAST_REFRESH_LEAD_SECONDS = 5
 
 
 def _saved_end_timestamp(session):
@@ -161,6 +162,9 @@ class SessionController(QObject):
         self._owner_epoch = 0
         self._forecast = ForecastReceiver()
         self._forecast_dirty = False
+        self._forecast_visible = False
+        self._forecast_refresh_attempt = None
+        self._forecast_refresh_after = 0.0
         self._moments = []
         self._flow_idle_observation = (None, None)
         self._moment_insight = None
@@ -274,7 +278,7 @@ class SessionController(QObject):
         self._visibility_notify.timeout.connect(self.changed.emit)
         self._deadline_timer = QTimer(self)
         self._deadline_timer.setInterval(1000)
-        self._deadline_timer.timeout.connect(self._expire)
+        self._deadline_timer.timeout.connect(self._on_deadline_tick)
         self._deadline_timer.start()
 
     def _bootstrap_current(self):
@@ -900,6 +904,8 @@ class SessionController(QObject):
         self._playback_control.hide(reset=True)
         self._forecast.reset()
         self._forecast_dirty = False
+        self._forecast_refresh_attempt = None
+        self._forecast_refresh_after = 0.0
         self._serial += 1
         self._set_running()
         self._question_running = 0
@@ -960,6 +966,10 @@ class SessionController(QObject):
                 # cannot update the hidden view or block a fresh read on return.
                 self._set_running()
                 self.changed.emit()
+
+    @Slot(bool)
+    def setForecastVisible(self, visible):
+        self._forecast_visible = visible
 
     @Slot(bool)
     def setForeground(self, foreground):
@@ -1151,6 +1161,28 @@ class SessionController(QObject):
             self._withdraw_question()
             self._history_selection_dirty = True
         return True
+
+    def _on_deadline_tick(self):
+        self._expire()
+        cfg = self.backend.cfg
+        if (not self._forecast_visible or not self._view_active or not self._foreground
+                or not cfg.paired or not cfg.device_token or self.backend.demoMode or self._running
+                or self.busy or self._question_running
+                or effective_session_refresh_seconds(cfg) <= _FORECAST_REFRESH_LEAD_SECONDS):
+            return
+        forecast = self._forecast
+        header, _, revoked = self._runtime_header()
+        if (revoked or not header["forecast_supported"] or forecast.session_id != header["session_id"]
+                or not forecast.value.get("sections")):
+            return
+        now = self._clock.now()
+        target = (forecast.session_id, forecast.revision)
+        if (target == self._forecast_refresh_attempt or now < self._forecast_refresh_after
+                or not 0 < forecast.deadline - now <= _FORECAST_REFRESH_LEAD_SECONDS):
+            return
+        self._forecast_refresh_attempt = target
+        self._forecast_refresh_after = now + _FORECAST_REFRESH_LEAD_SECONDS
+        self.refresh()
 
     def _expire(self):
         now = self._clock.now()
