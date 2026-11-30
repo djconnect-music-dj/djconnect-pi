@@ -151,6 +151,22 @@ def test_canvas_navigation_stays_locked_during_change_and_after_scope_loss(canva
     assert not panel.opened and not panel.state["can_navigate"]
 
 
+@pytest.mark.parametrize("offer", [True, False, None, 1, "true"])
+def test_canvas_reserves_preview_only_for_an_explicit_offer_on_the_selected_target(canvas, offer):
+    panel, owner = canvas
+    owner.document["targets"][0]["preview_available"] = offer
+    owner.document["targets"][1]["preview_available"] = False
+    assert panel.select("tv")
+    owner.tasks.pop(0)()
+    assert panel.state["target"]["preview_available"] is (offer is True)
+    assert panel.previewSource.isEmpty()
+    assert panel.select("frame")
+    owner.flush()
+    assert not panel.state["target"]["preview_available"]
+    assert panel.previewSource.isEmpty()
+    assert all(kind != "preview" for kind, _ in owner.calls)
+
+
 def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(canvas):
     panel, owner = canvas
     panel.select("frame")

@@ -206,6 +206,7 @@ class MusicCanvas(QObject):
         item = self.project_target(target)
         item.update({
             "screen": target["screen"], "style": style,
+            "preview_available": target.get("preview_available") is True,
             "presentation_available": "presentation_overrides" in prefs,
             "per_screen": snapshot.get("per_screen_composition_and_cadence") is True,
             "matte_size_available": snapshot.get("per_screen_matte_size") is True,

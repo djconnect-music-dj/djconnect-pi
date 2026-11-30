@@ -209,26 +209,40 @@ GlassSheet {
                         color: BrandTheme.colors.muted
                     }
                     Item {
+                        id: previewArea
+                        objectName: "musicCanvasPreviewArea"
+                        readonly property real screenRatio: {
+                            const width = panel.geometry.width
+                            const height = panel.geometry.height
+                            if (Number.isInteger(width) && width >= 256 && width <= 8192
+                                    && Number.isInteger(height) && height >= 256 && height <= 8192)
+                                return width / height
+                            return panel.target.adapter === "switchbot" ? 3 / 4 : 16 / 9
+                        }
+                        readonly property int frameInset: 8
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(panel.compact ? 280 : 500, panel.height * 0.43)
-                        visible: artwork.status === Image.Ready
+                        Layout.preferredHeight: Math.min(panel.compact ? 280 : 500, panel.height * 0.43,
+                            Math.max(0, width - 2 * frameInset) / screenRatio + 2 * frameInset)
+                        visible: !!panel.target.preview_available
                         Rectangle {
                             anchors.centerIn: parent
-                            width: artwork.paintedWidth + 16
-                            height: artwork.paintedHeight + 16
+                            width: artwork.paintedWidth + 2 * previewArea.frameInset
+                            height: artwork.paintedHeight + 2 * previewArea.frameInset
                             color: panel.frameColor()
                             radius: 2
                             border.color: Qt.darker(color, 1.22)
+                            visible: artwork.visible
                         }
                         Image {
                             id: artwork
                             objectName: "musicCanvasPreview"
                             anchors.fill: parent
-                            anchors.margins: 8
-                            source: panel.visible && panel.controller ? panel.controller.previewSource : ""
+                            anchors.margins: previewArea.frameInset
+                            source: previewArea.visible && panel.controller ? panel.controller.previewSource : ""
                             fillMode: Image.PreserveAspectFit
                             cache: false
                             asynchronous: true
+                            visible: status === Image.Ready
                             onStatusChanged: {
                                 if (panel.visible && panel.controller && (status === Image.Ready || status === Image.Error))
                                     panel.controller.reportPreviewRendered(source, status === Image.Ready)
