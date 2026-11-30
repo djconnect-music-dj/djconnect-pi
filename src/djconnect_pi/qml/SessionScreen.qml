@@ -646,13 +646,17 @@ Item {
         backend.pollSharedSettings()
     }
 
+    readonly property bool playbackArtworkWanted: visible && !historical
+        && (!showForecast || !!screen.state.forecast.now_playing)
+    onPlaybackArtworkWantedChanged: if (owner) owner.setPlaybackArtworkVisible(playbackArtworkWanted)
+
     function syncMediaVisibility() {
         if (!owner) return
         owner.setContentDeleteVisible(visible && !showForecast)
         owner.setArchiveDeleteVisible(visible && historical && !currentHistory)
         owner.setPlaybackControlsVisible(visible && !historical && !showForecast)
         owner.setMomentArtworkVisible(visible && !historical && !showForecast)
-        owner.setPlaybackArtworkVisible(visible && !historical && !showForecast)
+        owner.setPlaybackArtworkVisible(playbackArtworkWanted)
     }
     function syncSessionVisibility() {
         if (owner) owner.setViewActive(liveViewOpen)
@@ -1943,19 +1947,52 @@ Item {
                         textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
                         wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
-                    Text {
-                        objectName: "sessionForecastCurrentTitle"
+                    RowLayout {
                         visible: !!nowPlaying.title
-                        text: nowPlaying.title || ""
-                        textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
-                        font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
-                    }
-                    Text {
-                        objectName: "sessionForecastCurrentArtist"
-                        visible: !!nowPlaying.artist
-                        text: nowPlaying.artist || ""
-                        textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19
-                        wrapMode: Text.Wrap; Layout.fillWidth: true
+                        Layout.fillWidth: true
+                        spacing: 12
+                        GlassArtworkFrame {
+                            id: forecastCover
+                            readonly property var cover: screen.owner ? screen.owner.playbackArtwork : ({})
+                            readonly property bool admitted: screen.showForecast && !!nowPlaying.title
+                                && forecastSource.requiresSpotify && forecastSource.ready
+                                && cover.session_id === screen.state.session_id
+                                && cover.item_id === screen.state.playback.item_id
+                            visible: coverImage.status === Image.Ready
+                            Layout.preferredWidth: screen.compact ? 84 : 100
+                            Layout.preferredHeight: Layout.preferredWidth
+                            Layout.alignment: Qt.AlignTop
+                            radius: 14
+                            padding: 3
+                            imageItem: coverImage
+                            Image {
+                                id: coverImage
+                                objectName: "sessionForecastCurrentArtwork"
+                                anchors.fill: parent
+                                source: forecastCover.admitted ? (forecastCover.cover.source || "") : ""
+                                sourceSize: screen.lowMemoryProfile ? Qt.size(128, 128) : Qt.size(0, 0)
+                                cache: false
+                                asynchronous: true
+                                retainWhileLoading: false
+                                fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                objectName: "sessionForecastCurrentTitle"
+                                text: nowPlaying.title || ""
+                                textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
+                                font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
+                            Text {
+                                objectName: "sessionForecastCurrentArtist"
+                                text: nowPlaying.artist || ""
+                                textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19
+                                wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
+                        }
                     }
                     ColumnLayout {
                         visible: !!guidance
