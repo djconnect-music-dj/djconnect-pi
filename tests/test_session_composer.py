@@ -104,6 +104,113 @@ def test_timeout_keeps_runtime_but_never_optimistically_adds_a_bubble(controller
     owner.transport.question.assert_called_once()
 
 
+def uncertain_question(owner, backend, *, selected=False):
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("uncertain")
+    if selected:
+        assert owner.selectMoment("s1", "m1")
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+    return client_id, page
+
+
+def test_uncertain_typed_question_can_be_reviewed_once_without_replay(controller):
+    owner, backend = controller
+    client_id, _ = uncertain_question(owner, backend)
+    assert owner.screenState["question_recovery"] == {"action": "review", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion("another-request")
+    assert owner.reviewUnconfirmedQuestion(client_id) == "The original question"
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    assert not owner.screenState["question_recovery"]
+    assert not backend.jobs
+    owner.transport.question.assert_called_once()
+
+
+def test_uncertain_question_with_a_selection_has_readback_only(controller):
+    owner, backend = controller
+    client_id, _ = uncertain_question(owner, backend, selected=True)
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    owner.refresh()
+    backend.jobs.pop()()
+    owner.transport.timeline.assert_called_once()
+    owner.transport.question.assert_called_once()
+
+
+@pytest.mark.parametrize("change", [
+    "profile", "view", "replacement", "end", "withdrawal", "history_readback", "withdrawn_readback",
+])
+def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(controller, change):
+    owner, backend = controller
+    client_id, page = uncertain_question(owner, backend)
+    if change == "profile":
+        original = backend.cfg.active_profile_id
+        backend.cfg.active_profile_id = "different-profile"
+        assert not owner.screenState["question_recovery"]
+        backend.cfg.active_profile_id = original
+    elif change == "view":
+        owner.setViewActive(False)
+        owner.setViewActive(True)
+    elif change == "replacement":
+        assert owner.sendQuestion("A separate question")
+    elif change == "end":
+        owner.end("s1")
+    elif change == "withdrawal":
+        owner.applyContentWithdrawal(SimpleNamespace(moments=[], entries=[("s1", "entry-id", "deleted")]))
+    elif change in ("history_readback", "withdrawn_readback"):
+        for row in page["entries"]:
+            row["client_message_id"] = client_id
+            if change == "withdrawn_readback":
+                row.update(state="source_withdrawn", text="", context={"session_id": row["session_id"]},
+                           origin_message_id="original-" + row["role"])
+        owner.refresh()
+        backend.jobs.pop()()
+        assert owner.screenState["question_status"] == "uncertain"
+    assert not owner.screenState["question_recovery"]
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    owner.transport.question.assert_called_once()
+
+
+def test_hiding_view_during_the_post_cannot_revive_an_uncertain_draft(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+
+    def lose_view(binding, request):
+        owner.setViewActive(False)
+        owner.setViewActive(True)
+        raise SessionError("uncertain")
+
+    owner.transport.question.side_effect = lose_view
+    assert owner.sendQuestion("The original question")
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "uncertain"
+    assert not owner.screenState["question_recovery"]
+
+
+def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("uncertain")
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    for row in page["entries"]:
+        row["client_message_id"] = client_id
+    post = backend.jobs.pop()
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner._retained_flow and owner.screenState["question_status"] == "sending"
+    post()
+    assert owner.screenState["question_status"] == "uncertain"
+    assert not owner.screenState["question_recovery"]
+    owner.transport.question.assert_called_once()
+
+
 def test_post_accepted_history_failure_is_distinct_from_unconfirmed_delivery(controller):
     owner, backend = controller
     setup_composer(owner)

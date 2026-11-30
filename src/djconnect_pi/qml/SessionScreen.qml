@@ -2979,6 +2979,24 @@ Item {
                 Layout.fillWidth: true; Layout.leftMargin: 16
                 color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             }
+            GlassButton {
+                objectName: "sessionQuestionRecovery"
+                readonly property var recovery: screen.state.question_recovery || ({})
+                visible: screen.liveViewOpen && !screen.vibeScapeActive && !!recovery.action
+                enabled: recovery.action === "review" ? screen.conversationDraftEnabled
+                    : !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
+                text: screen.tr(recovery.action === "review" ? "session_review_question" : "refresh")
+                iconName: recovery.action === "review" ? "text_cursor" : "refresh"
+                tertiary: true
+                Layout.fillWidth: true
+                onClicked: {
+                    if (!visible || !enabled) return
+                    if (recovery.action === "review")
+                        screen.openConversationDraft(screen.owner.reviewUnconfirmedQuestion(recovery.request_id))
+                    else if (recovery.action === "refresh")
+                        screen.owner.refresh(true)
+                }
+            }
             Text {
                 visible: !composerPanel.visible
                 text: screen.tr("ask_dj_accuracy_notice")

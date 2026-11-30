@@ -2136,6 +2136,7 @@ for _key, _values in _INFORMATION_TRANSLATIONS.items():
 
 _CURRENT_RESPONSE_TRANSLATIONS = {
     "session_current_response": ("Current answer · not saved", "Huidig antwoord · niet opgeslagen", "Aktuelle Antwort · nicht gespeichert", "Réponse actuelle · non enregistrée", "Respuesta actual · no guardada"),
+    "session_review_question": ("Review your question", "Bekijk je vraag", "Frage ansehen", "Relire votre question", "Revisar tu pregunta"),
     "session_question_current_answer": ("Answer received · not saved", "Antwoord ontvangen · niet opgeslagen", "Antwort erhalten · nicht gespeichert", "Réponse reçue · non enregistrée", "Respuesta recibida · no guardada"),
 }
 for _key, _values in _CURRENT_RESPONSE_TRANSLATIONS.items():
