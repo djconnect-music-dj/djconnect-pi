@@ -6,6 +6,7 @@ from PySide6.QtCore import QCoreApplication, QObject, Signal
 from shiboken6 import delete
 
 from djconnect_pi.music_origin import music_origin
+from djconnect_pi.requested_moments import catalogue, confirmed_retention
 from djconnect_pi.session_controller import SessionController
 from djconnect_pi.session_transport import SessionError
 
@@ -62,8 +63,252 @@ def test_runtime_header_matches_full_state_and_withdraws_old_owner(controller):
     assert header == {key: owner.state[key] for key in header}
 
 
-@pytest.mark.parametrize("profile", ["personal", "household"])
-def test_requested_moments_sends_one_original_choice_and_reads_status(controller, profile):
+def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audience(controller):
+    owner, _ = controller
+    owner._caps = {
+        "capabilities": {"session_conversation_history": True},
+        "contract_versions": {"session_history_entries": 2},
+        "session_artwork": {"owner_only": True, "explicit_prepare": True, "image_requires_device_auth": True,
+                            "live_impression": {"schema_version": 1, "contract_version": 3}},
+    }
+    entry = {"session_id": "session-a", "entry_id": "entry-a", "archive_basis": "public_live_impression_v1",
+             "live_impression_display": {"lead": "A story"}, "retained_until": "2099-01-01T00:00:00Z",
+             "historical_view_only": True, "current_display_allowed": False,
+             "live_impression": {"photos": [{"photo_id": "photo-a", "revision": "a" * 64,
+                 "license_url": "https://fixture.invalid/license", "source_url": "https://fixture.invalid/source",
+                 "credit": "Photo credit", "alt_text": {"nl": "Foto"}}]}}
+    owner._view_active = True
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    owner._timeline = {"session": {"session_id": "session-a", "read_only": False}, "entries": [entry]}
+    worker = owner._saved_impression_images
+    binding = owner.transport.binding()
+    owner.setSavedImpressionView("flow")
+    assert worker.reference("session-a", "entry-a", binding) is None
+    owner._retained_flow = [entry]
+    flow = worker.reference("session-a", "entry-a", binding)
+    assert flow["audience"] == "active_flow" and flow["view"] == "flow"
+
+    owner.setSavedImpressionView("timeline")
+    owner._view_active = False
+    current = worker.reference("session-a", "entry-a", binding)
+    assert current["audience"] == "active_flow" and current["view"] == "timeline"
+    owner._session = {}
+    assert worker.reference("session-a", "entry-a", binding) is None
+    owner._timeline["session"].update(read_only=True, lifecycle_status="ENDED")
+    assert worker.reference("session-a", "entry-a", binding)["audience"] == "historical"
+    entry["state"] = "source_withdrawn"
+    assert worker.reference("session-a", "entry-a", binding) is None
+
+
+@pytest.mark.parametrize(("retention", "history", "entry", "receipt", "expected"), [
+    ("retained", "content_retained", "entry-a", "entry-a", "retained"),
+    ("not_retained", "receipt_only", "receipt-a", "receipt-a", "not_retained"),
+    ("not_retained", "not_retained", None, None, "not_retained"),
+    ("not_retained", "not_retained", "entry-a", None, ""),
+    ("retained", "content_retained", "entry-a", "entry-b", ""),
+    ("retained", "content_retained", None, None, ""),
+    ("retained", "content_retained", " entry-a ", " entry-a ", ""),
+    ("retained", "content_retained", "entrée" * 100, "entrée" * 100, ""),
+    ("retained", "receipt_only", "entry-a", "entry-a", ""),
+    (None, None, "entry-a", "entry-a", ""),
+])
+def test_requested_moment_retention_requires_matching_confirmation(retention, history, entry, receipt, expected):
+    assert confirmed_retention({"retention": retention, "history_state": history, "entry_id": entry}, receipt) == expected
+
+
+def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(controller, monkeypatch):
+    owner, _ = controller
+    sid, mid, eid = "session-a", "moment-a", "entry-a"
+    control = owner.requestedMoments
+    owner._session = {"session_id": sid, "runtime_state": "active"}
+    scope = (owner.transport.binding(), sid, 1)
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    owner.refresh = Mock()
+    control._scope = scope
+    control._operation = "operation-a"
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    provenance = {"contract_version": 1, "operation_id": "operation-a", "type_id": "recording_story",
+                  "subject_ref": "original-track"}
+    moment = {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story",
+              "user_requested": provenance}
+    retained = {"session_id": sid, "entry_id": eid, "moment_id": mid, "kind": "dj_moment", "user_requested": provenance}
+    other = {**retained, "session_id": "other-session"}
+    owner._retained_flow = [retained, other]
+    owner._timeline = {"entries": [retained]}
+    response = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": "operation-a",
+                "type_id": "recording_story", "state": "accepted", "moment_id": mid, "entry_id": eid,
+                "result": {"moment": moment, "entry_id": eid, "retention": "retained", "history_state": "content_retained",
+                           "presentation_admission": {
+                    "contract_version": 1, "moment_id": mid, "owner_only": True, "display_allowed": True,
+                    "expires_at": "2099-01-01T00:00:00Z", "requires_spotify_attribution": False,
+                }}}
+    control._apply_request(sid, "request", response)
+    assert control.presentation["card"]["retention"] == "retained"
+    assert [item["contribution"] for item in owner.flowRows] == [other]
+    assert owner.screenState["timeline"]["entries"] == [retained]
+    control.close()
+    assert retained in [item["contribution"] for item in owner.flowRows]
+
+    # A different receipt alias cannot hide an unrelated retained entry.
+    control._scope = scope
+    control._operation = "operation-a"
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    control._apply_request(sid, "request", {**response, "entry_id": "other-entry"})
+    assert "retention" not in control.presentation["card"]
+    assert retained in [item["contribution"] for item in owner.flowRows]
+    control.close()
+
+    for different_provenance in (
+        None,
+        {**provenance, "operation_id": "another-operation"},
+        {**provenance, "type_id": "album_story"},
+        {**provenance, "subject_ref": "another-track"},
+    ):
+        control._scope = scope
+        control._operation = "operation-a"
+        control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+        invalid = {**response, "message": "Content for another request", "result": {
+            **response["result"], "moment": {**moment, "user_requested": different_provenance},
+        }}
+        control._apply_request(sid, "request", invalid)
+        assert control.presentation["state"] == "accepted_result_unavailable"
+        assert not control.presentation["card"] and not control.presentation["message"]
+        assert not control.flow_reference(sid) and not control.photo
+        assert retained in [item["contribution"] for item in owner.flowRows]
+        control.close()
+
+
+@pytest.mark.parametrize("authority_denied", [False, True])
+def test_accepted_moment_watches_only_the_original_operation_until_withdrawn(controller, monkeypatch, authority_denied):
+    owner, backend = controller
+    control = owner.requestedMoments
+    sid, mid, eid, operation = "session-a", "moment-a", "entry-a", "operation-a"
+    scope = (owner.transport.binding(), sid, 1)
+    elapsed = 0.0
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    monkeypatch.setattr("djconnect_pi.requested_moments.monotonic", lambda: elapsed)
+    owner.refresh = Mock()
+    owner.transport.moments_action = Mock()
+    control._scope = scope
+    control._operation = operation
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    receipt = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": operation,
+               "type_id": "recording_story", "moment_id": mid, "entry_id": eid}
+    accepted = {**receipt, "state": "accepted", "result": {
+        "moment": {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story",
+                   "user_requested": {"contract_version": 1, "operation_id": operation,
+                                      "type_id": "recording_story", "subject_ref": "original-track"}},
+        "entry_id": eid, "presentation_admission": {"contract_version": 1, "moment_id": mid,
+            "owner_only": True, "display_allowed": True, "expires_at": "2099-01-01T00:00:00Z",
+            "requires_spotify_attribution": False},
+    }}
+    withdrawn = {**receipt, "state": "accepted_result_unavailable", "result": None}
+    owner.transport.moments_read = Mock(side_effect=[
+        SessionError("offline"), {**withdrawn, "entry_id": "other-entry"}, accepted,
+        SessionError("denied") if authority_denied else withdrawn,
+    ])
+    control._apply_request(sid, "request", accepted)
+    assert not backend.jobs
+    original_deadline = control._deadline
+    for moment in (2, 4, 6):
+        elapsed = moment
+        control._tick()
+        control._tick()
+        assert len(backend.jobs) == 1
+        backend.jobs.pop(0)()
+        QCoreApplication.processEvents()
+        assert control.presentation["card"]["moment_id"] == mid
+        assert control._deadline == original_deadline
+    elapsed = 8
+    control._tick()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert not control.presentation and not control.photo
+    assert [call.args for call in owner.transport.moments_read.call_args_list] == [(scope[0], sid, operation)] * 4
+    owner.transport.moments_action.assert_not_called()
+
+
+def test_original_moment_can_be_accepted_while_cancellation_is_pending(controller, monkeypatch):
+    owner, _ = controller
+    control = owner.requestedMoments
+    sid, mid, eid, operation = "session-a", "moment-a", "entry-a", "operation-a"
+    scope = (owner.transport.binding(), sid, 1)
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    monkeypatch.setattr("djconnect_pi.requested_moments.monotonic", lambda: 10.0)
+    owner.refresh = Mock()
+    control._scope = scope
+    control._operation = operation
+    control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+    control._state = "cancelling"
+    control._deadline = 300.0
+    receipt = {"success": True, "contract_version": 1, "session_id": sid, "operation_id": operation,
+               "type_id": "recording_story", "moment_id": mid, "entry_id": eid}
+    moment = {"session_id": sid, "moment_id": mid, "type": "track", "content": "Original story"}
+    grant = {"contract_version": 1, "moment_id": mid, "owner_only": True, "display_allowed": True,
+             "expires_at": "2099-01-01T00:00:00Z", "requires_spotify_attribution": False}
+    accepted = {**receipt, "state": "accepted",
+                "result": {"moment": moment, "entry_id": eid, "presentation_admission": grant}}
+    generation = control._generation
+    control._apply(scope, generation, "request", accepted)
+    assert control.presentation["state"] == "cancelling"
+    assert not control.presentation["card"]
+    moment["user_requested"] = {"contract_version": 1, "operation_id": operation,
+                                "type_id": "recording_story", "subject_ref": "original-track"}
+    control._apply(scope, generation, "request", accepted)
+    assert control.presentation["card"]["moment_id"] == mid
+    deadline = control._deadline
+    control._apply(scope, generation, "cancel", SessionError("uncertain"))
+    withdrawn = {**receipt, "state": "accepted_result_unavailable", "result": None}
+    control._apply(scope, generation, "cancel", {**withdrawn, "operation_id": "other-operation"})
+    assert control.presentation["card"]["moment_id"] == mid
+    assert control._deadline == deadline
+    control._apply(scope, generation, "cancel", withdrawn)
+    assert not control.presentation and not control.photo
+    assert not control._timer.isActive()
+    owner.refresh.assert_called_once()
+
+
+@pytest.mark.parametrize("context, expected", [
+    (None, {}),
+    ({"subject_ref": "current"}, {}),
+    ({"subject_ref": "current", "track_title": "Track", "album": "Album", "artist": " "},
+     {"album": "Album", "track_title": "Track"}),
+    ({"subject_ref": "other", "track_title": "Verouderd"}, None),
+    ({"track_title": "Geen referentie"}, None),
+    ({"subject_ref": ["current"]}, None),
+    ("ongeldige context", None),
+])
+def test_requested_moment_context_must_identify_the_same_subject_as_the_entire_catalogue(context, expected):
+    row = {"type_id": "recording_story", "moment_type": "track", "order": 0,
+           "available": True, "label": {"nl": "Opnameverhaal"}, "subject": {"subject_ref": "current"}}
+    hidden = {**row, "type_id": "album_story", "order": 1, "available": False,
+              "reason": "subject_evidence_unavailable"}
+    data = {"success": True, "contract_version": 1, "session_id": "session-a", "types": [row, hidden]}
+    if context is None:
+        data["types"] = [row, {**hidden, "subject": {"subject_ref": "other"}}]
+    else:
+        data["subject_context"] = context
+    if expected is None:
+        with pytest.raises(SessionError, match="invalid"):
+            catalogue(data, "session-a", "nl")
+    else:
+        choices, subject = catalogue(data, "session-a", "nl")
+        assert subject == expected and not choices["album_story"]["visible"]
+
+    if expected:
+        hidden["subject"] = {"subject_ref": "other"}
+        with pytest.raises(SessionError, match="invalid"):
+            catalogue(data, "session-a", "nl")
+
+
+@pytest.mark.parametrize(("profile", "offer"), [
+    ("household", "legacy"),
+    ("personal", "match"),
+    ("personal", "mismatch"),
+    ("personal", "duplicate"),
+    ("personal", "malformed"),
+])
+def test_requested_moments_checks_the_offered_types_before_sending_one_original_choice(controller, profile, offer):
     owner, backend = controller
     if profile == "household":
         backend.cfg.active_profile_type = "household"
@@ -79,20 +324,79 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
         "http_operations": ["ask_dj/moments/request", "ask_dj/moments/cancel"]})
     row = {"type_id": "recording_story", "moment_type": "track", "order": 0,
            "available": True, "label": {"nl": "Opnameverhaal"},
-           "subject": {"subject_ref": "original-recording"}, "pending_text": "Even zoeken."}
+           "subject": {"subject_ref": "original-recording", "title": "Een opname", "subtitle": "Artiest"},
+           "pending_text": "Even zoeken."}
     disabled = {**row, "type_id": "album_story", "order": 1, "available": False,
+                "subject": {"subject_ref": "other-subject", "title": "Het album", "subtitle": 42},
                 "reason_labels": {"nl": "Geen gegevens."}}
+    hidden = [
+        {**disabled, "type_id": reason, "order": index, "reason": reason}
+        for index, reason in enumerate(
+            ("subject_evidence_unavailable", "capability_unavailable", "producer_unavailable"), start=2
+        )
+    ]
+    offered = [choice["type_id"] for choice in reversed([row, disabled, *hidden])]
+    if offer in {"mismatch", "duplicate", "malformed"}:
+        offered[0] = {"mismatch": "unknown-type", "duplicate": offered[-1], "malformed": {}}[offer]
+    if offer != "legacy":
+        capability["type_ids"] = offered
     owner.transport.moments_read = Mock(return_value={
-        "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled]})
+        "success": True, "contract_version": 1, "session_id": "session-a", "types": [row, disabled, *hidden]})
     owner.transport.moments_action = Mock(side_effect=SessionError("uncertain"))
     control = owner.requestedMoments
     assert control.open()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
+    if offer not in {"legacy", "match"}:
+        assert control.presentation["state"] == "unavailable"
+        assert control.presentation["choices"] == []
+        control.choose("recording_story")
+        assert not backend.jobs
+        owner.transport.moments_action.assert_not_called()
+        return
     assert owner.transport.private_scope_owner.call_count == (profile == "household")
-    assert control.presentation["choices"][1]["reason"] == "Geen gegevens."
+    choices = control.presentation["choices"]
+    assert [(choice["subject_title"], choice["subject_subtitle"]) for choice in choices] == [
+        ("Een opname", "Artiest"), ("Het album", ""),
+    ]
+    assert choices[1]["reason"] == "Geen gegevens."
+    assert all("subject_ref" not in choice for choice in choices)
+    control.choose("subject_evidence_unavailable")
     control.choose("album_story")
     assert not backend.jobs
+    owner._connection_offline = True
+    owner.changed.emit()
+    control.choose("recording_story")
+    assert not backend.jobs and control.presentation["state"] == "choices"
+    owner._connection_offline = False
+    owner.changed.emit()
+    control.choose("recording_story")
+    owner._connection_offline = True
+    owner.changed.emit()
+    owner._connection_offline = False
+    owner.changed.emit()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choices"
+    assert not control._timer.isActive()
+    owner.transport.moments_action.assert_not_called()
+    owner.transport.moments_action.side_effect = SessionError("choice_expired")
+    control.choose("recording_story")
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choice_expired"
+    assert not control.presentation["outcome_unknown"] and not control._timer.isActive()
+    control.checkStatus()
+    control.choose("recording_story")
+    assert not backend.jobs
+    control.reloadChoices()
+    assert control.presentation["state"] == "loading"
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choices"
+    owner.transport.moments_action.assert_called_once()
+    owner.transport.moments_action.reset_mock()
+    owner.transport.moments_action.side_effect = SessionError("uncertain")
     control.choose("recording_story")
     control.choose("recording_story")
     assert len(backend.jobs) == 1 and control.presentation["state"] == "pending"
@@ -102,10 +406,63 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert submit.args[1:3] == ("session-a", "fixture-epoch")
     assert submit.kwargs["selection"]["subject_ref"] == "original-recording"
     assert submit.kwargs["selection"]["type_id"] == "recording_story"
+    assert control.presentation["outcome_unknown"]
+    assert not control.presentation["can_reload_choices"]
+    control.reloadChoices()
+    assert not backend.jobs
+    status_deadline = control._deadline
+    owner.transport.moments_read.side_effect = SessionError("offline")
+    control._tick()  # The first uncertain request is checked automatically.
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["outcome_unknown"] and control._deadline == status_deadline
+    assert control._timer.isActive() and control._timer.interval() > 2000
     control._tick()
+    assert not backend.jobs
+    owner.transport.moments_read.side_effect = None
+    owner.transport.moments_read.return_value = {
+        "success": True, "contract_version": 1, "state": "pending", "session_id": "session-a",
+        "operation_id": submit.args[3], "type_id": "recording_story", "pending_text": "De DJ werkt eraan.",
+    }
+    control.checkStatus()
+    control.checkStatus()
+    control._tick()
+    assert len(backend.jobs) == 1 and control.presentation["checking_status"]
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
     assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
+    assert not control.presentation["outcome_unknown"] and control.presentation["message"] == "De DJ werkt eraan."
+    assert control._timer.interval() == 2000
+    owner.transport.moments_action.assert_called_once()
+    deadline = control._deadline
+    reads = owner.transport.moments_read.call_count
+    control._tick()
+    owner._connection_offline = True
+    owner.changed.emit()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_read.call_count == reads
+    assert not control.presentation["checking_status"] and control._deadline == deadline
+    owner._connection_offline = False
+    owner.changed.emit()
+    control.cancel()
+    owner._connection_offline = True
+    owner.changed.emit()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "pending" and control._deadline == deadline
+    control.cancel()
+    assert not backend.jobs
+    owner.transport.moments_action.assert_called_once()
+    control._tick()
+    assert not backend.jobs and control.presentation["can_check_status"]
+    control.checkStatus()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
+    owner._connection_offline = False
+    owner.changed.emit()
+    assert control._timer.interval() == 2000
     control.cancel()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
@@ -121,7 +478,9 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
         "success": True, "contract_version": 1, "session_id": "session-a", "operation_id": submit.args[3],
         "state": "accepted", "type_id": "recording_story", "moment_id": "moment-a",
         "result": {
-            "moment": {"moment_id": "moment-a", "session_id": "session-a", "type": "track", "content": "Het opnameverhaal."},
+            "moment": {"moment_id": "moment-a", "session_id": "session-a", "type": "track", "content": "Het opnameverhaal.",
+                       "user_requested": {"contract_version": 1, "operation_id": submit.args[3],
+                                          "type_id": "recording_story", "subject_ref": "original-recording"}},
             "presentation_admission": {"contract_version": 1, "moment_id": "moment-a", "owner_only": True,
                                        "display_allowed": True, "expires_at": "2099-01-01T00:00:00Z",
                                        "requires_spotify_attribution": False},
@@ -133,6 +492,66 @@ def test_requested_moments_sends_one_original_choice_and_reads_status(controller
     assert control.presentation["card"]["moment_id"] == "moment-a"
     owner.setViewActive(False)
     assert not control.available and not control.presentation
+
+
+@pytest.mark.parametrize("terminal", ["temporarily_unavailable", "not_found", "denied", "authority_lost"])
+def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_result(controller, terminal):
+    owner, backend = controller
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    capability = {"available": True, "contract_version": 1, "owner_only": True, "client_types": ["raspberry_pi"]}
+    owner._caps = {"ask_dj_moments": capability}
+    owner.transport.moments_context = Mock(return_value={
+        "success": True, "ask_dj_moments": capability, "operation_epoch": "fixture-epoch",
+        "read_operations": ["ask_dj/moments", "ask_dj/moments/status"],
+        "http_operations": ["ask_dj/moments/request", "ask_dj/moments/cancel"],
+    })
+    owner.transport.moments_read = Mock(return_value={
+        "success": True, "contract_version": 1, "session_id": "session-a",
+        "types": [{"type_id": "recording_story", "moment_type": "track", "order": 0,
+                   "available": True, "label": {"nl": "Opnameverhaal"}, "subject": {"subject_ref": "current"}}],
+    })
+
+    def request(_binding, session, _epoch, operation, *, selection):
+        if terminal == "authority_lost":
+            raise SessionError("denied")
+        return {"success": False, "contract_version": 1, "session_id": session, "operation_id": operation,
+                "type_id": selection["type_id"], "state": terminal}
+
+    owner.transport.moments_action = Mock(side_effect=request)
+    control = owner.requestedMoments
+    assert control.open()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    scope, generation = control._scope, control._generation
+    control.choose("recording_story")
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    if terminal == "authority_lost":
+        assert not control.presentation
+        control.reloadChoices()
+        assert not backend.jobs
+        return
+
+    operation = owner.transport.moments_action.call_args.args[3]
+    assert control.presentation["state"] == terminal and control.presentation["can_reload_choices"]
+    owner._connection_offline = True
+    control.reloadChoices()
+    assert not backend.jobs
+    owner._connection_offline = False
+    control.reloadChoices()
+    control.reloadChoices()
+    assert len(backend.jobs) == 1 and control.presentation["state"] == "loading"
+    assert not control.presentation["choices"]
+    control._apply(scope, generation, "status", SessionError("denied"))
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert control.presentation["state"] == "choices"
+    owner.transport.moments_action.assert_called_once()
+    control.choose("recording_story")
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_action.call_count == 2
+    assert owner.transport.moments_action.call_args.args[3] != operation
 
 
 def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch):
@@ -164,6 +583,54 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
     owner._retained_flow[0]["state"] = "source_withdrawn"
     assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
     launch.assert_not_called()
+
+
+@pytest.mark.parametrize(("grant_seconds", "expires_while_reading"), [(65, False), (30, True), (3_000_000, False)])
+def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_grant(
+        controller, monkeypatch, grant_seconds, expires_while_reading):
+    owner, _ = controller
+    control = owner.requestedMoments
+    owner.refresh = Mock()
+    elapsed = 0.0
+    wall_clock = 2_000_000_000
+    scope = ("fixture-binding", "session-a", 1)
+    monkeypatch.setattr(control, "_current_scope", lambda: scope)
+    monkeypatch.setattr("djconnect_pi.requested_moments.monotonic", lambda: elapsed)
+    monkeypatch.setattr("djconnect_pi.requested_moments.time", lambda: wall_clock + elapsed)
+    monkeypatch.setattr("djconnect_pi.requested_moments.admitted_card",
+                        lambda *args: ({"moment_id": "moment-a"}, wall_clock + grant_seconds))
+    control._scope = scope
+    control._selection = {"type_id": "live_impression", "moment_type": "live_impression", "subject_ref": "original-recording"}
+    control._operation = "original-operation"
+    control._apply_request("session-a", "request", {"success": True, "state": "accepted", "contract_version": 1,
+        "session_id": "session-a", "operation_id": "original-operation", "type_id": "live_impression",
+        "result": {"moment": {"user_requested": {"contract_version": 1, "operation_id": "original-operation",
+                    "type_id": "live_impression", "subject_ref": "original-recording"}}}})
+
+    generation = control.presentation["generation"]
+    elapsed = 2
+    control._tick()
+    assert control._held_remaining == 20
+    control.setReadingPresentation("moment-a", generation, True, False)
+    elapsed = 10
+    control.setReadingPresentation("moment-a", generation - 1, False, False)
+    control.setReadingPresentation("older-moment", generation, True, True)
+    assert control._held_remaining is None
+    control.setReadingPresentation("moment-a", generation, True, True)
+    assert 0 < control._timer.interval() <= 20_000
+    elapsed = 32
+    control._tick()
+    if expires_while_reading:
+        assert not control.presentation["card"] and control.presentation["state"] == "expired"
+        return
+    assert control.presentation["card"]["moment_id"] == "moment-a"
+    control.setReadingPresentation("moment-a", generation, True, False)
+    elapsed = 43
+    control._tick()
+    assert control.presentation["card"]["moment_id"] == "moment-a"
+    elapsed = 44
+    control._tick()
+    assert not control.presentation["card"] and control.presentation["state"] == "expired"
 
 
 @pytest.mark.parametrize("confirmed_owner", [None, "another-profile"])
@@ -213,9 +680,13 @@ def test_moment_insight_offer_requires_capability_and_live_private_session(contr
     assert not owner.screenState["moment_insight_offer"]
 
 
-@pytest.mark.parametrize("source_withdrawn", [False, True])
-@pytest.mark.parametrize("retry_first", [False, True])
-def test_moment_insight_keeps_the_original_recording_across_playback_changes(controller, source_withdrawn, retry_first):
+@pytest.mark.parametrize(("source_withdrawn", "retry_first", "mood_changes"), [
+    (False, False, False), (False, True, False), (True, False, False), (True, True, False),
+    (False, False, True),
+])
+def test_moment_insight_keeps_the_original_recording_across_playback_changes(
+    controller, source_withdrawn, retry_first, mood_changes,
+):
     owner, backend = controller
     owner._clock = Mock()
     owner._clock.now.return_value = 100
@@ -224,27 +695,30 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(con
     authority = {"schema_version": 1, "session_id": "session-a", "revocation_scope": "session",
                  "current_moment_id": "m1", "admissions": [grant]}
     owner._session = {"session_id": "session-a", "runtime_state": "active",
+                      "selected_mood": "chill", "mood_revision": 1,
                       "broadcast": {"native_delivery": authority, "playback": {"item_id": "track-a"}}}
     owner._caps = {"capabilities": {"moment_track_insight_navigation_v1": True},
                    "contract_versions": {"moment_track_insight_navigation": 1}}
     owner._moments = [{"current": True, "display_expires_at": "1970-01-01T00:02:30Z",
                       "insight_navigation": {"reference": reference, "expires_at": 200}}]
 
-    def read(_binding, requested):
+    def read(_binding, requested, mood):
         assert requested == reference
         authority["current_moment_id"] = "m2"
         owner._session["broadcast"]["playback"] = {"item_id": "track-b"}
         if source_withdrawn:
             authority["admissions"] = []
+        if mood_changes and mood == "chill":
+            owner._session.update(selected_mood="energy", mood_revision=2)
         return {"track": {"title": "Original song", "artist": "Original artist"},
                 "analysis": {"summary": "Original insight"}, "subject": {"expires_in": 50}}
 
     calls = []
-    def read_attempt(binding, requested):
-        calls.append(requested)
+    def read_attempt(binding, requested, *, mood):
+        calls.append((requested, mood))
         if retry_first and len(calls) == 1:
             raise SessionError("uncertain")
-        return read(binding, requested)
+        return read(binding, requested, mood)
 
     owner.transport.moment_track_insight = Mock(side_effect=read_attempt)
     owner.openMomentTrackInsight("insight-m1")
@@ -261,7 +735,15 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(con
         owner.retryMomentTrackInsight()
         worker, = backend.jobs
         worker()
-    assert calls == [reference] * (2 if retry_first else 1)
+    if mood_changes:
+        assert owner.momentTrackInsight == {"status": "context_changed", "retryable": True}
+        owner.retryMomentTrackInsight()
+        worker, = backend.jobs
+        backend.jobs.clear()
+        worker()
+        assert calls == [(reference, "chill"), (reference, "energy")]
+    else:
+        assert calls == [(reference, "chill")] * (2 if retry_first else 1)
     if source_withdrawn:
         assert owner.momentTrackInsight == {"status": "expired"}
         authority["admissions"] = [grant]
@@ -326,6 +808,8 @@ def test_screen_state_omits_archive_and_conversation_but_keeps_separate_scoped_r
     owner._bootstrap_binding = owner.transport.binding()
     owner._bootstrap_owner = "profile-a"
     owner._bootstrap_private = True
+    enable_search(owner)
+    owner._archive_binding = owner.transport.binding()
     owner._sessions = [{"session_id": "saved-session"}]
     owner._conversation = [{"text": "Fixture reply"}]
     project = Mock(wraps=owner._archive_view)
@@ -416,7 +900,7 @@ def test_saved_summary_requires_a_current_owner_binding_and_coherent_final_metri
     assert owner.state["sessions"][0]["summary_metrics"][0]["value"] == 0
     backend.cfg.active_profile_id = "different-owner"
     assert owner.state["saved_summary"] == []
-    assert "summary_metrics" not in owner.state["sessions"][0]
+    assert owner.state["sessions"] == []
 
 
 def test_same_context_refresh_marks_empty_only_after_success(controller):
@@ -447,6 +931,33 @@ def test_manual_runtime_refresh_reports_confirmed_outcomes_only(controller):
     owner.refresh(True)
     backend.jobs.pop()()
     assert completed == [True, False]
+
+
+def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller):
+    owner, backend = controller
+    owner.transport.active.return_value = {"success": True, "session": {
+        "session_id": "session-a", "runtime_state": "active", "owner_profile_id": "profile-a",
+        "broadcast": {"session": {"session_id": "session-a"}},
+    }}
+    owner.transport.timeline = Mock(side_effect=[
+        SessionError("offline"),
+        {"success": True, "schema_version": 2, "history_contract_version": 2,
+         "session": {"session_id": "session-a"}, "revision": "fresh", "entries": []},
+    ])
+    completed = Mock()
+    owner.runtimeRefreshFinished.connect(completed)
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    completed.assert_called_once_with(False)
+    assert owner.state["session_id"] == "session-a" and not owner.state["error"]
+    assert owner.screenState["flow_read_failed"]
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert [call.args for call in completed.call_args_list] == [(False,), (True,)]
+    assert not owner.screenState["flow_read_failed"]
+    assert owner.transport.timeline.call_count == 2
 
 
 def test_automatic_refresh_keeps_controls_available_and_drops_superseded_read(controller):
@@ -777,6 +1288,28 @@ def test_retry_saved_refresh_repeats_the_same_read(controller, window):
     assert refreshed == [False, True]
 
 
+def test_current_history_retry_reports_only_explicit_refresh_results(controller):
+    from test_session_history_view import timeline_fixture
+
+    owner, backend = controller
+    enable_search(owner)
+    page = timeline_fixture()
+    owner._session = {"session_id": page["session"]["session_id"], "runtime_state": "active"}
+    owner.transport.timeline = Mock(side_effect=[page, SessionError("offline"), page])
+    refreshed = []
+    owner.savedRefreshFinished.connect(refreshed.append)
+
+    owner.readCurrentHistory()
+    backend.jobs.pop()()
+    assert not refreshed
+    owner.refreshSaved("", True)
+    backend.jobs.pop()()
+    assert refreshed == [False] and not owner.state["timeline"]
+    owner.readCurrentHistory(True)
+    backend.jobs.pop()()
+    assert refreshed == [False, True] and owner.state["timeline"]["session"]
+
+
 def test_timeline_pages_replace_window_and_reject_changed_revision(controller):
     from copy import deepcopy
 
@@ -967,6 +1500,7 @@ def test_clock_rollback_cannot_revive_current_or_source_expired_flow_on_refresh(
     data = live_fixture()
     grant = data['broadcast']['native_delivery']['admissions'][0]
     grant.update(display_expires_at='2026-10-20T00:00:03Z', source_expires_at='2026-10-20T00:00:05Z')
+    data['broadcast']['dj_moments'][0]['type'] = 'artist'
     data['broadcast']['session'] = {'session_id': data['session_id']}
     owner.transport.active.return_value = {'success': True, 'session': data}
     owner.refresh()
@@ -975,10 +1509,10 @@ def test_clock_rollback_cannot_revive_current_or_source_expired_flow_on_refresh(
     host.tick = 4
     host.wall -= 3600
     owner._expire()
-    assert owner.state['moments'] == []
+    assert owner.state['moments'][0]['current'] is False  # original source still valid for Flow
     owner.refresh()  # same wire deadline, never a new lease
     backend.jobs.pop()()
-    assert owner.state['moments'] == []
+    assert owner.state['moments'][0]['current'] is False
     data['broadcast']['native_delivery']['current_moment_id'] = None
     owner.refresh()
     backend.jobs.pop()()
@@ -1313,6 +1847,41 @@ def test_forecast_uses_captured_active_read_and_expires_before_gui_state(control
     notified.assert_called_once()  # A GUI getter must not swallow the timer notification.
     owner.setForeground(False)
     assert not owner.state['forecast_supported'] and not owner.state['forecast']['sections']
+
+
+@pytest.mark.parametrize("interval", [5, 60])
+def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(controller, interval):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    frame = FRAMES[0]
+    clock = SimpleNamespace(value=frame["now"])
+    owner._clock = SimpleNamespace(now=lambda: clock.value)
+    backend.cfg.session_refresh_seconds = interval
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": session(frame)})
+    owner.refresh()
+    backend.jobs.pop()()
+    deadline = owner._forecast.deadline
+
+    clock.value = deadline - 4
+    owner._deadline_timer.timeout.emit()
+    assert not backend.jobs  # Flow does not accelerate the regular poll.
+    owner.setForecastVisible(True)
+    owner._set_running(99, "refresh")
+    owner._deadline_timer.timeout.emit()
+    assert not backend.jobs  # The in-flight read already owns the Session poll.
+    owner._set_running()
+    owner._deadline_timer.timeout.emit()
+    assert len(backend.jobs) == int(interval == 60)
+    if backend.jobs:
+        backend.jobs.pop()()
+    clock.value = deadline - 1
+    owner._deadline_timer.timeout.emit()
+    assert not backend.jobs
+    clock.value = deadline
+    owner._deadline_timer.timeout.emit()
+    assert not owner.state["forecast"]["sections"]
 
 
 def test_empty_view_clears_keep_ticket_fence_without_recursive_gui_notification(controller):
@@ -1930,6 +2499,34 @@ def test_raw_context_revocation_hides_all_private_models_without_gui_tick(contro
 
 
 
+def test_current_idle_changes_at_the_deadline_even_if_the_headline_is_already_hidden(controller):
+    from test_session_projection import live_fixture
+
+    owner, backend = controller
+    host = clock_fixture(owner)
+    owner._session = live_fixture()
+    wire = owner._session["broadcast"]
+    wire["session"] = {"session_id": "s1", "runtime_state": "active"}
+    wire["playback"] = {"state": "playing", "item_id": "different", "title": "Now",
+                        "updated_at": "2026-10-20T00:00:00Z"}
+    wire["dj_moments"][0]["playback_item_id"] = "previous"
+    authority = wire["native_delivery"]
+    authority["current_silence_moment_id"] = None
+    authority["admissions"][0].update(display_expires_at="2026-10-20T00:00:03Z",
+                                      active_flow_display_allowed=False)
+    owner._expire()
+    events = []
+    owner.flowIdleHeaderAboutToChange.connect(lambda: events.append("about"))
+    owner.changed.connect(lambda: events.append("changed"))
+    assert not owner.screenState["current_moment_idle"] and not owner.screenState["moments"]
+    host.tick = 3
+    owner._expire()
+    assert owner.screenState["current_moment_idle"]
+    assert events == ["about", "changed"] and not backend.jobs
+    owner._expire()
+    assert events == ["about", "changed"]
+
+
 def test_flow_native_join_falls_back_only_to_independently_retained_original_body(controller):
     from copy import deepcopy
 
@@ -2045,6 +2642,69 @@ def test_content_erasure_discards_prepared_scope_after_profile_switch(controller
     owner.transport.delete_content.assert_not_called()
 
 
+@pytest.mark.parametrize("change", ["none", "expired", "queued_expiry", "withdrawn", "closed", "denied", "unlisted"])
+def test_requested_moment_erasure_preserves_the_original_card_authority(controller, monkeypatch, change):
+    from test_session_content_delete import preview
+
+    owner, backend = controller
+    _content_delete_fixture(owner, monkeypatch)
+    owner._session["runtime_state"] = "active"
+    owner._caps = {**owner._caps, "ask_dj_moments": {"available": True, "contract_version": 1,
+                      "owner_only": True, "client_types": ["raspberry_pi"]}}
+    control = owner.requestedMoments
+    control._scope = control._current_scope()
+    assert control._scope
+    control._state = "accepted"
+    control._operation = "original-request"
+    control._card = {"moment_id": "original-moment"}
+    control._deadline = control._card_expires_at = float("inf")
+    target = {"kind": "moment", "session_id": "saved", "target_id": "original-moment"}
+    owner.transport.prepare_content_delete.return_value = preview(
+        owner.transport.binding(), target=target, unit=target, affected_moments=[] if change == "unlisted" else [
+            {"session_id": "saved", "moment_id": "original-moment"}])
+    assert not owner.beginRequestedMomentDelete("saved", "other-moment")
+    assert not owner.beginRequestedMomentDelete("different-session", "original-moment")
+    assert owner.beginRequestedMomentDelete("saved", "original-moment")
+    if change == "denied":
+        owner.transport.prepare_content_delete.side_effect = SessionError("denied")
+    backend.jobs.pop()()
+    owner.transport.prepare_content_delete.assert_called_once_with(owner.transport.binding(), target)
+    review = owner.state["content_delete"]
+    owner.transport.delete_content.assert_not_called()
+    if change in {"denied", "unlisted"}:
+        assert review["status"] == "failed"
+        assert not review["lease"]
+        return
+    assert review["status"] == "confirm"
+    if change == "expired":
+        control._card_expires_at = 0
+    elif change == "withdrawn":
+        owner._withdrawn_content_scope = owner._content_withdrawal_scope()
+        owner._withdrawn_moments.add(("saved", "original-moment"))
+    elif change == "closed":
+        # A regular live inventory copy cannot authorize the old card's confirmation.
+        owner._moments = [{"moment_id": "original-moment"}]
+        control.close()
+    if change in {"expired", "withdrawn", "closed"}:
+        assert not owner.confirmContentDelete(review["lease"])
+        owner.transport.delete_content.assert_not_called()
+        return
+    assert owner.confirmContentDelete(review["lease"])
+    if change == "queued_expiry":
+        control._card_expires_at = 0
+        backend.jobs.pop()()
+        owner.transport.delete_content.assert_not_called()
+        assert owner.state["content_delete"]["status"] == "failed"
+        return
+    backend.jobs.pop()()
+    assert control.presentation["card"]["moment_id"] == "original-moment"
+    assert owner.checkContentDeleteStatus()
+    backend.jobs.pop()()
+    assert not control.presentation
+    owner.transport.delete_content.assert_called_once()
+    assert owner.transport.content_delete_status.call_args.args[1] is owner.transport.delete_content.call_args.args[1]
+
+
 @pytest.fixture
 def vibecast_sender(controller):
     owner, backend = controller
@@ -2065,12 +2725,304 @@ def vibecast_sender(controller):
         "revoke": {},
     }
 
-    def dispatch(_binding, action, _payload):
+    def dispatch(_binding, action, _payload, *, timeout=None):
         return {"success": True, "contract_version": 1, **responses[action]}
 
     owner.transport.display_owner = Mock(side_effect=dispatch)
     owner.transport.end = Mock()
     return owner, backend, responses
+
+
+def attach_vibecast_observation(responses, *, revision=1, slot="live", expires=100):
+    display = {"display_id": "d" * 43, "share_id": "s" * 43, "connection_generation": 1}
+    status = {"version": 1, "observation_revision": revision, "displays": [display] if slot == "live" else [],
+              "screen_slot": {"version": 1, "state": slot}}
+    if slot in ("live", "reserved"):
+        status["screen_slot"]["display"] = {**display, "connection_generation": int(slot == "live")}
+    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=expires, live_display_status=status)
+    return status
+
+
+def set_vibecast_runtime_fixture(owner, backend):
+    backend.cfg.ha_url = "https://fixture.invalid"
+    owner.transport.active.return_value = {"success": True, "session": {
+        **owner._session, "broadcast": {"session": {"session_id": owner._session["session_id"]}},
+    }}
+    owner.transport.capabilities.return_value = {"success": True, **owner._caps}
+
+
+def test_vibecast_toolbar_reuses_runtime_refresh_and_keeps_readback_out_of_the_dialog(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    finished = Mock()
+    owner.runtimeRefreshFinished.connect(finished)
+    owner.refresh(True)
+    backend.jobs.pop()()
+    finished.assert_called_once_with(True)
+    assert len(backend.jobs) == 1 and not owner.state["vibecast"]["display_active"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert len(backend.jobs) == 1
+    clock[0] += 1
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["display_active"] and not state["open"] and not state["has_share"] and not state["can_disconnect_display"]
+    assert not owner.disconnectVibeCastDisplay() and not owner.stopVibeCast()
+    assert owner.transport.display_owner.call_args.args[1:] == ("context", {"session_id": "vibe-session"})
+    assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
+    clock[0] += 2
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not backend.jobs
+    clock[0] += 1
+    assert not owner.state["vibecast"]["display_active"]
+    owner.refresh()
+    backend.jobs.pop()()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]  # Repeated revision never renews it.
+
+
+@pytest.mark.parametrize("change", ["profile", "device", "session", "visibility", "offline", "open_panel"])
+def test_queued_toolbar_read_is_withdrawn_with_its_original_scope(vibecast_sender, change):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    owner.refresh()
+    backend.jobs.pop()()
+    read = backend.jobs.pop()
+    if change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "device":
+        backend.cfg.device_id = "djconnect-raspberry-pi-other"
+    elif change == "session":
+        owner._session["session_id"] = "other-session"
+    elif change == "visibility":
+        owner.setViewActive(False)
+        owner.setViewActive(True)
+    elif change == "offline":
+        owner._connection_offline = True
+        owner.changed.emit()
+        owner._connection_offline = False
+    elif change == "open_panel":
+        assert owner.openVibeCast()
+        backend.jobs.pop()()
+        assert owner.state["vibecast"]["can_stop_live_display"]
+    read()
+    if change == "open_panel":
+        owner.transport.display_owner.assert_called_once()
+        assert owner.state["vibecast"]["can_stop_live_display"]
+    else:
+        owner.transport.display_owner.assert_not_called()
+        assert not owner.state["vibecast"]["display_active"]
+
+
+def test_vibecast_toolbar_read_failure_preserves_runtime_refresh_and_never_retries(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    owner.refresh()
+    backend.jobs.pop()()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    clock[0] += 3
+    finished = Mock()
+    owner.runtimeRefreshFinished.connect(finished)
+    owner.transport.display_owner.side_effect = SessionError("uncertain")
+    owner.refresh(True)
+    backend.jobs.pop()()
+    finished.assert_called_once_with(True)
+    backend.jobs.pop()()
+    assert owner.state["session_id"] == "vibe-session" and not owner.state["vibecast"]["display_active"]
+    assert not owner.state["error"] and not backend.jobs
+    assert owner.transport.display_owner.call_count == 2
+
+
+def test_vibecast_toolbar_read_cannot_resurrect_the_confirmed_stop_after_dialog_close(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2)
+    responses["revoke"]["observation_revision"] = 3
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "display_stopped"
+    owner.closeVibeCast()
+    owner.refresh()
+    backend.jobs.pop()()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+
+
+@pytest.mark.parametrize("change", [None, "reserved", "missing", "foreign_share", "contradiction", "duplicate"])
+def test_vibecast_toolbar_requires_a_consistent_live_display_readback(vibecast_sender, change):
+    owner, backend, responses = vibecast_sender
+    observation = attach_vibecast_observation(responses, slot="reserved" if change == "reserved" else "live")
+    if change == "missing":
+        responses["context"].pop("live_display_status")
+    elif change == "foreign_share":
+        observation["displays"][0]["share_id"] = "x" * 43
+        observation["screen_slot"]["display"]["share_id"] = "x" * 43
+    elif change == "contradiction":
+        observation["screen_slot"]["display"]["connection_generation"] = 2
+    elif change == "duplicate":
+        observation["displays"].append(observation["displays"][0].copy())
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["has_share"] and not state["has_display"]
+    assert state["display_active"] is (change is None)
+    owner.transport.display_owner.assert_called_once()
+
+
+def test_vibecast_toolbar_expires_and_rejects_old_readback(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, expires=1)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    clock[0] += 1
+    assert not owner.state["vibecast"]["display_active"]
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+    attach_vibecast_observation(responses, revision=2)
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    clock[0] += 3
+    assert not owner.state["vibecast"]["display_active"]
+
+
+@pytest.mark.parametrize("change", ["close", "profile", "session", "offline", "read_error", "no_display", "stop"])
+def test_vibecast_toolbar_withdraws_the_active_state(vibecast_sender, change):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    if change == "close":
+        owner.closeVibeCast()
+    elif change == "profile":
+        backend.cfg.active_profile_id = "profile-b"
+    elif change == "session":
+        owner._session["session_id"] = "other-session"
+    elif change == "offline":
+        owner._connection_offline = True
+        owner.changed.emit()
+        owner._connection_offline = False
+    elif change == "read_error":
+        owner.transport.display_owner.side_effect = SessionError("https_required")
+        owner.refreshVibeCast()
+        backend.jobs.pop()()
+    elif change == "no_display":
+        attach_vibecast_observation(responses, revision=2, slot="available")
+        owner.refreshVibeCast()
+        backend.jobs.pop()()
+    elif change == "stop":
+        attach_vibecast_observation(responses, revision=2)
+        assert owner.stopVibeCast()
+        backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+
+
+def test_vibecast_disconnect_live_display_uses_exact_fresh_generation_and_confirmed_revision(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["can_stop_live_display"] and state["can_disconnect_display"] and not state["has_display"]
+    assert owner.disconnectVibeCastDisplay()
+    assert not owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2)
+    responses["revoke"]["observation_revision"] = 3
+    backend.jobs.pop()()
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "revoke"]
+    assert owner.transport.display_owner.call_args.args[2] == {
+        "session_id": "vibe-session", "share_id": "s" * 43, "display_id": "d" * 43,
+        "issuer_epoch": "e" * 43, "connection_generation": 1,
+    }
+    state = owner.state["vibecast"]
+    assert state["status"] == "display_stopped" and state["has_share"] and not state["can_disconnect_display"]
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_disconnect_display"]
+    owner.transport.end.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["expiry", "profile", "issuer", "share", "generation", "disappeared", "old_revision"])
+def test_vibecast_disconnect_live_target_has_no_fallback_after_revalidation_changes(vibecast_sender, monkeypatch, change):
+    owner, backend, responses = vibecast_sender
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, revision=3)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.disconnectVibeCastDisplay()
+    rechecked = attach_vibecast_observation(responses, revision=4)
+    if change == "expiry":
+        clock[0] += 3
+    elif change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "issuer":
+        responses["context"]["issuer_epoch"] = "x" * 43
+    elif change == "share":
+        responses["context"]["share_generation"] = 2
+    elif change == "generation":
+        rechecked["displays"][0]["connection_generation"] = 2
+        rechecked["screen_slot"]["display"]["connection_generation"] = 2
+    elif change == "disappeared":
+        attach_vibecast_observation(responses, revision=4, slot="available")
+    elif change == "old_revision":
+        rechecked["observation_revision"] = 2
+    backend.jobs.pop()()
+    assert all(call.args[1] == "context" for call in owner.transport.display_owner.call_args_list)
+    assert not owner.state["vibecast"]["can_disconnect_display"]
+
+
+@pytest.mark.parametrize("ack", [{}, {"observation_revision": 2}, {"observation_revision": "3"}])
+def test_vibecast_disconnect_live_requires_a_newer_ack_before_reporting_success(vibecast_sender, ack):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2)
+    responses["revoke"] = ack
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "uncertain"
+    assert not owner.disconnectVibeCastDisplay()
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_disconnect_display"]
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == [
+        "context", "context", "revoke", "context",
+    ]
+
+
+def test_vibecast_legacy_receipt_cannot_disconnect_when_readback_upgrades_to_live_status(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.resolveVibeCastCode("012345")
+    backend.jobs.pop()()
+    assert owner.approveVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_disconnect_display"]
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, slot="reserved")
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_disconnect_display"]
+    assert all(call.args[1] != "revoke" for call in owner.transport.display_owner.call_args_list)
 
 
 def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender):
@@ -2087,6 +3039,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert not owner.approveVibeCast()
     backend.jobs.pop()()
     approved = owner.transport.display_owner.call_args.args
+    assert not owner.state["vibecast"]["display_active"]
     assert approved[1] == "approve"
     assert approved[2] == {
         "session_id": "vibe-session", "issuer_epoch": "e" * 43, "claim_id": "c" * 43,
@@ -2104,7 +3057,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     owner.transport.end.assert_not_called()
 
 
-@pytest.mark.parametrize("transition", ["profile", "foreground", "session", "closed", "expired", "capability"])
+@pytest.mark.parametrize("transition", ["profile", "foreground", "session", "closed", "expired", "capability", "offline"])
 def test_vibecast_never_dispatches_approval_after_losing_original_scope(vibecast_sender, transition):
     owner, backend, _ = vibecast_sender
     assert owner.openVibeCast()
@@ -2127,8 +3080,72 @@ def test_vibecast_never_dispatches_approval_after_losing_original_scope(vibecast
             owner.closeVibeCast()
         elif transition == "capability":
             owner._caps = {}
+        elif transition == "offline":
+            owner._connection_offline = True
+            owner.changed.emit()
         approve()
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "resolve"]
+
+
+def test_vibecast_offline_allows_status_read_but_blocks_lookup_and_stop(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    owner._connection_offline = True
+    owner.changed.emit()
+
+    assert not owner.resolveVibeCastCode("012345")
+    assert not owner.stopVibeCast()
+    assert not owner.disconnectVibeCastDisplay()
+    assert not backend.jobs
+
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context"]
+    assert not owner.state["vibecast"]["display_active"]
+
+
+def test_open_vibecast_passively_updates_live_display_without_consuming_confirmation(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.resolveVibeCastCode("012345")
+    backend.jobs.pop()()
+    sender = owner._vibecast
+    confirmation = sender.claim
+    assert confirmation and sender.status == "confirm"
+    assert sender._dialog_status_timer.isActive()
+
+    attach_vibecast_observation(responses, revision=2)
+    clock[0] += 3
+    sender.refresh_dialog_status()
+    sender.refresh_dialog_status()
+    assert len(backend.jobs) == 1 and not sender.running
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["display_active"]
+    assert sender.claim is confirmation and sender.status == "confirm"
+    assert owner.transport.display_owner.call_args.args[1] == "context"
+    assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
+
+    attach_vibecast_observation(responses, revision=3, slot="available")
+    clock[0] += 3
+    sender.refresh_dialog_status()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["display_active"]
+    assert sender.claim is confirmation and sender.status == "confirm"
+
+    clock[0] += 3
+    sender.refresh_dialog_status()
+    before = owner.transport.display_owner.call_count
+    owner.closeVibeCast()
+    backend.jobs.pop()()
+    assert not sender._dialog_status_timer.isActive()
+    assert owner.transport.display_owner.call_count == before
 
 
 @pytest.mark.parametrize("pending_confirmation", [False, True])

@@ -23,6 +23,7 @@ PORTAL_I18N_KEYS = (
     "playlists",
     "settings",
     "language",
+    "system_language",
     "log_level",
     "off",
     "brightness",
@@ -237,7 +238,7 @@ def index_html(version: str) -> bytes:
     <section>
       <h2 data-i18n="settings">Instellingen</h2>
       <div class="grid">
-        <label><span data-i18n="language">Language</span> <select id="language" onchange="saveSettings(t('language_saved'))">{language_options}</select></label>
+        <label><span data-i18n="language">Language</span> <select id="language" onchange="saveSettings(t('language_saved'), this.value)"><option value="system" data-i18n="system_language">System language</option>{language_options}</select></label>
         <label><span data-i18n="log_level">Logniveau</span> <select id="logLevel" onchange="saveSettings(t('log_level_saved'))"><option value="OFF" data-i18n="off">uit</option><option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label>
         <label><span data-i18n="brightness">Schermhelderheid</span> <input id="brightness" type="range" min="10" max="100" oninput="saveSettingsDebounced(t('brightness_saved'))" onchange="saveSettings(t('brightness_saved'))"></label>
         <label><span data-i18n="screen_off">Scherm uit na seconden</span> <select id="timeout" onchange="saveSettings(t('screen_timeout_saved'))"><option>30</option><option>60</option><option>90</option><option>120</option><option>180</option><option>240</option><option>300</option><option>600</option></select></label>
@@ -268,7 +269,7 @@ let state = {{}};
 let settingsTimer = 0;
 let toastTimer = 0;
 const I18N = {portal_i18n_json};
-function currentLanguage() {{ return (state.settings && state.settings.language) || document.getElementById('language')?.value || 'en'; }}
+function currentLanguage() {{ return state.settings?.language || 'en'; }}
 function t(key) {{ const lang = currentLanguage(); return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }}
 function translateStatic() {{
   document.documentElement.lang = currentLanguage();
@@ -324,19 +325,20 @@ function scrollLogsToBottom() {{
 }}
 function settingsPayload() {{
   return {{
-    language: document.getElementById('language').value,
     log_level: document.getElementById('logLevel').value,
     screen_brightness_percent: Number(document.getElementById('brightness').value),
     screen_timeout_seconds: Number(document.getElementById('timeout').value),
     websocket_fast_path_enabled: document.getElementById('websocketFastPath').checked
   }};
 }}
-async function saveSettings(message=t('settings_saved')) {{
+async function saveSettings(message=t('settings_saved'), languageChoice=null) {{
   try {{
+    const payload = languageChoice === 'system' ? {{language_follows_system:true}}
+      : languageChoice ? {{language:languageChoice, language_follows_system:false}} : settingsPayload();
     if (!state.settings) state.settings = {{}};
-    Object.assign(state.settings, settingsPayload());
+    Object.assign(state.settings, payload);
     translateStatic();
-    await api('/api/portal/command', {{method:'POST', body:JSON.stringify(Object.assign({{command:'settings'}}, settingsPayload()))}});
+    await api('/api/portal/command', {{method:'POST', body:JSON.stringify({{command:'settings', ...payload}})}});
     toast(message);
     setTimeout(refreshAll, 350);
   }} catch (err) {{ toast(`${{t('save_failed')}}: ${{err.message}}`); }}
@@ -361,7 +363,8 @@ function mediaPayload(command, item) {{
   const value = {{uri:uri}};
   if (item.title) value.title = item.title;
   if (item.artist || item.subtitle) value.artist = item.artist || item.subtitle;
-  if (Number.isInteger(item.index)) value.index = item.index;
+  const index = Number.isInteger(item.index) && item.index >= 0 ? item.index : item.sourceIndex;
+  if (Number.isInteger(index) && index >= 0) value.index = index;
   const context = item.context_uri || item.contextUri || item.queue_context || item.queueContext || '';
   if (context) {{
     value.context_uri = context;
@@ -508,7 +511,7 @@ function render(data) {{
   }}
   document.getElementById('queue').innerHTML = (data.queue || []).length ? data.queue.map(i => itemHtml(i,'play_context_at')).join('') : `<div class="sub">${{t('empty_queue')}}</div>`;
   document.getElementById('playlists').innerHTML = (data.playlists || []).length ? data.playlists.map(i => itemHtml(i,'start_playlist')).join('') : `<div class="sub">${{t('empty_playlists')}}</div>`;
-  document.getElementById('language').value = data.settings?.language || 'en';
+  document.getElementById('language').value = data.settings?.language_follows_system ? 'system' : data.settings?.language || 'en';
   document.getElementById('logLevel').value = data.settings?.log_level || 'OFF';
   document.getElementById('brightness').value = data.settings?.screen_brightness_percent || 100;
   document.getElementById('timeout').value = String(data.settings?.screen_timeout_seconds ?? 120);

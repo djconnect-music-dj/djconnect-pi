@@ -40,7 +40,22 @@ def read_ready(owner, backend):
     return observation
 
 
-@pytest.mark.parametrize("withdrawal", ["timer", "output", "hide"])
+def test_offline_session_keeps_the_last_display_volume_without_its_lease(controller):
+    owner, backend, _ = setup_volume(controller, percent=0)
+    prior = read_ready(owner, backend)
+
+    owner._set_connection_offline(True)
+    control = owner.state["playback_control"]
+    assert control["display_volume_percent"] == 0
+    assert not control["enabled"] and not control["volume"]
+    assert not owner.readPlaybackVolume(SID, ITEM_ID)
+    owner._set_connection_offline(False)
+    assert not owner.setPlaybackVolume(SID, ITEM_ID, prior["lease"], 15)
+    assert read_ready(owner, backend)["lease"] != prior["lease"]
+    owner.transport.playback_volume.assert_not_called()
+
+
+@pytest.mark.parametrize("withdrawal", ["timer", "output", "output_identity", "hide"])
 def test_closed_volume_keeps_a_short_display_sample_without_a_write_lease(controller, withdrawal):
     owner, backend, _ = setup_volume(controller, percent=0)
     observation = read_ready(owner, backend)
@@ -57,6 +72,8 @@ def test_closed_volume_keeps_a_short_display_sample_without_a_write_lease(contro
         QTest.qWait(20)
     elif withdrawal == "output":
         owner._session["broadcast"]["playback"]["target_name"] = "Replacement output"
+    elif withdrawal == "output_identity":
+        owner.playback_output_changed()
     else:
         owner.setPlaybackControlsVisible(False)
     assert owner.state["playback_control"]["display_volume_percent"] is None
@@ -81,7 +98,10 @@ def test_explicit_read_preserves_actual_zero_or_above_limit_without_writing(cont
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])
 @pytest.mark.parametrize("state", ["playing", "paused"])
 @pytest.mark.parametrize("target", [0, 1, 60])
-def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volume(controller, provider, state, target):
+def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volume(
+    controller, monkeypatch, provider, state, target,
+):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.VOLUME_CONFIRMATION_DELAY", 0)
     owner, backend, status = setup_volume(controller, provider)
     owner._session["broadcast"]["playback"]["state"] = state
     status["playback"]["is_playing"] = state == "playing"
@@ -90,13 +110,72 @@ def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volum
     observation = read_ready(owner, backend)
     original = deepcopy(owner._session)
     assert owner.setPlaybackVolume(SID, ITEM_ID, observation["lease"], target)
+    assert owner.state["playback_control"]["pending_volume_percent"] == target
     assert not owner.state["playback_control"]["volume"]
     assert not owner.setPlaybackVolume(SID, ITEM_ID, observation["lease"], target)
     backend.jobs.pop()()
     owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), target, provider)
     assert owner._session == original and not owner.state["playback_control"]["volume"]
     assert owner.state["playback_control"]["status"] == "accepted"
+    assert owner.state["playback_control"]["display_volume_percent"] == 30
     assert owner._running_action == "refresh" and len(backend.jobs) == 1
+
+
+@pytest.mark.parametrize("outcome", [
+    "fresh", "zero", "offline", "wrong_output", "conflict", "late_scope",
+    "transient", "still_old", "followup_offline", "late_followup",
+])
+def test_accepted_volume_uses_independent_display_readback_without_a_write_lease(controller, monkeypatch, outcome):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.VOLUME_CONFIRMATION_DELAY", 0)
+    owner, backend, status = setup_volume(controller)
+    backend.outputDeviceId = "synthetic-output"
+    initial = read_ready(owner, backend)
+    original = deepcopy(owner._session)
+    owner.transport.playback_status.reset_mock()
+    followup = {"transient", "still_old", "followup_offline", "late_followup"}
+
+    def observe(binding):
+        assert binding == owner.transport.binding()
+        reads = owner.transport.playback_status.call_count
+        if reads == 1:
+            return status
+        assert owner.state["playback_control"]["pending_volume_percent"] == 40
+        assert owner.state["playback_control"]["display_volume_percent"] is None
+        assert not owner.state["playback_control"]["volume"]
+        owner.transport.playback_volume.assert_called_once()
+        if outcome == "offline" or (outcome == "followup_offline" and reads == 3):
+            raise SessionError("offline")
+        if outcome in followup and reads == 2:
+            return status
+        observed = deepcopy(status)
+        percent = {"zero": 0, "still_old": 30}.get(outcome, 38)
+        observed["playback"].update(volume_percent=percent, volume=percent)
+        if outcome == "wrong_output":
+            observed["playback"]["device"]["id"] = "other-output"
+        elif outcome == "conflict":
+            observed["playback"]["volume"] = 25
+        elif outcome in {"late_scope", "late_followup"}:
+            backend.outputDeviceId = "other-output"
+            owner.playback_output_changed()
+        return observed
+
+    owner.transport.playback_status.side_effect = observe
+    assert owner.setPlaybackVolume(SID, ITEM_ID, initial["lease"], 40)
+    backend.jobs.pop()()
+    control = owner.state["playback_control"]
+    assert owner._session == original and not control["volume"]
+    assert control["pending_volume_percent"] is None
+    expected = {"fresh": 38, "zero": 0, "transient": 38, "still_old": 30}.get(outcome)
+    assert control["display_volume_percent"] == expected
+    assert not owner.setPlaybackVolume(SID, ITEM_ID, initial["lease"], 35)
+    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 40, "spotify_direct")
+    assert owner.transport.playback_status.call_count == (3 if outcome in followup else 2)
+    if outcome in {"late_scope", "late_followup"}:
+        assert not backend.jobs
+    else:
+        assert len(backend.jobs) == 1
+        assert control["status"] == "accepted"
+        assert control["volume_status"] == ("" if expected is not None else "unavailable")
 
 
 @pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])
@@ -149,7 +228,7 @@ def test_fresh_status_change_rejects_queued_volume_without_any_effect(controller
     assert not backend.jobs
 
 
-@pytest.mark.parametrize("reason", ["hide", "close", "foreground", "profile", "item", "backend", "capability", "end"])
+@pytest.mark.parametrize("reason", ["hide", "close", "foreground", "profile", "item", "output_identity", "backend", "capability", "end"])
 def test_local_withdrawal_cancels_queued_volume_before_owner_or_status_read(controller, reason):
     owner, backend, _ = setup_volume(controller)
     observation = read_ready(owner, backend)
@@ -161,6 +240,7 @@ def test_local_withdrawal_cancels_queued_volume_before_owner_or_status_read(cont
     elif reason == "foreground": owner.setForeground(False)
     elif reason == "profile": backend.cfg.active_profile_id = "other"
     elif reason == "item": owner._session["broadcast"]["playback"]["item_id"] = "other"
+    elif reason == "output_identity": owner.playback_output_changed()
     elif reason == "backend": backend.cfg.music_backend_revision += 1
     elif reason == "capability": backend.cfg.music_backend_capabilities["supports_volume"] = False
     else: owner.end(SID)
@@ -260,6 +340,73 @@ def test_actual_volume_http_timeout_has_no_fallback_or_retry(transport):
     with pytest.raises(SessionError, match="uncertain"):
         client.playback_volume(client.binding(), 1, "music_assistant")
     assert request.call_count == 1
+
+
+@pytest.mark.parametrize(("changes", "status", "command", "category"), [
+    ({}, 200, "set_volume", "volume_unsupported"),
+    ({"success": 0}, 200, "set_volume", "uncertain"),
+    ({"error_scope": "backend"}, 200, "set_volume", "uncertain"),
+    ({"command": "volume_delta"}, 200, "set_volume", "uncertain"),
+    ({"error": "volume_command_failed"}, 200, "set_volume", "uncertain"),
+    ({"capability": "supports_seek"}, 200, "set_volume", "uncertain"),
+    ({}, 409, "set_volume", "conflict"),
+    ({}, 200, "pause", "uncertain"),
+])
+def test_http_recognizes_only_the_matching_volume_capability_rejection(transport, changes, status, command, category):
+    client, _, request, response = transport
+    response.status_code = status
+    response.json.return_value = {"success": False, "error_scope": "command", "command": "set_volume",
+                                  "error": "unsupported_backend_capability", "capability": "supports_volume",
+                                  **changes}
+    binding = client.binding()
+    with pytest.raises(SessionError, match=f"^{category}$"):
+        if command == "set_volume":
+            client.playback_volume(binding, 20, "spotify_direct")
+        else:
+            client.playback_command(binding, command)
+    assert request.call_count == 1
+
+
+@pytest.mark.parametrize("provider", ["spotify_direct", "music_assistant"])
+def test_confirmed_volume_rejection_only_hides_volume_on_the_observed_output(controller, provider):
+    owner, backend, status = setup_volume(controller, provider)
+    device = status["playback"]["device"]
+    backend.outputDeviceId = device["id"]
+    original = deepcopy(owner._session)
+    volume = read_ready(owner, backend)
+    owner.transport.playback_volume.side_effect = SessionError("volume_unsupported")
+    assert owner.setPlaybackVolume(SID, ITEM_ID, volume["lease"], 20)
+    backend.jobs.pop()()
+    control = owner.state["playback_control"]
+    assert control["enabled"] and not control["volume_supported"] and not control["status"]
+    assert not control["volume"] and control["display_volume_percent"] is None
+    assert not backend.jobs and owner._session == original
+    assert backend.cfg.music_backend_capabilities["supports_volume"] is True
+    assert not owner.readPlaybackVolume(SID, ITEM_ID)
+    owner.setPlaybackControlsVisible(False)
+    owner.setPlaybackControlsVisible(True)
+    assert not owner.state["playback_control"]["volume_supported"]
+    owner._playback_control.hide(reset=True)
+    assert not owner.state["playback_control"]["volume_supported"]
+
+    backend.outputDeviceId = ""
+    owner.playback_output_changed()
+    assert owner.readPlaybackVolume(SID, ITEM_ID)
+    backend.jobs.pop()()
+    assert not owner.state["playback_control"]["volume"]  # An older UI snapshot grants no lease.
+    backend.outputDeviceId = device["id"]
+    owner.playback_output_changed()
+    assert not owner.state["playback_control"]["volume_supported"]
+
+    backend.outputDeviceId = "media_player.replacement"
+    device.update(id=backend.outputDeviceId, entity_id=backend.outputDeviceId)
+    owner.playback_output_changed()
+    assert owner.state["playback_control"]["volume_supported"]
+    assert read_ready(owner, backend)["output_id"] == backend.outputDeviceId
+    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 20, provider)
+    assert owner.playbackCommand(SID, ITEM_ID, "pause")
+    backend.jobs.pop()()
+    owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "pause")
 
 
 def test_raw_aliases_and_ma_identity_must_not_contradict(controller):

@@ -20,6 +20,7 @@ import requests
 from .ask_dj_help import HELP_RESPONSE_BYTES, HELP_ROUTE, HelpObservation, HelpRequest
 from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
+from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"
 # Pi resource ceilings, not producer wire limits or display permissions. History
@@ -243,12 +244,22 @@ class SessionTransport:
             isolated = True
         if display_owner:
             shapes = {
-                "display/owner/context": {"session_id"},
-                "display/owner/resolve": {"code"},
-                "display/owner/approve": {"session_id", "issuer_epoch", "claim_id", "browser_generation", "code", "share"},
-                "display/owner/revoke": {"session_id", "share_id"},
+                "display/owner/context": ({"session_id"},),
+                "display/owner/resolve": ({"code"},),
+                "display/owner/approve": ({"session_id", "issuer_epoch", "claim_id", "browser_generation", "code", "share"},),
+                "display/owner/revoke": (
+                    {"session_id", "share_id"},
+                    {"session_id", "share_id", "display_id"},
+                    {"session_id", "share_id", "display_id", "issuer_epoch", "connection_generation"},
+                ),
             }
-            if method != "POST" or not isinstance(payload, dict) or set(payload) != shapes.get(route):
+            if method != "POST" or not isinstance(payload, dict) or set(payload) not in shapes.get(route, ()):
+                raise SessionError("invalid")
+            if "connection_generation" in payload and (
+                    type(payload["connection_generation"]) is not int
+                    or not 1 <= payload["connection_generation"] <= 2**53 - 1
+                    or any(not isinstance(payload[key], str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", payload[key])
+                           for key in ("issuer_epoch", "share_id", "display_id"))):
                 raise SessionError("invalid")
             isolated = True
         if isolated:
@@ -311,6 +322,8 @@ class SessionTransport:
                 if canvas and response.status_code != 200:
                     if response.status_code == 409:
                         raise SessionError("conflict")
+                    if response.status_code == 429 and route == "music_canvas/read":
+                        raise SessionError("rate_limited")
                     if response.status_code >= 500:
                         raise SessionError("uncertain")
                     raise SessionError("unavailable" if response.status_code in (404, 405, 426) else "rejected")
@@ -369,6 +382,10 @@ class SessionTransport:
                 if hybrid_moments:
                     if response.status_code == 426:
                         raise SessionError("https_required")
+                    if (route == "transport/operation" and body["operation"] == "ask_dj/moments/request"
+                            and response.status_code == 409 and data.get("success") is False
+                            and code == "moment_request_subject_expired"):
+                        raise SessionError("choice_expired")
                     if response.status_code in (200, 202) or (
                         route != "transport/context" and type(data.get("contract_version")) is int
                         and data["contract_version"] == 1 and isinstance(data.get("state"), str)
@@ -399,6 +416,11 @@ class SessionTransport:
                     if code in {"device_not_mapped", "profile_required", "invalid_profile", "profile_access_denied"}:
                         raise SessionError("profile_unavailable")
                     raise SessionError("conflict")
+                if (method == "POST" and route == "command" and body.get("command") == "set_volume"
+                        and response.status_code == 200 and data.get("success") is False
+                        and data.get("error_scope") == "command" and data.get("command") == "set_volume"
+                        and code == "unsupported_backend_capability" and data.get("capability") == "supports_volume"):
+                    raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
                 direct_insight = method == "POST" and route == "track_insight" and response.status_code == 200
                 if response.status_code >= 400 or data.get("success", direct_insight) is not True:
@@ -455,10 +477,10 @@ class SessionTransport:
             "operation_id": intent.operation}, content_delete=True)
         return intent.outcome(result)
 
-    def display_owner(self, binding, action, payload):
+    def display_owner(self, binding, action, payload, *, timeout=None):
         if binding.ha_url.startswith("http://"):
             raise SessionError("https_required")
-        return self._request(binding, "POST", "display/owner/" + action, payload, display_owner=True)
+        return self._request(binding, "POST", "display/owner/" + action, payload, display_owner=True, timeout=timeout)
 
     def capabilities(self, binding, *, isolated=False):
         return self._request(binding, "GET", "capabilities", isolated=isolated)
@@ -502,17 +524,21 @@ class SessionTransport:
     def track_insight_capabilities(self, binding):
         return self._request(binding, "GET", "capabilities", isolated=True, optional_capabilities=True)
 
-    def moment_track_insight(self, binding, reference):
+    def moment_track_insight(self, binding, reference, *, mood=None):
         """Read one existing Moment via the private owner route without playback fallback."""
         if not moment_insight_reference(reference):
             raise SessionError("invalid")
         if not binding.profile_id or binding.profile_id != binding.resolved_profile_id:
             raise SessionError("denied")
-        data = self._request(binding, "POST", "track_insight", {
+        payload = {
             "track_insight_target": dict(reference),
             "locale": locale_for_language(binding.language),
             "include_visual_profile": True,
-        }, timeout=max(self.timeout, 10.0), isolated=True)
+        }
+        if isinstance(mood, str) and mood in MOOD_VALUES:
+            payload["mood"] = MOOD_VALUES[mood]
+        data = self._request(binding, "POST", "track_insight", payload,
+                             timeout=max(self.timeout, 10.0), isolated=True)
         subject = data.get("subject")
         if (not isinstance(subject, dict) or subject.get("mode") != "explicit"
                 or not moment_insight_reference(subject.get("reference")) or subject["reference"] != reference):
@@ -550,9 +576,28 @@ class SessionTransport:
         return self._request(binding, "POST", "session/media/prepare", {
             "contract_version": 1, "session_id": sid, "targets": [{"moment_id": mid}]}, timeout=24.0)
 
-    def playback_status(self, binding):
+    def prepare_retained_artwork(self, binding, session_id, entry_id):
+        if not private_binding_allowed(binding) or any(
+                not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) is None
+                for value in (session_id, entry_id)):
+            raise SessionError("invalid")
+        return self._request(binding, "POST", "session/media/prepare", {
+            "contract_version": 1, "session_id": session_id, "targets": [{"entry_id": entry_id}],
+        }, isolated=True, timeout=(5, 22))
+
+    def prepare_saved_impression_photo(self, binding, session_id, entry_id, photo_id):
+        if not private_binding_allowed(binding) or any(
+                not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) is None
+                for value in (session_id, entry_id, photo_id)):
+            raise SessionError("invalid")
+        return self._request(binding, "POST", "session/media/prepare", {
+            "contract_version": 3, "session_id": session_id, "targets": [{"entry_id": entry_id, "photo_id": photo_id}],
+        }, isolated=True, timeout=(5, 22))
+
+    def playback_status(self, binding, *, timeout=None):
         return self._request(binding, "POST", "command", {
-            "command": "status", "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "command": "status", "request_source": "device_command", "app_version": PROTOCOL_VERSION},
+            isolated=True, timeout=timeout)
 
     def playback_command(self, binding, command: str):
         if not isinstance(command, str) or command not in {"play", "pause", "previous", "next", "save_current_track"}:

@@ -307,6 +307,13 @@ Canvas {
                 roundRect(9, 15, 5, 6, 1)
                 line(18, 15, 23, 15)
                 line(18, 21, 23, 21)
+            } else if (iconName === "megaphone") {
+                ctx.beginPath()
+                ctx.moveTo(px(5), py(12)); ctx.lineTo(px(12), py(12)); ctx.lineTo(px(22), py(7))
+                ctx.lineTo(px(22), py(25)); ctx.lineTo(px(12), py(20)); ctx.lineTo(px(5), py(20))
+                ctx.closePath(); ctx.stroke()
+                line(9, 20, 12, 26)
+                line(26, 12, 28, 10); line(26, 16, 29, 16); line(26, 20, 28, 22)
             } else if (iconName === "lock") {
                 ctx.beginPath()
                 ctx.arc(px(16), py(12), 6 * s / 32, Math.PI, Math.PI * 2)
@@ -372,6 +379,12 @@ Canvas {
                 ctx.lineTo(px(12), py(24))
                 ctx.quadraticCurveTo(px(12), py(29), px(16), py(26))
                 ctx.lineTo(px(23), py(17))
+                ctx.stroke()
+            } else if (iconName === "checkmark") {
+                ctx.beginPath()
+                ctx.moveTo(px(7), py(16))
+                ctx.lineTo(px(13), py(22))
+                ctx.lineTo(px(25), py(10))
                 ctx.stroke()
             } else if (iconName === "heart" || iconName === "heart_filled") {
                 ctx.beginPath()
@@ -500,6 +513,11 @@ Canvas {
             } else if (iconName === "close") {
                 line(9, 9, 23, 23)
                 line(23, 9, 9, 23)
+            } else if (iconName === "fullscreen") {
+                line(7, 13, 7, 7); line(7, 7, 13, 7)
+                line(19, 7, 25, 7); line(25, 7, 25, 13)
+                line(25, 19, 25, 25); line(25, 25, 19, 25)
+                line(13, 25, 7, 25); line(7, 25, 7, 19)
             } else if (iconName === "end") {
                 ctx.strokeStyle = BrandTheme.colors.danger
                 circle(16, 16, 10, false)

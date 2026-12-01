@@ -1,5 +1,7 @@
 """Actual controller with held explicit command jobs; no HA/player effects."""
 from copy import deepcopy
+from dataclasses import replace
+from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -7,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 
+from djconnect_pi.ha import Playback
 from djconnect_pi.session_transport import SessionError, SessionTransport
 
 pytest_plugins = ["test_session_controller"]
@@ -34,6 +37,103 @@ def setup(controller):
     return owner, backend
 
 
+def test_session_progress_uses_only_fresh_matching_runtime_observations(controller, monkeypatch):
+    owner, backend = setup(controller)
+    elapsed = 0.0
+    utc = 1_800_000_000.0
+    monkeypatch.setattr(owner._clock, "now", lambda: utc + elapsed)
+    monkeypatch.setattr("djconnect_pi.session_controller.monotonic", lambda: 100 + elapsed)
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: 100 + elapsed)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    owner.setViewActive(True)
+    sample = owner._session["broadcast"]["playback"]
+
+    def update(position, *, duration=180_000, age=0, state="playing"):
+        sample.update(state=state, position_ms=position, duration_ms=duration, target_name="Speaker",
+                      updated_at=datetime.fromtimestamp(utc + elapsed - age, UTC).isoformat())
+
+    def refresh():
+        owner.refresh()
+        backend.jobs.pop(0)()
+
+    update(12_000)
+    owner.transport.active.side_effect = lambda *args, **kw: {
+        "success": True, "session": {"session_id": "synthetic-session", "runtime_state": "active",
+                                    "broadcast": {"session": {"session_id": "synthetic-session"},
+                                                  "playback": deepcopy(sample)}}}
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    refresh()
+    elapsed += 1.25
+    assert owner.displayedPlaybackPositionMilliseconds == 13_250
+    assert owner.screenState["playback"]["position_ms"] == 12_000
+    elapsed += 3
+    refresh()  # A repeat of the same timestamp leaves its deadline in place.
+    elapsed += 2
+    owner._playback_control.sync_progress()
+    assert owner.displayedPlaybackPositionMilliseconds == 18_000
+    assert not owner._playback_control._progress_timer.isActive()
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+
+    update(19_000, duration=20_000)
+    refresh()
+    elapsed += 1.25
+    owner._playback_control.sync_progress()
+    assert owner.displayedPlaybackPositionMilliseconds == 20_000
+    assert not owner._playback_control._progress_timer.isActive()
+    update(18_500)
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == 18_500
+    update(18_800, state="paused")
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    assert owner.screenState["playback"]["position_ms"] == 18_800
+
+    update(19_000)
+    refresh()
+    owner._set_connection_offline(True)
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    owner._set_connection_offline(False)
+    assert not owner._playback_control._progress_timer.isActive()
+    refresh()
+    original = backend.playback
+    ongoing = owner.transport.active.side_effect
+
+    def change_output_during_read(*args, **kwargs):
+        backend.playback = replace(original, output_device_id="different-id")
+        owner.changed.emit()
+        return ongoing(*args, **kwargs)
+
+    owner.transport.active.side_effect = change_output_during_read
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    backend.playback = original
+    owner.changed.emit()
+    owner.transport.active.side_effect = ongoing
+    update(19_000, age=-60)
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    update(19_000)
+    refresh()
+    assert owner._playback_control._progress_timer.isActive()
+
+    def bounce_output_during_read(*args, **kwargs):
+        response = change_output_during_read(*args, **kwargs)
+        backend.playback = original
+        owner.changed.emit()
+        return response
+
+    owner.transport.active.side_effect = bounce_output_during_read
+    refresh()
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+    owner.transport.active.side_effect = ongoing
+    refresh()
+    owner.setViewActive(False)
+    owner.setViewActive(True)
+    assert owner.displayedPlaybackPositionMilliseconds == -1
+
+
 @pytest.mark.parametrize("command", ["pause", "next", "previous", "save_current_track", "play"])
 def test_explicit_command_once_then_independent_owner_read_without_optimism(controller, command):
     owner, backend = setup(controller)
@@ -51,6 +151,394 @@ def test_explicit_command_once_then_independent_owner_read_without_optimism(cont
     assert owner.state["playback_control"]["status"] == "accepted"
     assert not owner.state["playback_control"]["pending_command"]
     assert len(backend.jobs) == 1 and owner._running_action == "refresh"
+
+
+@pytest.mark.parametrize("change", ["none", "local_output", "status_output", "view", "profile"])
+def test_artwork_command_rechecks_exact_output_and_view_before_dispatch(controller, change):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    status = owner.transport.playback_status.return_value["playback"]
+    status["device"] = {"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False}
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "stale-id")
+    assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch - 1, "speaker-id")
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "speaker-id")
+    assert owner.artworkPlaybackFeedback == "next"
+    if change == "local_output":
+        backend.playback = replace(backend.playback, output_device_id="other-same-name")
+    elif change == "status_output":
+        status["device"]["id"] = "other-same-name"
+    elif change == "view":
+        owner.setViewActive(False)
+    elif change == "profile":
+        backend.cfg.active_profile_id = "other-profile"
+        backend.cfg.explicit_profile_id = "other-profile"
+    backend.jobs.pop(0)()
+    if change == "none":
+        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "next")
+        assert owner.artworkPlaybackFeedback == "next"
+        backend.playback = replace(backend.playback, uri="spotify:track:another")
+        owner.changed.emit()
+        assert not owner.artworkPlaybackFeedback
+    else:
+        owner.transport.playback_command.assert_not_called()
+        assert not owner.artworkPlaybackFeedback
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_artwork_pause_feedback_preserves_only_the_same_track_and_output(controller, accepted):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    owner.transport.playback_status.return_value["playback"]["device"] = {
+        "id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False}
+    if not accepted:
+        owner.transport.playback_command.side_effect = SessionError("uncertain")
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "pause", epoch, "speaker-id")
+    assert owner.artworkPlaybackFeedback == "pause"
+    assert owner._playback_control._artwork_feedback_timer.interval() == 2000
+    backend.jobs.pop(0)()
+    assert owner.screenState["playback"]["state"] == "playing"
+    assert owner.artworkPlaybackFeedback == ("pause" if accepted else "")
+    if accepted:
+        backend.playback = replace(backend.playback, is_playing=False)
+        owner._session["broadcast"]["playback"]["state"] = "paused"
+        owner.changed.emit()
+        assert owner.artworkPlaybackFeedback == "pause"
+        backend.playback = replace(backend.playback, output_device_id="other-same-name")
+        owner.changed.emit()
+        assert not owner.artworkPlaybackFeedback
+
+
+@pytest.mark.parametrize("observed_playing", [False, True])
+@pytest.mark.parametrize("fresh_readback", [False, True])
+def test_artwork_toggle_can_follow_only_a_matching_independent_status(controller, monkeypatch, observed_playing, fresh_readback):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: 102)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=observed_playing)
+    runtime = "paused" if observed_playing else "playing"
+    owner._session["broadcast"]["playback"].update(state=runtime, target_name="Speaker")
+    status = owner.transport.playback_status.return_value
+    status["playback"].update(is_playing=observed_playing, device={
+        "id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    owner.changed.emit()
+    assert not owner.artworkToggleCommand
+    ticket = owner.artwork_status_ticket()
+    owner.record_artwork_status(ticket, 101, 102, status)
+    command = "pause" if observed_playing else "play"
+    opposite = "play" if observed_playing else "pause"
+    assert owner.artworkToggleCommand == command
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert not owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
+    assert not owner.playbackArtworkCommand("synthetic-session", ITEM_ID, opposite, epoch, "speaker-id")
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, command, epoch, "speaker-id")
+    status["playback"]["is_playing"] = observed_playing if fresh_readback else not observed_playing
+    backend.jobs.pop(0)()
+    if fresh_readback:
+        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), command)
+    else:
+        owner.transport.playback_command.assert_not_called()
+    assert owner.screenState["playback"]["state"] == runtime
+
+
+@pytest.mark.parametrize("scope_change", ["output", "track", "profile", "view", "expired"])
+def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controller, monkeypatch, scope_change):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    clock = 103
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: clock)
+    playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker", output_device_active=True)
+    backend.playback = playback
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    owner.changed.emit()
+    original = owner.artwork_status_ticket()
+    status = owner.transport.playback_status.return_value
+    status["playback"].update(is_playing=False, device={"id": "speaker-id", "active": True, "name": "Speaker"})
+    owner.record_artwork_status(original, 101, 102, status)
+    assert owner.artworkToggleCommand == "play"
+    older = deepcopy(status)
+    older["playback"]["is_playing"] = True
+    owner.record_artwork_status(original, 100, 103, older)
+    assert owner.artworkToggleCommand == "play"
+    if scope_change == "output":
+        backend.playback = replace(playback, output_device_id="other-same-name")
+    elif scope_change == "track":
+        backend.playback = replace(playback, uri="spotify:track:another")
+    elif scope_change == "profile":
+        backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+    elif scope_change == "view":
+        owner.setViewActive(False)
+    else:
+        clock = 108
+        owner._playback_control._artwork_status_timer.timeout.emit()
+    owner.changed.emit()
+    assert not owner.artworkToggleCommand
+    owner.record_artwork_status(original, 101.5, 102, status)
+    assert not owner.artworkToggleCommand
+
+
+@pytest.mark.parametrize("outcome", ["fast", "delayed", "stale", "other_output", "offline", "profile",
+                                    "read_error", "newer_status", "late_read", "already_confirmed", "not_accepted"])
+def test_artwork_command_confirms_once_with_bounded_independent_reads(controller, monkeypatch, outcome):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    clock = 100.0
+    waits = []
+    monkeypatch.setattr("djconnect_pi.session_playback_control.monotonic", lambda: clock)
+    monkeypatch.setattr("djconnect_pi.session_playback_control.sleep", waits.append)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=False)
+    owner._session["broadcast"]["playback"].update(state="paused", target_name="Speaker")
+    status = owner.transport.playback_status.return_value
+    status["playback"].update(is_playing=False, device={"id": "speaker-id", "active": True, "name": "Speaker"})
+    after_send = []
+
+    def observe(binding, *, timeout=None):
+        nonlocal clock
+        if timeout is None:
+            return status
+        assert 0 < timeout[0] <= 1 and 0 < timeout[1] <= 1.5
+        after_send.append(binding)
+        if outcome == "read_error":
+            raise SessionError("offline")
+        if outcome == "profile":
+            backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+            owner.changed.emit()
+        if outcome == "newer_status":
+            clock += 0.1
+            owner.record_artwork_status(owner.artwork_status_ticket(), clock, clock, status)
+        if outcome == "late_read":
+            clock += 4.1
+        observed = deepcopy(status)
+        observed["playback"]["is_playing"] = outcome != "stale" and (outcome != "delayed" or len(after_send) == 2)
+        if outcome == "other_output":
+            observed["playback"]["device"]["id"] = "other-same-name"
+        return observed
+
+    def play_once(*args):
+        if outcome == "offline":
+            owner._set_connection_offline(True)
+        if outcome == "not_accepted":
+            raise SessionError("uncertain")
+        # A command payload that claims playing is never independent evidence.
+        return {"success": True, "playback": {"is_playing": True}}
+
+    owner.transport.playback_status = Mock(side_effect=observe)
+    owner.transport.playback_command.side_effect = play_once
+    if outcome == "already_confirmed":
+        def capture_periodic_confirmation(result):
+            if not result.get("error"):
+                confirmed = deepcopy(status)
+                confirmed["playback"]["is_playing"] = True
+                owner.record_artwork_status(owner.artwork_status_ticket(), clock, clock, confirmed)
+
+        owner._playback_control.ready.connect(capture_periodic_confirmation)
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "play", epoch, "speaker-id")
+    backend.jobs.pop(0)()
+    owner.transport.playback_command.assert_called_once()
+    assert len(after_send) == (0 if outcome in {"offline", "not_accepted", "already_confirmed"} else
+                               2 if outcome in {"delayed", "stale"} else 1)
+    assert waits == ([0.35] if outcome in {"delayed", "stale"} else [])
+    assert owner.artworkToggleCommand == ("pause" if outcome in {"fast", "delayed", "already_confirmed"} else
+                                          "play" if outcome == "newer_status" else "")
+    assert owner.screenState["playback"]["state"] == "paused"
+    if outcome in {"fast", "delayed", "stale", "read_error", "other_output", "newer_status"}:
+        assert owner.screenState["playback_control"]["status"] == "accepted"
+        assert owner._running_action == "refresh"
+
+
+@pytest.mark.parametrize("completion", ["accepted", "uncertain", "rejected", "expired", "output_changed", "new_track"])
+def test_artwork_skip_holds_only_resume_until_its_scoped_completion(controller, completion):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=False)
+    owner._session["broadcast"]["playback"].update(state="paused", target_name="Speaker")
+    owner.transport.playback_status.return_value["playback"].update(is_playing=False, device={
+        "id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    control = owner._playback_control
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "previous", epoch, "speaker-id")
+    assert owner.artworkResumeSuppressed and owner.artworkPlaybackFeedback == "previous"
+    assert control._artwork_skip_timer.interval() == 6000
+    if completion == "expired":
+        control._artwork_skip_timer.timeout.emit()
+        assert not owner.artworkResumeSuppressed
+    elif completion == "output_changed":
+        original = backend.playback
+        backend.playback = replace(original, output_device_id="speaker-secondary")
+        owner.changed.emit()
+        backend.playback = original
+        owner.changed.emit()
+        assert not owner.artworkResumeSuppressed
+    elif completion in {"uncertain", "rejected"}:
+        owner.transport.playback_command.side_effect = SessionError(
+            "uncertain" if completion == "uncertain" else "unavailable")
+    elif completion == "new_track":
+        def finish_after_track_change(*args, **kwargs):
+            uri = "spotify:track:another"
+            backend.playback = replace(backend.playback, uri=uri)
+            owner._session["broadcast"]["playback"]["item_id"] = sha256(uri.encode()).hexdigest()[:24]
+            owner.changed.emit()
+
+        owner.transport.playback_command.side_effect = finish_after_track_change
+    backend.jobs.pop(0)()
+    if completion in {"accepted", "uncertain", "new_track"}:
+        assert owner.artworkResumeSuppressed
+        assert control._artwork_skip_timer.interval() == 3000
+        control._artwork_skip_timer.timeout.emit()
+    assert not owner.artworkResumeSuppressed
+
+
+@pytest.mark.parametrize("outcome", ["fast", "delayed", "late_runtime", "other_track", "other_output",
+                                    "already_observed", "offline", "new_owner"])
+def test_artwork_skip_reads_only_the_track_confirmed_by_runtime(controller, monkeypatch, outcome):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    backend.has_artwork_skip_status = Mock(return_value=outcome == "already_observed")
+    backend.apply_artwork_skip_status = Mock()
+    owner.transport.timeline = Mock(side_effect=SessionError("unavailable"))
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    initial = deepcopy(owner._session)
+    next_uri = "spotify:track:0000000000000000000002"
+    next_item = sha256(next_uri.encode()).hexdigest()[:24]
+    next_session = deepcopy(initial)
+    next_session["broadcast"]["playback"]["item_id"] = next_item
+    runtime_reads = 0
+
+    def runtime(binding, *, isolated=False):
+        nonlocal runtime_reads
+        if isolated:
+            return {"success": True, "session": deepcopy(initial)}
+        runtime_reads += 1
+        session = initial if outcome == "late_runtime" and runtime_reads == 1 else next_session
+        return {"success": True, "session": deepcopy(session)}
+
+    status = owner.transport.playback_status.return_value
+    status["playback"]["device"] = {"id": "speaker-id", "active": True, "name": "Speaker"}
+    confirmations = []
+
+    def observe(binding, *, timeout=None):
+        if timeout is None:
+            return status
+        confirmations.append(binding)
+        if outcome == "new_owner":
+            backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+        row = deepcopy(status)
+        row["playback"]["uri"] = (URI if outcome == "delayed" and len(confirmations) == 1
+                                   else "spotify:track:unrelated" if outcome == "other_track" else next_uri)
+        if outcome == "other_output":
+            row["playback"]["device"]["id"] = "different-id"
+        return row
+
+    monkeypatch.setattr("djconnect_pi.session_playback_control.sleep", lambda delay: None)
+    owner.transport.active.side_effect = runtime
+    owner.transport.playback_status.side_effect = observe
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "speaker-id")
+    backend.jobs.pop(0)()  # One write, then the existing independent Runtime read.
+    backend.jobs.pop(0)()
+    if outcome == "late_runtime":
+        assert not backend.jobs
+        owner._playback_control._artwork_skip_runtime_timer.timeout.emit()
+        backend.jobs.pop(0)()
+    if outcome == "offline":
+        owner._set_connection_offline(True)
+    if backend.jobs:
+        backend.jobs.pop(0)()
+    owner.transport.playback_command.assert_called_once()
+    assert len(confirmations) == (0 if outcome in {"already_observed", "offline"} else 2 if outcome == "delayed" else 1)
+    if outcome in {"fast", "delayed", "late_runtime"}:
+        applied = backend.apply_artwork_skip_status.call_args.args[1]
+        assert applied["playback"]["uri"] == next_uri
+        assert owner.screenState["playback"]["item_id"] == next_item
+    else:
+        backend.apply_artwork_skip_status.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["none", "offline", "closed", "changed_track", "active_speaker"])
+def test_speaker_question_admits_live_choices_and_only_explicitly_sets_output(controller, change):
+    owner, backend = setup(controller)
+    owner._loaded = True
+    owner.setViewActive(True)
+    owner._caps = {"capabilities": {"session_conversation_history": True, "ask_dj_contextual_dialogue": True},
+                   "contract_versions": {"session_history_entries": 2, "ask_dj_contextual_dialogue": 1}}
+    backend.playback = Playback(uri=URI)
+    provider_caps = {"supports_outputs": True, "supports_transfer_or_output_selection": True}
+    backend.cfg.music_backend_capabilities = provider_caps
+    selection = {"kind": "selected_entry", "session_id": "synthetic-session", "entry_id": "kept"}
+    owner._selection, owner._selection_source = selection, "flow"
+    owner._retained_flow = [{"session_id": "synthetic-session", "entry_id": "kept",
+                            "retained_until": "2099-01-01T00:00:00Z"}]
+    owner._session["broadcast"]["playback"]["state"] = "paused"
+    empty_status = {**owner.transport.playback_status.return_value, "music_backend_capabilities": provider_caps}
+    empty_status["playback"] = {"uri": URI, "is_playing": False, "device": None, "has_playback": True}
+    owner.transport.playback_status.return_value = empty_status
+
+    def answer(binding, request):
+        assert request["text"] == "Toon beschikbare speakers."
+        assert not request.get("selected")
+        if change == "closed":
+            owner.cancelSessionSpeakerChoice()
+        if change == "changed_track":
+            owner._session["broadcast"]["playback"]["item_id"] = "another-item"
+        return {"success": True, "owner_profile_id": binding.resolved_profile_id,
+                "client_message_id": request["client_message_id"],
+                "conversation": {"schema_version": 1, "input_type": "text", "turn_id": "turn",
+                                 "context": {"session_id": "synthetic-session"}, "entry_ids": []},
+                "intent": {"intent": "list_outputs"},
+                "playback_actions": [{"kind": "output", "command": "set_output", "value": "kitchen",
+                    "device_id": "kitchen", "device_name": "Kitchen", "backend": "spotify_direct", "active": False}]}
+
+    owner.transport.question = Mock(side_effect=answer)
+    owner.transport.timeline = Mock(side_effect=SessionError("unavailable"))
+    owner.transport.playback_output = Mock()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.requestSessionSpeakerChoice("synthetic-session", ITEM_ID, epoch)
+    assert not owner.requestSessionSpeakerChoice("synthetic-session", ITEM_ID, epoch)
+    if change == "offline":
+        owner._set_connection_offline(True)
+    backend.jobs.pop(0)()
+    assert owner._selection == selection and owner._selection_source == "flow"
+    owner.transport.playback_command.assert_not_called()
+    owner.transport.playback_output.assert_not_called()
+    choices = owner.screenState["playback_control"]["outputs"]
+    if change in {"offline", "closed", "changed_track"}:
+        assert not choices
+        assert owner.transport.question.call_count == (0 if change == "offline" else 1)
+        return
+
+    owner.transport.question.assert_called_once()
+    assert choices["choices"] == [{"id": "kitchen", "name": "Kitchen", "active": False}]
+    assert not choices["origin"]
+    inactive = {"id": "kitchen", "name": "Kitchen", "active": change == "active_speaker",
+                "cached": False, "is_restricted": False}
+    owner.transport.playback_outputs = Mock(side_effect=[
+        {**empty_status, "devices": [inactive]}, {**empty_status, "devices": [{**inactive, "active": True}]}])
+    assert owner.setPlaybackOutput("synthetic-session", ITEM_ID, choices["lease"], "kitchen")
+    backend.jobs.pop(0)()
+    if change == "active_speaker":
+        owner.transport.playback_output.assert_not_called()
+    else:
+        owner.transport.playback_output.assert_called_once_with(owner.transport.binding(), "kitchen", False)
+        assert owner.screenState["playback_control"]["outputs"]["origin"] == "kitchen"
+    owner.transport.playback_command.assert_not_called()
 
 
 @pytest.mark.parametrize(("command", "wire", "value", "previous_repeat"), [
@@ -144,14 +632,102 @@ def test_same_playback_change_fences_an_older_overlay_observation(controller):
     assert not backend.jobs
 
 
+@pytest.mark.parametrize("command", ["repeat", "shuffle"])
+@pytest.mark.parametrize("outcome", [
+    "confirmed", "delayed", "still_old", "read_offline", "read_scope", "unreported",
+    "stale_mode", "wrong_output", "close", "expired", "failed",
+])
+def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, monkeypatch, command, outcome):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.MODE_CONFIRMATION_DELAY", 0)
+    owner, backend = setup(controller)
+    caps = {"supports_repeat": True, "supports_shuffle": True}
+    backend.cfg.music_backend_capabilities = caps
+    backend.outputDeviceId = "speaker-id"
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    status = owner.transport.playback_status.return_value
+    status["music_backend_capabilities"] = caps
+    status["playback"].update(repeat_state="track", shuffle=True,
+        device={"id": backend.outputDeviceId, "name": "Speaker", "active": True, "is_restricted": False})
+    owner.transport.playback_adjustment = Mock(side_effect=SessionError("uncertain") if outcome == "failed" else None)
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    assert owner.readPlaybackOverlay("synthetic-session", ITEM_ID, epoch, backend.outputDeviceId)
+    backend.jobs.pop()()
+    before = {"repeat": "track", "shuffle": True}
+    target = "context" if command == "repeat" else False
+    assert owner.state["playback_control"]["overlay_state"] == before
+
+    assert owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
+    playback = owner.state["playback_control"]
+    assert playback["overlay_preview"] == {command: target}
+    assert playback["overlay_preview_output"] == backend.outputDeviceId
+    assert playback["overlay_state"] == before
+    assert not owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
+    if outcome == "stale_mode":
+        status["playback"].update(repeat_state="off", shuffle=False)
+    elif outcome == "wrong_output":
+        status["playback"]["device"]["id"] = "same-name-other-id"
+    elif outcome == "close":
+        owner.cancelPlaybackIntent()
+    elif outcome == "expired":
+        owner._playback_control._expire_mode_preview()
+    backend.jobs.pop()()
+    playback = owner.state["playback_control"]
+    readback = {"confirmed", "delayed", "still_old", "read_offline", "read_scope", "unreported"}
+    assert playback["overlay_preview"] == ({command: target} if outcome in readback else {})
+    assert playback["overlay_state"] == ({} if outcome == "close" else before)
+
+    if outcome in readback | {"expired", "failed"}:
+        owner.transport.playback_adjustment.assert_called_once_with(owner.transport.binding(), "set_" + command, target)
+    else:
+        owner.transport.playback_adjustment.assert_not_called()
+    if outcome in readback:
+        assert len(backend.jobs) == 1
+        backend.jobs.pop()()  # Independent Runtime read.
+        assert owner.state["playback_control"]["overlay_preview"] == {command: target}
+        field = "repeat_state" if command == "repeat" else "shuffle"
+        reads = 0
+
+        def verify(_binding):
+            nonlocal reads
+            reads += 1
+            assert owner.state["playback_control"]["overlay_preview"] == {command: target}
+            if outcome == "confirmed" or (outcome == "delayed" and reads == 2):
+                status["playback"][field] = target
+            elif outcome == "unreported":
+                status["playback"].pop(field)
+            elif outcome == "read_offline" and reads == 2:
+                raise SessionError("offline")
+            elif outcome == "read_scope" and reads == 2:
+                backend.outputDeviceId = "other-output"
+                owner.playback_output_changed()
+                status["playback"][field] = target
+            return status
+
+        owner.transport.playback_status.side_effect = verify
+        epoch = owner.state["playback_control"]["transport_epoch"]
+        assert owner.readPlaybackOverlay("synthetic-session", ITEM_ID, epoch, backend.outputDeviceId)
+        backend.jobs.pop()()
+        playback = owner.state["playback_control"]
+        assert not playback["overlay_preview"]
+        assert reads == (1 if outcome in {"confirmed", "unreported"} else 2)
+        expected = {**before, command: target} if outcome in {"confirmed", "delayed"} else before
+        if outcome == "unreported":
+            expected.pop(command)
+        assert playback["overlay_state"] == ({} if outcome == "read_scope" else expected)
+        owner.transport.playback_adjustment.assert_called_once()
+
+
 @pytest.mark.parametrize(("output_id", "progress_ms", "offset"), [
     ("speaker-id", 18_000, 42_000),
     ("other-id", 18_000, None),
-    ("speaker-id", 59_800, None),
+    ("speaker-id", 59_301, 699),
+    ("speaker-id", 59_500, 500),
+    ("speaker-id", 59_501, None),
     ("speaker-id", True, None),
 ])
 def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controller, output_id, progress_ms, offset):
     owner, backend = setup(controller)
+    backend.outputDeviceId = "speaker-id"
     caps = {"supports_seek": True}
     backend.cfg.music_backend_capabilities = caps
     owner._session["broadcast"]["playback"].update(
@@ -165,14 +741,64 @@ def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controll
     epoch = owner.state["playback_control"]["transport_epoch"]
     assert not owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch - 1, 60_000, "speaker-id")
     assert not owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 180_001, "speaker-id")
+    assert not owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 60_000, "other-id")
     assert owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 60_000, "speaker-id")
+    assert owner.state["playback_control"]["pending_seek_position_ms"] == 60_000
+    assert owner.state["playback"]["position_ms"] == 12_000
     backend.jobs.pop()()
     if offset is None:
         owner.transport.playback_seek_offset.assert_not_called()
-        if progress_ms == 59_800:
+        assert owner.state["playback_control"]["pending_seek_position_ms"] == -1
+        if progress_ms == 59_501:
             assert owner.state["playback_control"]["status"] == ""
     else:
         owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), offset)
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "failed", "speaker", "item", "session", "closed"])
+def test_session_seek_preview_ends_at_its_scoped_runtime_read(controller, outcome):
+    owner, backend = setup(controller)
+    backend.outputDeviceId = "speaker-id"
+    caps = {"supports_seek": True}
+    backend.cfg.music_backend_capabilities = caps
+    owner._session["broadcast"]["playback"].update(
+        target_name="Speaker", duration_ms=180_000, position_ms=12_000)
+    status = owner.transport.playback_status.return_value
+    status["music_backend_capabilities"] = caps
+    status["playback"].update(progress_ms=18_000, duration_ms=180_000,
+        device={"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    owner.transport.playback_seek_offset = Mock()
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    assert owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 0, "speaker-id")
+    backend.jobs.pop()()
+    assert owner.state["playback_control"]["pending_seek_position_ms"] == 0
+    assert owner.state["playback"]["position_ms"] == 12_000
+    assert owner.refreshing and len(backend.jobs) == 1
+    owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), -18_000)
+
+    readback = deepcopy(owner._session)
+    readback["broadcast"]["playback"]["position_ms"] = 120
+    owner.transport.active.side_effect = lambda *args, **kwargs: {"success": True, "session": readback}
+    if outcome == "failed":
+        owner._last_runtime_read = (owner.transport.binding(), owner._clock.now())
+        owner.transport.active.side_effect = SessionError("offline")
+    elif outcome == "speaker":
+        backend.outputDeviceId = "successor-speaker"
+        owner.playback_output_changed()
+    elif outcome == "item":
+        owner._session["broadcast"]["playback"]["item_id"] = "successor"
+    elif outcome == "session":
+        owner._session["session_id"] = "successor"
+        owner._session["broadcast"]["session"]["session_id"] = "successor"
+    elif outcome == "closed":
+        owner.cancelPlaybackIntent()
+    if outcome not in {"confirmed", "failed"}:
+        assert owner.state["playback_control"]["pending_seek_position_ms"] == -1
+
+    backend.jobs.pop()()
+    assert owner.state["playback_control"]["pending_seek_position_ms"] == -1
+    assert owner.state["playback"]["position_ms"] == (120 if outcome == "confirmed" else 12_000)
+    assert not backend.jobs
 
 
 @pytest.mark.parametrize("changed", ["item", "state", "profile", "backend_revision", "credential", "hidden"])

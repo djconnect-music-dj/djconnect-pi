@@ -142,6 +142,7 @@ def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     assert "function mediaPayload(command,item)" in html
     assert "value.context_uri=context" in html
     assert "value.offset_uri=uri" in html
+    assert "item.index>=0?item.index:item.sourceIndex" in "".join(html.split())
     assert "itemHtml(i,'play_context_at')" in html
     assert "itemHtml(i,'start_queue_item')" not in html
     assert "selectOutput(this.value)" in html
@@ -676,3 +677,32 @@ def test_portal_unsupported_language_does_not_replace_existing_choice(tmp_path: 
         api.stop()
     assert result.status_code == 200
     assert load_config(tmp_path / "config.json").language == "fr"
+
+
+def test_portal_persists_language_mode_separately_from_effective_locale(tmp_path: Path, monkeypatch) -> None:
+    api, cfg, _events = start_api(tmp_path)
+    path = tmp_path / "config.json"
+    base = cfg.local_url
+    locale = ["fr_FR"]
+    monkeypatch.setattr("djconnect_pi.config.locale.getlocale", lambda: (locale[0], "UTF-8"))
+
+    def settings(**payload):
+        response = requests.post(f"{base}/api/portal/command", json={"command": "settings", **payload}, timeout=3)
+        assert response.status_code == 200
+        state = requests.get(f"{base}/api/portal/state?include=settings", timeout=3)
+        return state.json()["settings"]
+
+    try:
+        system = settings(language_follows_system=True)
+        assert system["language"] == "fr" and system["language_follows_system"] is True
+        locale[0] = "de_DE"
+        brightness = settings(screen_brightness_percent=70)
+        assert brightness["language"] == "de" and brightness["language_follows_system"] is True
+        explicit = settings(language="de")
+        assert explicit["language"] == "de" and explicit["language_follows_system"] is False
+        locale[0] = "nl_NL"
+        saved = load_config(path)
+        assert saved.language == "de" and not saved.language_follows_system
+        assert saved.screen_brightness_percent == 70
+    finally:
+        api.stop()

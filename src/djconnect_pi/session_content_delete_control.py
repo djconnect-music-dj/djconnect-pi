@@ -51,9 +51,11 @@ class ContentDeleteControl(QObject):
             return None
         return binding, owner._owner_epoch, owner._view_epoch, owner._session.get("session_id", "")
 
-    def admitted(self, selected):
+    def admitted(self, selected, requested_card=None):
         kind, sid, identifier = selected
         owner = self.owner
+        if requested_card is not None:
+            return owner.requestedMoments.current_card_target(sid, identifier) == requested_card
         if kind == "moment":
             return sid == owner._session.get("session_id") and any(
                 row.get("moment_id") == identifier for row in owner._moments
@@ -77,8 +79,9 @@ class ContentDeleteControl(QObject):
             self.pending = None
             self.cancel()
         if self.preview:
-            basis, preview = self.preview
-            if basis != self.basis() or not self.admitted(preview.selected) or self.owner._clock.now() >= preview.expires:
+            basis, preview, requested_card = self.preview
+            if (basis != self.basis() or not self.admitted(preview.selected, requested_card)
+                    or self.owner._clock.now() >= preview.expires):
                 self.cancel()
 
     def snapshot(self):
@@ -99,7 +102,7 @@ class ContentDeleteControl(QObject):
             "fenced": preview.fenced if preview else 0,
         }
 
-    def begin(self, kind, session_id, identifier):
+    def begin(self, kind, session_id, identifier, *, from_requested_card=False):
         basis = self.basis()
         if basis is None or self.pending or self.owner.busy or self.owner.questionBusy or kind not in {"entry", "moment"}:
             return False
@@ -107,16 +110,23 @@ class ContentDeleteControl(QObject):
             selected = target({"kind": kind, "session_id": session_id, "target_id": identifier})
         except SessionError:
             return False
-        if not self.admitted(selected):
+        requested_card = None
+        if from_requested_card:
+            if kind != "moment":
+                return False
+            requested_card = self.owner.requestedMoments.current_card_target(session_id, identifier)
+            if requested_card is None:
+                return False
+        elif not self.admitted(selected):
             return False
         self.cancel()
-        return self.launch("prepare", basis, selected)
+        return self.launch("prepare", basis, selected, requested_card=requested_card)
 
     def confirm(self, lease):
         self.sync()
         if lease != self.lease or self.preview is None or self.owner.busy or self.owner.questionBusy:
             return False
-        basis, preview = self.preview
+        basis, preview, requested_card = self.preview
         try:
             intent = ContentIntent.confirmed(preview, basis[1], self.owner._caps, now=self.owner._clock.now(), confirmed=True)
         except SessionError:
@@ -124,7 +134,7 @@ class ContentDeleteControl(QObject):
             return False
         self.cancel()
         self.pending = intent
-        return self.launch("delete", basis, intent)
+        return self.launch("delete", basis, intent, requested_card=requested_card)
 
     def check_status(self):
         self.sync()
@@ -133,7 +143,7 @@ class ContentDeleteControl(QObject):
             return False
         return self.launch("status", basis, self.pending)
 
-    def launch(self, action, basis, value):
+    def launch(self, action, basis, value, *, requested_card=None):
         lease = self.lease
         owner = self.owner
         binding, epoch, *_ = basis
@@ -148,10 +158,10 @@ class ContentDeleteControl(QObject):
                 caps = owner.transport.capabilities(binding, isolated=True)
                 if self.basis() != basis or self.lease != lease or not supported(caps):
                     raise SessionError("context_changed")
-                if action == "prepare" and self.admitted(value):
+                if action == "prepare" and self.admitted(value, requested_card):
                     data = owner.transport.prepare_content_delete(binding, wire_target(value))
                     result = ContentPreview.parse(data, binding, value, now=owner._clock.now())
-                elif action == "delete" and self.admitted(value.preview.selected):
+                elif action == "delete" and self.admitted(value.preview.selected, requested_card):
                     payload = value.claim(binding, epoch, caps, now=owner._clock.now())
                     if self.basis() != basis or self.lease != lease:
                         raise SessionError("context_changed")
@@ -166,21 +176,21 @@ class ContentDeleteControl(QObject):
                 _LOGGER.warning("Content erasure worker failed (%s)", type(exc).__name__)
             with self._completion_lock:
                 if not self.closed:
-                    self.ready.emit((action, basis, value, lease, attempted, result))
+                    self.ready.emit((action, basis, value, lease, attempted, result, requested_card))
 
         owner.backend._session_executor.submit(worker)
         return True
 
     @Slot(object)
     def finish(self, response):
-        action, basis, value, lease, attempted, result = response
+        action, basis, value, lease, attempted, result, requested_card = response
         self.running = False
         if action == "prepare":
             if self.lease == lease:
                 self.status = "failed"
-                if (self.basis() == basis and result is not None and self.admitted(value)
+                if (self.basis() == basis and result is not None and self.admitted(value, requested_card)
                         and self.owner._clock.now() < result.expires):
-                    self.preview = basis, result
+                    self.preview = basis, result, requested_card
                     self.status = "confirm"
         elif self.pending is value:
             current = self.basis()

@@ -89,6 +89,25 @@ def test_moments_hybrid_envelope_uses_only_paired_identity_and_original_subject(
     }
 
 
+def test_moments_expired_choice_only_applies_to_the_original_request_conflict(transport):
+    client, cfg, _, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    binding = client.binding()
+    operation = str(uuid7())
+    choice = {"type_id": "artist_story", "subject_ref": "original-subject"}
+    response.status_code = 409
+    response.json.return_value = {"success": False, "error": "moment_request_subject_expired"}
+    with pytest.raises(SessionError, match="^choice_expired$"):
+        client.moments_action(binding, "session-a", "epoch-a", operation, selection=choice)
+    with pytest.raises(SessionError, match="^unavailable$"):
+        client.moments_read(binding, "session-a", operation)
+    with pytest.raises(SessionError, match="^unavailable$"):
+        client.moments_action(binding, "session-a", "epoch-a", str(uuid7()), cancel_id=operation)
+    response.json.return_value["error"] = "operation_unknown"
+    with pytest.raises(SessionError, match="^unavailable$"):
+        client.moments_action(binding, "session-a", "epoch-a", operation, selection=choice)
+
+
 @pytest.mark.parametrize(("overrides", "status", "error"), [
     ({}, 200, ""),
     ({"mode": "current"}, 200, "invalid"),
@@ -137,6 +156,29 @@ def test_moment_track_insight_cannot_use_a_rejected_document(transport):
     with pytest.raises(SessionError, match="uncertain"):
         client.moment_track_insight(client.binding(), reference)
     request.assert_called_once()
+
+
+@pytest.mark.parametrize(("mood", "field"), [
+    ("chill", {"mood": 0}), ("groove", {"mood": 35}), ("energy", {"mood": 70}),
+    ("party", {"mood": 100}), (None, {}), ("unknown", {}), (True, {}),
+])
+def test_moment_track_insight_only_sends_supported_mood_values(transport, mood, field):
+    client, cfg, request, response = transport
+    cfg.explicit_profile_id = cfg.active_profile_id
+    binding = client.binding()
+    reference = {"schema_version": 1, "session_id": "s1", "moment_id": "m1", "action_id": "insight-m1"}
+    media = "spotify:track:" + "a" * 22
+    response.json.return_value = {
+        "subject": {"mode": "explicit", "reference": reference, "media_identity": media, "expires_in": 60},
+        "track": {"media_identity": media, "uri": media},
+    }
+
+    client.moment_track_insight(binding, reference, mood=mood)
+
+    assert request.call_args.kwargs["json"] == {
+        **binding.identity(), "track_insight_target": reference, "locale": "nl-NL",
+        "include_visual_profile": True, **field,
+    }
 
 
 def test_ask_dj_help_uses_closed_paired_get_without_profile_or_identity_query(transport):
@@ -631,3 +673,40 @@ def test_display_owner_uses_closed_device_identity_and_never_retries(transport):
     with pytest.raises(SessionError, match="invalid"):
         client.display_owner(client.binding(), "resolve", {"code": "012345", "profile_id": "foreign"})
     request.assert_called_once()
+
+
+@pytest.mark.parametrize("target", [
+    {},
+    {"display_id": "d" * 43},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 7},
+])
+def test_display_transport_serializes_only_the_supported_revoke_shapes(transport, target):
+    client, cfg, request, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    response.json.return_value = {"success": True, "contract_version": 1, "observation_revision": 8}
+    payload = {"session_id": "session", "share_id": "s" * 43, **target}
+    assert client.display_owner(client.binding(), "revoke", payload)["observation_revision"] == 8
+    request.assert_called_once()
+    args, kwargs = request.call_args
+    assert args == ("POST", "https://fixture.invalid/api/djconnect/v1/display/owner/revoke")
+    assert kwargs["json"] == {
+        "contract_version": 1, "identity": {"device_id": cfg.device_id, "client_type": "raspberry_pi"}, **payload,
+    }
+    assert kwargs["allow_redirects"] is False and "X-DJConnect-Profile-ID" not in kwargs["headers"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"display_id": "d" * 43, "connection_generation": 7},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43},
+    {"issuer_epoch": "e" * 43, "connection_generation": 7},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": True},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 0},
+    {"display_id": "d" * 43, "issuer_epoch": "broken", "connection_generation": 7},
+    {"display_id": "d" * 43, "profile_id": "foreign"},
+])
+def test_display_transport_rejects_partial_or_invalid_target_fences(transport, payload):
+    client, cfg, request, _ = transport
+    cfg.ha_url = "https://fixture.invalid"
+    with pytest.raises(SessionError, match="invalid"):
+        client.display_owner(client.binding(), "revoke", {"session_id": "session", "share_id": "s" * 43, **payload})
+    request.assert_not_called()

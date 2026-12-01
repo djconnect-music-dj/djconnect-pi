@@ -24,6 +24,71 @@ def timeline_fixture():
     return json.loads((Path(__file__).parent / 'fixtures/session_core/retention-v2-touch.json').read_text())['tail_window']
 
 
+def retained_music_announcement_page():
+    path = Path(__file__).parent / "fixtures/session_core/music-announcement-moment-v1.json"
+    return json.loads(path.read_text())["retained_example"]["page"]
+
+
+@pytest.mark.parametrize("kind", ["music_announcement", "track"])
+def test_saved_announcement_search_preserves_validated_category_source_and_highlight(kind):
+    page = retained_music_announcement_page()
+    row = page["entries"][0]
+    query = row["text"].split()[0]
+    row.update(moment_type=kind, highlights=[{"start_utf16": 0, "length_utf16": len(query.encode("utf-16-le")) // 2}])
+    sid = row["session_id"]
+    now = timestamp(row["retained_until"]) - 1
+    response = {"success": True, "schema_version": 2, "history_contract_version": 2,
+                "session_id": sid, "query": query, "revision": page["revision"], "matches": [row],
+                "returned_count": 1, "total_count": 1, "complete": True, "next_cursor": None}
+    match, = search_page(response, sid, query, now=now)["matches"]
+    assert match.get("music_announcement_display", False) is (kind == "music_announcement")
+    assert match["text"] == row["text"] and match["highlighted_text"].startswith(f"<b><u>{query}</u></b>")
+    assert match["spotify_source_url"] == row["source_attribution"]["url"]
+    assert (match["session_id"], match["entry_id"]) == (sid, row["entry_id"])
+    row["state"] = "source_withdrawn"
+    with pytest.raises(SessionError, match="invalid"):
+        search_page(response, sid, query, now=now)
+
+
+def test_retained_music_announcement_keeps_its_original_copy_credit_and_deadline():
+    page = retained_music_announcement_page()
+    source = deepcopy(page["entries"][0])
+    deadline = timestamp(source["retained_until"])
+    session_id = page["session"]["session_id"]
+    shown, = presented_history(history_page(page, session_id=session_id, now=deadline - 1))["entries"]
+    assert shown["music_announcement_display"] is True
+    assert shown["spotify_source_url"] == source["source_attribution"]["url"]
+    assert shown["requires_spotify_attribution"] is True
+    for field in ("text", "summary", "retained_until", "current_display_allowed", "session_media", "session_speech"):
+        assert shown[field] == source[field]
+    assert page["entries"] == [source]
+    with pytest.raises(SessionError, match="unavailable"):
+        history_page(page, session_id=session_id, now=deadline)
+
+
+def test_old_track_and_withdrawn_entries_do_not_inherit_the_announcement_heading():
+    page = retained_music_announcement_page()
+    row = page["entries"][0]
+    row.update(moment_type="track", music_announcement_display=True)
+    assert "music_announcement_display" not in presented_history(page)["entries"][0]
+    row.update(moment_type="music_announcement", state="source_withdrawn")
+    withdrawn, = presented_history(page)["entries"]
+    assert "music_announcement_display" not in withdrawn and "spotify_source_url" not in withdrawn
+    assert withdrawn["text"] == ""
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("source_attribution", None),
+    ("source_attribution", {"provider": "Spotify", "license": "Spotify-Policy", "url": "https://open.spotify.com/track/BBBBBBBBBBBBBBBBBBBBBB"}),
+    ("archive_basis", "cc0_normalized_fields_v1"),
+])
+def test_retained_music_announcement_cannot_borrow_other_source_or_retention_authority(field, value):
+    page = retained_music_announcement_page()
+    page["entries"][0][field] = value
+    with pytest.raises(SessionError, match="invalid"):
+        presented_history(page)
+
+
 @pytest.fixture
 def music_origin_payload():
     return {
@@ -72,6 +137,44 @@ def test_music_origin_requested_card_and_history_share_the_typed_projection(musi
     assert card["music_origin_display"]["has_original"] is False
 
 
+def test_live_impression_history_keeps_original_narrative_when_event_cannot_be_displayed():
+    page = timeline_fixture()
+    session_id = page["session"]["session_id"]
+    row = next(row for row in page["entries"] if row["kind"] == "dj_moment")
+    event = {"event_id": "event-a", "artist": "Current artist", "venue": "The hall",
+             "city": "", "date": "2024-02-29", "date_precision": "day", "relationship": "same_artist"}
+    row.update(archive_basis="public_live_impression_v1", moment_type="live_impression",
+               title="Night at the hall", live_impression={"schema_version": 1, "event": event})
+    page["entries"] = [row]
+    now = timestamp(row["retained_until"]) - 1
+    moment_id = row["moment_id"]
+    response = {"moment_id": moment_id, "result": {
+        "moment": {"moment_id": moment_id, "session_id": session_id, "type": "live_impression",
+                   "title": row["title"], "summary": row["summary"], "content": row["text"], "actions": [],
+                   "knowledge_intent": {"type": "live_impression"}, "live_impression": row["live_impression"]},
+        "presentation_admission": {"contract_version": 1, "moment_id": moment_id, "owner_only": True,
+                                   "display_allowed": True, "expires_at": row["retained_until"],
+                                   "requires_spotify_attribution": False},
+    }}
+    card, _ = admitted_card(response, session_id, "live_impression", now)
+    history_page(page, session_id=session_id, now=now)
+    retained, = presented_history(page)["entries"]
+    assert retained["live_impression_display"] == card["live_impression_display"]
+    assert retained["live_impression_display"]["date"] == "2024-02-29"
+    assert retained["live_impression_display"]["lead"] == row["summary"]
+
+    event["date"] = "2025-02-29"
+    row["live_impression_display"] = {"artist": "Untrusted projection"}
+    history_page(page, session_id=session_id, now=now)
+    retained, = presented_history(page)["entries"]
+    assert "live_impression_display" not in retained
+    assert retained["text"] == row["text"]
+    assert retained["current_display_allowed"] is False
+    wrong_type = {**page, "entries": [{**row, "moment_type": "artist"}]}
+    with pytest.raises(SessionError):
+        history_page(wrong_type, session_id=session_id, now=now)
+
+
 def search_fixture():
     # Synthetic search envelope using an unchanged, producer-pinned retained row.
     tail = timeline_fixture()
@@ -86,22 +189,18 @@ def search_fixture():
 
 @pytest.mark.parametrize("version", [1, True, 2, None])
 def test_live_settings_confirmation_uses_core_marker_without_rewriting_prose(version):
-    path = Path(__file__).parent / "fixtures/session_core/native-expressive-snapshots.json"
-    snapshot = json.loads(path.read_text())["formation"]["nl"]["home_dj"][-1]
-    authority = snapshot["native_delivery"]
-    current_id = authority["current_moment_id"]
-    moment = next(row for row in snapshot["dj_moments"] if row["moment_id"] == current_id)
-    grant = next(row for row in authority["admissions"] if row["moment_id"] == current_id)
+    from test_session_projection import settings_confirmation_session
+
+    session, moment, grant = settings_confirmation_session()
     now = timestamp(grant["display_expires_at"]) - 1
-    moment.update(type="session", title="Even afstemmen", settings_confirmation={
-        "schema_version": version, "accepted_at": moment["created_at"],
-    })
-    session = {**snapshot["session"], "broadcast": snapshot}
-    row = next(item for item in live_presentations(session, now=now) if item["moment_id"] == current_id)
-    assert row["title"] == "Even afstemmen" and row["body"] == moment["content"]
-    assert row.get("settings_confirmation", False) is (type(version) is int and version == 1)
+    moment["settings_confirmation"]["schema_version"] = version
+    rows = live_presentations(session, now=now)
     if type(version) is int and version == 1:
-        assert row["occurred_at"] == moment["created_at"]
+        row, = rows
+        assert row["title"] == moment["title"] and row["body"] == moment["content"]
+        assert row["settings_confirmation"] is True and row["occurred_at"] == moment["created_at"]
+    else:
+        assert rows == []
 
 
 def test_attribution_keeps_primary_previous_and_revision_urls_without_changing_prose():

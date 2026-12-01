@@ -102,6 +102,15 @@ try:
     assert not blanking, blanking
 
     backend.setScreenTimeoutSeconds(1)
+    for index in range(6):
+        direction = -1 if index % 2 == 0 else 1
+        key = Qt.Key_Left if direction < 0 else Qt.Key_Right
+        QTest.keyClick(window, key)
+        assert game.property("pacmanDX") == direction
+        QTest.qWait(240)
+        assert game.property("playing") and not start.isVisible()
+    assert not blanking, blanking
+
     for _ in range(20):
         if window.property("screenBlanked"):
             break

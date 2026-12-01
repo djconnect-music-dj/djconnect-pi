@@ -104,14 +104,171 @@ def test_timeout_keeps_runtime_but_never_optimistically_adds_a_bubble(controller
     owner.transport.question.assert_called_once()
 
 
+def test_submitted_question_target_follows_the_exact_pending_and_retained_user_row(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    previous_id = ""
+    for index in range(2):
+        question, answer = page["entries"]
+        question["entry_id"] = f"question-{index}"
+        answer["entry_id"] = f"answer-{index}"
+        assert owner.sendQuestion("Identical question text")
+        pending = owner.screenState["pending_question"]
+        request_id = pending["client_message_id"]
+        assert request_id != previous_id
+        target_identity = {"session_id": "s1", "client_message_id": request_id}
+        assert owner.screenState["submitted_question_target"] == {**target_identity, "kind": "pending"}
+        backend.jobs.pop()()
+        assert owner.screenState["submitted_question_target"] == {
+            **target_identity, "kind": "retained", "entry_id": question["entry_id"],
+        }
+        previous_id = request_id
+    owner.setViewActive(False)
+    assert not owner.screenState["submitted_question_target"]
+
+
+def test_submitted_question_target_withdraws_when_the_original_user_row_disappears(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+    assert owner.sendQuestion("Original question")
+    backend.jobs.pop()()
+    assert owner.screenState["submitted_question_target"]["kind"] == "retained"
+    owner._conversation = [row for row in owner._conversation if row["role"] == "assistant"]
+    assert not owner.screenState["submitted_question_target"]
+
+
+def uncertain_question(owner, backend, *, selected=False):
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("uncertain")
+    if selected:
+        assert owner.selectMoment("s1", "m1")
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+    return client_id, page
+
+
+def test_uncertain_typed_question_can_be_reviewed_once_without_replay(controller):
+    owner, backend = controller
+    client_id, _ = uncertain_question(owner, backend)
+    assert owner.screenState["question_recovery"] == {"action": "review", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion("another-request")
+    assert owner.reviewUnconfirmedQuestion(client_id) == "The original question"
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    assert not owner.screenState["question_recovery"]
+    assert not backend.jobs
+    owner.transport.question.assert_called_once()
+
+
+def test_uncertain_question_with_a_selection_has_readback_only(controller):
+    owner, backend = controller
+    client_id, _ = uncertain_question(owner, backend, selected=True)
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    owner.refresh()
+    backend.jobs.pop()()
+    owner.transport.timeline.assert_called_once()
+    owner.transport.question.assert_called_once()
+
+
+@pytest.mark.parametrize("change", [
+    "profile", "view", "replacement", "end", "withdrawal", "history_readback", "question_only_readback",
+    "withdrawn_readback",
+])
+def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(controller, change):
+    owner, backend = controller
+    client_id, page = uncertain_question(owner, backend)
+    if change == "profile":
+        original = backend.cfg.active_profile_id
+        backend.cfg.active_profile_id = "different-profile"
+        assert not owner.screenState["question_recovery"]
+        backend.cfg.active_profile_id = original
+    elif change == "view":
+        owner.setViewActive(False)
+        owner.setViewActive(True)
+    elif change == "replacement":
+        assert owner.sendQuestion("A separate question")
+    elif change == "end":
+        owner.end("s1")
+    elif change == "withdrawal":
+        owner.applyContentWithdrawal(SimpleNamespace(moments=[], entries=[("s1", "entry-id", "deleted")]))
+    elif change in ("history_readback", "question_only_readback", "withdrawn_readback"):
+        if change == "question_only_readback":
+            page["entries"] = page["entries"][:1]
+        for row in page["entries"]:
+            row["client_message_id"] = client_id
+            if change == "withdrawn_readback":
+                row.update(state="source_withdrawn", text="", context={"session_id": row["session_id"]},
+                           origin_message_id="original-" + row["role"])
+        owner.refresh()
+        backend.jobs.pop()()
+        assert owner.screenState["question_status"] == ("accepted" if change == "history_readback" else "uncertain")
+    assert not owner.screenState["question_recovery"]
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    owner.transport.question.assert_called_once()
+
+
+def test_hiding_view_during_the_post_cannot_revive_an_uncertain_draft(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+
+    def lose_view(binding, request):
+        owner.setViewActive(False)
+        owner.setViewActive(True)
+        raise SessionError("uncertain")
+
+    owner.transport.question.side_effect = lose_view
+    assert owner.sendQuestion("The original question")
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "uncertain"
+    assert not owner.screenState["question_recovery"]
+
+
+def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("uncertain")
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    for row in page["entries"]:
+        row["client_message_id"] = client_id
+    post = backend.jobs.pop()
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner._retained_flow and owner.screenState["question_status"] == "sending"
+    post()
+    assert owner.screenState["question_status"] == "accepted"
+    assert not owner.screenState["question_recovery"]
+    owner.transport.question.assert_called_once()
+
+
 def test_post_accepted_history_failure_is_distinct_from_unconfirmed_delivery(controller):
     owner, backend = controller
     setup_composer(owner)
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
     owner.transport.timeline.side_effect = SessionError('offline')
     owner.sendQuestion('Question')
     backend.jobs.pop()()
     assert owner.state['question_status'] == 'accepted_unavailable'
     assert owner.state['conversation'] == []
+    assert owner.screenState["question_recovery"] == {"action": "refresh"}
+    assert not owner.reviewUnconfirmedQuestion(owner._question_receipt["client_message_id"])
+    profile = backend.cfg.active_profile_id
+    backend.cfg.active_profile_id = "another-profile"
+    assert not owner.screenState["question_recovery"]
+    backend.cfg.active_profile_id = profile
+    owner.transport.timeline.side_effect = None
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.state["question_status"] == "accepted"
+    assert not owner.screenState["question_recovery"]
     owner.transport.question.assert_called_once()
 
 
@@ -169,6 +326,22 @@ def test_selection_expiry_withdraws_the_reference_before_another_touch_can_submi
     invalidated.assert_called_once()
 
 
+def test_flow_fallback_does_not_reopen_an_expired_dialogue_reference(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    host = clock_fixture(owner)
+    wire = owner._session["broadcast"]
+    wire["dj_moments"][0]["type"] = "artist"
+    wire["native_delivery"]["admissions"][0]["display_expires_at"] = "2026-10-20T00:00:05Z"
+    assert owner.selectMoment("s1", "m1")
+    host.tick = 5
+    assert not owner.sendQuestion("An expired follow-up")
+    assert not backend.jobs
+    owner._expire()
+    assert owner.state["moments"][0]["current"] is False
+    assert not owner.selectMoment("s1", "m1")
+
+
 def test_history_moment_rows_never_become_current_conversation_bubbles(controller):
     owner, backend = controller
     page = setup_composer(owner)
@@ -179,6 +352,112 @@ def test_history_moment_rows_never_become_current_conversation_bubbles(controlle
     backend.jobs.pop()()
     assert {row['kind'] for row in owner.state['conversation']} == {'conversation_user', 'conversation_dj'}
     assert owner.state['question_status'] == 'accepted'
+
+
+def load_flow_feedback_answer(owner, backend):
+    page = setup_composer(owner)
+    owner.transport.capabilities.return_value = {"success": True, **deepcopy(owner._caps)}
+    owner.refresh()
+    backend.jobs.pop()()
+    owner.poll()
+    backend.jobs.pop()()
+    owner.backend._copy_ask_dj_feedback = Mock(return_value=True)
+    owner.backend.openFeedbackIssue = Mock(return_value=True)
+    return page["entries"][1]
+
+
+def test_active_flow_feedback_copies_only_after_intent_and_opens_a_blank_draft(controller):
+    owner, backend = controller
+    row = load_flow_feedback_answer(owner, backend)
+    assert owner.screenState["retained_conversation_actions_available"]
+    assert not owner.beginReplyFeedback("different-session", row["entry_id"])
+    assert owner.beginReplyFeedback(row["session_id"], row["entry_id"])
+    assert owner.replyFeedbackAnswer == row["text"]
+    backend._copy_ask_dj_feedback.assert_not_called()
+    backend.openFeedbackIssue.assert_not_called()
+    assert owner.copyReplyFeedback("details", "An edited excerpt")
+    backend._copy_ask_dj_feedback.assert_called_once_with("details", "An edited excerpt")
+    assert owner.openReplyFeedbackIssue()
+    backend.openFeedbackIssue.assert_called_once_with("ask_dj")
+    owner.clearReplyFeedback()
+    assert not owner.replyFeedbackAnswer and not owner.copyReplyFeedback("", "Old excerpt")
+
+
+def test_only_confirmed_active_flow_question_and_answer_can_fill_a_draft(controller):
+    owner, backend = controller
+    load_flow_feedback_answer(owner, backend)
+    assert {row["role"] for row in owner._retained_flow} == {"user", "assistant"}
+    for row in owner._retained_flow:
+        args = (row["session_id"], row["entry_id"], row["turn_id"], row["text"])
+        assert owner.retainedConversationDraft(*args) == row["text"]
+        assert not owner.retainedConversationDraft("another-session", *args[1:])
+        assert not owner.retainedConversationDraft(args[0], "another-entry", *args[2:])
+        assert not owner.retainedConversationDraft(*args[:2], "another-turn", args[3])
+        assert not owner.retainedConversationDraft(*args[:3], "Another body")
+    assert not backend.jobs
+    owner.transport.question.assert_not_called()
+
+
+@pytest.mark.parametrize("change", [
+    "expired", "withdrawn", "different_role", "different_input", "replaced_turn", "profile",
+    "history_only", "missing_window", "no_composer", "selection", "offline",
+])
+def test_retained_message_cannot_fill_the_draft_after_authority_changes(controller, change):
+    owner, backend = controller
+    row = load_flow_feedback_answer(owner, backend)
+    selected = next(entry for entry in owner._retained_flow if entry["entry_id"] == row["entry_id"])
+    args = (row["session_id"], row["entry_id"], row["turn_id"], row["text"])
+    if change == "expired":
+        selected["retained_until"] = "2020-01-01T00:00:00Z"
+    elif change == "withdrawn":
+        selected["state"] = "source_withdrawn"
+    elif change == "different_role":
+        selected["role"] = "user"
+    elif change == "different_input":
+        selected["input_type"] = "unknown"
+    elif change == "replaced_turn":
+        selected["turn_id"] = "another-turn"
+    elif change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "history_only":
+        owner._timeline = {"session": {"session_id": row["session_id"]}, "entries": [selected]}
+        owner._retained_flow = []
+    elif change == "missing_window":
+        owner._flow_window = None
+    elif change == "no_composer":
+        owner._caps["capabilities"]["ask_dj_contextual_dialogue"] = False
+    elif change == "selection":
+        assert owner.selectFlowEntry(row["session_id"], row["entry_id"])
+    elif change == "offline":
+        owner._connection_offline = True
+    assert not owner.retainedConversationDraft(*args)
+    assert not backend.jobs
+    owner.transport.question.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["expired", "withdrawn", "changed_body", "owner", "view", "unavailable"])
+def test_flow_feedback_does_not_export_after_original_answer_loses_authority(controller, change):
+    owner, backend = controller
+    row = load_flow_feedback_answer(owner, backend)
+    assert owner.beginReplyFeedback(row["session_id"], row["entry_id"])
+    selected = next(entry for entry in owner._retained_flow if entry["entry_id"] == row["entry_id"])
+    if change == "expired":
+        selected["retained_until"] = "2020-01-01T00:00:00Z"
+    elif change == "withdrawn":
+        selected["state"] = "source_withdrawn"
+    elif change == "changed_body":
+        selected["text"] = "Another answer"
+    elif change == "owner":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "view":
+        owner.setViewActive(False)
+    elif change == "unavailable":
+        owner._connection_offline = True
+    assert not owner.replyFeedbackAnswer
+    assert not owner.copyReplyFeedback("", "A stale copy")
+    assert not owner.openReplyFeedbackIssue()
+    backend._copy_ask_dj_feedback.assert_not_called()
+    backend.openFeedbackIssue.assert_not_called()
 
 
 def test_large_draft_and_shared_or_guest_mapping_never_send(controller):

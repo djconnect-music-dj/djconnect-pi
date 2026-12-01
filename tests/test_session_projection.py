@@ -43,7 +43,8 @@ def live_fixture():
                 'source_expires_at':None,'display_expires_at':'2026-10-20T01:00:00+00:00'}]}}}
 
 
-def test_bulletin_links_preserve_producer_credit_only_during_live_admission():
+def test_bulletin_links_preserve_producer_credit_only_during_admission():
+    from djconnect_pi.requested_moments import admitted_card
     from djconnect_pi.session_history_view import live_presentations
 
     data = live_fixture()
@@ -68,9 +69,43 @@ def test_bulletin_links_preserve_producer_credit_only_during_live_admission():
          "accessible_label": f"CBS · {source['title']} · CC BY 4.0", "published_at": source["published_at"]}
         for source in (first, second)
     ]
+    requested = {"moment_id": "m1", "result": {"moment": moment, "presentation_admission": {
+        "contract_version": 1, "moment_id": "m1", "display_allowed": True, "owner_only": True,
+        "expires_at": admission["display_expires_at"], "source_expires_at": expiry,
+        "requires_spotify_attribution": False,
+    }}}
+    requested_card, deadline = admitted_card(requested, "s1", "dj_bulletin", 0)
+    assert requested_card["flow_bulletin"]
+    assert requested_card["bulletin_sources"] == card["bulletin_sources"]
+    assert not requested_card["private_bulletin_headlines"]
+    assert deadline == timestamp(expiry)
+    moment["sources"] = [
+        {**first, "license": "private_feed_headlines_v1"},
+        {**second, "license": "private_feed_headline_v1"},
+    ]
+    moment["content"] = "CBS: First release\n\nCBS: Second release"
+    requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
+    assert requested_card["private_bulletin_headlines"]
+    assert [(row["label"], row["accessible_label"], row["url"]) for row in requested_card["bulletin_sources"]] == [
+        ("CBS: First release", "CBS: First release", first["url"]),
+        ("CBS: Second release", "CBS: Second release", second["url"]),
+    ]
+    moment["content"] += " (edited)"
+    requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
+    assert not requested_card["private_bulletin_headlines"]
+    moment["sources"] = [first, first, second]
+    with pytest.raises(SessionError, match="invalid"):
+        admitted_card(requested, "s1", "dj_bulletin", deadline)
     assert live_presentations(data, now=9999999999) == []
     second["url"] = "https://user:password@example.org/second"
     assert live_presentations(data, now=0) == []
+    with pytest.raises(SessionError, match="invalid"):
+        admitted_card(requested, "s1", "dj_bulletin", 0)
+    second["url"] = "https://example.org/second"
+    moment.update(visibility="session_shared", delivery_channels=["broadcast", "owner", "shared"])
+    moment["presentation_intent"] = {"visibility": moment["visibility"], "delivery_channels": moment["delivery_channels"]}
+    with pytest.raises(SessionError, match="invalid"):
+        admitted_card(requested, "s1", "dj_bulletin", 0)
 
 
 def test_current_grant_expires_independently_of_historical_permission():
@@ -79,6 +114,201 @@ def test_current_grant_expires_independently_of_historical_permission():
     assert live_moments(data,now=9999999999)==[]
     data['broadcast']['native_delivery']['revocation_scope']='subscription'
     assert live_moments(data,now=0)==[]
+
+
+def test_current_idle_uses_a_valid_admission_deadline_or_withdrawal():
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["session"] = {"session_id": "s1", "runtime_state": "active"}
+    authority = wire["native_delivery"]
+    authority["current_silence_moment_id"] = None
+    grant = authority["admissions"][0]
+    deadline = timestamp(grant["display_expires_at"])
+    assert not session_current_idle(data, now=deadline - 1)
+    assert session_current_idle(data, now=deadline)
+
+    grant["source_expires_at"] = "2026-10-20T00:00:00Z"
+    assert session_current_idle(data, now=timestamp(grant["source_expires_at"]))
+    grant["current_display_allowed"] = False
+    assert session_current_idle(data, now=0)
+    grant["source_expires_at"] = "malformed"
+    assert not session_current_idle(data, now=deadline)
+    wire["dj_moments"] = []
+    assert not session_current_idle(data, now=deadline)
+    assert session_current_idle(data, now=0, withdrawn=True)
+    authority["current_silence_moment_id"] = "silence"
+    assert not session_current_idle(data, now=deadline, withdrawn=True)
+
+
+@pytest.mark.parametrize(("state", "item_id"), [("playing", "track-b"), ("paused", "track-a")])
+def test_current_moment_requires_matching_playing_item_but_can_remain_in_flow(state, item_id):
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["dj_moments"][0]["playback_item_id"] = "track-a"
+    wire["playback"] = {"state": "playing", "item_id": "track-a"}
+    assert live_moments(data, now=0)[0]["current"]
+
+    wire["playback"] = {"state": state, "item_id": item_id}
+    assert live_moments(data, now=0)[0]["current"] is False
+    wire["native_delivery"]["admissions"][0]["active_flow_display_allowed"] = False
+    assert live_moments(data, now=0) == []
+
+
+def test_legacy_admission_requires_both_playback_identity_fields_to_be_absent():
+    data = live_fixture()
+    wire = data["broadcast"]
+    assert live_moments(data, now=0)[0]["current"]
+    wire["playback"] = {"state": "playing", "item_id": "track-a"}
+    assert live_moments(data, now=0)[0]["current"] is False
+    del wire["playback"]
+    wire["dj_moments"][0]["playback_item_id"] = "track-a"
+    assert live_moments(data, now=0)[0]["current"] is False
+
+
+def settings_confirmation_session(index=0):
+    path = Path(__file__).parent / "fixtures/session_core/settings-confirmation-moment-v1.json"
+    example = json.loads(path.read_text())["examples"][index]
+    moment = example["moment"]
+    authority = example["native_delivery"]
+    runtime = {"session_id": moment["session_id"], "runtime_state": "active"}
+    wire = {"session": runtime, "native_delivery": authority, "dj_moments": [moment],
+            "session_flow": {"items": [{"item_type": "dj_moment", "moment_id": moment["moment_id"]}]},
+            "playback": {"state": "paused", "item_id": "track-a"}}
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment["moment_id"])
+    return {**runtime, "broadcast": wire}, moment, grant
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_valid_settings_confirmation_remains_current_when_paused(index):
+    data, moment, grant = settings_confirmation_session(index)
+    now = timestamp(moment["created_at"])
+    assert live_moments(data, now=now)[0]["current"]
+    assert live_moments(data, now=timestamp(grant["display_expires_at"])) == []
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("confirmation_id", None),
+    ("confirmation_id", "settings-" + "a" * 32),
+    ("changed_fields", ["mood", "mood"]),
+    ("changed_fields", ["playlist"]),
+    ("changed_fields", [{}]),
+    ("accepted_at", "2026-10-19T00:59:00Z"),
+])
+def test_partial_or_wrong_settings_identity_cannot_be_resurfaced_in_flow(field, value):
+    data, moment, _ = settings_confirmation_session()
+    moment["settings_confirmation"][field] = value
+    assert live_moments(data, now=timestamp(moment["created_at"])) == []
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("source_references", ["accepted_settings", "session_direction"]),
+    ("visibility", "session_shared"),
+    ("presentation_intent", {"visibility": "owner_only", "delivery_channels": ["broadcast"]}),
+    ("knowledge_intent", {"type": "track"}),
+    ("generation_metadata", {"purpose": "accepted_settings_change", "validated": "false"}),
+    ("artwork", {"url": "https://example.invalid/cover"}),
+    ("actions", [{"type": "play"}]),
+    ("settings_confirmation", None),
+])
+def test_settings_confirmation_requires_the_owner_publication_shape_even_during_playback(field, value):
+    data, moment, _ = settings_confirmation_session()
+    data["broadcast"]["playback"]["state"] = "playing"
+    moment.update(playback_item_id="track-a")
+    moment[field] = value
+    assert live_moments(data, now=timestamp(moment["created_at"])) == []
+
+
+def test_settings_confirmation_uses_original_display_and_no_source_grant():
+    data, moment, grant = settings_confirmation_session()
+    now = timestamp(moment["created_at"])
+    grant["source_expires_at"] = "2099-01-01T00:00:00Z"
+    assert live_moments(data, now=now) == []
+    grant["source_expires_at"] = None
+    grant["requires_spotify_attribution"] = True
+    assert live_moments(data, now=now, spotify_attribution_available=True) == []
+
+
+def music_announcement_session(index=0):
+    path = Path(__file__).parent / "fixtures/session_core/music-announcement-moment-v1.json"
+    example = json.loads(path.read_text())["examples"][index]
+    wire = {field: example[field] for field in ("session", "playback", "native_delivery", "session_flow")}
+    moment = example["moment"]
+    wire["dj_moments"] = [moment]
+    grant = next(row for row in wire["native_delivery"]["admissions"] if row["moment_id"] == moment["moment_id"])
+    now = timestamp(grant["display_expires_at"]) - 1
+    return {**wire["session"], "broadcast": wire}, moment, grant, now
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_actual_music_announcement_uses_the_bound_core_playback_identity(index):
+    from djconnect_pi.session_history_view import live_presentations
+
+    data, moment, grant, now = music_announcement_session(index)
+    card, = live_presentations(data, now=now)
+    assert card["current"] and card["body"] == moment["content"]
+    assert card["spotify_source_url"] == moment["source_attribution"]["url"]
+    assert live_moments(data, now=now, spotify_attribution_available=False) == []
+    assert live_presentations(data, now=timestamp(grant["display_expires_at"])) == []
+
+
+@pytest.mark.parametrize(("target", "field", "value"), [
+    ("playback", "state", "paused"),
+    ("playback", "item_id", "a" * 24),
+    ("playback", "item_id", "spotify:track:AAAAAAAAAAAAAAAAAAAAAA"),
+    ("playback", "source_url", "https://open.spotify.com/track/BBBBBBBBBBBBBBBBBBBBBB"),
+    ("moment", "playback_item_id", "b" * 24),
+    ("metadata", "media_uri", "spotify:track:BBBBBBBBBBBBBBBBBBBBBB"),
+    ("metadata", "schema_version", True),
+    ("metadata", "album_uri", "spotify:track:BBBBBBBBBBBBBBBBBBBBBB"),
+    ("metadata", "automatic_deadline_seconds", 13),
+    ("metadata", "occurrence_id", "different-occurrence"),
+    ("metadata", "realization", "degraded"),
+    ("metadata", "title", ""),
+    ("source", "url", "https://open.spotify.com/album/AAAAAAAAAAAAAAAAAAAAAA"),
+    ("source", "license", "Spotify metadata display"),
+    ("grant", "requires_spotify_attribution", False),
+    ("grant", "current_display_allowed", False),
+    ("grant", "source_expires_at", None),
+    ("grant", "display_expires_at", None),
+])
+def test_music_announcement_does_not_borrow_an_identity_source_or_flow_grant(target, field, value):
+    data, moment, grant, now = music_announcement_session()
+    objects = {"playback": data["broadcast"]["playback"], "moment": moment, "grant": grant,
+               "metadata": moment["music_announcement"], "source": moment["source_attribution"]}
+    objects[target][field] = value
+    assert live_moments(data, now=now, spotify_attribution_available=True) == []
+
+
+def test_music_announcement_without_album_preserves_typed_core_fallback():
+    data, moment, _, now = music_announcement_session()
+    moment["music_announcement"].update(album_uri="", realization="degraded")
+    moment["generation_metadata"]["realization"] = "degraded"
+    assert live_moments(data, now=now, spotify_attribution_available=True)[0]["current"]
+
+
+@pytest.mark.parametrize("provenance", [
+    {"contract_version": 1, "operation_id": "operation-a", "type_id": "live_impression", "subject_ref": "subject-a"},
+    {"unexpected": True},
+])
+def test_explicit_request_does_not_become_a_native_contribution_on_an_older_snapshot(provenance):
+    data = live_fixture()
+    wire = data["broadcast"]
+    wire["session"] = {"session_id": "s1", "runtime_state": "active"}
+    wire["native_delivery"]["current_silence_moment_id"] = None
+    moment = wire["dj_moments"][0]
+    moment["user_requested"] = provenance
+    assert session_current_idle(data)
+    assert live_moments(data, now=0) == []
+    wire["native_delivery"]["current_moment_id"] = None
+    assert live_moments(data, now=0) == []
+
+    wire["native_delivery"]["current_moment_id"] = "m1"
+    moment["session_id"] = "other-session"
+    assert not session_current_idle(data, now=0)
+    moment["session_id"] = "s1"
+    moment["user_requested"] = None
+    assert not session_current_idle(data, now=0)
+    assert live_moments(data, now=0)[0]["current"]
 
 
 def test_track_insight_navigation_requires_the_original_live_track_and_source():

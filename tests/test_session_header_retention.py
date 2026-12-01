@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 from test_session_controller import clock_fixture, enable_search
-from test_session_history_view import timeline_fixture
+from test_session_history_view import search_fixture, timeline_fixture
 
 from djconnect_pi.session_projection import history_page
 from djconnect_pi.session_transport import SessionError
@@ -83,6 +83,200 @@ def test_list_expiring_on_gui_queue_clears_previous_headers(controller):
     host.tick = 5;owner._apply(queued.pop())
     assert owner.state["sessions"] == [] and not owner.state["has_more_sessions"]
     assert owner.state["error"] == "unavailable"
+
+
+@pytest.fixture
+def opened_terminal_timeline(controller):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    archive = page(host.wall)
+    owner.transport.history = Mock(return_value=archive)
+    owner.loadHistory()
+    backend.jobs.pop()()
+    tail = timeline_fixture()
+    tail["session"] = {**archive["sessions"][0], "read_only": True}
+    for row in tail["entries"]:
+        row.update(session_id="saved", retained_until="9999-01-01T00:00:00Z")
+    owner.transport.timeline = Mock(return_value=tail)
+    owner.openSaved("saved")
+    backend.jobs.pop()()
+    return owner, backend, host
+
+
+@pytest.mark.parametrize("failure", ["offline", "denied", "rejected_cursor", "profile_changed"])
+def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(opened_terminal_timeline, failure):
+    owner, backend, host = opened_terminal_timeline
+    selected = owner.state["timeline"]["entries"][0]["entry_id"]
+    owner._timeline["selected_entry_id"] = selected
+    original = owner.state["timeline"]
+    positioned, finished = Mock(), Mock()
+    owner.timelineUpdated.connect(positioned)
+    owner.savedRefreshFinished.connect(finished)
+
+    if failure == "rejected_cursor":
+        owner._timeline["_page_cursor"] = "rejected-cursor"
+        owner.transport.timeline.side_effect = [SessionError("conflict"), SessionError("offline")]
+    else:
+        owner.transport.timeline.side_effect = SessionError("denied" if failure == "denied" else "offline")
+    owner.refreshSaved(selected, True)
+    if failure == "profile_changed":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "another-owner"
+        assert not owner.state["timeline"]
+    backend.jobs.pop()()
+
+    if failure == "offline":
+        assert owner.state["timeline"] == original
+        assert owner.state["error"] == "offline"
+        assert not owner.state["saved_open_retry"]
+        positioned.assert_called_once_with(selected)
+        finished.assert_called_once_with(False)
+        host.tick = 5
+    elif failure == "rejected_cursor":
+        assert owner.transport.timeline.call_args_list[-2].kwargs["cursor"] == "rejected-cursor"
+        assert owner.transport.timeline.call_args.kwargs == {"window": "anchor", "anchor_entry_id": selected}
+        assert not owner.state["saved_open_retry"]
+    assert not owner.state["timeline"]
+
+
+@pytest.mark.parametrize(("manual", "outcome"), [
+    (False, "success"), (False, "offline"), (False, "denied"), (False, "expired"), (True, "success"),
+])
+def test_saved_timeline_auto_retry_keeps_failure_until_recovery(opened_terminal_timeline, manual, outcome):
+    owner, backend, host = opened_terminal_timeline
+    timeline = owner.state["timeline"]
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refreshSaved()
+    backend.jobs.pop()()
+    assert owner.state["error"] == "offline"
+    finished = Mock()
+    owner.savedRefreshFinished.connect(finished)
+    owner.transport.timeline.side_effect = SessionError(outcome) if outcome in {"offline", "denied"} else None
+    owner.refreshSaved(manual=manual)
+    assert owner.busy and owner.state["timeline"] == timeline
+    assert owner.state["error"] == ("" if manual else "offline")
+    if outcome == "expired":
+        host.tick = 5
+        assert not owner.state["timeline"]
+    backend.jobs.pop()()
+    assert owner.state["error"] == {"success": "", "expired": "unavailable"}.get(outcome, outcome)
+    assert owner.state["timeline"] == (timeline if outcome in {"offline", "success"} else {})
+    if manual:
+        finished.assert_called_once_with(True)
+    else:
+        finished.assert_not_called()
+
+
+@pytest.mark.parametrize(("action", "failure"), [
+    ("search", SessionError("offline")),
+    ("moreSearch", SessionError("offline")),
+    ("refreshSearch", SessionError("invalid")),
+    ("refreshSearch", SessionError("conflict")),
+    ("refreshSearch", SessionError("denied")),
+    ("refreshSearch", SessionError("unavailable", "history_unavailable")),
+    ("refreshSearch", SessionError("unavailable", "history_contract_upgrade_required")),
+])
+def test_saved_search_failure_does_not_reuse_prior_results(opened_terminal_timeline, action, failure):
+    owner, backend, host = opened_terminal_timeline
+    timeline = owner.state["timeline"]
+
+    match_page = search_fixture()
+    match_page.update(session_id="saved", complete=False, next_cursor="search-cursor", total_count=None)
+    match_page["matches"][0].update(session_id="saved", retained_until="9999-01-01T00:00:00Z")
+    query = match_page["query"]
+    owner.transport.search = Mock(return_value=match_page)
+    if action != "search":
+        owner.search("saved", query)
+        backend.jobs.pop()()
+        assert owner.state["search"]["next_cursor"] == "search-cursor"
+    if action == "moreSearch":
+        owner.transport.search.side_effect = [match_page, failure]
+        owner.moreSearch()
+    elif action == "refreshSearch":
+        owner.transport.search.side_effect = failure
+        owner.refreshSearch()
+    else:
+        owner.transport.search.side_effect = failure
+        owner.search("saved", query)
+    backend.jobs.pop()()
+
+    if failure.category not in {"offline", "invalid"}:
+        assert not owner.state["timeline"] and not owner.state["search"]
+        return
+    assert owner.state["timeline"] == timeline
+    assert owner.state["search"] == {"session_id": "saved", "query": query, "error": failure.category}
+    assert not owner.state["error"]
+    owner.refreshSearch()
+    owner.moreSearch()
+    assert not backend.jobs
+    owner.refreshSaved()
+    backend.jobs.pop()()
+    assert owner.state["search"]["error"] == failure.category
+    owner.transport.search.side_effect = None
+    owner.search("saved", query)
+    backend.jobs.pop()()
+    assert owner.transport.search.call_args.kwargs["cursor"] == ""
+    assert owner.state["search"]["matches"] and not owner.state["search"].get("error")
+    host.tick = 5
+    assert not owner.state["timeline"] and not owner.state["search"]
+
+
+def test_offline_archive_refresh_retains_only_original_headers_until_expiry(controller):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    owner.transport.history = Mock(return_value=page(host.wall))
+    owner.loadHistory()
+    backend.jobs.pop()()
+    original_rows = owner.archiveRows
+    assert original_rows and owner.state["has_more_sessions"]
+    finished = Mock()
+    owner.archiveRefreshFinished.connect(finished)
+    owner.transport.history.side_effect = SessionError("offline")
+    owner.refreshArchive(True)
+    backend.jobs.pop()()
+    finished.assert_called_once_with(False)
+    assert owner.archiveRows == original_rows and owner.state["error"] == "offline"
+    assert owner.state["history_loaded"] and not owner.state["timeline"]
+    host.tick = 5
+    assert not owner.archiveRows and not owner.state["has_more_sessions"]
+
+
+@pytest.mark.parametrize("change", ["denied", "different_owner", "conflict", "open"])
+def test_offline_archive_rows_never_authorize_stale_content_or_cursors(controller, change):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    owner.transport.history = Mock(return_value=page(host.wall))
+    owner.loadHistory()
+    backend.jobs.pop()()
+    if change == "different_owner":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "another-owner"
+        assert not owner.archiveRows and not owner.state["has_more_sessions"]
+        owner.moreHistory()
+        backend.jobs.pop()()
+        assert [call.kwargs["cursor"] for call in owner.transport.history.call_args_list] == ["", ""]
+        return
+    if change == "open":
+        owner.transport.history.side_effect = SessionError("offline")
+        owner.refreshArchive(True)
+        backend.jobs.pop()()
+        assert owner.archiveRows
+        owner.transport.timeline = Mock(side_effect=SessionError("denied"))
+        owner.openSaved("saved")
+        backend.jobs.pop()()
+        owner.transport.timeline.assert_called_once_with(owner.transport.binding(), "saved")
+    else:
+        if change == "conflict":
+            owner._history_start = "rejected-cursor"
+            owner.transport.history.side_effect = [SessionError("conflict"), SessionError("offline")]
+        else:
+            owner.transport.history.side_effect = SessionError("denied")
+        owner.refreshArchive(True)
+        backend.jobs.pop()()
+        if change == "conflict":
+            assert [call.kwargs["cursor"] for call in owner.transport.history.call_args_list] == ["", "rejected-cursor", ""]
+    assert not owner.archiveRows and not owner.state["timeline"] and not owner.state["has_more_sessions"]
 
 
 

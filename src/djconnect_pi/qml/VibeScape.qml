@@ -10,6 +10,7 @@ Rectangle {
     required property var backend
     required property bool admitted
     property bool forecastAvailable: false
+    required property string playbackItemId
     required property real pickerTop
     required property string mood
     property bool reduceMotion: GlassStyle.reduceMotion
@@ -69,6 +70,7 @@ Rectangle {
     }
     onAdmittedChanged: if (!admitted) { touches = []; closeRequested() }
     onMoodChanged: touches = []
+    onPlaybackItemIdChanged: touches = []
     onReduceMotionChanged: if (reduceMotion) touches = []
     onControlsEngagedChanged: {
         if (controlsEngaged) controlsTimeout.stop()

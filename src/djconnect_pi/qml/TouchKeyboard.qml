@@ -9,6 +9,7 @@ ColumnLayout {
     property var target
     property var backend
     property bool docked: false
+    property bool allowLineBreak: false
     property string submitIcon: "search"
     property string submitLabel: keyboard.tr("session_search")
     property int keyHeight: 44
@@ -111,6 +112,13 @@ ColumnLayout {
             text: "⌫"; Accessible.name: keyboard.tr("keyboard_delete")
             focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 54
             onClicked: keyboard.deleteKey()
+        }
+        KeyButton {
+            objectName: "touchKeyboardLineBreak"
+            visible: keyboard.allowLineBreak
+            text: "↵"; Accessible.name: keyboard.tr("keyboard_newline")
+            focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6
+            onClicked: keyboard.insertKey("\n")
         }
         KeyButton {
             iconName: keyboard.submitIcon; Accessible.name: keyboard.submitLabel

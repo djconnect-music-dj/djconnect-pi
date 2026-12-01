@@ -24,6 +24,7 @@ CHOICES = {
     "presence": ("music_only", "occasional", "balanced", "talkative", "presenter"),
     "announcement_output": ("client_device", "both", "ha_speaker", "text_only"),
 }
+MOOD_VALUES = {"chill": 0, "groove": 35, "energy": 70, "party": 100}
 
 
 class SettingsError(Exception):

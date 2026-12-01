@@ -1,9 +1,11 @@
 """Closed, ephemeral Session projections. Historical rows never become live grants."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
 from functools import lru_cache
+from hashlib import sha256
 from itertools import pairwise
 from urllib.parse import urlsplit
 
@@ -11,9 +13,13 @@ from .music_origin import music_origin
 from .session_transport import SessionError, identifier, moment_insight_reference
 
 HISTORY_KINDS = {"playback_observed", "dj_moment", "conversation_user", "conversation_dj", "dj_publication", "dj_silence"}
+NATIVE_FLOW_TYPES = ("track", "artist", "album", "genre", "session", "transition",
+                     "dj_bulletin", "music_origin", "live_impression")
+SPOTIFY_ALBUM_URL = re.compile(r"https://open\.spotify\.com/album/[A-Za-z0-9]{22}")
+SPOTIFY_METADATA_LICENSE = "Spotify metadata display"
 ARCHIVE_BASES = {
     "cc0_normalized_fields_v1", "runtime_authored_direction_v1", "runtime_accepted_settings_v1",
-    "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1",
+    "owner_metadata_narration_v1", "public_artist_narration_v1", "public_music_origin_v1", "public_live_impression_v1",
 }
 
 
@@ -69,6 +75,99 @@ def text(value, maximum=32768):
     return value if isinstance(value, str) and len(value) <= maximum else ""
 
 
+def requested_moment_provenance(value):
+    if (not isinstance(value, dict) or type(value.get("contract_version")) is not int
+            or value["contract_version"] != 1):
+        return None
+    members = tuple(text(value.get(key), 512) for key in ("operation_id", "type_id", "subject_ref"))
+    return members if all(members) else None
+
+
+def requested_moment_fingerprint(provenance):
+    return sha256(json.dumps(provenance, separators=(",", ":")).encode()).hexdigest()
+
+
+def settings_confirmation(moment):
+    confirmation = moment.get("settings_confirmation")
+    if (moment.get("type") != "session" or not isinstance(confirmation, dict)
+            or type(confirmation.get("schema_version")) is not int or confirmation["schema_version"] != 1):
+        return False
+    confirmation_id = text(confirmation.get("confirmation_id"), 41)
+    fields = confirmation.get("changed_fields")
+    accepted = timestamp(confirmation.get("accepted_at"))
+    if (not re.fullmatch(r"settings-[a-f0-9]{32}", confirmation_id)
+            or moment.get("moment_id") != "moment-" + confirmation_id.removeprefix("settings-")
+            or not isinstance(fields, list) or not 1 <= len(fields) <= 3
+            or any(field not in ("mood", "persona", "presence") for field in fields)
+            or len(set(fields)) != len(fields)
+            or accepted is None or timestamp(moment.get("created_at")) != accepted):
+        return False
+    presentation = moment.get("presentation_intent")
+    knowledge = moment.get("knowledge_intent")
+    metadata = moment.get("generation_metadata")
+    return (moment.get("visibility") == "owner_only" and moment.get("delivery_channels") == ["owner"]
+            and isinstance(presentation, dict) and presentation.get("visibility") == "owner_only"
+            and presentation.get("delivery_channels") == ["owner"]
+            and moment.get("source_references") == ["accepted_settings"] and moment.get("source_attribution") is None
+            and isinstance(knowledge, dict) and knowledge.get("type") == "session_direction"
+            and isinstance(metadata, dict) and metadata.get("purpose") == "accepted_settings_change"
+            and metadata.get("validated") == "true" and moment.get("artwork") is None and moment.get("actions") == [])
+
+
+def _matches_current_playback(moment, snapshot):
+    if "playback" not in snapshot and "playback_item_id" not in moment:
+        return True  # Older snapshots provide the server's native admission only.
+    playback = snapshot.get("playback")
+    if not isinstance(playback, dict) or playback.get("state") != "playing":
+        return False
+    item_id = text(playback.get("item_id"), 512)
+    return bool(item_id) and moment.get("playback_item_id") == item_id
+
+
+def music_announcement_track_url(subject):
+    metadata = subject.get("music_announcement")
+    if (not isinstance(metadata, dict) or type(metadata.get("schema_version")) is not int
+            or metadata["schema_version"] != 1 or metadata.get("automatic_deadline_seconds") != 12):
+        return ""
+    media_uri = text(metadata.get("media_uri"), 36)
+    album_uri = metadata.get("album_uri")
+    occurrence = text(metadata.get("occurrence_id"), 128)
+    realization = metadata.get("realization")
+    if (not re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", media_uri)
+            or (album_uri not in (None, "") and not re.fullmatch(r"spotify:album:[A-Za-z0-9]{22}", text(album_uri, 36)))
+            or not occurrence or len(occurrence.encode(errors="surrogatepass")) > 128
+            or realization not in ("generated", "degraded")
+            or any(not text(metadata.get(key), 2000).strip()
+                   or len(metadata[key].encode(errors="surrogatepass")) > 2000 for key in ("title", "artist"))):
+        return ""
+    source_url = "https://open.spotify.com/track/" + media_uri.removeprefix("spotify:track:")
+    generation = subject.get("generation_metadata")
+    if (not isinstance(generation, dict) or generation.get("context_source") != "track_start_announcement"
+            or generation.get("occurrence_id") != occurrence or generation.get("realization") != realization
+            or subject.get("source_attribution") != {"provider": "Spotify", "license": "Spotify-Policy", "url": source_url}):
+        return ""
+    return source_url
+
+
+def _music_announcement_source(moment, playback):
+    if not isinstance(playback, dict) or playback.get("state") != "playing":
+        return ""
+    source_url = music_announcement_track_url(moment)
+    if not source_url:
+        return ""
+    # Core exposes a recording URI on the announcement and its digest on both
+    # the playback observation and the bound Moment.
+    item_id = sha256(moment["music_announcement"]["media_uri"].encode("ascii")).hexdigest()[:24]
+    knowledge = moment.get("knowledge_intent")
+    if (playback.get("item_id") != item_id or moment.get("playback_item_id") != item_id
+            or playback.get("source_url") != source_url or timestamp(moment.get("created_at")) is None
+            or not text(moment.get("content"), 4000) or moment.get("actions") != [] or moment.get("artwork") is not None
+            or moment.get("source_references") != ["spotify_playback_status"]
+            or not isinstance(knowledge, dict) or knowledge.get("type") != "track_context"):
+        return ""
+    return source_url
+
+
 def moment_insight_palette(visual):
     if (not isinstance(visual, dict) or visual.get("basis") != "decorative_unmeasured_v1"
             or visual.get("audio_reactive") is not False):
@@ -101,8 +200,8 @@ def active_session(response):
     return session
 
 
-def session_current_idle(session):
-    """Confirmed absence of both current native references, for presentation only."""
+def session_current_idle(session, *, now=None, withdrawn=False):
+    """The compact listening header when no automatic contribution can be shown."""
     if not session or session.get("runtime_state") != "active":
         return False
     snapshot = session.get("broadcast")
@@ -111,14 +210,46 @@ def session_current_idle(session):
     runtime = snapshot.get("session")
     authority = snapshot.get("native_delivery")
     session_id = session.get("session_id")
-    return (bool(text(session_id, 256)) and isinstance(runtime, dict)
-            and runtime.get("session_id") == session_id and runtime.get("runtime_state") == "active"
-            and isinstance(authority, dict) and type(authority.get("schema_version")) is int
-            and authority["schema_version"] == 1 and authority.get("session_id") == session_id
-            and authority.get("revocation_scope") == "session"
-            and bool(text(authority.get("revision"), 256).strip())
-            and authority.get("current_moment_id", False) is None
-            and authority.get("current_silence_moment_id", False) is None)
+    if (not text(session_id, 256) or not isinstance(runtime, dict)
+            or runtime.get("session_id") != session_id or runtime.get("runtime_state") != "active"
+            or not isinstance(authority, dict) or type(authority.get("schema_version")) is not int
+            or authority["schema_version"] != 1 or authority.get("session_id") != session_id
+            or authority.get("revocation_scope") != "session"
+            or not text(authority.get("revision"), 256).strip()
+            or authority.get("current_silence_moment_id", False) is not None):
+        return False
+    current_id = authority.get("current_moment_id", False)
+    if current_id is None:
+        return True
+    if not text(current_id, 512):
+        return False
+    if withdrawn:
+        return True
+    moments = snapshot.get("dj_moments")
+    if not isinstance(moments, list) or len(moments) > 512:
+        return False
+    matches = [moment for moment in moments if isinstance(moment, dict) and moment.get("moment_id") == current_id]
+    if len(matches) != 1 or matches[0].get("session_id") != session_id:
+        return False
+    if matches[0].get("user_requested") is not None:
+        return True
+    admissions = authority.get("admissions")
+    if not isinstance(admissions, list) or len(admissions) > 512:
+        return False
+    grants = [grant for grant in admissions if isinstance(grant, dict) and grant.get("moment_id") == current_id]
+    if len(grants) != 1:
+        return False
+    grant = grants[0]
+    if (grant.get("qualification") != "qualified" or type(grant.get("current_display_allowed")) is not bool
+            or "source_expires_at" not in grant):
+        return False
+    display_deadline = timestamp(grant.get("display_expires_at"))
+    source_deadline = timestamp(grant["source_expires_at"])
+    if display_deadline is None or (grant["source_expires_at"] is not None and source_deadline is None):
+        return False
+    now = datetime.now(UTC).timestamp() if now is None else now
+    return (not grant["current_display_allowed"] or display_deadline <= now
+            or (source_deadline is not None and source_deadline <= now))
 
 
 def session_playback(session):
@@ -187,7 +318,7 @@ def volume_observation(status, backend):
             "output_name": name if isinstance(name, str) and len(name) <= 256 else ""}
 
 
-def live_moments(session, now=None, *, spotify_attribution_available=False):
+def live_moments(session, now=None, *, spotify_attribution_available=False, requested=None):
     now = datetime.now(UTC).timestamp() if now is None else now
     if not session or session.get("runtime_state") != "active":
         return []
@@ -214,9 +345,13 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
     admitted_flow = authority.get("active_flow_moment_ids", [])
     if not isinstance(admitted_flow, list) or len(admitted_flow) > 512 or any(not isinstance(value, str) for value in admitted_flow):
         return []
-    ids = ([current_id] if current_id else []) + [value for value in admitted_flow if value in flow_ids and value != current_id]
+    ids = [value for value in admitted_flow if value in flow_ids]
+    if current_id and current_id not in ids:
+        ids.append(current_id)
     result = []
     for moment_id in dict.fromkeys(ids):
+        if requested is not None and requested[0] != moment_id:
+            continue
         matches = [a for a in authority.get("admissions", []) if isinstance(a, dict) and a.get("moment_id") == moment_id]
         moments = [m for m in snapshot.get("dj_moments", []) if isinstance(m, dict) and m.get("moment_id") == moment_id]
         if len(matches) != 1 or len(moments) != 1:
@@ -224,13 +359,22 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         grant, moment = matches[0], moments[0]
         if type(grant.get("requires_spotify_attribution", False)) is not bool:
             continue
-        current = moment_id == current_id
-        if grant.get("qualification") != "qualified" or grant.get("executable_actions") != [] or grant.get("current_display_allowed" if current else "active_flow_display_allowed") is not True:
+        if grant.get("qualification") != "qualified" or grant.get("executable_actions") != []:
             continue
+        # Explicit requests belong to the request card and retained owner history.
+        # A malformed non-null marker still prevents automatic resurfacing.
+        marker = moment.get("user_requested")
         if moment.get("session_id") != session_id or not text(moment.get("content")):
+            continue
+        if requested is None and marker is not None:
+            continue
+        if requested is not None and requested_moment_fingerprint(requested_moment_provenance(marker)) != requested[1]:
             continue
         intent = moment.get("presentation_intent")
         if not isinstance(intent, dict) or not isinstance(intent.get("visibility"), str) or intent.get("visibility") not in {"owner_only", "session_shared", "public_broadcast"}:
+            continue
+        if requested is not None and (moment.get("visibility") != "owner_only"
+                or intent.get("visibility") != "owner_only" or grant.get("current_display_allowed") is not False):
             continue
         if "source_expires_at" not in grant or "display_expires_at" not in grant:
             continue
@@ -238,7 +382,29 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         display_expiry = timestamp(grant.get("display_expires_at"))
         if grant.get("source_expires_at") is not None and (source_expiry is None or now >= source_expiry):
             continue
-        if current and (display_expiry is None or now >= display_expiry):
+        references = moment.get("source_references")
+        claims_confirmation = (moment.get("settings_confirmation") is not None
+                               or (isinstance(references, list) and "accepted_settings" in references))
+        if claims_confirmation and (not settings_confirmation(moment) or grant.get("requires_spotify_attribution") is True
+                                    or grant["source_expires_at"] is not None or display_expiry is None or now >= display_expiry):
+            continue
+        announcement_url = ""
+        if moment.get("type") == "music_announcement":
+            announcement_url = _music_announcement_source(moment, snapshot.get("playback"))
+            if (not announcement_url or claims_confirmation or source_expiry is None
+                    or grant.get("requires_spotify_attribution") is not True):
+                continue
+        current = (moment_id == current_id and authority.get("current_silence_moment_id") is None
+                   and (bool(announcement_url) or claims_confirmation or _matches_current_playback(moment, snapshot)))
+        if current:
+            current_allowed = grant.get("current_display_allowed")
+            if type(current_allowed) is not bool or display_expiry is None:
+                continue
+            current = current_allowed and now < display_expiry
+            if not current and moment.get("type") not in NATIVE_FLOW_TYPES:
+                continue
+        if not current and (moment_id not in flow_ids or moment_id not in admitted_flow
+                            or grant.get("active_flow_display_allowed") is not True):
             continue
         attribution = moment.get("source_attribution") or {}
         if not isinstance(attribution, dict):
@@ -246,20 +412,36 @@ def live_moments(session, now=None, *, spotify_attribution_available=False):
         links = [safe_link(attribution.get(key)) for key in ("url", "url_previous") if attribution.get(key)]
         if any(not value for value in links):
             continue
-        if grant.get("requires_spotify_attribution") and (not spotify_attribution_available or not current or not links or not any(urlsplit(value).hostname == "open.spotify.com" for value in links)):
+        requires_spotify = grant.get("requires_spotify_attribution") is True
+        has_spotify_link = any(urlsplit(value).hostname == "open.spotify.com" for value in links)
+        spotify_album_url = ""
+        if moment.get("type") == "album" and (requires_spotify or has_spotify_link
+                                             or attribution.get("provider") == "Spotify"
+                                             or attribution.get("license") == SPOTIFY_METADATA_LICENSE):
+            spotify_album_url = safe_link(attribution.get("url"))
+            if (not requires_spotify or attribution.get("provider") != "Spotify"
+                    or attribution.get("license") != SPOTIFY_METADATA_LICENSE or source_expiry is None
+                    or not SPOTIFY_ALBUM_URL.fullmatch(spotify_album_url)):
+                continue
+        if requires_spotify and (not spotify_attribution_available or not current or not has_spotify_link):
             continue
         card = {"moment_id": moment_id, "title": text(moment.get("title"), 512),
             "body": moment["content"], "current": current, "source_links": links,
             "source_provider": text(attribution.get("provider"), 128),
             "source_license": text(attribution.get("license"), 256),
-            "requires_spotify_attribution": grant.get("requires_spotify_attribution") is True,
+            "requires_spotify_attribution": requires_spotify,
             "display_expires_at": grant.get("display_expires_at"),
             "source_expires_at": grant.get("source_expires_at")}
+        if announcement_url or spotify_album_url:
+            card["spotify_source_url"] = announcement_url or spotify_album_url
         if current and source_expiry is not None and moment.get("type") == "track":
             navigation = _moment_insight_navigation(moment, grant, now, source_expiry)
             if navigation:
                 card["insight_navigation"] = navigation
-        result.append(card)
+        if current:
+            result.insert(0, card)
+        else:
+            result.append(card)
     return result
 
 
@@ -367,6 +549,10 @@ def history_page(response, *, session_id=None, now=None):
             raise SessionError("invalid")
         if (row["kind"] == "dj_moment" and row["archive_basis"] == "public_music_origin_v1"
                 and (row.get("moment_type") != "music_origin" or not music_origin(row.get("music_origin"))
+                     or not all(text(row.get(key)).strip() for key in ("title", "summary", "text")))):
+            raise SessionError("invalid")
+        if (row["kind"] == "dj_moment" and row["archive_basis"] == "public_live_impression_v1"
+                and (row.get("moment_type") != "live_impression"
                      or not all(text(row.get(key)).strip() for key in ("title", "summary", "text")))):
             raise SessionError("invalid")
         if row["kind"] in {"dj_publication", "dj_silence"} and (row.get("text") is not None or row.get("speech_available") is not False):

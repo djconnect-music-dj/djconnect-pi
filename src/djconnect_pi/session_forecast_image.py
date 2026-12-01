@@ -165,11 +165,12 @@ class ForecastImages(QObject):
     aboutToChange = Signal()
     _ready = Signal(object)
 
-    def __init__(self, owner):
+    def __init__(self, owner, *, executor=None):
         super().__init__(owner)
         self.owner = owner;self.gate = ImageGate();self.visible = False
         self.generation = 0;self.desired = None;self.binding = None
-        self.public = {};self.attempted = False;self.running = False;self.executor = None
+        self.public = {};self.attempted = False;self.running = False;self.executor = executor
+        self._owns_executor = executor is None
         self.closed = False;self.dirty = False;self.attempts = 0;self.attempt_session = ''
         self._ready.connect(self._finish)
         self.timer = QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self._tick)
@@ -273,4 +274,4 @@ class ForecastImages(QObject):
     def shutdown(self):
         self.closed = True;self.generation += 1;self.desired = None;self._replace_public({});self.timer.stop();self.deadline_timer.stop()
         self.changed.emit()
-        if self.executor: self.executor.shutdown(wait=False, cancel_futures=True)
+        if self.executor and self._owns_executor: self.executor.shutdown(wait=False, cancel_futures=True)

@@ -89,6 +89,7 @@ BrandWindow {
             mood: root.appearanceMood
             pickerTop: root.vibeScapePickerTop
             forecastAvailable: root.sessionHeader.forecast_supported
+            playbackItemId: (sharedSessionScreen.state.playback || {}).item_id || ""
             onCloseRequested: root.closeVibeScape()
             onFlowRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = false }
             onForecastRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = true }
@@ -188,6 +189,7 @@ BrandWindow {
     property string askDjPendingQuestion: ""
     property var askDjPendingAnswerContext: null
     property var askDjDraftAnswerContext: null
+    property var askDjCompletedFavorites: []
     onAskDjPendingQuestionChanged: if (!askDjPendingQuestion) askDjPendingAnswerContext = null
     onAskDjDraftChanged: {
         if (askDjDraftAnswerContext && askDjDraftAnswerContext.text !== askDjDraft)
@@ -197,12 +199,33 @@ BrandWindow {
     property var askDjHistoryReturnReading: null
     property var pendingAskDjSavedContext: null
     readonly property int askDjDraftContextRevision: djconnect.musicDnaContextRevision
-    onAskDjDraftContextRevisionChanged: { askDjDraft = ""; askDjPendingQuestion = ""; pendingAskDjSavedContext = null }
+    onAskDjDraftContextRevisionChanged: {
+        askDjDraft = ""
+        askDjPendingQuestion = ""
+        pendingAskDjSavedContext = null
+        askDjCompletedFavorites = []
+    }
+    function askDjActionMessageKey(message) {
+        if (message.id) return "id:" + message.id
+        if (message._arrival_index !== undefined) return "arrival:" + message._arrival_index
+        return "source:" + message._source_index
+    }
+    function matchesAskDjActionRow(ticket, message, index, action) {
+        return ticket && action && ticket.messageKey === askDjActionMessageKey(message)
+            && ticket.actionIndex === index && ticket.payload === action.payload
+    }
     Connections {
         target: djconnect
-        function onProfileChanged() { root.askDjDraft = ""; root.askDjPendingQuestion = ""; root.pendingMediaStart = null; root.askDjHistoryReturnReading = null }
-        function onPairedChanged() { root.askDjDraft = ""; root.askDjPendingQuestion = ""; root.pendingMediaStart = null; root.askDjHistoryReturnReading = null }
-        function onDemoModeChanged() { root.askDjDraft = ""; root.askDjPendingQuestion = ""; root.pendingMediaStart = null; root.askDjHistoryReturnReading = null }
+        function clearAskDjState() {
+            root.askDjDraft = ""
+            root.askDjPendingQuestion = ""
+            root.pendingMediaStart = null
+            root.askDjHistoryReturnReading = null
+            root.askDjCompletedFavorites = []
+        }
+        function onProfileChanged() { clearAskDjState() }
+        function onPairedChanged() { clearAskDjState() }
+        function onDemoModeChanged() { clearAskDjState() }
         function onMediaActivityChanged() {
             if (!djconnect.mediaPlaybackBusy) root.pendingMediaStart = null
         }
@@ -214,14 +237,17 @@ BrandWindow {
     property bool forceBrightnessFull: false
     property bool suppressNextNowPanelTap: false
     property bool trackArtworkOpen: false
+    property bool trackArtworkAutomatic: false
     property bool trackArtworkControlsOpen: false
     property bool trackArtworkControlsEngaged: false
     property Item trackArtworkOpeningControl: null
     property string trackArtworkOpeningScope: ""
+    readonly property bool sessionArtworkMatchesPlayer: !!djconnect.trackInsightPlaybackItemId
+        && djconnect.trackInsightPlaybackItemId === sharedSessionScreen.state.playback.item_id
     readonly property bool trackArtworkCanControl: trackArtworkOpen
-        && trackArtworkViewOpen && !!sharedSessionScreen.state.playback_control.available
-        && (sessionTrackArtwork || (!!djconnect.trackInsightPlaybackItemId
-            && djconnect.trackInsightPlaybackItemId === sharedSessionScreen.state.playback.item_id))
+        && trackArtworkViewOpen && !sharedSessionScreen.connectionOffline
+        && !!sharedSessionScreen.state.playback_control.available
+        && ((sessionTrackArtwork && !trackArtworkAutomatic) || sessionArtworkMatchesPlayer)
     onTrackArtworkCanControlChanged: if (!trackArtworkCanControl) dismissTrackArtworkControls()
     Connections {
         target: sharedSessionScreen
@@ -260,10 +286,14 @@ BrandWindow {
         }
     }
     function showTrackArtwork(fromSession, automatic) {
-        if (!trackArtworkViewOpen || (automatic && trackArtworkOpen && !trackArtworkDismissTimer.running))
+        if (!trackArtworkViewOpen || !(fromSession ? sharedSessionScreen.trackArtworkAvailable : djconnect.hasTrackTitle))
+            return
+        // An open Qt popup owns input focus, including throughout its transition.
+        if (automatic && (Overlay.overlay.visible || (trackArtworkOpen && !trackArtworkDismissTimer.running)))
             return
         dismissTrackArtworkControls()
         sessionTrackArtwork = fromSession
+        trackArtworkAutomatic = !!automatic
         trackArtworkOpen = true
         if (automatic) trackArtworkDismissTimer.restart()
         else trackArtworkDismissTimer.stop()
@@ -335,6 +365,24 @@ BrandWindow {
         root.musicDnaDisableConfirmOpen = false
         root.musicDnaClearConfirmOpen = false
     }
+
+    function outputDisplayName(name, reported, fromIdentifier) {
+        trVersion
+        return djconnect.outputDisplayName(name || "", reported, !!fromIdentifier)
+    }
+    readonly property string currentOutputDisplayName: {
+        trVersion
+        return djconnect.currentOutputDisplayName
+    }
+    readonly property string pendingOutputDisplayName: outputDisplayName(djconnect.pendingOutputChoiceName,
+        false, djconnect.pendingOutputChoiceNameFromId)
+    readonly property var askDjMediaTypes: ({
+        track: {label: "music_discovery_kind_track", icon: "music"},
+        album: {label: "music_discovery_kind_album", icon: "image"},
+        artist: {label: "music_discovery_kind_artist", icon: "persona"},
+        playlist: {label: "music_discovery_kind_playlist", icon: "playlists"},
+        podcast: {label: "ask_dj_media_podcast", icon: "waveform"}
+    })
 
     function tr(key) {
         root.trVersion
@@ -1085,8 +1133,11 @@ BrandWindow {
         property var items: []
         property bool searching: false
         property bool keyboardOpen: false
-        property var refreshReading: null
+        property var pendingMediaReading: null
+        property bool renderingSearch: false
+        property bool modelUpdatePending: false
         property int selectedMatchIndex: 0
+        property var selectedMediaMatch: null
         readonly property int mediaProfileRevision: djconnect.musicDnaContextRevision
         property bool profileReloadPending: false
         readonly property bool compact: width < 900
@@ -1108,6 +1159,7 @@ BrandWindow {
             profileReloadRequested()
         }
         onMediaProfileRevisionChanged: {
+            pendingMediaReading = null
             profileReloadPending = visible && !djconnect.demoMode
             if (profileReloadPending) Qt.callLater(reloadForProfile)
         }
@@ -1146,24 +1198,50 @@ BrandWindow {
         }
         function centerMatch() {
             if (!visible || !query || !matches.length) return
+            rememberMatch(matches[selectedMatchIndex])
             mediaRows.positionViewAtIndex(selectedMatchIndex, ListView.Center)
         }
-        function refreshList() {
-            if (!refreshAvailable) return
-            if (!query && mediaRows.count) {
-                const y = mediaRows.contentY
-                const first = mediaRows.indexAt(1, y)
-                const index = first >= 0 ? first : mediaRows.indexAt(1, y + mediaRows.spacing)
-                const row = mediaRows.itemAtIndex(index)
-                if (row) refreshReading = {index: index, item: row.modelData, offset: row.y - y}
-            }
-            refreshRequested()
-            if (!loading) refreshReading = null
+        function sameQueueTrack(a, b) {
+            return !!a.uri && a.uri === b.uri && a.contextUri === b.contextUri
         }
-        function restoreMediaReading(anchor) {
-            if (!visible || query || !matches.length) return
-            const match = matches.findIndex(item => item.uri && item.uri === anchor.item.uri
-                && (!trackQueue || queueIndex(item) === queueIndex(anchor.item)))
+        function rememberMatch(item) {
+            selectedMediaMatch = {item: item, uniqueTrack: trackQueue && !!item.uri
+                && items.filter(row => sameQueueTrack(row, item)).length === 1}
+        }
+        function findRememberedMatch() {
+            if (!query || !selectedMediaMatch) return -1
+            const previous = selectedMediaMatch.item
+            if (!trackQueue)
+                return previous.rowKey ? matches.findIndex(item => item.rowKey === previous.rowKey) : -1
+            if (Number.isInteger(previous.index))
+                return matches.findIndex(item => sameQueueTrack(item, previous) && item.index === previous.index)
+            if (selectedMediaMatch.uniqueTrack && items.filter(item => sameQueueTrack(item, previous)).length === 1)
+                return matches.findIndex(item => sameQueueTrack(item, previous))
+            return -1
+        }
+        function refreshList() {
+            if (refreshAvailable) refreshRequested()
+        }
+        function captureMediaReading() {
+            if (!visible || mediaRows.atYBeginning || mediaRows.moving) return null
+            const y = mediaRows.contentY
+            const first = mediaRows.indexAt(1, y)
+            const index = first >= 0 ? first : mediaRows.indexAt(1, y + mediaRows.spacing)
+            const row = index >= 0 ? mediaRows.itemAtIndex(index) : null
+            return row ? {index: index, item: row.modelData, offset: row.y - y, profile: mediaProfileRevision} : null
+        }
+        function restoreMediaReading() {
+            const anchor = pendingMediaReading
+            pendingMediaReading = null
+            if (!anchor || !visible || query || !matches.length || mediaRows.moving
+                    || anchor.profile !== mediaProfileRevision) return
+            let match = matches.findIndex(item => trackQueue
+                ? sameQueueTrack(item, anchor.item) && queueIndex(item) === queueIndex(anchor.item)
+                : item.rowKey && item.rowKey === anchor.item.rowKey)
+            if (match < 0 && trackQueue && !Number.isInteger(anchor.item.index)) {
+                const matchingTracks = matches.filter(item => sameQueueTrack(item, anchor.item))
+                if (matchingTracks.length === 1) match = matches.indexOf(matchingTracks[0])
+            }
             const index = match < 0 ? Math.min(anchor.index, matches.length - 1) : match
             mediaRows.positionViewAtIndex(index, ListView.Beginning)
             mediaRows.forceLayout()
@@ -1179,7 +1257,7 @@ BrandWindow {
         }
         function closeSearch(resetReading) {
             const restoreFocus = !resetReading && searching && visible
-            if (resetReading) refreshReading = null
+            if (resetReading) pendingMediaReading = null
             keyboardOpen = false
             searching = false
             searchInput.clear()
@@ -1191,9 +1269,9 @@ BrandWindow {
             if (!start || start.command !== playCommand) return false
             const pending = start.item
             if (pending === item) return true
-            if (playCommand === "start_playlist") return !!pending.uri && pending.uri === item.uri
-            return trackQueue && Number.isInteger(queueIndex(pending))
-                && queueIndex(pending) === queueIndex(item) && pending.uri === item.uri && pending.contextUri === item.contextUri
+            if (!trackQueue) return !!pending.rowKey && pending.rowKey === item.rowKey && pending.uri === item.uri
+            return Number.isInteger(queueIndex(pending)) && queueIndex(pending) === queueIndex(item)
+                && sameQueueTrack(pending, item)
         }
 
         function queueIndex(item) {
@@ -1224,20 +1302,35 @@ BrandWindow {
             else {
                 profileReloadPending = false
                 closeSearch(true)
+                if (modelUpdatePending) updateMediaRows()
             }
         }
-        onMatchesChanged: {
-            selectedMatchIndex = Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
-            if (query) Qt.callLater(centerMatch)
-            else if (refreshReading) {
-                Qt.callLater(restoreMediaReading, refreshReading)
-                refreshReading = null
+        function updateMediaRows() {
+            if (visible && !query && !renderingSearch && matches.length && mediaRows.moving) {
+                modelUpdatePending = true
+                return
             }
+            modelUpdatePending = false
+            // Capture the old delegate before replacing the list model.
+            const anchor = !query && !renderingSearch ? pendingMediaReading || captureMediaReading() : null
+            renderingSearch = !!query
+            mediaRows.model = matches
+            pendingMediaReading = matches.length ? anchor : null
+            const previous = findRememberedMatch()
+            selectedMatchIndex = previous >= 0 ? previous : Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
+            if (query) Qt.callLater(centerMatch)
+            else if (anchor && matches.length) Qt.callLater(restoreMediaReading)
             else mediaRows.positionViewAtBeginning()
         }
-        onLoadingChanged: if (!loading) refreshReading = null
+        onMatchesChanged: updateMediaRows()
+        Component.onCompleted: updateMediaRows()
+        onItemsChanged: {
+            if (!trackQueue && root.pendingMediaStart?.command === playCommand
+                    && !items.some(isPendingMediaItem)) root.pendingMediaStart = null
+        }
         onQueryChanged: {
             selectedMatchIndex = 0
+            selectedMediaMatch = null
             if (query) Qt.callLater(centerMatch)
         }
         Connections {
@@ -1335,8 +1428,10 @@ BrandWindow {
                     }
                     Text {
                         objectName: "mediaSearchMatchCount"
-                        visible: panel.query.length > 0 && panel.matches.length > 0
-                        text: (panel.selectedMatchIndex + 1) + " / " + panel.matches.length
+                        visible: panel.query.length > 0
+                        text: panel.matches.length > 0 ? (panel.selectedMatchIndex + 1) + " / " + panel.matches.length : "0"
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: panel.matches.length > 0 ? text : root.tr("media_no_matches")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 16
                     }
@@ -1369,10 +1464,11 @@ BrandWindow {
                     id: mediaRows
                     objectName: "mediaRows"
                     anchors.fill: parent
-                    model: panel.matches
                     clip: true
                     flickableDirection: Flickable.VerticalFlick
                     spacing: panel.compact ? 10 : 14
+                    onMovementStarted: panel.pendingMediaReading = null
+                    onMovementEnded: if (panel.modelUpdatePending) Qt.callLater(panel.updateMediaRows)
                     ScrollBar.vertical: ScrollBar {}
 
                     PullToRefresh {
@@ -1399,10 +1495,16 @@ BrandWindow {
                         text: modelData.title || ""
                         Accessible.name: text
                         Accessible.description: starting ? root.tr("loading") : ""
-                        enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading && !djconnect.mediaPlaybackBusy
+                        enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
+                            && (djconnect.demoMode || !djconnect.statusRefreshing)
+                            && !panel.modelUpdatePending && !djconnect.mediaPlaybackBusy
                         opacity: enabled || starting ? 1 : 0.58
                         onClicked: {
-                            if (djconnect.mediaPlaybackBusy) return
+                            if (!enabled) return
+                            if (panel.query) {
+                                panel.selectedMatchIndex = index
+                                panel.rememberMatch(modelData)
+                            }
                             root.pendingMediaStart = {command: panel.playCommand, item: modelData}
                             djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData))
                             if (!djconnect.mediaPlaybackBusy) root.pendingMediaStart = null
@@ -1593,7 +1695,7 @@ BrandWindow {
                 return
             djconnect.wakeDisplay()
             root.temporaryWake(10)
-            root.showTrackArtwork(false, true)
+            root.showTrackArtwork(root.sessionArtworkMatchesPlayer && sharedSessionScreen.trackArtworkAvailable, true)
         }
         function onDjResponseChanged() {
             if (djconnect.djResponseVisible) {
@@ -1605,9 +1707,15 @@ BrandWindow {
         function onAskDjChanged() {
             if (!djconnect.askDjBusy) root.askDjPendingQuestion = ""
             const panel = askDjLoader.item
-            if (panel && djconnect.askDjMessages.length === 0 && panel.searchOpen)
+            const messages = djconnect.askDjMessages
+            if (root.askDjCompletedFavorites.length) {
+                root.askDjCompletedFavorites = root.askDjCompletedFavorites.filter(ticket =>
+                    messages.some(message => root.matchesAskDjActionRow(ticket, message, ticket.actionIndex,
+                        (message.actions || [])[ticket.actionIndex])))
+            }
+            if (panel && messages.length === 0 && panel.searchOpen)
                 panel.closeSearch()
-            if (root.askDjClearConfirmOpen && djconnect.askDjMessages.length === 0) {
+            if (root.askDjClearConfirmOpen && messages.length === 0) {
                 root.askDjClearConfirmOpen = false
             }
         }
@@ -1686,8 +1794,16 @@ BrandWindow {
     readonly property bool compactPlaybackActionsAvailable: djconnect.demoMode
         || (djconnect.paired && djconnect.backendAvailable && !djconnect.versionMismatchVisible)
     readonly property bool playbackSeekActionsAvailable: compactPlaybackActionsAvailable
-        && djconnect.durationSeconds > 0 && !djconnect.busy
+        && djconnect.durationMilliseconds > 0 && !djconnect.busy && !djconnect.pendingOutputChoiceName.length
         && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.playbackSeekOutputKnown))
+    Binding {
+        target: djconnect
+        property: "compactPlaybackProgressVisible"
+        value: root.visible && !root.wallProfile && (root.activeScreen === "now" || root.activeScreen === "control")
+    }
+    readonly property bool playbackModeActionsAvailable: compactPlaybackActionsAvailable
+        && !djconnect.busy && !djconnect.playbackModePending && !djconnect.pendingOutputChoiceName.length
+        && (djconnect.demoMode || djconnect.musicBackendAvailable)
 
     component PlaybackSeekStepButton: GlassButton {
         id: stepButton
@@ -1704,7 +1820,13 @@ BrandWindow {
         id: playbackPosition
         property bool controlPage: false
         objectName: controlPage ? "controlPlaybackPosition" : "nowPlaybackPosition"
-        visible: djconnect.hasTrackTitle && djconnect.durationSeconds > 0
+        visible: djconnect.hasTrackTitle && djconnect.durationMilliseconds > 0
+        readonly property int previewMs: seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds
+        readonly property int displayedPositionMs: previewMs >= 0 ? previewMs : djconnect.compactPlaybackPositionMilliseconds
+        function playbackTime(milliseconds) {
+            const seconds = Math.floor(milliseconds / 1000)
+            return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+        }
         spacing: 10
         PlaybackSeekStepButton {
             objectName: "controlSeekBack"
@@ -1720,18 +1842,19 @@ BrandWindow {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
             from: 0
-            to: djconnect.durationSeconds
-            stepSize: 1
+            to: djconnect.durationMilliseconds
+            stepSize: 1000
             enabled: root.playbackSeekActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsSeek)
             Accessible.name: root.tr("session_playback_position")
             onEnabledChanged: if (!enabled && seekPointer && seekPointer.lease) djconnect.cancelPlaybackSeek()
+            onToChanged: if (seekPointer && seekPointer.lease) djconnect.cancelPlaybackSeek()
             onMoved: if (!seekPointer.pressed) {
                 const lease = djconnect.beginPlaybackSeek()
-                if (lease) djconnect.commitPlaybackSeek(lease, Math.round(value))
+                if (lease) djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))
             }
             Binding {
                 target: positionSlider; property: "value"
-                value: seekPointer.lease > 0 ? seekPointer.draft : djconnect.positionSeconds
+                value: playbackPosition.displayedPositionMs
                 restoreMode: Binding.RestoreNone
             }
             background: Rectangle {
@@ -1749,7 +1872,7 @@ BrandWindow {
             }
             handle: Rectangle {
                 width: 16; height: 16; radius: 8
-                visible: positionSlider.enabled
+                visible: positionSlider.enabled || playbackPosition.previewMs >= 0
                 x: positionSlider.leftPadding + positionSlider.visualPosition * (positionSlider.availableWidth - width)
                 y: (positionSlider.height - height) / 2
                 color: BrandTheme.colors.text
@@ -1758,7 +1881,7 @@ BrandWindow {
                 id: seekPointer
                 anchors.fill: parent
                 property int lease: 0
-                property int draft: 0
+                property int draftMs: 0
                 Connections {
                     target: djconnect
                     function onPlaybackSeekCancelled() { seekPointer.lease = 0 }
@@ -1766,17 +1889,20 @@ BrandWindow {
                 function targetAt(x) {
                     const inset = positionSlider.leftPadding + positionSlider.handle.width / 2
                     const travel = Math.max(1, positionSlider.availableWidth - positionSlider.handle.width)
-                    return Math.round(positionSlider.valueAt(Math.max(0, Math.min(1, (x - inset) / travel))))
+                    const fraction = Math.max(0, Math.min(1, (x - inset) / travel))
+                    const position = positionSlider.mirrored ? 1 - fraction : fraction
+                    // Keep the keyboard step separate from the touch position.
+                    return Math.round(positionSlider.from + position * (positionSlider.to - positionSlider.from))
                 }
                 onPressed: function(mouse) {
                     lease = djconnect.beginPlaybackSeek()
-                    draft = targetAt(mouse.x)
+                    draftMs = targetAt(mouse.x)
                 }
-                onPositionChanged: function(mouse) { if (lease) draft = targetAt(mouse.x) }
+                onPositionChanged: function(mouse) { if (lease) draftMs = targetAt(mouse.x) }
                 onReleased: function(mouse) {
                     const ticket = lease
                     lease = 0
-                    if (ticket) djconnect.commitPlaybackSeek(ticket, targetAt(mouse.x))
+                    if (ticket) djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))
                 }
                 onCanceled: {
                     if (lease) djconnect.cancelPlaybackSeek()
@@ -1786,10 +1912,8 @@ BrandWindow {
         }
         Text {
             objectName: playbackPosition.controlPage ? "controlPlaybackTime" : "nowPlaybackTime"
-            text: seekPointer.lease > 0
-                ? Math.floor(seekPointer.draft / 60) + ":" + ("0" + seekPointer.draft % 60).slice(-2)
-                    + " / " + djconnect.progressLabel.split("/")[1]
-                : djconnect.progressLabel.replace("/", " / ")
+            text: playbackPosition.playbackTime(playbackPosition.displayedPositionMs)
+                + " / " + playbackPosition.playbackTime(djconnect.durationMilliseconds)
             color: BrandTheme.colors.muted
             font.pixelSize: 18
         }
@@ -2032,8 +2156,7 @@ BrandWindow {
                     iconName: "shuffle"
                     visible: djconnect.demoMode || djconnect.musicBackendSupportsShuffle
                     checked: djconnect.shuffle
-                    enabled: nowPanel.playbackActionsAvailable && !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                    enabled: root.playbackModeActionsAvailable
                     Accessible.name: root.tr("shuffle")
                     Accessible.description: modeLabel
                     ToolTip.text: modeLabel
@@ -2047,8 +2170,7 @@ BrandWindow {
                     iconName: djconnect.repeat === "track" ? "repeat_one" : "repeat"
                     visible: djconnect.demoMode || djconnect.musicBackendSupportsRepeat
                     checked: djconnect.repeat !== "off"
-                    enabled: nowPanel.playbackActionsAvailable && !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                    enabled: root.playbackModeActionsAvailable
                     Accessible.name: root.tr("repeat")
                     Accessible.description: modeLabel
                     ToolTip.text: modeLabel
@@ -2059,7 +2181,7 @@ BrandWindow {
 
             GlassButton {
                 objectName: "nowPlaybackOutput"
-                readonly property string reportedOutput: djconnect.outputDevice.trim()
+                readonly property string reportedOutput: root.currentOutputDisplayName
                 visible: nowPanel.playbackActionsAvailable || reportedOutput.length > 0 || djconnect.outputDeviceChoices.length > 0
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Math.min(parent.width, 416)
@@ -2080,7 +2202,7 @@ BrandWindow {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.maximumWidth: parent.width
                 text: djconnect.outputChoiceUnconfirmed ? root.tr("session_output_switch_unconfirmed")
-                    : root.tr("session_output_switching").replace("%1", () => djconnect.pendingOutputChoiceName)
+                    : root.tr("session_output_switching").replace("%1", () => root.pendingOutputDisplayName)
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
                 font.pixelSize: 17
@@ -2206,9 +2328,14 @@ BrandWindow {
             }
 
             RowLayout {
+                id: controlVolumeRow
                 Layout.fillWidth: true
                 Layout.preferredHeight: 74
                 spacing: 14
+                visible: !djconnect.controlVolumeRejected
+                readonly property int previewPercent: controlVolumePointer.lease > 0
+                    && controlVolumePointer.lease === djconnect.controlVolumeIntentLease
+                    ? controlVolumePointer.draft : djconnect.pendingControlVolumePercent
 
                 Text {
                     text: root.tr("vol")
@@ -2237,8 +2364,9 @@ BrandWindow {
                     Accessible.name: root.tr("vol")
                     onMoved: {
                         if (!controlVolumePointer.pressed) {
-                            var lease = djconnect.beginControlVolume()
-                            if (lease > 0) djconnect.commitControlVolume(lease, Math.round(value))
+                            const target = Math.round(value)
+                            const lease = djconnect.beginControlVolume()
+                            if (lease > 0) djconnect.commitControlVolume(lease, target)
                         }
                     }
                     MouseArea {
@@ -2270,13 +2398,14 @@ BrandWindow {
                             if (captured > 0) djconnect.commitControlVolume(captured, valueAt(mouse.x))
                         }
                         onCanceled: {
-                            if (lease > 0) djconnect.cancelControlVolume()
+                            const captured = lease
                             lease = 0
+                            if (captured > 0) djconnect.cancelControlVolume(captured)
                         }
                     }
                     Binding {
                         target: controlVolumeSlider; property: "value"
-                        value: controlVolumePointer.lease > 0 ? controlVolumePointer.draft : Math.min(60, djconnect.volume)
+                        value: controlVolumeRow.previewPercent >= 0 ? controlVolumeRow.previewPercent : Math.min(60, djconnect.volume)
                         restoreMode: Binding.RestoreNone
                     }
                     background: Rectangle {
@@ -2321,8 +2450,9 @@ BrandWindow {
 
                 Text {
                     objectName: "controlVolumePercent"
-                    text: djconnect.controlVolumeKnown && (djconnect.demoMode || djconnect.backendAvailable)
-                        ? djconnect.volume + "%" : "–"
+                    text: controlVolumeRow.previewPercent >= 0 ? controlVolumeRow.previewPercent + "%"
+                        : djconnect.controlVolumeKnown && (djconnect.demoMode || djconnect.backendAvailable)
+                            ? djconnect.volume + "%" : "–"
                     color: BrandTheme.colors.text
                     font.pixelSize: 26
                     font.bold: true
@@ -2356,13 +2486,16 @@ BrandWindow {
                         if (typeof choice === "string") return choice
                         return ((choice && choice.value) || (choice && choice.name) || "").toString()
                     }
+                    function visibleChoiceName(choice) {
+                        return root.outputDisplayName(choiceName(choice), true, choice && choice.name_from_id === true)
+                    }
                     function displayName(index) {
-                        const name = choiceName(deviceChoices[index])
-                        if (index <= 0) return name
+                        if (index <= 0) return choiceName(deviceChoices[index])
+                        const name = visibleChoiceName(deviceChoices[index])
                         let count = 0
                         let ordinal = 0
                         for (let i = 1; i < deviceChoices.length; i++) {
-                            if (choiceName(deviceChoices[i]) !== name) continue
+                            if (visibleChoiceName(deviceChoices[i]) !== name) continue
                             count++
                             if (i === index) ordinal = count
                         }
@@ -2386,11 +2519,16 @@ BrandWindow {
                         }
                         return match
                     }
-                    model: deviceChoices
+                    model: deviceChoices.map((choice, index) => ({
+                        name: index === 0 ? noOutputDeviceLabel : visibleChoiceName(choice)
+                    }))
                     textRole: "name"
                     displayText: confirmedOutputIndex > 0 ? displayName(confirmedOutputIndex)
-                        : djconnect.outputDevice.trim() || noOutputDeviceLabel
-                    enabled: djconnect.pendingOutputChoiceName.length === 0 && !djconnect.controlOutputsRefreshing
+                        : root.currentOutputDisplayName || noOutputDeviceLabel
+                    Accessible.name: displayText
+                    enabled: djconnect.controlAudioAvailable && djconnect.pendingOutputChoiceName.length === 0
+                        && !djconnect.controlOutputsRefreshing
+                    onEnabledChanged: if (!enabled && popup && popup.visible) popup.close()
                     visible: djconnect.outputDeviceChoices.length > 0
                     function restoreConfirmedIndex() {
                         currentIndex = confirmedOutputIndex
@@ -2405,8 +2543,16 @@ BrandWindow {
                         required property int index
                         readonly property var choice: controlOutputDeviceCombo.deviceChoices[index]
                         readonly property bool confirmedOutput: index > 0 && index === controlOutputDeviceCombo.confirmedOutputIndex
+                        readonly property bool cached: !!choice && choice.cached === true
+                        readonly property var percent: choice && choice.volume_percent
+                        readonly property bool volumeRejected: confirmedOutput && !!djconnect.outputDeviceId
+                            && controlOutputDeviceCombo.choiceValue(choice) === djconnect.outputDeviceId
+                            && djconnect.activeOutputVolumeRejected
+                        readonly property string statusLabel: cached ? root.tr("playback_output_recently_seen")
+                            : typeof percent === "number" && !volumeRejected ? percent + "%" : "–"
                         width: controlOutputDeviceCombo.width
                         text: controlOutputDeviceCombo.displayName(index)
+                        Accessible.description: index > 0 && statusLabel !== "–" ? statusLabel : ""
                         font.pixelSize: 28
                         highlighted: confirmedOutput || index === controlOutputDeviceCombo.highlightedIndex
                         contentItem: RowLayout {
@@ -2430,16 +2576,14 @@ BrandWindow {
                             }
                             Text {
                                 objectName: "controlOutputChoiceStatus"
-                                readonly property var percent: controlOutputRow.choice && controlOutputRow.choice.volume_percent
-                                readonly property bool cached: !!controlOutputRow.choice && controlOutputRow.choice.cached === true
                                 visible: controlOutputRow.index > 0
-                                text: cached ? root.tr("playback_output_recently_seen")
-                                    : typeof percent === "number" ? percent + "%" : "–"
+                                text: controlOutputRow.statusLabel
                                 textFormat: Text.PlainText
                                 color: BrandTheme.colors.muted
                                 font.pixelSize: 18
                                 elide: Text.ElideRight
                                 Layout.maximumWidth: controlOutputRow.width * 0.45
+                                Accessible.ignored: true
                             }
                             Text {
                                 objectName: "controlOutputChoiceCurrent"
@@ -2453,6 +2597,7 @@ BrandWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     onActivated: function(index) {
+                        if (!enabled) return
                         if (index === 0) djconnect.setOutputDevice("")
                         else if (index !== confirmedOutputIndex)
                             djconnect.setOutputChoice(choiceValue(deviceChoices[index]))
@@ -2464,9 +2609,9 @@ BrandWindow {
                     objectName: "controlOutputInventoryState"
                     text: djconnect.controlOutputsRefreshing ? root.tr("loading")
                         : djconnect.controlOutputsStatus === "unavailable" ? root.tr("session_output_unavailable")
-                        : djconnect.controlOutputsStatus === "ready" ? root.tr(djconnect.outputDevice.length > 0
+                        : djconnect.controlOutputsStatus === "ready" ? root.tr(djconnect.outputDeviceReported
                             ? "session_output_empty" : "playback_outputs_none_found")
-                        : djconnect.outputDevice || root.tr("output_device")
+                        : root.currentOutputDisplayName || root.tr("output_device")
                     visible: !controlOutputDeviceCombo.visible
                     color: BrandTheme.colors.muted
                     font.pixelSize: 24
@@ -2482,7 +2627,7 @@ BrandWindow {
                     objectName: "controlRefreshOutputs"
                     iconName: djconnect.controlOutputsRefreshing ? "" : "refresh"
                     Accessible.name: root.tr("session_output_refresh")
-                    enabled: (djconnect.demoMode || (djconnect.paired && djconnect.backendAvailable))
+                    enabled: djconnect.controlAudioAvailable
                         && !djconnect.controlOutputsRefreshing && djconnect.pendingOutputChoiceName.length === 0
                     opacity: enabled || djconnect.controlOutputsRefreshing ? 1 : 0.4
                     onClicked: djconnect.refreshControlOutputs()
@@ -2500,7 +2645,7 @@ BrandWindow {
                 visible: djconnect.pendingOutputChoiceName.length > 0 || djconnect.outputChoiceUnconfirmed
                 Layout.fillWidth: true
                 text: djconnect.outputChoiceUnconfirmed ? root.tr("session_output_switch_unconfirmed")
-                    : root.tr("session_output_switching").replace("%1", () => djconnect.pendingOutputChoiceName)
+                    : root.tr("session_output_switching").replace("%1", () => root.pendingOutputDisplayName)
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
                 horizontalAlignment: Text.AlignHCenter
@@ -2519,8 +2664,7 @@ BrandWindow {
                     objectName: "playbackControlShuffle"
                     iconName: "shuffle"
                     active: djconnect.shuffle
-                    enabled: !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.musicBackendSupportsShuffle))
+                    enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsShuffle)
                     onClicked: djconnect.toggleShuffle()
                 }
 
@@ -2543,8 +2687,7 @@ BrandWindow {
                     objectName: "playbackControlRepeat"
                     iconName: djconnect.repeat === "track" ? "repeatOne" : djconnect.repeat === "context" ? "repeat" : "repeatOff"
                     active: djconnect.repeat !== "off"
-                    enabled: !djconnect.busy && !djconnect.playbackModePending
-                        && (djconnect.demoMode || (djconnect.musicBackendAvailable && djconnect.musicBackendSupportsRepeat))
+                    enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsRepeat)
                     onClicked: djconnect.cycleRepeat()
                 }
             }
@@ -2938,7 +3081,9 @@ BrandWindow {
                     text: {
                         if (failureKey) return root.tr(failureKey)
                         if (djconnect.musicDnaImportSaved) return root.tr("music_dna_import_saved")
-                        return root.tr(djconnect.musicDnaImportUploading ? "music_dna_import_uploading" : "music_dna_import_confirm")
+                        if (djconnect.musicDnaImportUploading) return root.tr("music_dna_import_uploading")
+                        if (!djconnect.backendAvailable) return root.tr("music_dna_import_requires_connection")
+                        return root.tr("music_dna_import_confirm")
                     }
                     color: failureKey ? BrandTheme.colors.danger
                                       : (djconnect.musicDnaImportSaved ? BrandTheme.colors.success : BrandTheme.colors.muted)
@@ -2997,8 +3142,9 @@ BrandWindow {
         }
 
         function languageIndex() {
+            const selected = djconnect.languageFollowsSystem ? "system" : djconnect.language
             for (var i = 0; i < languageBox.model.length; i++) {
-                if (languageBox.model[i].code === djconnect.language) return i
+                if (languageBox.model[i].code === selected) return i
             }
             return 0
         }
@@ -3105,6 +3251,7 @@ BrandWindow {
 
                 BrandSwitch {
                     id: websocketFastPathSwitch
+                    objectName: "settingsWebSocketFastPath"
                     checked: djconnect.websocketFastPathEnabled
                     Layout.alignment: Qt.AlignVCenter
                     onToggled: djconnect.setWebSocketFastPathEnabled(checked)
@@ -3262,8 +3409,10 @@ BrandWindow {
 
                 BrandComboBox {
                     id: languageBox
+                    objectName: "settingsLanguage"
                     font.pixelSize: 28
                     model: [
+                        { code: "system", label: root.tr("system_language") },
                         { code: "en", label: "English" },
                         { code: "nl", label: "Nederlands" },
                         { code: "de", label: "Deutsch" },
@@ -3273,6 +3422,7 @@ BrandWindow {
                     textRole: "label"
                     valueRole: "code"
                     currentIndex: settingsPanel.languageIndex()
+                    displayText: currentValue === "system" ? currentText + " (" + djconnect.languageName + ")" : currentText
                     delegate: ItemDelegate {
                         width: languageBox.width
                         text: modelData.label
@@ -3485,6 +3635,17 @@ BrandWindow {
                     musicDnaImportDialog.open()
                 }
             }
+            Text {
+                objectName: "musicDnaImportFileError"
+                visible: !!djconnect.musicDnaImportFailureKey && !djconnect.musicDnaImportPreview.filename
+                text: visible ? root.tr(djconnect.musicDnaImportFailureKey) : ""
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.danger
+                font.pixelSize: 17
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Accessible.role: Accessible.AlertMessage
+            }
 
             PurpleButton {
                 text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("check_updates")
@@ -3683,8 +3844,7 @@ BrandWindow {
         readonly property bool hasAnalysis: djconnect.trackInsightText.length > 0
             || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0
         readonly property bool canRequestAnalysis: visible && root.active && !root.screenBlanked && !root.splashVisible
-            && !djconnect.versionMismatchVisible && djconnect.paired && !djconnect.demoMode
-            && djconnect.hasTrackTitle && !djconnect.askDjBusy
+            && djconnect.trackInsightPlaybackAvailable && !djconnect.trackInsightLoading
         readonly property bool canChooseVisualMood: visible && root.active && !root.screenBlanked && !hasLiveSession
         readonly property bool canChooseSessionMood: visible && root.active && !root.screenBlanked
             && !root.splashVisible && !djconnect.logsVisible && !djconnect.versionMismatchVisible
@@ -3698,10 +3858,10 @@ BrandWindow {
             && !root.screenBlanked && !root.splashVisible && !djconnect.versionMismatchVisible
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
         onCanShareInsightChanged: if (!canShareInsight && insightSharePopup) insightSharePopup.close()
-        readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive && !djconnect.askDjBusy
-            && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing
-                && djconnect.backendAvailable && djconnect.musicBackendAvailable))
-        readonly property string autoInsightKey: djconnect.hasTrackTitle
+        readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
+            && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing))
+        readonly property string autoInsightKey: (djconnect.demoMode ? djconnect.hasTrackTitle
+            : djconnect.trackInsightPlaybackAvailable && (djconnect.trackInsightPlaybackItemId || djconnect.hasTrackTitle))
             ? JSON.stringify([djconnect.activeProfileId, djconnect.demoMode ? "" : djconnect.language,
                 djconnect.trackInsightPlaybackItemId || [djconnect.title, djconnect.artist],
                 djconnect.demoMode ? null : (djconnect.outputDeviceId
@@ -3715,6 +3875,7 @@ BrandWindow {
         onCanAutoRequestAnalysisChanged: if (canAutoRequestAnalysis) Qt.callLater(requestInsightIfVisible)
         onAutoInsightKeyChanged: {
             if (insightSharePopup) insightSharePopup.close()
+            requestedInsightKey = ""
             renewalDelay = 3000
             Qt.callLater(requestInsightIfVisible)
         }
@@ -3731,13 +3892,20 @@ BrandWindow {
             onTriggered: {
                 if (!trackInsightPanel.shouldRetryRenewal) return
                 trackInsightPanel.renewalDelay = Math.min(trackInsightPanel.renewalDelay * 2, 30000)
-                djconnect.openTrackInsight()
+                djconnect.renewTrackInsight()
             }
         }
 
         Connections {
             target: djconnect
             function onTrackInsightObservationChanged() {
+                if (djconnect.trackInsightRenewalNeeded
+                        && trackInsightPanel.requestedInsightKey === trackInsightPanel.autoInsightKey) {
+                    Qt.callLater(function() {
+                        if (trackInsightPanel.shouldRetryRenewal) djconnect.renewTrackInsight()
+                    })
+                    return
+                }
                 trackInsightPanel.requestedInsightKey = ""
                 trackInsightPanel.renewalDelay = 3000
                 Qt.callLater(trackInsightPanel.requestInsightIfVisible)
@@ -3766,6 +3934,7 @@ BrandWindow {
             property bool renderingCard: false
             readonly property bool clipRunning: djconnect.trackInsightClipRunning
             readonly property bool exportBusy: renderingCard || clipRunning
+            readonly property bool canSave: trackInsightPanel.canShareInsight && !exportBusy && !shareCard.artworkLoading
             readonly property bool exportClip: clipSelected && djconnect.trackInsightClipSupported
             property real clipProgress: 0
             property int exportGeneration: 0
@@ -3853,7 +4022,7 @@ BrandWindow {
             }
 
             function saveCard(destination) {
-                if (!trackInsightPanel.canShareInsight || exportBusy) return
+                if (!canSave) return
                 exportNoticeKey = ""
                 savedFile = ""
                 exportFile = destination
@@ -4086,10 +4255,12 @@ BrandWindow {
                     }
                     GlassButton {
                         objectName: "trackInsightSaveCard"
-                        text: root.tr(insightSharePopup.exportClip ? "track_insight_save_clip" : "track_insight_save_card")
+                        text: root.tr(shareCard.artworkLoading ? "session_artwork_loading"
+                            : (insightSharePopup.exportClip ? "track_insight_save_clip" : "track_insight_save_card"))
                         iconName: "document"
+                        busy: shareCard.artworkLoading
                         Layout.fillWidth: true
-                        enabled: trackInsightPanel.canShareInsight && !insightSharePopup.exportBusy
+                        enabled: insightSharePopup.canSave
                         onClicked: {
                             insightSharePopup.exportNoticeKey = ""
                             insightSharePopup.saveIntent = insightSharePopup.exportSelection
@@ -4254,7 +4425,8 @@ BrandWindow {
                         objectName: "trackInsightSubjectHero"
                         readonly property bool hasInsightSubject: djconnect.trackInsightTitle.length > 0
                             || djconnect.trackInsightArtist.length > 0 || djconnect.trackInsightImageUrl.length > 0
-                        readonly property bool hasPlaybackSubject: djconnect.hasTrackTitle && (djconnect.paired || djconnect.demoMode)
+                        readonly property bool hasPlaybackSubject: djconnect.hasTrackTitle
+                            && (djconnect.trackInsightPlaybackAvailable || djconnect.demoMode)
                         readonly property string subjectTitle: hasInsightSubject ? djconnect.trackInsightTitle : djconnect.title
                         readonly property string subjectArtist: hasInsightSubject ? djconnect.trackInsightArtist : djconnect.artist
                         readonly property string subjectAlbum: hasInsightSubject && djconnect.trackInsightAlbum.length > 0
@@ -4899,7 +5071,7 @@ BrandWindow {
         function closeDetail() { discoveryDetail.close() }
         color: "transparent"
 
-        readonly property bool requiresMusicDna: djconnect.musicDnaLoaded ? !djconnect.musicDnaEnabled
+        readonly property bool requiresMusicDna: djconnect.musicDnaConsentKnown ? !djconnect.musicDnaEnabled
             : djconnect.musicDiscoveryDnaDisabled
         readonly property bool showEmptyFeed: sections.length === 0 && !djconnect.musicDiscoveryBusy
         readonly property int profileRevision: djconnect.musicDnaContextRevision
@@ -4908,6 +5080,7 @@ BrandWindow {
         onProfileRevisionChanged: {
             closeDetail()
             renewedArtworkThrough = 0
+            retriedExpiredArtwork = false
             clearDiscoveryReading()
         }
         onRequiresMusicDnaChanged: if (requiresMusicDna) clearDiscoveryReading()
@@ -4920,13 +5093,18 @@ BrandWindow {
             && !djconnect.versionMismatchVisible && !djconnect.musicDiscoveryBusy
             && !requiresMusicDna
         property real renewedArtworkThrough: 0
+        property bool retriedExpiredArtwork: false
         readonly property var visibleRecommendations: requiresMusicDna ? [] : djconnect.musicDiscoveryItems.filter(function(item) {
             return item.sectionId && item.sectionTitle && item.discoveryItemId && item.title
         })
+        onVisibleRecommendationsChanged: {
+            if (!visibleRecommendations.some(item => !item.imageUrl && item.imageExpiresAt > 0))
+                retriedExpiredArtwork = false
+        }
         readonly property real nextArtworkExpiry: {
             let deadline = 0
             for (const item of visibleRecommendations) {
-                if (item.imageUrl && item.imageExpiresAt > renewedArtworkThrough
+                if ((item.imageUrl || !retriedExpiredArtwork) && item.imageExpiresAt > renewedArtworkThrough
                         && (deadline === 0 || item.imageExpiresAt < deadline))
                     deadline = item.imageExpiresAt
             }
@@ -4953,16 +5131,35 @@ BrandWindow {
                     return
                 }
                 // A failed read can leave the same leases in the feed.
+                if (musicDiscoveryPanel.visibleRecommendations.some(item => !item.imageUrl
+                        && item.imageExpiresAt === musicDiscoveryPanel.nextArtworkExpiry))
+                    musicDiscoveryPanel.retriedExpiredArtwork = true
                 musicDiscoveryPanel.renewedArtworkThrough = now
                 djconnect.loadMusicDiscovery()
             }
         }
 
         ProfileReadOnOpen {
-            surfaceVisible: musicDiscoveryPanel.visible && !(djconnect.musicDnaLoaded && !djconnect.musicDnaEnabled)
+            id: discoveryProfileRead
+            surfaceVisible: musicDiscoveryPanel.visible && !(djconnect.musicDnaConsentKnown && !djconnect.musicDnaEnabled)
             busy: djconnect.musicDiscoveryBusy
             loaded: djconnect.musicDiscoveryLoaded
-            onRequested: djconnect.openMusicDiscovery()
+            onRequested: if (!djconnect.musicDiscoveryNeedsRecovery) djconnect.openMusicDiscovery()
+        }
+
+        Timer {
+            readonly property bool recoveryNeeded: djconnect.musicDiscoveryNeedsRecovery
+            readonly property var retryDelays: [3000, 8000, 30000]
+            property int attempt: 0
+            interval: retryDelays[attempt]
+            running: recoveryNeeded && discoveryProfileRead.canLoadProfile
+            onRecoveryNeededChanged: if (!recoveryNeeded) attempt = 0
+            repeat: true
+            onTriggered: {
+                if (!recoveryNeeded || !discoveryProfileRead.canLoadProfile) return
+                attempt = Math.min(attempt + 1, retryDelays.length - 1)
+                djconnect.loadMusicDiscovery()
+            }
         }
 
         readonly property var sections: {
@@ -5358,6 +5555,11 @@ BrandWindow {
                 return candidate.sectionId === selected.sectionId && candidate.discoveryItemId === selected.discoveryItemId
             }) : null
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
+            readonly property string actionError: {
+                const error = djconnect.musicDiscoveryActionError || ({})
+                return selected && error.sectionId === selected.sectionId && error.itemId === selected.discoveryItemId
+                    ? root.tr(error.key) : ""
+            }
             readonly property var qualityChips: {
                 if (!item) return []
                 const chips = []
@@ -5380,14 +5582,32 @@ BrandWindow {
             }
             anchors.centerIn: Overlay.overlay
             width: Math.min(root.width - 40, 520)
-            height: Math.min(root.height - 56, detailContent.implicitHeight + 32)
+            height: Math.min(root.height - 56, detailContent.implicitHeight + topPadding + bottomPadding)
             modal: true
             focus: true
             padding: 16
+            topPadding: closeRecommendationButton.height + 16
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-            background: GlassSurface { popover: true; elevated: true }
+            background: GlassSurface {
+                popover: true
+                elevated: true
+                GlassButton {
+                    id: closeRecommendationButton
+                    objectName: "closeDiscoveryDetail"
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 8
+                    anchors.rightMargin: discoveryDetail.rightPadding
+                    iconName: "close"
+                    Accessible.name: root.tr("close")
+                    onClicked: discoveryDetail.close()
+                }
+            }
             onItemChanged: if (!item) Qt.callLater(closeUnavailableRecommendation)
             onOpened: {
+                const flick = detailScroll.contentItem
+                flick.cancelFlick()
+                flick.contentY = flick.originY
                 recommendationQualityStrip.resetLabelScroll()
                 recommendationSourceStrip.resetLabelScroll()
                 closeRecommendationButton.forceActiveFocus(Qt.PopupFocusReason)
@@ -5396,6 +5616,11 @@ BrandWindow {
 
             function closeUnavailableRecommendation() {
                 if (!item) close()
+            }
+
+            function closeCompletedRecommendation(sectionId, itemId) {
+                if (selected && selected.sectionId === sectionId && selected.discoveryItemId === itemId)
+                    close()
             }
 
             function showRecommendation(recommendation) {
@@ -5419,9 +5644,10 @@ BrandWindow {
                 target: djconnect
                 function onDemoModeChanged() { discoveryDetail.close() }
                 function onMusicDiscoveryPlayed(sectionId, itemId) {
-                    const item = discoveryDetail.item
-                    if (item && item.sectionId === sectionId && item.discoveryItemId === itemId)
-                        discoveryDetail.close()
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
+                }
+                function onMusicDiscoveryFeedbackConfirmed(sectionId, itemId) {
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
                 }
             }
 
@@ -5476,15 +5702,6 @@ BrandWindow {
                                 Layout.fillWidth: true
                             }
                         }
-                        GlassButton {
-                            id: closeRecommendationButton
-                            objectName: "closeDiscoveryDetail"
-                            iconName: "close"
-                            Accessible.name: root.tr("close")
-                            Layout.alignment: Qt.AlignTop
-                            onActiveFocusChanged: discoveryDetail.revealFocusedControl(closeRecommendationButton)
-                            onClicked: discoveryDetail.close()
-                        }
                     }
 
                     Text {
@@ -5532,8 +5749,8 @@ BrandWindow {
 
                     Text {
                         objectName: "discoveryDetailError"
-                        visible: djconnect.musicDiscoveryError.length > 0
-                        text: djconnect.musicDiscoveryError
+                        visible: text.length > 0
+                        text: discoveryDetail.actionError
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.text
                         font.pixelSize: 17
@@ -5734,23 +5951,42 @@ BrandWindow {
         id: musicDnaPanel
         objectName: "musicDnaPanel"
         color: "transparent"
-        readonly property bool showProfile: djconnect.musicDnaLoaded && djconnect.musicDnaEnabled
+        readonly property bool hasProfileState: djconnect.musicDnaLoaded
             && (djconnect.musicDnaError.length === 0 || djconnect.musicDnaNeedsRecovery)
+        readonly property bool showProfile: hasProfileState && djconnect.musicDnaEnabled
+        readonly property bool hasProfileContent: djconnect.musicDnaSections.length > 0
+            || djconnect.musicDnaSummary.length > 0
+
+        function refreshProfile() {
+            musicDnaRecovery.attempt = 0
+            djconnect.refreshMusicDna()
+        }
 
         ProfileReadOnOpen {
             id: musicDnaProfileRead
             surfaceVisible: musicDnaPanel.visible
             busy: djconnect.musicDnaBusy
             loaded: djconnect.musicDnaLoaded
-            onRequested: djconnect.loadMusicDna()
+            onRequested: if (!djconnect.musicDnaNeedsRecovery) djconnect.loadMusicDna()
+            onProfileRevisionChanged: musicDnaRecovery.attempt = 0
+            onProfileViewActiveChanged: if (!profileViewActive) musicDnaRecovery.attempt = 0
         }
 
         Timer {
+            id: musicDnaRecovery
             objectName: "musicDnaRecoveryTimer"
-            interval: 30000
-            running: musicDnaProfileRead.canLoadProfile && djconnect.musicDnaNeedsRecovery
+            readonly property var retryDelays: [1000, 3000, 8000, 30000]
+            readonly property bool recoveryNeeded: djconnect.musicDnaNeedsRecovery
+            property int attempt: 0
+            onRecoveryNeededChanged: if (!recoveryNeeded) attempt = 0
+            interval: retryDelays[attempt]
+            running: musicDnaProfileRead.canLoadProfile && recoveryNeeded
             repeat: true
-            onTriggered: djconnect.loadMusicDna()
+            onTriggered: {
+                if (!musicDnaProfileRead.canLoadProfile || !recoveryNeeded) return
+                attempt = Math.min(attempt + 1, retryDelays.length - 1)
+                djconnect.loadMusicDna()
+            }
         }
 
         ModalBlocker {}
@@ -5776,13 +6012,13 @@ BrandWindow {
                     text: root.tr("refresh_music_dna")
                     loading: djconnect.musicDnaBusy
                     enabled: !loading && djconnect.paired && !djconnect.demoMode && !djconnect.versionMismatchVisible
-                    onClicked: djconnect.refreshMusicDna()
+                    onClicked: musicDnaPanel.refreshProfile()
                 }
             }
 
             GlassCard {
                 objectName: "musicDnaErrorCard"
-                visible: (musicDnaPanel.showProfile && djconnect.musicDnaNeedsRecovery)
+                visible: (musicDnaPanel.hasProfileState && djconnect.musicDnaNeedsRecovery)
                     || (!djconnect.musicDnaBusy && (djconnect.musicDnaError.length > 0 || !djconnect.musicDnaLoaded))
                 Layout.fillWidth: true
                 Text {
@@ -5800,7 +6036,7 @@ BrandWindow {
                     iconName: "refresh"
                     enabled: musicDnaRefreshButton.enabled
                     Layout.alignment: Qt.AlignLeft
-                    onClicked: djconnect.refreshMusicDna()
+                    onClicked: musicDnaPanel.refreshProfile()
                 }
             }
 
@@ -5835,7 +6071,7 @@ BrandWindow {
                 iconName: "lock"
                 title: root.tr("music_dna_disabled")
                 message: root.tr("music_dna_opt_in")
-                visible: !djconnect.musicDnaEnabled && djconnect.musicDnaLoaded && djconnect.musicDnaError.length === 0
+                visible: !djconnect.musicDnaEnabled && musicDnaPanel.hasProfileState
 
                 GlassButton {
                     objectName: "musicDnaEnableFromPage"
@@ -5866,8 +6102,8 @@ BrandWindow {
                     flickable: musicDnaScroll.contentItem
                     canRefresh: musicDnaScroll.visible && root.active && !root.screenBlanked
                         && djconnect.paired && !djconnect.demoMode && !djconnect.musicDnaBusy
-                        && (djconnect.musicDnaSections.length > 0 || djconnect.musicDnaSummary.length > 0)
-                    onRefreshRequested: djconnect.refreshMusicDna()
+                        && musicDnaPanel.hasProfileContent
+                    onRefreshRequested: musicDnaPanel.refreshProfile()
                 }
 
                 GridLayout {
@@ -5890,8 +6126,7 @@ BrandWindow {
 
                     GlassCard {
                         objectName: "musicDnaNoProfile"
-                        visible: !djconnect.musicDnaBusy && djconnect.musicDnaSections.length === 0
-                            && djconnect.musicDnaSummary.length === 0
+                        visible: !musicDnaPanel.hasProfileContent
                         Layout.columnSpan: musicDnaGrid.columns
                         Layout.fillWidth: true
                         RowLayout {
@@ -6235,118 +6470,24 @@ BrandWindow {
         onProfileContextRevisionChanged: clearQuestionUi(false)
         readonly property bool historyOffline: !djconnect.demoMode
             && (!djconnect.paired || !djconnect.backendAvailable || djconnect.versionMismatchVisible)
+        readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode
+            && !djconnect.askDjBusy && root.active && !root.screenBlanked
         readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy
             && !djconnect.askDjDestinationLoading && !djconnect.askDjDestinationUnavailable
 
-        GlassPopup {
+        AskDjFeedbackPopup {
             id: askDjFeedbackPopup
             objectName: "askDjFeedbackPopup"
-            anchors.centerIn: Overlay.overlay
             width: Math.min(askDjPanel.width - 40, 620)
-            modal: true
-            padding: 20
-            property Item keyboardTarget: null
-            property string originalAnswer: ""
-            onAboutToShow: {
-                originalAnswer = askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
-                answerText.text = originalAnswer
-            }
-            onClosed: {
-                askDjPanel.feedbackMessageId = ""
-                keyboardTarget = null
-                originalAnswer = ""
-                feedbackNote.clear()
-                answerText.clear()
-            }
-            contentItem: ColumnLayout {
-                spacing: 12
-                RowLayout {
-                    Layout.fillWidth: true
-                    Text {
-                        text: root.tr("ask_dj_feedback_title"); textFormat: Text.PlainText
-                        color: BrandTheme.colors.text; font.pixelSize: 24; font.bold: true
-                        wrapMode: Text.Wrap; Layout.fillWidth: true
-                    }
-                    RefreshIconButton {
-                        objectName: "askDjFeedbackRestoreAnswer"
-                        text: root.tr("ask_dj_feedback_restore_answer")
-                        visible: !askDjFeedbackPopup.keyboardTarget
-                        enabled: !!askDjPanel.feedbackAnswer && answerText.text !== askDjFeedbackPopup.originalAnswer
-                        onClicked: answerText.text = askDjFeedbackPopup.originalAnswer
-                    }
-                }
-                ScrollView {
-                    id: answerScroll
-                    visible: !!askDjPanel.feedbackAnswer
-                        && (!askDjFeedbackPopup.keyboardTarget || askDjFeedbackPopup.keyboardTarget === answerText)
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(56, Math.min(answerText.implicitHeight, askDjFeedbackPopup.keyboardTarget ? 112 : 180))
-                    contentWidth: availableWidth; clip: true
-                    TextArea {
-                        id: answerText
-                        objectName: "askDjFeedbackAnswer"
-                        width: answerScroll.availableWidth
-                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
-                        selectByMouse: true
-                        Accessible.name: root.tr("ask_dj_feedback_edit_answer")
-                        color: BrandTheme.colors.text; font.pixelSize: 20
-                        background: GlassSurface { radius: 18; interactive: true; focused: answerText.activeFocus }
-                        TapHandler { onTapped: askDjFeedbackPopup.keyboardTarget = answerText }
-                    }
-                }
-                Text {
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    text: root.tr("ask_dj_feedback_review"); textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted; font.pixelSize: 18
-                    wrapMode: Text.Wrap; Layout.fillWidth: true
-                }
-                TextField {
-                    id: feedbackNote
-                    objectName: "askDjFeedbackNote"
-                    visible: !!askDjPanel.feedbackAnswer
-                        && (!askDjFeedbackPopup.keyboardTarget || askDjFeedbackPopup.keyboardTarget === feedbackNote)
-                    placeholderText: root.tr("ask_dj_feedback_note_prompt")
-                    Accessible.name: placeholderText
-                    maximumLength: 1200
-                    selectByMouse: true
-                    background: GlassSurface { radius: 18; interactive: true; focused: feedbackNote.activeFocus }
-                    Layout.fillWidth: true
-                    Layout.minimumHeight: 48
-                    onAccepted: askDjFeedbackPopup.keyboardTarget = null
-                    TapHandler { onTapped: askDjFeedbackPopup.keyboardTarget = feedbackNote }
-                }
-                SearchKeyboardDock {
-                    visible: !!askDjFeedbackPopup.keyboardTarget
-                    Layout.fillWidth: true
-                    backend: djconnect
-                    target: askDjFeedbackPopup.keyboardTarget
-                    keyboardName: "askDjFeedbackNoteKeyboard"
-                    onSubmitted: askDjFeedbackPopup.keyboardTarget = null
-                    onDismissed: askDjFeedbackPopup.keyboardTarget = null
-                }
-                GlassButton {
-                    objectName: "askDjFeedbackCopy"
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    iconName: "copy"; text: root.tr(feedbackNote.text.trim().length ? "ask_dj_feedback_copy_with_note" : "ask_dj_feedback_copy")
-                    Layout.fillWidth: true
-                    enabled: !!askDjPanel.feedbackAnswer && !!(answerText.text.trim() || feedbackNote.text.trim())
-                    onClicked: djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, feedbackNote.text, answerText.text)
-                }
-                GlassButton {
-                    objectName: "askDjFeedbackOpenIssue"
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    iconName: "globe"; text: root.tr("feedback_open")
-                    Layout.fillWidth: true; enabled: !!askDjPanel.feedbackAnswer
-                    onClicked: {
-                        if (!djconnect.openFeedbackIssue("ask_dj"))
-                            djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
-                    }
-                }
-                GlassButton {
-                    visible: !askDjFeedbackPopup.keyboardTarget
-                    text: root.tr("close"); tertiary: true; Layout.fillWidth: true
-                    onClicked: askDjFeedbackPopup.close()
-                }
+            backend: djconnect
+            translate: root.tr
+            answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
+            onClosed: askDjPanel.feedbackMessageId = ""
+            onCopyRequested: (note, editedAnswer) =>
+                djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
+            onIssueRequested: {
+                if (!djconnect.openFeedbackIssue("ask_dj"))
+                    djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
             }
         }
 
@@ -6431,6 +6572,7 @@ BrandWindow {
 
         function clearQuestionUi(clearDraft) {
             root.askDjClearConfirmOpen = false
+            pendingStructuredAction = null
             feedbackMessageId = ""
             answerContext = null
             readingAnchor = null
@@ -6453,6 +6595,13 @@ BrandWindow {
             function onAskDjChanged() {
                 askDjPanel.updateMessages()
                 askDjPanel.answerContextRevision += 1
+            }
+            function onAskDjFavoriteConfirmed(payload, statusKey) {
+                const pending = askDjPanel.pendingStructuredAction
+                if (!askDjPanel.visible || !root.active || root.screenBlanked || !djconnect.askDjBusy
+                        || !pending || pending.payload !== payload || !askDjPanel.hasStructuredAction(pending)) return
+                root.askDjCompletedFavorites = root.askDjCompletedFavorites.concat(Object.assign({status: statusKey}, pending))
+                djconnect.showToastForContext(root.tr(statusKey), "askdj")
             }
             function onAskDjHelpSelected(text, placeholder, revision) {
                 if (!askDjPanel.helpOpen || revision !== askDjPanel.draftEditRevision
@@ -6485,12 +6634,14 @@ BrandWindow {
             target: root
             function onActiveChanged() {
                 if (root.active) return
+                askDjPanel.pendingStructuredAction = null
                 askDjPanel.answerContext = null
                 askDjPanel.feedbackMessageId = ""
                 askDjPanel.closeHelp()
             }
             function onScreenBlankedChanged() {
                 if (!root.screenBlanked) return
+                askDjPanel.pendingStructuredAction = null
                 askDjPanel.answerContext = null
                 askDjPanel.feedbackMessageId = ""
                 askDjPanel.closeHelp()
@@ -6503,6 +6654,7 @@ BrandWindow {
         property int selectedMatch: -1
         property string selectedMessageId: ""
         property var displayedMessages: []
+        property var pendingStructuredAction: null
         property var answerContext: null
         onAnswerContextChanged: if (askDjChatInput) rememberDraftAnswerContext(askDjChatInput.text)
         property int answerContextRevision: 0
@@ -6593,7 +6745,43 @@ BrandWindow {
             if (visible && !searchOpen && !readingAnchor && !view.atYBeginning && !view.moving)
                 readingAnchor = currentReadingAnchor()
             displayedMessages = djconnect.askDjMessages
+            const pending = pendingStructuredAction
+            if (pending && (!djconnect.askDjBusy || !hasStructuredAction(pending))) pendingStructuredAction = null
             if (readingAnchor) Qt.callLater(restoreReadingAnchor)
+        }
+
+        function structuredActionMatches(pending, message, actionIndex, action, itemIndex) {
+            return message && root.matchesAskDjActionRow(pending, message, actionIndex, action)
+                && pending.itemIndex === itemIndex
+                && (action.isMedia || (action.isOutput && !action.outputActive)
+                    || (action.isFavorite && !action.favoriteActive) || !!action.followupText)
+        }
+
+        function hasStructuredAction(pending) {
+            return displayedMessages.some(message => {
+                const items = message.items || []
+                const item = items[pending.itemIndex]
+                const hasTarget = pending.itemIndex >= 0 ? item && item.playbackActionIndex === pending.actionIndex
+                    : !items.some(candidate => candidate.playbackActionIndex === pending.actionIndex)
+                return hasTarget && structuredActionMatches(pending, message,
+                    pending.actionIndex, (message.actions || [])[pending.actionIndex], pending.itemIndex)
+            })
+        }
+
+        function sendTrackedAction(message, actionIndex, payload, itemIndex) {
+            const pending = {
+                messageKey: root.askDjActionMessageKey(message), actionIndex: actionIndex, payload: payload, itemIndex: itemIndex
+            }
+            const revision = profileContextRevision
+            const action = message.actions[actionIndex]
+            const accepted = action.isFollowup
+                ? djconnect.sendAskDjFollowupAction(pending.messageKey, actionIndex, payload)
+                : djconnect.sendAskDjAction(payload)
+            if (!accepted || !djconnect.askDjBusy || revision !== profileContextRevision
+                    || !visible || root.screenBlanked || !hasStructuredAction(pending)) return
+            pendingStructuredAction = pending
+            if (action.isFollowup && !askDjChatInput.text.trim())
+                root.askDjPendingQuestion = action.followupText
         }
 
         function restoreReadingAnchor() {
@@ -6657,6 +6845,11 @@ BrandWindow {
             Qt.callLater(centerSelectedMatch)
         }
 
+        function submitSearch() {
+            searchKeyboardOpen = false
+            moveMatch(1)
+        }
+
         readonly property bool canRefreshHistory: djconnect.paired && !djconnect.demoMode
             && !djconnect.versionMismatchVisible && !djconnect.askDjBusy
 
@@ -6709,7 +6902,7 @@ BrandWindow {
                     id: askDjRefreshButton
                     objectName: "askDjRefreshButton"
                     text: root.tr("refresh_ask_dj")
-                    loading: djconnect.askDjBusy
+                    loading: djconnect.askDjHistoryLoading
                     enabled: askDjPanel.canRefreshHistory
                     onClicked: askDjPanel.refreshHistory()
                 }
@@ -6769,12 +6962,7 @@ BrandWindow {
                         selectByMouse: true
                         TapHandler { onTapped: askDjPanel.searchKeyboardOpen = true }
                         onTextEdited: askDjPanel.startSearchAtFirstMatch()
-                        onAccepted: {
-                            if (askDjPanel.searchKeyboardOpen)
-                                askDjPanel.dismissSearchKeyboard()
-                            else
-                                askDjPanel.moveMatch(1)
-                        }
+                        onAccepted: askDjPanel.submitSearch()
                         Keys.onUpPressed: function(event) { event.accepted = askDjPanel.moveMatch(-1) }
                         Keys.onDownPressed: function(event) { event.accepted = askDjPanel.moveMatch(1) }
                         Keys.onEscapePressed: {
@@ -6871,8 +7059,10 @@ BrandWindow {
                     }
 
                     delegate: Item {
+                        id: askDjMessage
                         required property var modelData
                         required property int index
+                        readonly property var inlineActionIndices: (modelData.items || []).map(item => item.playbackActionIndex)
                         width: ListView.view.width
                         height: bubble.implicitHeight
 
@@ -6883,6 +7073,15 @@ BrandWindow {
                             property bool userBubble: modelData.role === "user"
                             readonly property string messageId: modelData.id || ""
                             property bool systemBubble: modelData.role === "system" || modelData.role === "status" || modelData.messageKind === "system" || modelData.messageKind === "status"
+                            function exploreAnswer() {
+                                if (!tellMoreAction.visible || !tellMoreAction.enabled) return
+                                const ref = askDjAnswerContextButton.reference
+                                if (!djconnect.exploreAskDjAnswer(messageId, ref.session_id, ref.entry_id)) return
+                                root.askDjPendingQuestion = djconnect.askDjContributionQuestion
+                                askDjPanel.closeSearch(false)
+                                askDjPanel.chatKeyboardOpen = false
+                                Qt.callLater(askDjPanel.scrollToTop)
+                            }
 
                             width: bubble.userBubble ? Math.min(parent.width * 0.78, 520) : parent.width
                             anchors.right: parent.right
@@ -6920,15 +7119,21 @@ BrandWindow {
 
                                 Text {
                                     objectName: "askDjMessageBody"
+                                    readonly property string body: modelData.displayText ?? modelData.text ?? ""
                                     readonly property string highlighted: askDjPanel.searchQuery
-                                        ? djconnect.highlightAskDjMessage(modelData.text || "", askDjPanel.searchQuery) : ""
-                                    text: highlighted || modelData.text
+                                        ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
+                                    text: highlighted || body
+                                    visible: body.length > 0
                                     textFormat: highlighted ? Text.StyledText : Text.PlainText
                                     color: BrandTheme.colors.text
                                     font.pixelSize: bubble.systemBubble ? 19 : 22
                                     font.weight: Font.Normal
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
+                                    TapHandler {
+                                        enabled: tellMoreAction.visible && tellMoreAction.enabled
+                                        onTapped: bubble.exploreAnswer()
+                                    }
                                 }
 
                                 RowLayout {
@@ -6994,6 +7199,7 @@ BrandWindow {
                                 }
 
                                 GlassButton {
+                                    id: tellMoreAction
                                     objectName: "askDjTellMore"
                                     visible: !askDjPanel.historyOffline && !bubble.systemBubble
                                         && !!askDjAnswerContextButton.reference.entry_id
@@ -7002,14 +7208,7 @@ BrandWindow {
                                     text: root.tr("ask_dj_tell_more")
                                     tertiary: true
                                     Layout.alignment: Qt.AlignLeft
-                                    onClicked: {
-                                        const ref = askDjAnswerContextButton.reference
-                                        if (!djconnect.exploreAskDjAnswer(bubble.messageId, ref.session_id, ref.entry_id)) return
-                                        root.askDjPendingQuestion = djconnect.askDjContributionQuestion
-                                        askDjPanel.closeSearch(false)
-                                        askDjPanel.chatKeyboardOpen = false
-                                        Qt.callLater(askDjPanel.scrollToTop)
-                                    }
+                                    onClicked: bubble.exploreAnswer()
                                 }
 
                                 Repeater {
@@ -7372,10 +7571,21 @@ BrandWindow {
                                         model: modelData.items || []
 
                                         GlassSurface {
+                                            id: askDjItemRow
+                                            required property var modelData
+                                            required property int index
+                                            readonly property int actionIndex: modelData.playbackActionIndex ?? -1
+                                            readonly property var action: (askDjMessage.modelData.actions || [])[actionIndex]
+                                            readonly property bool playable: !!action && action.isMedia
+                                            readonly property bool starting: playable && djconnect.askDjBusy
+                                                && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
+                                                    askDjMessage.modelData, actionIndex, action, index)
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 70
                                             radius: 8
                                             clip: true
+                                            focused: askDjItemPlay.activeFocus
+                                            pressed: askDjItemPlay.down
 
                                             RowLayout {
                                                 anchors.fill: parent
@@ -7447,6 +7657,43 @@ BrandWindow {
                                                     Layout.preferredWidth: 112
                                                     visible: text.length > 0
                                                 }
+
+                                                Item {
+                                                    visible: askDjItemRow.playable
+                                                    Layout.preferredWidth: 44
+                                                    Layout.preferredHeight: 44
+                                                    Accessible.ignored: true
+
+                                                    FeatureIcon {
+                                                        anchors.centerIn: parent
+                                                        width: 26
+                                                        height: 26
+                                                        iconName: "play"
+                                                        visible: !askDjItemRow.starting
+                                                    }
+                                                    BusyIndicator {
+                                                        objectName: "askDjInlineMediaSpinner"
+                                                        anchors.centerIn: parent
+                                                        width: 22
+                                                        height: 22
+                                                        visible: askDjItemRow.starting
+                                                        running: visible
+                                                    }
+                                                }
+                                            }
+
+                                            Button {
+                                                id: askDjItemPlay
+                                                objectName: "askDjInlineMediaAction"
+                                                anchors.fill: parent
+                                                visible: askDjItemRow.playable
+                                                enabled: visible && askDjPanel.structuredActionsReady
+                                                background: null
+                                                contentItem: null
+                                                Accessible.name: root.tr("play_now") + " · " + askDjItemRow.modelData.title
+                                                Accessible.description: askDjItemRow.starting ? root.tr("loading") : ""
+                                                onClicked: if (enabled) askDjPanel.sendTrackedAction(askDjMessage.modelData,
+                                                    askDjItemRow.actionIndex, askDjItemRow.action.payload, askDjItemRow.index)
                                             }
                                         }
                                     }
@@ -7567,7 +7814,8 @@ BrandWindow {
                                 }
 
                                 ColumnLayout {
-                                    visible: modelData.actions && modelData.actions.length > 0
+                                    visible: (modelData.actions || []).some((action, index) =>
+                                        !askDjMessage.inlineActionIndices.includes(index))
                                     Layout.fillWidth: true
                                     spacing: 8
 
@@ -7575,14 +7823,47 @@ BrandWindow {
                                         model: modelData.actions || []
 
                                         GlassSurface {
+                                            id: askDjActionRow
+                                            required property var modelData
+                                            required property int index
+                                            objectName: modelData.isMedia ? "askDjMediaCard" : ""
+                                            readonly property bool starting: djconnect.askDjBusy
+                                                && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
+                                                    askDjMessage.modelData, index, modelData, -1)
+                                            readonly property string favoriteStatus: {
+                                                if (!modelData.isFavorite) return ""
+                                                if (modelData.favoriteActive)
+                                                    return modelData.favoriteRemoves ? "favorite_removed" : "favorite_saved"
+                                                const completed = root.askDjCompletedFavorites.find(ticket =>
+                                                    root.matchesAskDjActionRow(ticket, askDjMessage.modelData, index, modelData))
+                                                return completed ? completed.status : ""
+                                            }
+                                            readonly property string outputName: modelData.outputName || root.tr("ask_dj_output_speaker")
+                                            readonly property var mediaType: root.askDjMediaTypes[modelData.mediaType] || root.askDjMediaTypes.track
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: (modelData.isMedia || modelData.isOutput) ? 88 : 50
+                                            visible: !askDjMessage.inlineActionIndices.includes(index)
+                                            implicitHeight: modelData.isMedia
+                                                ? Math.max(88, actionRowContent.implicitHeight + 2 * actionRowContent.anchors.margins)
+                                                : modelData.isOutput ? 88 : 50
                                             radius: 8
                                             clip: true
 
                                             tertiary: !modelData.isMedia && !modelData.isOutput
+                                            pressed: mediaCardTap.pressed
+
+                                            TapHandler {
+                                                id: mediaCardTap
+                                                enabled: modelData.isMedia && askDjActionButton.enabled
+                                                gesturePolicy: TapHandler.DragThreshold
+                                                onTapped: (eventPoint) => {
+                                                    // Let the regular button handle taps inside its own bounds.
+                                                    const buttonPoint = askDjActionButton.mapFromItem(askDjActionRow, eventPoint.position)
+                                                    if (!askDjActionButton.contains(buttonPoint)) askDjActionButton.activateAction()
+                                                }
+                                            }
 
                                             RowLayout {
+                                                id: actionRowContent
                                                 anchors.fill: parent
                                                 anchors.margins: (modelData.isMedia || modelData.isOutput) ? 10 : 0
                                                 spacing: 12
@@ -7596,7 +7877,8 @@ BrandWindow {
                                                     clip: true
 
                                                     Image {
-                                                        visible: modelData.isMedia
+                                                        id: askDjActionArtwork
+                                                        visible: modelData.isMedia && status === Image.Ready
                                                         anchors.fill: parent
                                                         source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""
                                                         fillMode: Image.PreserveAspectCrop
@@ -7606,13 +7888,25 @@ BrandWindow {
                                                         cache: false
                                                     }
 
-                                                    Text {
+                                                    FeatureIcon {
                                                         anchors.centerIn: parent
-                                                        visible: modelData.isOutput || !modelData.imageUrl || modelData.imageUrl.length === 0
-                                                        text: modelData.isOutput ? "OUT" : "♪"
-                                                        color: BrandTheme.colors.muted
-                                                        font.pixelSize: modelData.isOutput ? 18 : 28
-                                                        font.bold: true
+                                                        visible: modelData.isOutput
+                                                        width: 34
+                                                        height: 34
+                                                        iconName: "output_device"
+                                                        iconColor: BrandTheme.colors.muted
+                                                        Accessible.ignored: true
+                                                    }
+
+                                                    FeatureIcon {
+                                                        objectName: "askDjMediaFallbackIcon"
+                                                        anchors.centerIn: parent
+                                                        visible: modelData.isMedia && askDjActionArtwork.status !== Image.Ready
+                                                        width: 34
+                                                        height: 34
+                                                        iconName: askDjActionRow.mediaType.icon
+                                                        iconColor: BrandTheme.colors.muted
+                                                        Accessible.ignored: true
                                                     }
                                                 }
 
@@ -7622,7 +7916,9 @@ BrandWindow {
                                                     spacing: 3
 
                                                     Text {
-                                                        text: modelData.title || root.tr("start")
+                                                        objectName: modelData.isOutput ? "askDjOutputName" : ""
+                                                        text: modelData.isOutput ? askDjActionRow.outputName : (modelData.title || root.tr("start"))
+                                                        textFormat: modelData.isOutput ? Text.PlainText : Text.AutoText
                                                         color: BrandTheme.colors.text
                                                         font.pixelSize: 18
                                                         font.bold: true
@@ -7632,37 +7928,68 @@ BrandWindow {
                                                     }
 
                                                     Text {
-                                                        text: modelData.subtitle || ""
+                                                        objectName: modelData.isOutput ? "askDjOutputKind" : modelData.isMedia ? "askDjMediaSubtitle" : ""
+                                                        text: modelData.isOutput ? root.tr("ask_dj_output_speaker") : (modelData.subtitle || "")
+                                                        textFormat: modelData.isMedia ? Text.PlainText : Text.AutoText
                                                         color: BrandTheme.colors.muted
                                                         font.pixelSize: 16
                                                         font.bold: true
                                                         elide: Text.ElideRight
-                                                        maximumLineCount: 1
-                                                        visible: text.length > 0
+                                                        wrapMode: modelData.isMedia ? Text.Wrap : Text.NoWrap
+                                                        maximumLineCount: modelData.isMedia ? 2 : 1
+                                                        visible: modelData.isOutput ? !!modelData.outputName : text.length > 0
                                                         Layout.fillWidth: true
                                                     }
 
                                                     Rectangle {
+                                                        visible: modelData.isMedia
                                                         Layout.preferredHeight: 24
-                                                        Layout.preferredWidth: Math.max(78, actionKindLabel.implicitWidth + 24)
+                                                        Layout.preferredWidth: Math.max(78, actionKindBadge.implicitWidth + 20)
                                                         radius: 12
                                                         color: "#33ffffff"
 
-                                                        Text {
-                                                            id: actionKindLabel
+                                                        RowLayout {
+                                                            id: actionKindBadge
                                                             anchors.centerIn: parent
-                                                            text: modelData.kind || "media"
-                                                            color: BrandTheme.colors.text
-                                                            font.pixelSize: 14
-                                                            font.bold: true
-                                                            elide: Text.ElideRight
+                                                            spacing: 4
+                                                            FeatureIcon {
+                                                                Layout.preferredWidth: 15
+                                                                Layout.preferredHeight: 15
+                                                                iconName: askDjActionRow.mediaType.icon
+                                                                iconColor: BrandTheme.colors.text
+                                                                Accessible.ignored: true
+                                                            }
+                                                            Text {
+                                                                objectName: "askDjMediaTypeLabel"
+                                                                text: root.tr(askDjActionRow.mediaType.label)
+                                                                color: BrandTheme.colors.text
+                                                                font.pixelSize: 14
+                                                                font.bold: true
+                                                                elide: Text.ElideRight
+                                                            }
                                                         }
                                                     }
                                                 }
 
                                                 AskDjGradientButton {
                                                     id: askDjActionButton
-                                                    text: modelData.isOutput ? root.tr("activate") : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))
+                                                    objectName: modelData.isOutput ? "askDjOutputAction" : modelData.isMedia ? "askDjMediaAction"
+                                                        : modelData.isFavorite ? "askDjFavoriteAction"
+                                                        : modelData.isFollowup ? "askDjFollowupAction" : ""
+                                                    text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")
+                                                        : modelData.isMedia ? root.tr("play_now")
+                                                        : modelData.isFavorite ? (askDjActionRow.favoriteStatus ? root.tr(askDjActionRow.favoriteStatus)
+                                                            : modelData.favoriteLabel || root.tr(modelData.favoriteRemoves ? "session_favorite_remove" : "favorite_action"))
+                                                        : modelData.isFollowup ? modelData.followupLabel || root.tr("ask_dj_tell_more")
+                                                        : modelData.title || root.tr("start")
+                                                    enabled: askDjPanel.structuredActionsReady
+                                                        && (!modelData.isOutput || !modelData.outputActive)
+                                                        && (!modelData.isFavorite || !askDjActionRow.favoriteStatus)
+                                                        && (!modelData.isFollowup || (askDjMessage.modelData.role === "assistant"
+                                                            && !!modelData.followupText && askDjPanel.questionActionsReady))
+                                                    Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName
+                                                        : modelData.isMedia && modelData.title ? text + " · " + modelData.title : text
+                                                    Accessible.description: askDjActionRow.starting ? root.tr("loading") : ""
                                                     font.pixelSize: (modelData.isMedia || modelData.isOutput) ? 16 : 18
                                                     Layout.fillWidth: !(modelData.isMedia || modelData.isOutput)
                                                     Layout.preferredWidth: (modelData.isMedia || modelData.isOutput) ? 118 : 0
@@ -7670,8 +7997,10 @@ BrandWindow {
                                                     contentItem: RowLayout {
                                                         spacing: 8
 
+                                                        Item { visible: !!modelData.isFavorite; Layout.fillWidth: true }
+
                                                         Canvas {
-                                                            visible: modelData.isMedia
+                                                            visible: modelData.isMedia && !askDjActionRow.starting
                                                             Layout.preferredWidth: 18
                                                             Layout.preferredHeight: 18
                                                             antialiasing: true
@@ -7688,6 +8017,26 @@ BrandWindow {
                                                             }
                                                         }
 
+                                                        BusyIndicator {
+                                                            objectName: modelData.isFavorite ? "askDjFavoriteSpinner"
+                                                                : modelData.isFollowup ? "askDjFollowupSpinner"
+                                                                : modelData.isOutput ? "askDjOutputSpinner" : "askDjMediaSpinner"
+                                                            visible: askDjActionRow.starting
+                                                            running: visible
+                                                            Accessible.ignored: true
+                                                            Layout.preferredWidth: 18
+                                                            Layout.preferredHeight: 18
+                                                        }
+
+                                                        FeatureIcon {
+                                                            objectName: "askDjFavoriteIcon"
+                                                            visible: !!modelData.isFavorite && !askDjActionRow.starting
+                                                            iconName: askDjActionRow.favoriteStatus ? "checkmark" : "heart_filled"
+                                                            Accessible.ignored: true
+                                                            Layout.preferredWidth: 18
+                                                            Layout.preferredHeight: 18
+                                                        }
+
                                                         Text {
                                                             id: actionLabel
                                                             text: askDjActionButton.text
@@ -7697,10 +8046,20 @@ BrandWindow {
                                                             verticalAlignment: Text.AlignVCenter
                                                             elide: Text.ElideRight
                                                             maximumLineCount: 1
-                                                            Layout.fillWidth: true
+                                                            Layout.fillWidth: !modelData.isFavorite
+                                                            Layout.maximumWidth: modelData.isFavorite
+                                                                ? Math.max(0, askDjActionButton.availableWidth - 42) : Infinity
                                                         }
+                                                        Item { visible: !!modelData.isFavorite; Layout.fillWidth: true }
                                                     }
-                                                    onClicked: djconnect.sendAskDjAction(modelData.payload || "{}")
+                                                    onClicked: activateAction()
+                                                    function activateAction() {
+                                                        if (!enabled) return
+                                                        const payload = modelData.payload || "{}"
+                                                        if (modelData.isMedia || modelData.isOutput || modelData.isFavorite || modelData.isFollowup)
+                                                            askDjPanel.sendTrackedAction(askDjMessage.modelData, askDjActionRow.index, payload, -1)
+                                                        else djconnect.sendAskDjAction(payload)
+                                                    }
                                                 }
                                             }
                                         }
@@ -7888,34 +8247,66 @@ BrandWindow {
                 objectName: "askDjChatBar"
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
-                Layout.preferredHeight: 66
+                Layout.preferredHeight: Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
                 radius: 30; elevated: true
 
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 8
                     spacing: 8
-                    TextField {
-                        id: askDjChatInput
-                        objectName: "askDjChatInput"
-                        property bool draftReady: false
-                        text: root.askDjDraft
-                        onTextChanged: {
-                            if (!draftReady) return
-                            askDjPanel.draftEditRevision += 1
-                            askDjPanel.rememberDraftAnswerContext(text)
-                            if (text !== root.askDjDraft) root.askDjDraft = text
-                        }
-                        Component.onCompleted: draftReady = true
+                    ScrollView {
+                        id: askDjComposeScroll
                         Layout.fillWidth: true; Layout.fillHeight: true
-                        enabled: djconnect.paired || djconnect.demoMode
-                        maximumLength: 4000
-                        placeholderText: root.tr("session_question_placeholder")
-                        Accessible.name: placeholderText
-                        font.pixelSize: 21
-                        selectByMouse: true
-                        background: GlassSurface { radius: 24; interactive: true; focused: askDjChatInput.activeFocus }
-                        TapHandler { onTapped: askDjPanel.chatKeyboardOpen = true }
-                        onAccepted: askDjPanel.sendQuestion()
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        TextArea {
+                            id: askDjChatInput
+                            objectName: "askDjChatInput"
+                            readonly property int maximumLength: 4000
+                            property bool draftReady: false
+                            width: askDjComposeScroll.availableWidth
+                            text: root.askDjDraft
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.Wrap
+                            onTextChanged: {
+                                if (text.length > maximumLength) {
+                                    // Preserve the existing suffix when an insertion exceeds the limit.
+                                    const next = text
+                                    const previous = root.askDjDraft === next ? "" : root.askDjDraft
+                                    let suffix = 0
+                                    while (suffix < Math.min(previous.length, maximumLength)
+                                            && next[next.length - suffix - 1] === previous[previous.length - suffix - 1])
+                                        ++suffix
+                                    let start = maximumLength - suffix
+                                    let end = next.length - suffix
+                                    const high = next.charCodeAt(start - 1)
+                                    const low = next.charCodeAt(end)
+                                    if (high >= 0xd800 && high <= 0xdbff) --start
+                                    if (low >= 0xdc00 && low <= 0xdfff) ++end
+                                    remove(start, end)
+                                    return
+                                }
+                                if (!draftReady) return
+                                askDjPanel.draftEditRevision += 1
+                                askDjPanel.rememberDraftAnswerContext(text)
+                                if (text !== root.askDjDraft) root.askDjDraft = text
+                            }
+                            Component.onCompleted: draftReady = true
+                            enabled: djconnect.paired || djconnect.demoMode
+                            placeholderText: root.tr("session_question_placeholder")
+                            Accessible.name: placeholderText
+                            font.pixelSize: 21
+                            selectByMouse: true
+                            background: GlassSurface { radius: 24; interactive: true; focused: askDjChatInput.activeFocus }
+                            TapHandler { onTapped: askDjPanel.chatKeyboardOpen = true }
+                            Keys.onPressed: function(event) {
+                                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                                const modifiers = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier | Qt.ShiftModifier)
+                                if (modifiers && modifiers !== Qt.ControlModifier) return
+                                event.accepted = true
+                                if (!event.isAutoRepeat) askDjPanel.sendQuestion()
+                            }
+                        }
                     }
                     GlassButton {
                         objectName: "askDjHelpToggle"
@@ -7963,6 +8354,9 @@ BrandWindow {
                 backend: djconnect
                 target: askDjChatInput
                 keyboardName: "askDjChatKeyboard"
+                allowLineBreak: true
+                submitIcon: "send"
+                submitLabel: root.tr("session_send")
                 onSubmitted: askDjPanel.sendQuestion()
                 onDismissed: askDjPanel.chatKeyboardOpen = false
             }
@@ -7974,7 +8368,7 @@ BrandWindow {
                 target: askDjSearchInput
                 keyboardName: "askDjHistorySearchKeyboard"
                 onEdited: askDjPanel.startSearchAtFirstMatch()
-                onSubmitted: askDjPanel.dismissSearchKeyboard()
+                onSubmitted: askDjPanel.submitSearch()
                 onDismissed: askDjPanel.dismissSearchKeyboard()
             }
         }
@@ -7995,6 +8389,7 @@ BrandWindow {
             pollingAllowed: root.active && !root.screenBlanked && !root.splashVisible && !vibeScapeLoader.active
                 && !djconnect.logsVisible && !djconnect.versionMismatchVisible
             vibeScapeActive: vibeScapeLoader.active
+            trackArtworkOverlayOpen: root.trackArtworkOpen
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
@@ -8022,6 +8417,7 @@ BrandWindow {
         foreground: root.active && !root.screenBlanked && !root.splashVisible
         z: 18
         onCloseRequested: root.activeScreen = "more"
+        onActivity: root.recordActivity()
     }
 
     GlassSurface {
@@ -8633,8 +9029,10 @@ BrandWindow {
         function finishActivation() {
             if (!activationPending || requestBusy || !currentProfile) return
             activationPending = false
-            if (djconnect.musicDnaEnabled && !djconnect.musicDnaError) close()
-            else activationError = djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
+            const error = (discoveryConsent && djconnect.musicDiscoveryError) || djconnect.musicDnaError
+            if (djconnect.musicDnaConsentKnown && djconnect.musicDnaEnabled
+                    && (!discoveryConsent || !djconnect.musicDiscoveryError)) close()
+            else activationError = error || root.tr("music_dna_profile_unavailable")
         }
 
         contentItem: ScrollView {
@@ -8878,6 +9276,7 @@ BrandWindow {
 
     GlassSheet {
         id: musicDnaClearConfirmPanel
+        objectName: "musicDnaClearConfirmPanel"
         visible: root.musicDnaClearConfirmOpen
         z: 86
 
@@ -8907,7 +9306,9 @@ BrandWindow {
                 }
 
                 Text {
-                    text: root.tr("music_dna_clear_confirm_message")
+                    objectName: "musicDnaClearConfirmMessage"
+                    text: djconnect.demoMode ? root.tr("music_dna_clear_demo_message")
+                        : root.tr("music_dna_clear_confirm_message")
                     color: BrandTheme.colors.text
                     font.pixelSize: 24
                     wrapMode: Text.WordWrap
@@ -8915,7 +9316,9 @@ BrandWindow {
                 }
 
                 DangerButton {
+                    objectName: "musicDnaClearConfirmAction"
                     text: root.tr("music_dna_clear")
+                    visible: !djconnect.demoMode
                     enabled: djconnect.musicDnaEnabled && !djconnect.musicDnaBusy
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
@@ -8923,6 +9326,16 @@ BrandWindow {
                         root.musicDnaClearConfirmOpen = false
                         djconnect.clearMusicDna(root.musicDnaConfirmationRevision)
                     }
+                }
+
+                GlassButton {
+                    objectName: "musicDnaKeepDemoProfile"
+                    visible: djconnect.demoMode
+                    text: root.tr("music_dna_keep_demo_profile")
+                    primary: true
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 56
+                    onClicked: root.closeMusicDnaConfirmation()
                 }
 
                 PurpleButton {
@@ -8975,6 +9388,7 @@ BrandWindow {
                 }
 
                 DangerButton {
+                    objectName: "musicDnaDisableConfirmAction"
                     text: root.tr("music_dna_disable")
                     enabled: djconnect.musicDnaEnabled && !djconnect.musicDnaBusy
                     Layout.fillWidth: true
@@ -9327,14 +9741,16 @@ BrandWindow {
                 readonly property bool liveConnectionEligible: !djconnect.demoMode && djconnect.paired
                     && djconnect.backendAvailable && !djconnect.versionMismatchVisible
                 readonly property bool hasActiveAddress: djconnect.aboutConnectionOrigin.length > 0
+                readonly property bool hasConfirmedTransport: djconnect.aboutConnectionTransport.length > 0
                 readonly property string connectionFallback: djconnect.demoMode ? "demo_mode"
-                    : !liveConnectionEligible ? "ha_address_inactive" : !hasActiveAddress ? "ha_connection_unconfirmed" : ""
+                    : !liveConnectionEligible ? "ha_address_inactive"
+                    : !hasConfirmedTransport ? "ha_connection_unconfirmed" : ""
                 readonly property string connectionStatus: djconnect.demoMode ? "demo_mode"
                     : !djconnect.paired ? "not_connected_value"
                     : !djconnect.haUrl.trim().length ? "session_connection_address_missing"
                     : djconnect.versionMismatchVisible ? "version_mismatch_title"
                     : !djconnect.backendAvailable ? "ha_connection_unavailable"
-                    : hasActiveAddress ? "connected" : "ha_connection_unconfirmed"
+                    : hasConfirmedTransport ? "connected" : "ha_connection_unconfirmed"
                 Text {
                     text: root.tr("connection_section")
                     color: BrandTheme.colors.muted
@@ -9362,18 +9778,17 @@ BrandWindow {
                         font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
                     }
                     Text { text: root.tr("connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text {
+                    AboutCopyValue {
                         objectName: "aboutHaConnectionType"
-                        text: root.tr(aboutConnectionCard.connectionFallback || "local_only")
-                        textFormat: Text.PlainText
-                        color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: root.tr(aboutConnectionCard.connectionFallback
+                            || (aboutConnectionCard.hasActiveAddress ? "local_only" : "ha_connection_unconfirmed"))
+                        labelKey: "copy_connection_type"
                     }
                     Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text {
+                    AboutCopyValue {
                         objectName: "aboutHaConnectionTransport"
                         text: root.tr(aboutConnectionCard.connectionFallback || djconnect.aboutConnectionTransport)
-                        textFormat: Text.PlainText
-                        color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        labelKey: "copy_connection_transport"
                     }
                     Text { text: root.tr("music_backend"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
                     Text {
@@ -9768,11 +10183,21 @@ BrandWindow {
         }
     }
 
-    Component.onCompleted: djconnect.edgeBackGesture.observe(root)
+    Component.onCompleted: {
+        djconnect.edgeBackGesture.observe(root)
+        djconnect.observeWindowKeyboard(root)
+    }
     onEdgeBackRouteChanged: djconnect.edgeBackGesture.cancel()
     Connections {
         target: djconnect.edgeBackGesture
         function onBackRequested(route) { root.navigateEdgeBack(route) }
+    }
+    Connections {
+        target: djconnect
+        function onKeyboardActivityRequested() {
+            if (root.active && !root.screenBlanked && !root.splashVisible)
+                root.recordActivity()
+        }
     }
 
     MouseArea {
@@ -9780,20 +10205,10 @@ BrandWindow {
         acceptedButtons: Qt.AllButtons
         propagateComposedEvents: true
         z: 199
+        enabled: !root.screenBlanked
         onPressed: function(mouse) {
-            if (root.screenBlanked) {
-                mouse.accepted = true
-                return
-            }
             root.recordActivity()
             mouse.accepted = false
-        }
-        onClicked: function(mouse) {
-            if (root.screenBlanked) {
-                root.wakeDisplay()
-                if (mouse.button === Qt.LeftButton)
-                    root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)
-            }
         }
     }
 
@@ -9805,5 +10220,31 @@ BrandWindow {
         z: 200
 
         Behavior on opacity { NumberAnimation { duration: 450 } }
+    }
+
+    Popup {
+        id: screenWakeOverlay
+        parent: Overlay.overlay
+        popupType: Popup.Item
+        x: 0; y: 0; z: 1000
+        width: parent ? parent.width : 0
+        height: parent ? parent.height : 0
+        padding: 0
+        modal: true
+        dim: false
+        closePolicy: Popup.NoAutoClose
+        visible: root.screenBlanked
+        background: Rectangle { color: "#000000" }
+        contentItem: MouseArea {
+            acceptedButtons: Qt.AllButtons
+            onClicked: function(mouse) {
+                root.wakeDisplay()
+                if (mouse.button === Qt.LeftButton)
+                    Qt.callLater(function() {
+                        if (!root.screenBlanked)
+                            root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)
+                    })
+            }
+        }
     }
 }

@@ -159,7 +159,7 @@ class ContentPreview:
         ):
             raise SessionError("invalid")
         unit = target(data.get("unit"), unit=True)
-        if unit[1] != selected[1] or (selected[0] == "moment" and unit != selected):
+        if unit[1] != selected[1] or (selected[0] == "moment" and (unit != selected or selected[1:] not in moments)):
             raise SessionError("context_changed")
         return cls(
             binding,

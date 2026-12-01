@@ -1,0 +1,62 @@
+{
+  "core_repository_commit": "d24cb4ad46015cdc89ae5cbfa866f07a73139663",
+  "source": "examples/client_contracts/history_playback_reply_artwork_v1/actual-ha-wire-current-artist-photo-1441.json",
+  "source_sha256": "a153961c8292b0d664ee678407e953838ec9e8d1c8b9160ea1db00b6273fabca",
+  "path": [
+    "receipt",
+    "requests",
+    40,
+    "body"
+  ],
+  "prepare_response": {
+    "contract_version": 1,
+    "session_media": [
+      {
+        "artwork": {
+          "active_flow_display_allowed": false,
+          "alt_text": {
+            "de": "Cover von Synthetic recording",
+            "en": "Artwork for Synthetic recording",
+            "es": "Portada de Synthetic recording",
+            "fr": "Pochette de Synthetic recording",
+            "nl": "Hoes van Synthetic recording"
+          },
+          "attribution": {
+            "mark": "spotify",
+            "provider": "Spotify",
+            "url": "https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "cache_policy": "no-store",
+          "captured_at": "2026-11-03T16:47:06.076647+00:00",
+          "crop_allowed": false,
+          "current_display_allowed": false,
+          "edition_basis": "original_bound",
+          "expires_at": "2026-11-03T16:52:06.076647+00:00",
+          "height": 1,
+          "historical_display_allowed": false,
+          "media_revision": "c18b8d79948de044c9b7c1c8",
+          "reply_display_allowed": true,
+          "requires_device_auth": true,
+          "resolution_basis": "resolved_now",
+          "role": "captured_reply_subject",
+          "source_url": "https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA",
+          "state": "ready",
+          "subject": {
+            "album_uri": "spotify:album:BBBBBBBBBBBBBBBBBBBBBB",
+            "provider": "spotify",
+            "type": "track",
+            "uri": "spotify:track:AAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "url": "/api/djconnect/v1/session/media/image/session-d4904709cfb34318abc6566871ebed30/SRYub8W4WjEF59788pI4BF16LY7ot06p",
+          "usage_basis": "spotify_temporary_owner_display",
+          "width": 1
+        },
+        "entry_id": "entry-18237160e2a355d59d37f946266f5a07",
+        "revision": "c18b8d79948de044c9b7c1c8",
+        "schema_version": 1,
+        "session_id": "session-d4904709cfb34318abc6566871ebed30"
+      }
+    ],
+    "success": true
+  }
+}

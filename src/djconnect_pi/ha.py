@@ -98,6 +98,8 @@ PROFILE_ERROR_CODES = {
     "invalid_client_type",
     "invalid_request_context",
 }
+_AUTH_ERROR_CODES = {"unauthorized", "forbidden", "not_configured", "stale_pairing", "stale_token", "invalid_token"}
+_MAX_PLAYBACK_MILLISECONDS = 2**31 - 1
 
 
 @dataclass
@@ -121,6 +123,21 @@ class Playback:
     output_device_id: str = ""
     output_device_active: bool = False
     volume_output_id: str = ""
+    output_device_identifier_label: str = ""
+    progress_ms: int | None = None
+    duration_ms: int | None = None
+    output_device_status_name: str | None = None
+    has_playback: bool = False
+
+    @property
+    def position_milliseconds(self) -> int:
+        return self.progress_ms if self.progress_ms is not None else min(
+            self.position_seconds * 1000, _MAX_PLAYBACK_MILLISECONDS)
+
+    @property
+    def duration_milliseconds(self) -> int:
+        return self.duration_ms if self.duration_ms is not None else min(
+            self.duration_seconds * 1000, _MAX_PLAYBACK_MILLISECONDS)
 
 
 @dataclass
@@ -460,7 +477,8 @@ class HAClient:
         data = self._try_websocket("djconnect/music_discovery/feed", body, command="djconnect/music_discovery/feed", timeout=max(self.timeout, 10.0))
         if data is not None:
             self.update_backend_summary(data)
-            self.apply_profile_context(data)
+            if data.get("success") is not False and music_discovery_feed_issue(data) in {"", "music_dna_disabled"}:
+                self.apply_profile_context(data)
             self._validate_ha_version(data)
             return data
         url = self._music_discovery_fallback_url("music_discovery", "music_discovery")
@@ -478,7 +496,8 @@ class HAClient:
         response = requests.get(url, params=params, headers=self._headers(), timeout=self.timeout)
         _LOGGER.debug("GET %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
         data = self._json(response)
-        self.apply_profile_context(data)
+        if data.get("success") is not False and music_discovery_feed_issue(data) in {"", "music_dna_disabled"}:
+            self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
@@ -517,7 +536,10 @@ class HAClient:
         data = self._try_websocket(message_type, body, command=message_type, timeout=max(self.timeout, 10.0))
         if data is not None:
             self.update_backend_summary(data)
-            self.apply_profile_context(data)
+            issue = music_discovery_feed_issue(data)
+            if not issue or (path == "music_discovery/refresh" and data.get("success") is not False
+                             and issue == "music_dna_disabled"):
+                self.apply_profile_context(data)
             self._validate_ha_version(data)
             return data
         url = self._music_discovery_fallback_url(message_type, path)
@@ -525,11 +547,44 @@ class HAClient:
         started = time.monotonic()
         response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
-        data = self._json(response)
-        self.apply_profile_context(data)
+        data = (self._discovery_refresh_http_response(response)
+                if path == "music_discovery/refresh" else self._json(response))
+        issue = music_discovery_feed_issue(data)
+        if not issue or (path == "music_discovery/refresh" and data.get("success") is not False
+                         and issue == "music_dna_disabled"):
+            self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
+
+    def _discovery_refresh_http_response(self, response: requests.Response) -> dict[str, Any]:
+        status = response.status_code
+        if status not in {404, 429, 503}:
+            return self._json(response)
+        plain_not_found = {"not found", "404 not found", "404: not found"}
+        try:
+            data = ({} if status == 404 and response.text.strip().casefold() in plain_not_found
+                    else _response_json_data(response))
+        except DJConnectError:
+            if status == 404 or response.text.lstrip().startswith(("{", "[")):
+                raise
+            # A rate limiter or gateway can report temporary failure as plain text.
+            data = {"message": response.text}
+        error = data.get("error") or data.get("message") or ""
+        if data.get("success") is True or "action_outcome" in data or not isinstance(error, str):
+            return _http_error_response(response, data)
+        code = error.strip().casefold()
+        if status == 404:
+            fallback = code in plain_not_found | {"", "route_missing", "route_not_found", "not_found"}
+        else:
+            fallback = code not in _AUTH_ERROR_CODES | PROFILE_ERROR_CODES | {
+                "music_dna_context_changed", "version_mismatch", "protocol_version_mismatch",
+                "uncertain", "outcome_unknown", "write_unconfirmed",
+            } and not (status == 429 and error == "rate_limited")
+        if fallback:
+            self._validate_ha_version(data)
+            raise BackendUnavailable("Music Discovery refresh unavailable")
+        return _http_error_response(response, data)
 
     def music_discovery_feedback_supported(self) -> bool:
         self._refresh_websocket_capabilities()
@@ -623,13 +678,22 @@ class HAClient:
         playback = data.get("playback") if isinstance(data.get("playback"), dict) else data
         device = playback.get("device")
         device_id = device.get("id") if isinstance(device, dict) else None
+        device_active = isinstance(device, dict) and device.get("active") is True
         output_device_source = _output_device_source(playback, data)
         output_device_details = _output_device_details(output_device_source)
         output_devices = [str(item["name"]) for item in output_device_details]
-        output_device = _active_output_device(
-            output_device_source,
-            _output_device_name(_output_device_name_source(playback, data)),
-        )
+        reported_output = _output_device_name_source(playback, data)
+        device_name = None
+        if device_active:
+            device_name = next((name.strip() for name in (
+                device.get("name"), device.get("device_name"), device.get("label"), reported_output,
+            ) if isinstance(name, str) and name.strip()), "")
+        output_device = _active_output_device(output_device_source, _output_device_name(reported_output))
+        output_device_identifier_label = output_device if any(
+            detail.get("name_from_id") and detail["name"] == output_device
+            and (not device_id or detail["value"] == device_id)
+            for detail in [*output_device_details, _output_device_detail(reported_output)]
+        ) else ""
         percent = next((playback[key] for key in ("volume", "volume_percent")
                         if playback.get(key) or playback.get(key) == 0), 50)
         volume_output_id = ""
@@ -668,6 +732,7 @@ class HAClient:
                 "current_track_is_liked",
             ),
             is_playing=bool(_first_truthy(playback.get("is_playing"), playback.get("playing"))),
+            has_playback=playback.get("has_playback") is True,
             volume=int(percent),
             shuffle=bool(playback.get("shuffle")),
             repeat=str(playback.get("repeat_state") or playback.get("repeat") or "off"),
@@ -689,9 +754,13 @@ class HAClient:
                 "track_duration",
                 "track_duration_seconds",
             ),
+            progress_ms=_playback_milliseconds(playback.get("progress_ms")),
+            duration_ms=_playback_milliseconds(playback.get("duration_ms")),
             output_device=output_device,
             output_device_id=device_id if isinstance(device_id, str) and device_id.strip() else "",
-            output_device_active=isinstance(device, dict) and device.get("active") is True,
+            output_device_active=device_active,
+            output_device_identifier_label=output_device_identifier_label,
+            output_device_status_name=device_name,
             output_devices=tuple(output_devices),
             output_device_details=tuple(output_device_details),
             volume_output_id=volume_output_id,
@@ -882,13 +951,22 @@ class HAClient:
         return data
 
     def _validate_ha_version(self, data: dict[str, Any]) -> None:
-        ha_version = str(data.get("ha_version") or data.get("ha_major_minor") or "").strip()
+        ha_version = _reported_ha_version(data)
         if not ha_version:
             return
         if _compatible_ha_version(self.cfg.version, ha_version):
             return
         _LOGGER.warning("Home Assistant version %s is incompatible with client %s", ha_version, self.cfg.version)
         raise ProtocolVersionMismatch(self.cfg.version, ha_version)
+
+
+def confirms_ha_version(client_version: str, data: dict[str, Any]) -> bool:
+    return (data.get("success") is True and data.get("backend_available") is not False
+            and _compatible_ha_version(client_version, _reported_ha_version(data)))
+
+
+def _reported_ha_version(data: dict[str, Any]) -> str:
+    return str(data.get("ha_version") or "").strip() or str(data.get("ha_major_minor") or "").strip()
 
 
 def _major_minor(version: str) -> tuple[int, int] | None:
@@ -924,6 +1002,17 @@ def _response_json_data(response: requests.Response) -> dict[str, Any]:
     return parsed
 
 
+def music_discovery_feed_issue(data: dict[str, Any]) -> str:
+    if data.get("success") is False:
+        return str(data.get("error") or "invalid_feed")
+    if data.get("enabled") is False:
+        reason = data.get("reason")
+        if reason in ("music_dna_disabled", "music_dna_context_changed"):
+            return reason
+        return "invalid_feed"
+    return ""
+
+
 def _http_error_response(response: requests.Response, data: dict[str, Any]) -> dict[str, Any]:
     error = str(data.get("error") or data.get("message") or response.text or f"HTTP {response.status_code}")
     _LOGGER.warning("Home Assistant returned HTTP %s: %s", response.status_code, error)
@@ -948,7 +1037,7 @@ def _raise_response_domain_error(data: dict[str, Any]) -> None:
     if data.get("success") is not False:
         return
     error = str(data.get("error") or "")
-    if error in {"unauthorized", "forbidden", "not_configured", "stale_pairing", "stale_token", "invalid_token"}:
+    if error in _AUTH_ERROR_CODES:
         message = str(data.get("message") or error or "authentication failed")
         _LOGGER.warning("Home Assistant rejected pairing/auth state: error=%s", error)
         raise AuthenticationError(message)
@@ -981,16 +1070,27 @@ def _raise_unsupported_capability(data: dict[str, Any]) -> None:
     raise UnsupportedBackendCapability(message)
 
 
+def _playback_milliseconds(value: Any) -> int | None:
+    return value if type(value) is int and 0 <= value <= _MAX_PLAYBACK_MILLISECONDS else None
+
+
 def _seconds_from_playback(playback: dict[str, Any], *keys: str) -> int:
+    legacy_milliseconds = None
     for key in keys:
-        value = playback.get(key)
-        if value is None or value == "":
-            value = playback.get(f"{key}_ms")
-            if value is not None and value != "":
-                return max(0, int(float(value) / 1000))
-            continue
-        return max(0, int(float(value)))
-    return 0
+        for field, scale in ((key, 1), (f"{key}_ms", 1000)):
+            value = playback.get(field)
+            if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+                continue
+            try:
+                numeric = float(value)
+                seconds = int(numeric / scale)
+            except (ValueError, OverflowError):
+                continue
+            if scale == 1 or _playback_milliseconds(value) is not None:
+                return max(0, seconds)
+            if legacy_milliseconds is None and 0 <= numeric <= _MAX_PLAYBACK_MILLISECONDS:
+                legacy_milliseconds = seconds
+    return legacy_milliseconds if legacy_milliseconds is not None else 0
 
 
 def _image_url_from(item: dict[str, Any]) -> str:
@@ -1123,13 +1223,16 @@ def _output_device_name_source(playback: dict[str, Any], data: dict[str, Any]) -
 
 def _output_device_detail(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
-        name = str(value.get("name") or value.get("device_name") or value.get("label") or value.get("id") or "").strip()
+        provider_name = value.get("name") or value.get("device_name") or value.get("label")
+        name = str(provider_name or value.get("id") or "").strip()
         if not name:
             return {}
         detail: dict[str, Any] = {
             "name": name,
             "value": str(value.get("id") or value.get("device_id") or value.get("value") or name).strip(),
         }
+        if not provider_name:
+            detail["name_from_id"] = True
         for key in ("cached", "first_seen_at", "last_seen_at", "provider", "source"):
             if key in value:
                 detail[key] = value[key]

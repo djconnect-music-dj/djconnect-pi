@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 4.1.9
+
+- Improve Session Flow, Ask DJ feedback and searches, and recovery after connection interruptions.
+- Show next-track previews in Horizon and preserve the original Flow position when returning.
+- Open credited Live Impression photos from requested Moments, active sessions, and saved history.
+- Improve Music Canvas screen selection, setup, and artwork previews on both Pi formats.
+- Refine playback, queue and playlist controls, and automatic fullscreen track artwork.
+
 ## 4.1.8
 
 - Show Music Origin in Ask DJ Moments, the live session and saved history, with the direction and uncertainty of the musical relationship.

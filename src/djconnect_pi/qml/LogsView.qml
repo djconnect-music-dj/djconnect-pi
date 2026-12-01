@@ -14,6 +14,7 @@ Item {
     readonly property bool compact: width < 900
     readonly property int inset: compact ? 14 : 26
     readonly property var lines: backend.logsText ? backend.logsText.split("\n") : []
+    readonly property string newestLine: lines[0] || ""
     property bool searching: false
     property bool keyboardOpen: false
     property int matchIndex: -1
@@ -22,6 +23,7 @@ Item {
     readonly property var searchMatches: findMatches(lines, query)
     readonly property var matches: searchMatches.ordered
     readonly property var currentMatch: matches[matchIndex] || null
+    property var selectedLine: null
 
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function foldAccents(text) {
@@ -92,6 +94,30 @@ Item {
     function positionCurrentMatch() {
         if (visible && currentMatch) logRows.positionViewAtIndex(currentMatch.row, ListView.Contain)
     }
+    function positionLatest() {
+        if (visible && !query && lines.length) logRows.positionViewAtBeginning()
+    }
+    function refresh() {
+        const y = logRows.contentY
+        let index = logRows.indexAt(1, y)
+        if (index < 0) index = logRows.indexAt(1, y + logRows.spacing)
+        const top = query && logRows.itemAtIndex(index)
+        const anchor = top ? {line: lines[index], index: index, offset: top.y - y, query: query} : null
+        backend.refreshLogs()
+        if (anchor) Qt.callLater(restoreSearchReading, anchor)
+        else Qt.callLater(positionLatest)
+    }
+    function restoreSearchReading(anchor) {
+        if (!visible || query !== anchor.query || currentMatch || !lines.length || logRows.moving) return
+        const match = lines.indexOf(anchor.line)
+        const index = match >= 0 && match === lines.lastIndexOf(anchor.line)
+            ? match : Math.min(anchor.index, lines.length - 1)
+        logRows.positionViewAtIndex(index, ListView.Beginning)
+        logRows.forceLayout()
+        const row = logRows.itemAtIndex(index)
+        if (row) logRows.contentY = Math.max(logRows.originY, Math.min(row.y - anchor.offset,
+            logRows.originY + Math.max(0, logRows.contentHeight - logRows.height)))
+    }
     function showSearch(showKeyboard) {
         searching = true
         keyboardOpen = showKeyboard
@@ -108,18 +134,43 @@ Item {
         keyboardOpen = false
         positionCurrentMatch()
     }
+    function selectLogLine(row, text) {
+        if (!visible || confirmationOpen || lineSelection.visible || !text || lines[row] !== text) return
+        selectedLine = {row: row, revision: backend.logsRevision, text: text}
+        lineSelection.open()
+    }
+    function copySelectedLine() {
+        const line = selectedLine
+        if (lineSelection.opened && line
+            && backend.copyLogSelection(line.row, line.revision, selectionText.selectedText)) {
+            lineSelection.close()
+        }
+    }
     onMatchesChanged: {
         const previousIndex = matchQuery === query ? Math.max(0, matchIndex) : 0
         matchQuery = query
         matchIndex = Math.min(previousIndex, matches.length - 1)
         Qt.callLater(positionCurrentMatch)
     }
-    onVisibleChanged: if (!visible) closeSearch()
+    onVisibleChanged: {
+        if (visible) Qt.callLater(positionLatest)
+        else {
+            lineSelection.close()
+            closeSearch()
+        }
+    }
+    onNewestLineChanged: Qt.callLater(positionLatest)
     onLinesChanged: if (!lines.length && searching) closeSearch()
+
+    Connections {
+        target: view.backend
+        function onLogsChanged() { lineSelection.close() }
+    }
 
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: view.visible && view.findShortcutEnabled && !view.confirmationOpen && searchToggle.enabled
+        enabled: view.visible && view.findShortcutEnabled && !view.confirmationOpen
+            && !lineSelection.visible && searchToggle.enabled
         onActivated: view.showSearch(false)
     }
 
@@ -166,7 +217,7 @@ Item {
                         objectName: "logsRefresh"
                         iconName: "refresh"; Accessible.name: view.tr("refresh_logs")
                         background: Item {}
-                        onClicked: { view.backend.refreshLogs(); if (!view.currentMatch) logRows.positionViewAtBeginning() }
+                        onClicked: view.refresh()
                     }
                     LogAction {
                         objectName: "logsCopy"
@@ -259,17 +310,34 @@ Item {
                 model: view.lines
                 clip: true
                 spacing: 3
+                activeFocusOnTab: true
+                keyNavigationEnabled: true
+                onActiveFocusChanged: {
+                    if (!activeFocus) return
+                    const item = currentItem
+                    if (item && item.y + item.height > contentY && item.y < contentY + height) return
+                    const top = indexAt(1, contentY)
+                    currentIndex = top >= 0 ? top : indexAt(1, contentY + spacing)
+                }
+                Keys.onReturnPressed: if (currentItem) view.selectLogLine(currentIndex, currentItem.modelData)
+                Keys.onEnterPressed: if (currentItem) view.selectLogLine(currentIndex, currentItem.modelData)
                 ScrollBar.vertical: ScrollBar {}
                 delegate: RowLayout {
                     id: entry
                     required property int index
                     required property string modelData
+                    objectName: "logLine-" + index
                     width: logRows.width - 10
                     spacing: 12
+                    TapHandler {
+                        gesturePolicy: TapHandler.DragThreshold
+                        onLongPressed: view.selectLogLine(entry.index, entry.modelData)
+                    }
                     Text {
                         text: entry.index + 1
                         font.family: "monospace"; font.pixelSize: view.compact ? 16 : 20
-                        color: BrandTheme.colors.disabledText
+                        color: logRows.activeFocus && logRows.currentIndex === entry.index
+                            ? BrandTheme.colors.actionAccent : BrandTheme.colors.disabledText
                         horizontalAlignment: Text.AlignRight
                         Layout.preferredWidth: 46; Layout.alignment: Qt.AlignTop
                     }
@@ -341,6 +409,68 @@ Item {
             target: searchInput
             onSubmitted: view.submitSearch()
             onDismissed: view.keyboardOpen = false
+        }
+    }
+
+    GlassPopup {
+        id: lineSelection
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        width: Math.min(view.width - 2 * view.inset, 760)
+        padding: 20
+        background: GlassSurface { elevated: true; radius: 24 }
+        onOpened: {
+            selectionText.forceActiveFocus()
+            selectionText.selectAll()
+        }
+        onAboutToHide: view.selectedLine = null
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                text: view.tr("log_line")
+                font.pixelSize: 22
+                font.bold: true
+                color: BrandTheme.colors.text
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(64, Math.min(selectionText.implicitHeight, view.height / 2))
+                contentWidth: availableWidth
+                clip: true
+                TextArea {
+                    id: selectionText
+                    objectName: "logsLineSelectionText"
+                    text: view.selectedLine ? view.selectedLine.text : ""
+                    textFormat: TextEdit.PlainText
+                    readOnly: true
+                    selectByMouse: true
+                    selectByKeyboard: true
+                    wrapMode: TextEdit.Wrap
+                    font.family: "monospace"
+                    font.pixelSize: view.compact ? 16 : 20
+                    Accessible.name: view.tr("log_line")
+                    Keys.onPressed: function(event) {
+                        if (event.matches(StandardKey.Copy)) {
+                            event.accepted = true
+                            view.copySelectedLine()
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                GlassButton {
+                    text: view.tr("close")
+                    onClicked: lineSelection.close()
+                }
+                GlassButton {
+                    objectName: "logsLineSelectionCopy"
+                    text: view.tr("copy_log_selection")
+                    enabled: selectionText.selectedText.length > 0
+                    onClicked: view.copySelectedLine()
+                }
+            }
         }
     }
 }

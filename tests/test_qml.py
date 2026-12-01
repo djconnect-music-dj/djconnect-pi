@@ -239,7 +239,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData))" in main_qml
     assert 'onClicked: root.activeScreen = "now"' not in main_qml[main_qml.index('visible: root.activeScreen === "queue"') : main_qml.index('visible: root.activeScreen === "playlists"')]
     assert 'readonly property bool hasPlayableUri: String(modelData.uri || "").trim().length > 0' in media_list_component
-    assert "enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading && !djconnect.mediaPlaybackBusy" in media_list_component
+    assert "enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading" in media_list_component
+    assert "&& !panel.modelUpdatePending && !djconnect.mediaPlaybackBusy" in media_list_component
     assert "visible: panel.matches.length === 0" in main_qml
     assert "djconnect.loadQueue()" in main_qml
     assert "djconnect.loadPlaylists()" in main_qml
@@ -249,7 +250,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "component RefreshIconButton" in main_qml
     assert main_qml.count("RefreshIconButton {") >= 7
     logs_qml = qml_root.joinpath("LogsView.qml").read_text(encoding="utf-8")
-    assert 'iconName: "refresh"' in logs_qml and "view.backend.refreshLogs()" in logs_qml
+    assert 'iconName: "refresh"' in logs_qml and "backend.refreshLogs()" in logs_qml
     assert main_qml.count('text: root.tr("refresh")') == 1
     assert main_qml.count("Layout.preferredHeight: 48") >= 2
     assert "anchors.topMargin: 16" in main_qml
@@ -307,10 +308,14 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'objectName: "mediaPlayIndicator"' in main_qml
     assert 'objectName: "mediaSearchInput"' in main_qml
     assert 'keyboardName: "mediaSearchKeyboard"' in main_qml
-    assert "model: panel.matches" in main_qml
+    assert "mediaRows.model = matches" in main_qml
     assert "component PlaybackPositionControl: RowLayout" in main_qml
     assert main_qml.count("PlaybackPositionControl {") == 2
-    assert "seekPointer.lease > 0 ? seekPointer.draft : djconnect.positionSeconds" in main_qml
+    assert "seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds" in main_qml
+    assert "previewMs >= 0 ? previewMs : djconnect.compactPlaybackPositionMilliseconds" in main_qml
+    assert "value: playbackPosition.displayedPositionMs" in main_qml
+    assert "djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))" in main_qml
+    assert "djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))" in main_qml
     assert "djconnect.progressLabel" in main_qml
     assert 'iconName: djconnect.playing ? "pause" : "play"' in main_qml
     assert 'iconName: "previous"' in main_qml
@@ -381,8 +386,10 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "focused: askDjButton.activeFocus" in action_button
     assert "djconnect.refreshAskDjHistory()" in ask_dj_block
     assert "id: askDjRefreshButton" in ask_dj_block
-    assert "loading: djconnect.askDjBusy" in ask_dj_block
+    assert "loading: djconnect.askDjHistoryLoading" in ask_dj_block
     assert "RefreshIconButton" in ask_dj_block
+    assert "onAccepted: askDjPanel.submitSearch()" in ask_dj_block
+    assert "onSubmitted: askDjPanel.submitSearch()" in ask_dj_block
     assert "id: askDjClearButton" in ask_dj_block
     assert 'ToolTip.text: root.tr("ask_dj_clear_chat")' in ask_dj_block
     assert 'iconName: "trash"' in ask_dj_block
@@ -395,9 +402,10 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "djconnect.clearAskDjHistory(root.askDjClearConfirmationRevision)" in main_qml
     assert "visible: djconnect.askDjBusy" in main_qml
     assert "enabled: !djconnect.askDjBusy" in main_qml
-    assert "root.askDjClearConfirmOpen && djconnect.askDjMessages.length === 0" in main_qml
+    assert "root.askDjClearConfirmOpen && messages.length === 0" in main_qml
     assert 'root.tr("ask_dj_readonly_hint")' not in ask_dj_block
-    assert "djconnect.sendAskDjAction(modelData.payload" in ask_dj_block
+    assert "djconnect.sendAskDjAction(payload)" in ask_dj_block
+    assert "djconnect.sendAskDjFollowupAction(pending.messageKey, actionIndex, payload)" in ask_dj_block
     assert 'objectName: "askDjChatBar"' in ask_dj_block
     assert "const question = askDjChatInput.text.trim()" in ask_dj_block
     assert "djconnect.sendAskDjQuestion(question)" in ask_dj_block
@@ -432,8 +440,9 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "modelData.items || []" in ask_dj_block
     assert "modelData.time ||" in ask_dj_block
     assert 'source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""' in ask_dj_block
-    assert 'text: modelData.isOutput ? root.tr("activate") : (modelData.isMedia ? root.tr("play_now") : (modelData.title || root.tr("start")))' in ask_dj_block
-    assert 'onClicked: djconnect.sendAskDjAction(modelData.payload || "{}")' in ask_dj_block
+    assert 'text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")' in ask_dj_block
+    assert 'modelData.isMedia ? root.tr("play_now")' in ask_dj_block
+    assert "onClicked: activateAction()" in ask_dj_block
     assert "requestAskDjIdleSuggestion" not in ask_dj_block
     assert "playAskDjAction" not in ask_dj_block
 
@@ -564,7 +573,7 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert "loading: djconnect.musicDiscoveryBusy" in discover_block
     assert "djconnect.refreshMusicDiscovery()" in discover_block
     assert "id: discoveryMusicDnaDisabledColumn" in discover_block
-    assert "djconnect.musicDnaLoaded ? !djconnect.musicDnaEnabled" in discover_block
+    assert "djconnect.musicDnaConsentKnown ? !djconnect.musicDnaEnabled" in discover_block
     assert ": djconnect.musicDiscoveryDnaDisabled" in discover_block
     assert "sections.length === 0 && !djconnect.musicDiscoveryBusy" in discover_block
     assert "&& djconnect.musicDiscoveryError.length === 0" in discover_block
@@ -690,13 +699,16 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     assert "djconnect.saveWindowScreenshot(root)" in screenshot_handler
     assert "grabToImage" not in screenshot_handler
     assert "z: -1000" in main_qml
-    activity_catcher = main_qml[main_qml.rindex("MouseArea {") : main_qml.index("Rectangle {\n        anchors.fill: parent\n        color: \"#000000\"")]
+    blackout = main_qml.index("Rectangle {\n        anchors.fill: parent\n        color: \"#000000\"")
+    activity_catcher = main_qml[main_qml.rindex("MouseArea {", 0, blackout) : blackout]
     assert "z: 199" in activity_catcher
-    assert "if (root.screenBlanked)" in activity_catcher
-    wake_tap = activity_catcher[activity_catcher.index("onClicked: function(mouse)"):]
-    assert "root.wakeDisplay()" in wake_tap
-    assert "root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)" in wake_tap
-    assert "mouse.accepted = true" in activity_catcher
+    assert "enabled: !root.screenBlanked" in activity_catcher
+    wake_overlay = main_qml[main_qml.index("id: screenWakeOverlay"):]
+    assert "parent: Overlay.overlay" in wake_overlay
+    assert "visible: root.screenBlanked" in wake_overlay
+    assert "closePolicy: Popup.NoAutoClose" in wake_overlay
+    assert "root.wakeDisplay()" in wake_overlay
+    assert "root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)" in wake_overlay
     assert "root.recordActivity()" in activity_catcher
     assert "mouse.accepted = false" in activity_catcher
     assert "color: root.color" in main_qml
@@ -903,6 +915,20 @@ def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Pa
             text=True,
             capture_output=True,
             timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/track_artwork_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"track-artwork-{width}.json")],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=120,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr

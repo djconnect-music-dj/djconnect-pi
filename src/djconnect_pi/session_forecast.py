@@ -2,8 +2,18 @@
 import hashlib
 import json
 from copy import deepcopy
+from dataclasses import dataclass
 
 from .session_projection import session_playback, text, timestamp
+
+
+@dataclass
+class ForecastHandoff:
+    owner_scope: tuple
+    runtime_scope: tuple
+    deadline: float
+    direction_deadline: float
+    direction: list
 
 
 def forecast_supported(session, caps):
@@ -86,6 +96,9 @@ class ForecastReceiver:
         self.content_signature = ""
         self.style_floors = {}
         self.confirmed_style = {}
+        self.owner_scope = None
+        self.playing = False
+        self.handoff = None
 
     def _runtime_scope(self, session):
         allowed = {
@@ -134,16 +147,33 @@ class ForecastReceiver:
             return None
         return (*style, locale, direction, playback.get('item_id'), playback.get('source_url'))
 
-    def receive(self, session, caps, now):
+    def receive(self, session, caps, now, *, owner_scope=None):
         sid = session.get('session_id', '')
         if sid != self.session_id:
             self.reset()
             self.session_id = sid
         scope = self._runtime_scope(session)
         incoming = projection(session, caps, now)
+        broadcast = session.get('broadcast', {})
+        status = broadcast.get('broadcast') if isinstance(broadcast, dict) else None
+        pending = (forecast_supported(session, caps) and isinstance(broadcast, dict)
+                   and 'session_forecast' not in broadcast
+                   and not (isinstance(status, dict) and status.get('subscription_state') == 'revoked'))
+        playing = session_playback(session).get('state') == 'playing'
+        if pending and playing and owner_scope is not None and owner_scope == self.owner_scope and scope is not None:
+            if (self.playing and self.value['sections'] and self.scope is not None and self.scope[:-2] == scope[:-2]
+                    and self.scope[-2] and scope[-2] and self.scope[-2] != scope[-2] and now < self.deadline):
+                direction = [row for row in self.value['sections']
+                             if row['claim_type'] in ('intention', 'conditional_target')]
+                self.handoff = ForecastHandoff(owner_scope, scope, now + 15, self.deadline, direction)
+            elif self.handoff and self.handoff.runtime_scope != scope:
+                self.handoff = None
+        else:
+            self.handoff = None
+        self.owner_scope, self.playing = owner_scope, playing
         self.value = {'state': 'withdrawn', 'sections': []}
         if incoming is None or scope is None:
-            raw = session.get('broadcast', {}).get('session_forecast')
+            raw = broadcast.get('session_forecast') if isinstance(broadcast, dict) else None
             observed = raw.get('revision') if isinstance(raw, dict) and raw.get('session_id') == sid else -1
             if type(observed) is not int or not 0 <= observed < 2**63:
                 observed = -1
@@ -191,5 +221,32 @@ class ForecastReceiver:
             return True
         return False
 
-    def snapshot(self):
-        return deepcopy(self.value)
+    def handoff_pending(self, owner_scope, now):
+        return (self.handoff is not None and self.handoff.owner_scope == owner_scope
+                and now < self.handoff.deadline)
+
+    def expire_handoff(self, owner_scope, now):
+        if self.handoff is None:
+            return False
+        if not self.handoff_pending(owner_scope, now):
+            self.handoff = None
+            return True
+        if self.handoff.direction and now >= self.handoff.direction_deadline:
+            self.handoff.direction = []
+            return True
+        return False
+
+    def snapshot(self, *, session_id="", playback=None, owner_scope=None, now=0):
+        snapshot = deepcopy(self.value)
+        if session_id == self.session_id and self.handoff_pending(owner_scope, now):
+            snapshot['handoff_pending'] = True
+            if now < self.handoff.direction_deadline:
+                snapshot['previous_direction'] = deepcopy(self.handoff.direction)
+        if (session_id == self.session_id and self.scope is not None and playback
+                and playback.get('state') == 'playing' and snapshot.get('source_url')
+                and self.scope[-2:] == (playback.get('item_id'), playback.get('source_url'))
+                and any(section['id'] == 'current' for section in snapshot['sections'])
+                and playback.get('title', '').strip() and playback.get('artist', '').strip()):
+            # Live labels may change without creating a new forecast revision.
+            snapshot['now_playing'] = {key: playback[key] for key in ('title', 'artist')}
+        return snapshot

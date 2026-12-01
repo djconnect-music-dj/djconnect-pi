@@ -46,10 +46,127 @@ def test_selected_live_credit_renders_current_text_without_history_read_or_media
     assert owner.state["question_status"] == "current_answer"
     assert owner.transport.timeline.call_count == before
     assert owner._question_receipt == {} and not owner.state["conversation"]
-    assert set(reply) == {"text", "question_text", "reply_id", "session_id", "reference", "display_sources", "requires_spotify_attribution", "spotify_source_url"}
+    assert set(reply) == {"text", "question_text", "reply_id", "session_id", "client_message_id",
+                          "reference", "display_sources", "requires_spotify_attribution", "spotify_source_url"}
 
 
-def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller):
+def test_submitted_question_target_tracks_temporary_replies_by_the_original_request(controller):
+    owner, backend = controller
+    host, _, _ = setup_reply(owner)
+    request_ids = []
+    for _ in range(2):
+        assert owner.selectMoment("s1", "m1")
+        assert owner.sendQuestion("Who composed this?")
+        pending = owner.screenState["submitted_question_target"]
+        assert pending["kind"] == "pending"
+        backend.jobs.pop()()
+        assert owner.screenState["submitted_question_target"] == {**pending, "kind": "current"}
+        request_ids.append(pending["client_message_id"])
+    assert request_ids[0] != request_ids[1]
+    host.tick = 3600
+    assert not owner.screenState["submitted_question_target"]
+
+
+def test_temporary_reply_feedback_only_exports_the_explicit_excerpt(controller):
+    owner, backend = controller
+    setup_reply(owner)
+    owner._loaded = True
+    send(owner, backend)
+    backend._copy_ask_dj_feedback = Mock(return_value=True)
+    backend.openFeedbackIssue = Mock(return_value=True)
+    reply = owner.screenState["current_reply"]
+    assert owner.screenState["current_reply_actions_available"]
+    assert not owner.beginCurrentReplyFeedback("old-session", reply["reply_id"])
+    assert not owner.beginCurrentReplyFeedback(reply["session_id"], "different-reply")
+    assert owner.beginCurrentReplyFeedback(reply["session_id"], reply["reply_id"])
+    assert owner.replyFeedbackAnswer == reply["text"]
+    backend._copy_ask_dj_feedback.assert_not_called()
+    backend.openFeedbackIssue.assert_not_called()
+    assert owner.copyReplyFeedback("Details", "Edited excerpt")
+    assert owner.openReplyFeedbackIssue()
+    backend._copy_ask_dj_feedback.assert_called_once_with("Details", "Edited excerpt")
+    backend.openFeedbackIssue.assert_called_once_with("ask_dj")
+    assert not owner.screenState["retained_flow"]
+
+
+def test_use_current_conversation_as_draft_returns_only_the_selected_visible_text(controller):
+    owner, backend = controller
+    setup_reply(owner)
+    owner._loaded = True
+    send(owner, backend)
+    owner.clearSelection()
+    reply = owner.screenState["current_reply"]
+    for question, key in ((True, "question_text"), (False, "text")):
+        args = (reply["session_id"], reply["reply_id"], question)
+        assert owner.currentConversationDraft(*args, reply[key]) == reply[key].strip()
+        assert not owner.currentConversationDraft(*args, "A different message")
+        assert not owner.currentConversationDraft("other-session", args[1], question, reply[key])
+        assert not owner.currentConversationDraft(args[0], "different-reply", question, reply[key])
+    assert not backend.jobs
+    owner.transport.question.assert_called_once()
+
+
+@pytest.mark.parametrize("change", ["expiry", "withdrawal", "profile", "view", "selection", "replacement", "too_long"])
+def test_use_current_conversation_as_draft_rejects_stale_or_incompatible_text(controller, change):
+    owner, backend = controller
+    host, _, _ = setup_reply(owner)
+    owner._loaded = True
+    send(owner, backend)
+    owner.clearSelection()
+    reply = owner.screenState["current_reply"]
+    body = reply["text"]
+    if change == "expiry":
+        host.tick = 3600
+    elif change == "withdrawal":
+        owner._session["broadcast"]["native_delivery"]["admissions"] = []
+    elif change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "view":
+        owner.setViewActive(False)
+    elif change == "selection":
+        assert owner.selectMoment(reply["session_id"], "m1")
+    elif change == "replacement":
+        owner._current_reply["text"] = "A replacement answer with the same ID"
+    elif change == "too_long":
+        body = owner._current_reply["text"] = "🎶" * 2001
+    assert not owner.currentConversationDraft(reply["session_id"], reply["reply_id"], False, body)
+    assert not backend.jobs
+    owner.transport.question.assert_called_once()
+
+
+@pytest.mark.parametrize("change", ["expiry", "style", "withdrawal", "profile", "answer", "new_question", "view"])
+def test_temporary_reply_feedback_rechecks_scope_before_export(controller, change):
+    owner, backend = controller
+    host, _, _ = setup_reply(owner)
+    owner._loaded = True
+    send(owner, backend)
+    backend._copy_ask_dj_feedback = Mock()
+    backend.openFeedbackIssue = Mock()
+    reply = owner.screenState["current_reply"]
+    assert owner.beginCurrentReplyFeedback(reply["session_id"], reply["reply_id"])
+    if change == "expiry":
+        host.tick = 3600
+    elif change == "style":
+        owner._session["selected_mood"] = "party"
+    elif change == "withdrawal":
+        owner._session["broadcast"]["native_delivery"]["admissions"] = []
+    elif change == "profile":
+        backend.cfg.active_profile_id = "different-profile"
+    elif change == "answer":
+        owner._current_reply["text"] = "Changed reply"
+    elif change == "new_question":
+        owner.sendQuestion("Another question")
+    elif change == "view":
+        owner.setViewActive(False)
+    assert not owner.replyFeedbackAnswer
+    assert not owner.copyReplyFeedback("", "Stale excerpt")
+    assert not owner.openReplyFeedbackIssue()
+    backend._copy_ask_dj_feedback.assert_not_called()
+    backend.openFeedbackIssue.assert_not_called()
+
+
+@pytest.mark.parametrize("requested", [False, True])
+def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller, monkeypatch, requested):
     owner, backend = controller
     _, fixture, _ = setup_reply(owner)
     saved = owner.state["selection"]
@@ -63,14 +180,99 @@ def test_tell_more_keeps_the_composer_selection_and_pins_the_moment(controller):
         "client_gesture_owner": "client", "maximum_agent_calls": 3,
     }
     backend.cfg.language = "en"
-    assert not owner.exploreMoment("old-session", "m1")
-    assert owner.exploreMoment("s1", "m1")
-    assert not owner.exploreMoment("s1", "m1")
+    explore = owner.exploreMoment
+    if requested:
+        monkeypatch.setattr("djconnect_pi.requested_moments.time", owner._clock.now)
+        moments = owner.requestedMoments
+        owner._caps["ask_dj_moments"] = {"available": True, "contract_version": 1, "owner_only": True,
+                                       "client_types": ["raspberry_pi"]}
+        moments._scope = moments._current_scope()
+        assert moments._scope
+        moments._state = "accepted"
+        moments._card = {"moment_id": "m1"}
+        moments._operation = "original-request"
+        moments._deadline = float("inf")
+        broadcast = owner._session["broadcast"]
+        moment = broadcast["dj_moments"][0]
+        grant = broadcast["native_delivery"]["admissions"][0]
+        moment.update(type="track", source_attribution={"provider": "MusicBrainz", "license": "CC0-1.0",
+                                                        "url": "https://musicbrainz.org/recording/fixture"})
+        grant["source_expires_at"] = grant["display_expires_at"]
+        grant["current_display_allowed"] = False
+        moments._card_expires_at = timestamp(grant["display_expires_at"])
+        moments._set_flow_reference(("m1", "", ("original-request", "recording_story", "original-recording")))
+        explore = owner.exploreRequestedMoment
+        assert not explore("s1", "m1")
+        moment["visibility"] = "owner_only"
+        moment["user_requested"] = {"contract_version": 1, "operation_id": "original-request",
+                                    "type_id": "recording_story", "subject_ref": "another-recording"}
+        assert not explore("s1", "m1")
+        moment["user_requested"]["subject_ref"] = "original-recording"
+        assert not owner.exploreMoment("s1", "m1")
+    assert not explore("old-session", "m1")
+    assert explore("s1", "m1")
+    assert not explore("s1", "m1")
+    if requested:
+        moments.close()
     backend.jobs.pop()()
     owner.transport.question.assert_called_once()
     assert owner.transport.question.call_args.args[1]["selected"] == saved
     assert owner.state["selection"] == saved
     assert owner.state["current_reply"]["text"] == fixture["body"]["text"]
+    if requested:
+        grant["active_flow_display_allowed"] = False
+        owner._expire()
+        assert not owner.state["current_reply"]
+
+
+def test_expired_headline_allows_only_a_new_question_from_the_qualified_flow_card(controller):
+    from test_session_native_producer import producer_frame
+
+    from djconnect_pi.expiry_clock import ExpiryClock
+
+    owner, backend = controller
+    host, fixture, _ = setup_reply(owner)
+    session, before_deadline = producer_frame("formation", "nl", "home_dj", 1)
+    authority = session["broadcast"]["native_delivery"]
+    moment_id = authority["current_moment_id"]
+    session_id = session["session_id"]
+    grant = next(row for row in authority["admissions"] if row["moment_id"] == moment_id)
+    host.wall = before_deadline
+    owner._clock = ExpiryClock(lambda: host.wall, lambda: host.tick)
+    owner._session = session
+    owner.transport.active.return_value = {"success": True, "session": session}
+    backend.cfg.language = "en"
+    key = "ask_dj_contextual_exploration"
+    owner._caps["capabilities"][key] = True
+    owner._caps["contract_versions"][key] = 1
+    owner._caps[key] = {
+        "version": 1, "operation": "ask_dj/message", "context": ["selected_entry", "selected_moment"],
+        "generic_questions": {"en": "Tell me more"}, "attribute_required": False, "effect": "informational",
+        "subject_authority": "qualified_selected_public_context", "unqualified_context": "existing_source_unavailable_response",
+        "client_gesture_owner": "client", "maximum_agent_calls": 3,
+    }
+    assert owner.selectMoment(session_id, moment_id)
+    send(owner, backend)
+    assert owner.state["current_reply"]["text"] == fixture["body"]["text"]
+    assert owner.selectMoment(session_id, moment_id)
+
+    host.tick = 1
+    assert not owner.sendQuestion("An older headline draft")
+    assert not backend.jobs and not owner.state["current_reply"]
+    assert owner.exploreMoment(session_id, moment_id)
+    backend.jobs.pop()()
+    reply = owner.state["current_reply"]
+    assert reply["text"] == fixture["body"]["text"] and reply["question_text"] == "Tell me more"
+    assert reply["reference"]["deadline"] == timestamp(grant["source_expires_at"])
+    assert not owner.state["conversation"]
+    owner.transport.timeline.assert_not_called()
+    owner.transport.question.reset_mock()
+
+    assert owner.exploreMoment(session_id, moment_id)
+    host.tick = timestamp(grant["source_expires_at"]) - before_deadline
+    backend.jobs.pop()()
+    owner.transport.question.assert_not_called()
+    assert not owner.exploreMoment(session_id, moment_id) and not owner.state["current_reply"]
 
 
 @pytest.mark.parametrize("mutation", ["revision", "style", "expiry", "withdrawal", "foreground", "new_question", "end"])

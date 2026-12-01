@@ -2,11 +2,13 @@
 import hashlib
 import json
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from djconnect_pi.session_forecast import ForecastReceiver, projection
+from djconnect_pi.session_projection import session_playback
 
 ROOT = Path(__file__).parent / 'fixtures/session_core'
 RAW = (ROOT / 'forecast-v1.json').read_bytes()
@@ -37,6 +39,98 @@ def test_exact_server_text_roles_and_links_survive_without_media(frame):
     assert [(row['title'], row['text'], row['claim_type']) for row in value['sections']] == [(row['title'], row['text'], row['claim_type']) for row in frame['projection']['sections']]
     assert value['source_url'] == frame['projection']['current_anchor']['source_url']
     assert 'imagery' not in value
+
+
+def test_current_horizon_metadata_requires_the_admitted_playing_item_and_source():
+    frame = FRAMES[0]
+    current = session(frame)
+    playback = current["broadcast"]["playback"]
+    playback["artist"] = "Confirmed artist"
+    receiver = ForecastReceiver()
+    receiver.receive(current, CAPS, frame["now"])
+
+    def snapshot():
+        return receiver.snapshot(session_id=current["session_id"], playback=session_playback(current))
+
+    assert snapshot()["now_playing"] == {"title": "Observed track", "artist": "Confirmed artist"}
+    for changed in (
+        {"state": "paused"}, {"artist": " "}, {"title": ""}, {"item_id": "other-item"}, {"source_url": ""},
+        {"source_url": "https://open.spotify.com/track/" + "a" * 22},
+    ):
+        observed = session_playback(current)
+        scope = {"session_id": current["session_id"], "playback": {**observed, **changed}}
+        assert "now_playing" not in receiver.snapshot(**scope)
+    assert "now_playing" not in receiver.snapshot(session_id="other-session", playback=session_playback(current))
+
+    playback["title"] = "Confirmed title correction"
+    receiver.receive(current, CAPS, frame["now"])
+    assert snapshot()["now_playing"]["title"] == "Confirmed title correction"
+    assert snapshot()["sections"] == receiver.snapshot()["sections"]
+    assert receiver.expire(receiver.deadline)
+    assert "now_playing" not in snapshot()
+
+
+def test_horizon_track_handoff_only_keeps_direction_until_its_original_deadline():
+    frame = FRAMES[0]
+    now = frame["now"]
+    before = session(frame)
+    forecast = before["broadcast"]["session_forecast"]
+    receiver = ForecastReceiver()
+    owner = ("owner",)
+    receiver.receive(before, CAPS, now, owner_scope=owner)
+    deadline = receiver.deadline
+    change_time = deadline - 3
+    after = deepcopy(before)
+    after["broadcast"]["playback"]["item_id"] = "next-item"
+    del after["broadcast"]["session_forecast"]
+    receiver.receive(after, CAPS, change_time, owner_scope=owner)
+
+    def snapshot(at, scope=owner):
+        return receiver.snapshot(session_id=before["session_id"], owner_scope=scope, now=at)
+
+    held = snapshot(change_time)
+    assert held["handoff_pending"] and not held["sections"] and "source_url" not in held
+    assert [row["id"] for row in held["previous_direction"]] == ["guidance", "aim"]
+    assert not snapshot(change_time, ("another-owner",)).get("handoff_pending")
+    receiver.receive(after, CAPS, deadline - 1, owner_scope=owner)
+    assert receiver.expire_handoff(owner, deadline)
+    assert snapshot(deadline)["handoff_pending"] and not snapshot(deadline).get("previous_direction")
+    assert not snapshot(change_time + 15).get("handoff_pending")
+
+    fresh = deepcopy(forecast)
+    fresh["revision"] += 1
+    fresh["current_anchor"]["item_id"] = "next-item"
+    fresh["issued_at"] = datetime.fromtimestamp(change_time, UTC).isoformat()
+    fresh["valid_until"] = datetime.fromtimestamp(deadline + 15, UTC).isoformat()
+    after["broadcast"]["session_forecast"] = fresh
+    receiver.receive(after, CAPS, deadline + 1, owner_scope=owner)
+    assert snapshot(deadline + 1)["sections"] and not snapshot(deadline + 1).get("handoff_pending")
+
+
+@pytest.mark.parametrize("reason", ["owner", "paused", "capability", "style", "explicit"])
+def test_horizon_track_handoff_requires_the_same_scope_and_an_omitted_forecast(reason):
+    frame = FRAMES[0]
+    before = session(frame)
+    owner = ("owner",)
+    receiver = ForecastReceiver()
+    receiver.receive(before, CAPS, frame["now"], owner_scope=owner)
+    after = deepcopy(before)
+    after["broadcast"]["playback"]["item_id"] = "next-item"
+    previous = after["broadcast"].pop("session_forecast")
+    caps = CAPS
+    if reason == "owner":
+        owner = ("new-owner",)
+    elif reason == "paused":
+        after["broadcast"]["playback"]["state"] = "paused"
+    elif reason == "capability":
+        caps = {}
+    elif reason == "style":
+        after.update(dj_persona="club_dj", persona_revision=1)
+    else:
+        after["broadcast"]["session_forecast"] = {**previous, "state": "withdrawn"}
+    receiver.receive(after, caps, frame["now"] + 1, owner_scope=owner)
+    result = receiver.snapshot(session_id=before["session_id"], owner_scope=owner, now=frame["now"] + 1)
+    assert not result.get("handoff_pending") and not result.get("previous_direction")
 
 
 def test_expired_same_revision_cannot_be_revived_or_renewed():

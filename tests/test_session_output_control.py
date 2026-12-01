@@ -6,11 +6,20 @@ import pytest
 import requests
 from test_session_playback_control import ITEM_ID, setup
 
-from djconnect_pi.session_playback_control import output_choices
+from djconnect_pi.session_playback_control import (
+    output_choices,
+    output_display_name,
+    sorted_output_choices,
+)
 from djconnect_pi.session_transport import SessionError
 
 pytest_plugins = ["test_session_controller", "test_session_transport"]
 SID = "synthetic-session"
+
+
+@pytest.fixture(autouse=True)
+def fast_output_confirmation(monkeypatch):
+    monkeypatch.setattr("djconnect_pi.session_playback_control.OUTPUT_CONFIRMATION_DELAYS", (0, 0, 0))
 
 
 def setup_outputs(controller):
@@ -63,6 +72,54 @@ def test_output_choices_sort_names_naturally_with_stable_id_ties(controller):
     assert state["origin"] == "original-output"
 
 
+@pytest.mark.parametrize("language,expected", [
+    ("nl", ["a", "z", "speaker-2", "speaker-10", "cached"]),
+    ("fr", ["speaker-2", "speaker-10", "a", "z", "cached"]),
+])
+def test_output_order_uses_localized_visible_names_and_preserves_cached_group(language, expected):
+    rows = [
+        {"id": "z", "name": "0" * 36},
+        {"id": "speaker-10", "name": "Nico 10"},
+        {"id": "cached", "name": "AAA", "cached": True},
+        {"id": "speaker-2", "name": "Nico 2"},
+        {"id": "a", "name": "id-from-backend", "name_from_id": True},
+    ]
+    ordered = sorted_output_choices(rows, language)
+    assert [row["id"] for row in ordered] == expected
+    assert all(row in rows for row in ordered)
+    assert output_display_name(rows[0]["name"], True, False, language) == output_display_name(
+        rows[-1]["name"], True, True, language
+    )
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_offline_session_revokes_old_output_action_until_a_fresh_read(controller, queued):
+    owner, backend, _, _ = setup_outputs(controller)
+    original = deepcopy(owner._session)
+    observation = read_ready(owner, backend)
+    lease = observation["lease"]
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    if queued:
+        assert owner.setPlaybackOutput(SID, ITEM_ID, lease, "selected-output")
+
+    owner._set_connection_offline(True)
+    if not queued:
+        control = owner.state["playback_control"]
+        assert control["available"] and not control["enabled"] and not control["outputs"]
+        assert control["transport_epoch"] == 0
+        assert not owner.readPlaybackOutputs(SID, ITEM_ID)
+        assert not owner.playbackCommand(SID, ITEM_ID, "next", epoch)
+    owner._set_connection_offline(False)
+    if queued:
+        backend.jobs.pop()()
+    assert owner._session == original
+    assert not owner.setPlaybackOutput(SID, ITEM_ID, lease, "selected-output")
+    assert not owner.playbackCommand(SID, ITEM_ID, "next", epoch)
+    owner.transport.playback_output.assert_not_called()
+    owner.transport.active.assert_called_once()
+    assert read_ready(owner, backend)["lease"] != lease
+
+
 @pytest.mark.parametrize(("supports_volume", "volume", "expected"), [
     (True, 0, 0), (True, 100, 100), (True, 101, None), (True, -1, None),
     (True, True, None), (True, "24", None), (False, 24, None), (None, 24, None),
@@ -74,6 +131,32 @@ def test_output_volume_is_optional_display_metadata(controller, supports_volume,
     assert "volume_percent" not in choices["original-output"]
     assert choices["selected-output"].get("volume_percent") == expected
     owner.transport.playback_output.assert_not_called()
+
+
+def test_rejected_volume_is_hidden_only_for_the_active_output_without_changing_the_selection_lease(controller):
+    owner, backend, status, inventory = setup_outputs(controller)
+    backend.cfg.music_backend_capabilities["supports_volume"] = True
+    status["music_backend_capabilities"]["supports_volume"] = True
+    status["playback"]["device"]["supports_volume"] = True
+    status["playback"]["volume_percent"] = 34
+    inventory["devices"][0].update(supports_volume=True, volume_percent=34)
+    inventory["devices"][1].update(supports_volume=True, volume_percent=0)
+    owner.transport.playback_volume = Mock(side_effect=SessionError("volume_unsupported"))
+    backend.outputDeviceId = "original-output"
+    assert owner.readPlaybackVolume(SID, ITEM_ID)
+    backend.jobs.pop()()
+    volume = owner.state["playback_control"]["volume"]
+    assert owner.setPlaybackVolume(SID, ITEM_ID, volume["lease"], 20)
+    backend.jobs.pop()()
+    observation = read_ready(owner, backend)
+    choices = {row["id"]: row for row in observation["choices"]}
+    assert choices["original-output"]["active"] and "volume_percent" not in choices["original-output"]
+    assert choices["selected-output"]["volume_percent"] == 0
+    assert inventory["devices"][0]["volume_percent"] == 34
+
+    assert owner.setPlaybackOutput(SID, ITEM_ID, observation["lease"], "selected-output")
+    backend.jobs.pop()()
+    owner.transport.playback_output.assert_called_once_with(owner.transport.binding(), "selected-output", True)
 
 
 @pytest.mark.parametrize("state", ["playing", "paused"])
@@ -88,8 +171,64 @@ def test_typed_selection_rechecks_original_and_choice_without_optimistic_import(
     backend.jobs.pop()()
     owner.transport.playback_output.assert_called_once_with(owner.transport.binding(), "selected-output", state == "playing")
     assert owner._session == original and not owner.state["playback_control"]["outputs"]
+    assert owner.state["playback_control"]["outputs_status"] == "switch_unconfirmed"
     assert len(backend.jobs) == 1 and owner._running_action == "refresh"
-    assert owner.transport.active.call_count == owner.transport.playback_status.call_count == owner.transport.playback_outputs.call_count == 2
+    assert owner.transport.active.call_count == owner.transport.playback_status.call_count == 2
+    assert owner.transport.playback_outputs.call_count == 5
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "stale", "read_error", "unrelated_inventory", "other_output", "late_scope"])
+def test_accepted_output_waits_for_a_current_exact_active_inventory(controller, outcome):
+    owner, backend, _, original = setup_outputs(controller)
+    backend.outputDeviceId = "original-output"
+    original["devices"][0]["name"] = original["devices"][1]["name"] = "Same speaker name"
+    confirmed = deepcopy(original)
+    confirmed["devices"][0]["active"] = False
+    confirmed["devices"][1]["active"] = True
+    original_session = deepcopy(owner._session)
+    lease = read_ready(owner, backend)["lease"]
+    assert owner.setPlaybackOutput(SID, ITEM_ID, lease, "selected-output")
+    calls = 0
+
+    def observe(binding):
+        nonlocal calls
+        calls += 1
+        if calls < 2:
+            return original
+        state = owner.state["playback_control"]
+        assert state["pending_command"] == "set_output" and state["status"] == "sending"
+        assert not state["outputs"] and not state["enabled"]
+        owner.transport.playback_output.assert_called_once_with(binding, "selected-output", True)
+        if outcome == "read_error":
+            raise SessionError("offline")
+        if outcome == "unrelated_inventory":
+            other = deepcopy(confirmed)
+            other["devices"][1]["id"] = "third-speaker"
+            return other
+        if outcome == "other_output":
+            backend.outputDeviceId = "unrelated-output"
+            owner.playback_output_changed()
+        if outcome == "late_scope":
+            owner.cancelPlaybackIntent()
+        return confirmed if outcome in {"confirmed", "other_output", "late_scope"} and calls >= 3 else original
+
+    owner.transport.playback_outputs.side_effect = observe
+    backend.jobs.pop()()
+    control = owner.state["playback_control"]
+    assert owner._session == original_session and not control["running"]
+    if outcome == "confirmed":
+        assert calls == 3 and control["outputs"]["origin"] == "selected-output"
+        assert control["outputs"]["lease"] != lease
+        assert [row["id"] for row in control["outputs"]["choices"] if row["active"]] == ["selected-output"]
+    elif outcome in {"stale", "read_error", "unrelated_inventory"}:
+        assert calls == (4 if outcome == "stale" else 2)
+        assert control["outputs_status"] == "switch_unconfirmed" and not control["outputs"]
+        backend.jobs.pop()()
+        owner.transport.playback_outputs.side_effect = None
+        assert read_ready(owner, backend)["origin"] == "original-output"
+    else:
+        assert calls == 2 and not control["outputs"] and not backend.jobs
+    owner.transport.playback_output.assert_called_once()
 
 
 @pytest.mark.parametrize("field,value", [("supports_outputs", False), ("supports_outputs", 1), ("supports_transfer_or_output_selection", False), ("supports_transfer_or_output_selection", "true")])

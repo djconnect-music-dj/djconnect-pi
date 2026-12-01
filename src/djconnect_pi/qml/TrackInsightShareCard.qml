@@ -16,6 +16,7 @@ Rectangle {
     required property var meters
     property bool animate: false
     property real motionPhase: 0
+    readonly property bool artworkLoading: art.status === Image.Loading
     readonly property real contentPadding: width * 0.07
     radius: width * 0.06
     clip: true

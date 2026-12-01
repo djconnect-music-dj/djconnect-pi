@@ -8,6 +8,7 @@ RowLayout {
     spacing: 8
     Layout.fillWidth: true
     FeatureIcon {
+        visible: !!parent.iconName
         iconName: parent.iconName
         Layout.preferredWidth: 20
         Layout.preferredHeight: 20

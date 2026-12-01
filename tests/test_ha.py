@@ -18,6 +18,7 @@ from djconnect_pi.ha import (
     DJConnectError,
     HAClient,
     Playback,
+    ProfileContextError,
     ProtocolVersionMismatch,
     StaleBackendAction,
     UnsupportedBackendCapability,
@@ -673,6 +674,37 @@ def test_music_discovery_feed_get_sends_pi_identity() -> None:
     assert captured["params"]["music_dna_key"] == "dna-1"
 
 
+@pytest.mark.parametrize("operation", ["feed", "refresh"])
+@pytest.mark.parametrize("via_websocket", [False, True])
+def test_discovery_context_change_does_not_replace_resolved_profile(operation, via_websocket):
+    cfg = Config(ha_url="http://ha", device_token="fixture-token", active_profile_id="original-profile",
+                 websocket_fast_path_enabled=False)
+    client = HAClient(cfg)
+    payload = {"success": True, "enabled": False, "reason": "music_dna_context_changed",
+               "profile_id": "different-profile"}
+    verb = "get" if operation == "feed" else "post"
+    with (patch.object(client, "_try_websocket", return_value=payload if via_websocket else None),
+          patch(f"djconnect_pi.ha.requests.{verb}", return_value=FakeResponse(200, payload))):
+        assert getattr(client, f"music_discovery_{operation}")() == payload
+    assert cfg.active_profile_id == "original-profile"
+
+
+@pytest.mark.parametrize("operation", ["play", "feedback"])
+@pytest.mark.parametrize("via_websocket", [False, True])
+def test_disabled_discovery_action_does_not_adopt_profile_metadata(operation, via_websocket):
+    cfg = Config(ha_url="http://ha", device_token="fixture-token", active_profile_id="original-profile",
+                 websocket_fast_path_enabled=False)
+    client = HAClient(cfg)
+    payload = {"success": True, "enabled": False, "reason": "music_dna_disabled",
+               "profile_id": "different-profile", "sections": []}
+    item = {"discovery_item_id": "recommendation", "section_id": "daily"}
+    args = (item,) if operation == "play" else (item, "not_for_me")
+    with (patch.object(client, "_try_websocket", return_value=payload if via_websocket else None),
+          patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(200, payload))):
+        assert getattr(client, f"music_discovery_{operation}")(*args) == payload
+    assert cfg.active_profile_id == "original-profile"
+
+
 def test_music_discovery_refresh_and_play_use_contract_endpoints() -> None:
     cfg = Config(ha_url="http://ha", device_id="djconnect-raspberry-pi-ABCDEF123456", device_token="token-1", websocket_fast_path_enabled=False)
     client = HAClient(cfg)
@@ -707,6 +739,52 @@ def test_music_discovery_refresh_and_play_use_contract_endpoints() -> None:
     assert "source" not in captured[1][1]
     assert captured[1][1]["client_type"] == "raspberry_pi"
     assert captured[1][1]["device_id"] == "djconnect-raspberry-pi-ABCDEF123456"
+
+
+@pytest.mark.parametrize(("response", "error"), [
+    (FakeResponse(404), BackendUnavailable),
+    (FakeResponse(404, {"error": "route_not_found"}), BackendUnavailable),
+    (FakeResponse(404, text="404: Not Found", raw_content=b"404: Not Found"), BackendUnavailable),
+    (FakeResponse(401, {"error": "invalid_token"}), AuthenticationError),
+    (FakeResponse(403, {"error": "forbidden"}), AuthenticationError),
+    (FakeResponse(404, {"error": "stale_pairing"}), AuthenticationError),
+    (FakeResponse(404, {"error": "profile_access_denied"}), ProfileContextError),
+    (FakeResponse(404, {"error": "route_not_found", "ha_version": "99.99.0"}), ProtocolVersionMismatch),
+    (FakeResponse(426, {"error": "protocol_version_mismatch"}), ProtocolVersionMismatch),
+    (FakeResponse(429, {"message": "Try again later"}), BackendUnavailable),
+    (FakeResponse(503, {"error": "service_unavailable"}), BackendUnavailable),
+    (FakeResponse(503, text="Service Unavailable", raw_content=b"Service Unavailable", json_error=ValueError()),
+     BackendUnavailable),
+    (FakeResponse(429, {"error": "invalid_token"}), DJConnectError),
+    (FakeResponse(503, {"error": "profile_access_denied"}), ProfileContextError),
+    (FakeResponse(503, {"error": "version_mismatch"}), DJConnectError),
+    (FakeResponse(503, {"ha_version": "99.99.0"}), ProtocolVersionMismatch),
+    (FakeResponse(503, {"action_outcome": {"state": "unknown"}}), DJConnectError),
+    (FakeResponse(503, {"error": "write_unconfirmed"}), DJConnectError),
+])
+def test_optional_discovery_refresh_distinguishes_recoverable_responses(response, error) -> None:
+    client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
+    with patch("djconnect_pi.ha.requests.post", return_value=response) as post, pytest.raises(error) as raised:
+        client.music_discovery_refresh()
+    post.assert_called_once()
+    assert type(raised.value) is error
+
+
+def test_discovery_refresh_still_returns_typed_rate_limited_body() -> None:
+    client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
+    payload = {"success": False, "error": "rate_limited", "retry_after_s": 30}
+    with patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(429, payload)) as post:
+        assert client.music_discovery_refresh() == payload
+    post.assert_called_once()
+
+
+def test_discovery_play_and_feedback_keep_existing_not_found_handling() -> None:
+    client = HAClient(Config(ha_url="http://ha", device_token="test-token", websocket_fast_path_enabled=False))
+    with patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(404, {"error": "route_not_found"})):
+        with pytest.raises(AuthenticationError):
+            client.music_discovery_play({"id": "test-item"})
+        with pytest.raises(AuthenticationError):
+            client.music_discovery_feedback({"id": "test-item"}, "not_interested")
 
 
 def test_music_discovery_feedback_uses_contract_endpoint() -> None:
@@ -928,6 +1006,26 @@ def test_playback_from_status_accepts_aliases() -> None:
     assert playback.output_devices == ("Slaapkamer R + Slaapkamer L",)
 
 
+@pytest.mark.parametrize(("timing", "position_seconds", "duration_seconds", "position_ms", "duration_ms"), [
+    ({"progress_ms": 2800, "duration_ms": 3800}, 2, 3, 2800, 3800),
+    ({"progress_ms": 0, "duration_ms": 750}, 0, 0, 0, 750),
+    ({"progress_ms": 0, "duration_ms": 0}, 0, 0, 0, 0),
+    ({"progress_seconds": "2", "duration_seconds": 3}, 2, 3, 2000, 3000),
+    ({"progress_ms": "2800", "duration_ms": "3800"}, 2, 3, 2000, 3000),
+    ({"progress_ms": "invalid", "progress_seconds": 2, "duration_ms": -8, "duration_seconds": 3},
+     2, 3, 2000, 3000),
+    ({"progress_ms": True, "progress_seconds": 2, "duration_ms": "3700", "duration_seconds": 4},
+     2, 4, 2000, 4000),
+])
+def test_playback_projects_exact_milliseconds_with_legacy_fallback(
+    timing, position_seconds, duration_seconds, position_ms, duration_ms,
+):
+    playback = HAClient(Config()).playback_from_status({"playback": timing})
+
+    assert (playback.position_seconds, playback.duration_seconds) == (position_seconds, duration_seconds)
+    assert (playback.position_milliseconds, playback.duration_milliseconds) == (position_ms, duration_ms)
+
+
 def test_playback_from_status_accepts_nested_spotify_images() -> None:
     playback = HAClient(Config()).playback_from_status(
         {
@@ -987,6 +1085,19 @@ def test_playback_from_status_preserves_cached_output_metadata_without_marking_a
     assert playback.output_device_details[1]["last_seen_at"] == "2026-07-09T12:00:00Z"
     assert playback.output_device_details[1]["provider"] == "spotify"
     assert playback.output_device_details[1]["source"] == "spotify_cache"
+
+
+def test_playback_marks_identifier_only_names_without_changing_the_output_id():
+    playback = HAClient(Config()).playback_from_status({"playback": {
+        "device": {"id": "speaker-current", "active": True},
+        "devices": [{"id": "speaker-current", "active": True}, {"id": "Keuken", "name": "Keuken"}],
+    }})
+    assert playback.output_device == playback.output_device_id == "speaker-current"
+    assert playback.output_device_active and playback.output_device_identifier_label == "speaker-current"
+    assert playback.output_device_details == (
+        {"name": "speaker-current", "value": "speaker-current", "name_from_id": True, "active": True},
+        {"name": "Keuken", "value": "Keuken"},
+    )
 
 
 def test_playback_from_status_does_not_treat_cached_output_as_active() -> None:

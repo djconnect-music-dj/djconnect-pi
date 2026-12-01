@@ -1,14 +1,24 @@
 """Read-only search/navigation and attribution presentation over Core history2."""
 import re
 from copy import deepcopy
+from datetime import UTC, datetime
 from html import escape
 from importlib.resources import files
 from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
+from .live_impression import live_impression_event, live_impression_moment
 from .music_origin import music_origin, music_origin_moment
-from .session_projection import history_page, live_moments, safe_link, text, timestamp
+from .session_projection import (
+    history_page,
+    live_moments,
+    music_announcement_track_url,
+    safe_link,
+    settings_confirmation,
+    text,
+    timestamp,
+)
 from .session_transport import SessionError, identifier
 
 
@@ -77,6 +87,13 @@ def presented_history(response):
             result["entries"][index] = {**{key: row[key] for key in keys if key in row}, "text": ""}
             continue
         row["historical_playback"] = historical_playback(row)
+        row.pop("music_announcement_display", None)
+        row.pop("live_impression_display", None)
+        if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_live_impression_v1"
+                and row.get("moment_type") == "live_impression"):
+            event = live_impression_event(row.get("live_impression"))
+            if event and (lead := text(row.get("summary"))):
+                row["live_impression_display"] = {**event, "lead": lead}
         row.pop("music_origin_display", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_music_origin_v1"
                 and row.get("moment_type") == "music_origin"):
@@ -93,7 +110,13 @@ def presented_history(response):
         if isinstance(playback, dict):
             spotify = spotify or urlsplit(safe_link(playback.get("source_url"))).hostname == "open.spotify.com"
         row["requires_spotify_attribution"] = row.get("requires_spotify_attribution") is True or spotify
-        row["spotify_source_url"] = spotify_source(row)
+        if row.get("kind") == "dj_moment" and row.get("moment_type") == "music_announcement":
+            track_url = music_announcement_track_url(row)
+            if row.get("archive_basis") != "owner_metadata_narration_v1" or not track_url:
+                raise SessionError("invalid")
+            row.update(music_announcement_display=True, requires_spotify_attribution=True, spotify_source_url=track_url)
+        else:
+            row["spotify_source_url"] = spotify_source(row)
     return result
 
 
@@ -343,57 +366,78 @@ def opened_entry(response, session_id, entry_id, *, now=None):
     return response
 
 
-def live_presentations(session, *, now=None):
+def _dialogue_deadline(raw, card, now):
+    source = timestamp(card["source_expires_at"])
+    display = timestamp(card["display_expires_at"])
+    if card["current"]:
+        return min(display, source) if source is not None else display
+    # The Flow grant can outlive the headline. Core admits selected public
+    # credits while the original qualified source still exists.
+    if (source is not None and now < source and raw.get("type") in ("artist", "track", "album", "genre")
+            and card["source_provider"] in ("MusicBrainz", "Wikidata") and card["source_license"] == "CC0-1.0"
+            and card["source_links"] and urlsplit(card["source_links"][0]).hostname in (
+                "musicbrainz.org", "wikidata.org", "www.wikidata.org")):
+        return source
+    return None
+
+
+def live_presentations(session, *, now=None, requested=None):
+    now = datetime.now(UTC).timestamp() if now is None else now
     result = []
-    for card in live_moments(session, now=now, spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
+    for card in live_moments(session, now=now, requested=requested,
+                             spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
         try:
             card["display_sources"] = sources(raw)
-            card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
+            if "spotify_source_url" not in card:
+                card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
         except SessionError:
             continue
-        confirmation = raw.get("settings_confirmation")
-        if (raw.get("type") == "session" and isinstance(confirmation, dict)
-                and type(confirmation.get("schema_version")) is int and confirmation["schema_version"] == 1
-                and timestamp(confirmation.get("accepted_at")) is not None
-                and confirmation["accepted_at"] == raw.get("created_at")):
+        if settings_confirmation(raw):
             card.update(settings_confirmation=True, occurred_at=raw["created_at"])
         if raw.get("type") == "dj_bulletin":
-            if not _valid_bulletin(raw, card):
+            bulletin = bulletin_display(raw, card, card["source_expires_at"])
+            if not bulletin:
                 continue
-            card.update(flow_bulletin=True, occurred_at=raw["created_at"],
-                        bulletin_sources=_bulletin_sources(raw["sources"]))
+            card.update(bulletin)
         if raw.get("type") == "music_origin":
             origin = music_origin_moment(raw)
             if not origin:
                 continue
             card["music_origin_display"] = origin
+        if impression := live_impression_moment(raw):
+            card["live_impression_display"] = impression
+        card["dialogue_deadline"] = _dialogue_deadline(raw, card, now)
+        if requested is not None and (card.get("music_origin_display") or card.get("live_impression_display")):
+            card["dialogue_deadline"] = timestamp(card["display_expires_at"])
         result.append(card)
     return result
 
 
-def _bulletin_sources(references):
+def _bulletin_sources(references, private_headlines):
     """Project admitted producer references in order, with one link per destination."""
     by_url = {}
     for source in references:
         url = safe_link(source["url"])
+        headline = f"{source['provider']}: {source['title']}"
         by_url.setdefault(url, {
             "url": url,
-            "label": " · ".join((source["provider"], source["license"])),
-            "accessible_label": " · ".join((source["provider"], source["title"], source["license"])),
+            "label": headline if private_headlines else " · ".join((source["provider"], source["license"])),
+            "accessible_label": headline if private_headlines
+                else " · ".join((source["provider"], source["title"], source["license"])),
             "published_at": source["published_at"],
         })
     return list(by_url.values())
 
 
-def _valid_bulletin(raw, card):
+def bulletin_display(raw, card, source_expires_at):
     metadata = raw.get("generation_metadata")
     intent = raw.get("knowledge_intent")
     presentation = raw.get("presentation_intent")
     visibility = raw.get("visibility")
     channels = ["owner"] if visibility == "owner_only" else ["broadcast", "owner", "shared"]
     references = raw.get("sources")
-    return (
+    valid = (
         visibility in ("owner_only", "session_shared")
         and isinstance(presentation, dict) and presentation.get("visibility") == visibility
         and presentation.get("delivery_channels") == raw.get("delivery_channels") == channels
@@ -404,7 +448,7 @@ def _valid_bulletin(raw, card):
         and raw.get("artwork") is None and raw.get("source_attribution") is None
         and raw.get("settings_confirmation") is None and raw.get("actions") == []
         and timestamp(raw.get("created_at")) is not None and 0 < len(card["body"]) <= 1200
-        and not card["requires_spotify_attribution"] and timestamp(card["source_expires_at"]) is not None
+        and not card["requires_spotify_attribution"] and timestamp(source_expires_at) is not None
         and isinstance(references, list) and 2 <= len(references) <= 16
         and all(isinstance(source, dict)
                 and all(isinstance(source.get(key), str) and source[key].strip()
@@ -412,6 +456,16 @@ def _valid_bulletin(raw, card):
                 and safe_link(source.get("url")) and timestamp(source.get("published_at")) is not None
                 for source in references)
     )
+    if not valid:
+        return {}
+    private_headlines = (
+        visibility == "owner_only" and len(references) == 2
+        and all(source["license"] in {"private_feed_headlines_v1", "private_feed_headline_v1"} for source in references)
+        and card["body"] == "\n\n".join(f"{source['provider']}: {source['title']}" for source in references)
+    )
+    return {"flow_bulletin": True, "occurred_at": raw["created_at"],
+            "bulletin_sources": _bulletin_sources(references, private_headlines),
+            "private_bulletin_headlines": private_headlines}
 
 
 def spotify_source(subject):
@@ -471,7 +525,7 @@ def conversation_entries(page):
     return presented_history({"entries": rows})["entries"]
 
 
-def confirmed_question_entry(rows, receipt):
+def confirmed_question_entry(rows, receipt, *, role="assistant"):
     """Exact typed history readback, never a text match or optimistic receipt bubble."""
     ids = set(receipt.get("entry_ids", []))
     matches = [row for row in rows if row["entry_id"] in ids]
@@ -481,4 +535,4 @@ def confirmed_question_entry(rows, receipt):
                 and row["turn_id"] == receipt["turn_id"] and row["input_type"] == "text"
                 and row["text"].strip() for row in matches)):
         return ""
-    return next(row["entry_id"] for row in matches if row["role"] == "assistant")
+    return next((row["entry_id"] for row in matches if row["role"] == role), "")

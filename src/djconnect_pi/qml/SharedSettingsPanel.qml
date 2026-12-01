@@ -11,11 +11,12 @@ ColumnLayout {
     property bool dirty: false
     property var changedFields: ({})
     property bool saving: false
+    property bool refreshing: false
     property bool checkingOutcome: false
     readonly property bool outcomeUncertain: backend.sharedSettings.error === "uncertain"
         || !!backend.sharedSettings.operation_pending || !!backend.sharedSettings.operation_unknown
     readonly property bool progressVisible: backend.sharedSettingsBusy
-        && (saving || checkingOutcome || !backend.sharedSettings.values)
+        && (saving || refreshing || checkingOutcome || !backend.sharedSettings.values)
     readonly property var allFields: ["persona", "voice", "gender", "mood", "presence", "announcement_output"]
     property var fields: allFields
     readonly property var displayedFields: backend.sharedSettings.selection_required ? allFields : fields
@@ -23,6 +24,11 @@ ColumnLayout {
     spacing: 12
 
     function tr(key) { backend.translationVersion; return backend.t(key) }
+    function refreshSettings() {
+        refreshing = true
+        backend.pollSharedSettings()
+        if (!backend.sharedSettingsBusy) refreshing = false
+    }
     function loadConfirmed() {
         var state = backend.sharedSettings
         draft = JSON.parse(JSON.stringify(state.values || {}))
@@ -75,6 +81,7 @@ ColumnLayout {
     Connections {
         target: editor.backend
         function onSharedSettingsChanged() {
+            if (!editor.backend.sharedSettingsBusy) editor.refreshing = false
             if (editor.checkingOutcome && !editor.backend.sharedSettingsBusy) {
                 editor.checkingOutcome = false
                 if (editor.backend.sharedSettings.available && !editor.outcomeUncertain) editor.loadConfirmed()
@@ -88,7 +95,10 @@ ColumnLayout {
             if (!editor.backend.sharedSettings.values) editor.loadConfirmed()
         }
     }
-    Component.onCompleted: loadConfirmed()
+    Component.onCompleted: {
+        loadConfirmed()
+        refreshSettings()
+    }
 
     Label {
         text: editor.tr("shared_title")
@@ -237,7 +247,7 @@ ColumnLayout {
             onClicked: {
                 editor.checkingOutcome = editor.outcomeUncertain
                 if (!editor.checkingOutcome) editor.dirty = false
-                editor.backend.pollSharedSettings()
+                editor.refreshSettings()
                 if (!editor.backend.sharedSettingsBusy) editor.checkingOutcome = false
             }
         }
