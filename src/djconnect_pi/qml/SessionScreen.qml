@@ -2345,6 +2345,27 @@ Item {
                     font.pixelSize: 21
                 }
             }
+            GlassCard {
+                id: flowConnectionCard
+                visible: screen.liveViewOpen && !screen.showForecast && screen.backend.paired && !screen.backend.demoMode
+                    && !!screen.state.session_id && screen.state.connection_offline
+                Layout.fillWidth: true
+                Text {
+                    objectName: "sessionFlowConnectionStatus"
+                    text: screen.tr(screen.connectionRetrying ? "session_connection_retrying" : "session_connection_offline")
+                    color: BrandTheme.colors.warning
+                    font.pixelSize: 21
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                GlassButton {
+                    objectName: "sessionFlowReconnect"
+                    enabled: !screen.owner.busy && !screen.owner.connectionReadInFlight
+                    iconName: "refresh"
+                    text: screen.tr("session_connection_retry")
+                    onClicked: screen.owner.refresh(true)
+                }
+            }
             VinylPlaceholder {
                 objectName: "sessionWaitingVinyl"
                 visible: !screen.historical && screen.state.session_id.length > 0 && screen.state.loaded && !screen.state.playback.item_id &&
@@ -2389,7 +2410,8 @@ Item {
             }
             GlassCard {
                 objectName: "sessionFlowReadError"
-                visible: screen.liveViewOpen && !screen.showForecast && !screen.state.error && screen.state.flow_read_failed
+                visible: screen.liveViewOpen && !screen.showForecast && !flowConnectionCard.visible
+                    && !screen.state.error && screen.state.flow_read_failed
                 Layout.fillWidth: true
                 Text {
                     text: screen.tr("session_flow_read_failed")
