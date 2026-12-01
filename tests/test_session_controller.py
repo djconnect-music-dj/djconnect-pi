@@ -933,6 +933,31 @@ def test_manual_runtime_refresh_reports_confirmed_outcomes_only(controller):
     assert completed == [True, False]
 
 
+def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller):
+    owner, backend = controller
+    owner.transport.active.return_value = {"success": True, "session": {
+        "session_id": "session-a", "runtime_state": "active", "owner_profile_id": "profile-a",
+        "broadcast": {"session": {"session_id": "session-a"}},
+    }}
+    owner.transport.timeline = Mock(side_effect=[
+        SessionError("offline"),
+        {"success": True, "schema_version": 2, "history_contract_version": 2,
+         "session": {"session_id": "session-a"}, "revision": "fresh", "entries": []},
+    ])
+    completed = Mock()
+    owner.runtimeRefreshFinished.connect(completed)
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    completed.assert_called_once_with(False)
+    assert owner.state["session_id"] == "session-a" and not owner.state["error"]
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert [call.args for call in completed.call_args_list] == [(False,), (True,)]
+    assert owner.transport.timeline.call_count == 2
+
+
 def test_automatic_refresh_keeps_controls_available_and_drops_superseded_read(controller):
     owner, backend = controller
     owner.refresh()

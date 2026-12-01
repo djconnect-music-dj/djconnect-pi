@@ -2696,7 +2696,7 @@ class SessionController(QObject):
                 if not optional or exc.category in {"denied", "unpaired", "context_changed"}:
                     raise
                 # A confirmed Runtime can render without the retained Flow window.
-                return {}
+                return {"flow_read_failed": True}
             return {**projection, "flow_window": (binding, sid, limit), "flow_expanded": expanding}
         self._serial += 1
         serial = self._serial
@@ -3448,7 +3448,8 @@ class SessionController(QObject):
         confirmed = self._confirm_question()
         self.changed.emit()
         if manual_runtime_refresh:
-            self.runtimeRefreshFinished.emit("session" in result and "error" not in result)
+            self.runtimeRefreshFinished.emit("session" in result and "error" not in result
+                                             and not result.get("flow_read_failed"))
         if "session" in result and "error" not in result:
             if result["action"] == "refresh" and result["view_epoch"] == self._view_epoch:
                 self._vibecast.refresh_toolbar()
