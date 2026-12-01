@@ -130,7 +130,7 @@ from .session_projection import (
 )
 from .session_projection import text as bounded_text
 from .session_transport import SessionBinding, SessionError, session_profile_id
-from .shared_settings import SettingsError
+from .shared_settings import MOOD_VALUES, SettingsError
 from .system_info import log_raspberry_pi_system_info
 from .track_insight_clip import TrackInsightClip, clip_format
 
@@ -1689,8 +1689,7 @@ class DJConnectBackend(QObject):
         if self.sharedSettingsManaged:
             if self._shared_settings_state.get("selection_required"):
                 return -1
-            return {"chill": 0, "groove": 35, "energy": 70, "party": 100}.get(
-                self._shared_settings_state.get("values", {}).get("mood"), -1)
+            return MOOD_VALUES.get(self._shared_settings_state.get("values", {}).get("mood"), -1)
         if self.cfg.mood is None:
             return -1
         return max(0, min(100, int(self.cfg.mood)))

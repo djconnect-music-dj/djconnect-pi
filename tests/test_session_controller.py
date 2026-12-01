@@ -680,9 +680,13 @@ def test_moment_insight_offer_requires_capability_and_live_private_session(contr
     assert not owner.screenState["moment_insight_offer"]
 
 
-@pytest.mark.parametrize("source_withdrawn", [False, True])
-@pytest.mark.parametrize("retry_first", [False, True])
-def test_moment_insight_keeps_the_original_recording_across_playback_changes(controller, source_withdrawn, retry_first):
+@pytest.mark.parametrize(("source_withdrawn", "retry_first", "mood_changes"), [
+    (False, False, False), (False, True, False), (True, False, False), (True, True, False),
+    (False, False, True),
+])
+def test_moment_insight_keeps_the_original_recording_across_playback_changes(
+    controller, source_withdrawn, retry_first, mood_changes,
+):
     owner, backend = controller
     owner._clock = Mock()
     owner._clock.now.return_value = 100
@@ -691,27 +695,30 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(con
     authority = {"schema_version": 1, "session_id": "session-a", "revocation_scope": "session",
                  "current_moment_id": "m1", "admissions": [grant]}
     owner._session = {"session_id": "session-a", "runtime_state": "active",
+                      "selected_mood": "chill", "mood_revision": 1,
                       "broadcast": {"native_delivery": authority, "playback": {"item_id": "track-a"}}}
     owner._caps = {"capabilities": {"moment_track_insight_navigation_v1": True},
                    "contract_versions": {"moment_track_insight_navigation": 1}}
     owner._moments = [{"current": True, "display_expires_at": "1970-01-01T00:02:30Z",
                       "insight_navigation": {"reference": reference, "expires_at": 200}}]
 
-    def read(_binding, requested):
+    def read(_binding, requested, mood):
         assert requested == reference
         authority["current_moment_id"] = "m2"
         owner._session["broadcast"]["playback"] = {"item_id": "track-b"}
         if source_withdrawn:
             authority["admissions"] = []
+        if mood_changes and mood == "chill":
+            owner._session.update(selected_mood="energy", mood_revision=2)
         return {"track": {"title": "Original song", "artist": "Original artist"},
                 "analysis": {"summary": "Original insight"}, "subject": {"expires_in": 50}}
 
     calls = []
-    def read_attempt(binding, requested):
-        calls.append(requested)
+    def read_attempt(binding, requested, *, mood):
+        calls.append((requested, mood))
         if retry_first and len(calls) == 1:
             raise SessionError("uncertain")
-        return read(binding, requested)
+        return read(binding, requested, mood)
 
     owner.transport.moment_track_insight = Mock(side_effect=read_attempt)
     owner.openMomentTrackInsight("insight-m1")
@@ -728,7 +735,15 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(con
         owner.retryMomentTrackInsight()
         worker, = backend.jobs
         worker()
-    assert calls == [reference] * (2 if retry_first else 1)
+    if mood_changes:
+        assert owner.momentTrackInsight == {"status": "context_changed", "retryable": True}
+        owner.retryMomentTrackInsight()
+        worker, = backend.jobs
+        backend.jobs.clear()
+        worker()
+        assert calls == [(reference, "chill"), (reference, "energy")]
+    else:
+        assert calls == [(reference, "chill")] * (2 if retry_first else 1)
     if source_withdrawn:
         assert owner.momentTrackInsight == {"status": "expired"}
         authority["admissions"] = [grant]

@@ -1885,6 +1885,7 @@ class SessionController(QObject):
 
     def _fetch_moment_insight(self, request, *, manual=False):
         attempt = request["attempt"] = object()
+        _, _, mood, *_ = request["style"]
         request["view"] = {"status": "loading"}
         self._schedule_moment_insight_expiry(request)
         self.momentInsightChanged.emit()
@@ -1894,7 +1895,7 @@ class SessionController(QObject):
                 return
             started = self._clock.now()
             try:
-                data = self.transport.moment_track_insight(request["binding"], request["reference"])
+                data = self.transport.moment_track_insight(request["binding"], request["reference"], mood=mood)
                 result = (data, started, "")
             except SessionError as error:
                 result = (None, started, error.category)

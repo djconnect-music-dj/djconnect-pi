@@ -20,6 +20,7 @@ import requests
 from .ask_dj_help import HELP_RESPONSE_BYTES, HELP_ROUTE, HelpObservation, HelpRequest
 from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
+from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"
 # Pi resource ceilings, not producer wire limits or display permissions. History
@@ -523,17 +524,21 @@ class SessionTransport:
     def track_insight_capabilities(self, binding):
         return self._request(binding, "GET", "capabilities", isolated=True, optional_capabilities=True)
 
-    def moment_track_insight(self, binding, reference):
+    def moment_track_insight(self, binding, reference, *, mood=None):
         """Read one existing Moment via the private owner route without playback fallback."""
         if not moment_insight_reference(reference):
             raise SessionError("invalid")
         if not binding.profile_id or binding.profile_id != binding.resolved_profile_id:
             raise SessionError("denied")
-        data = self._request(binding, "POST", "track_insight", {
+        payload = {
             "track_insight_target": dict(reference),
             "locale": locale_for_language(binding.language),
             "include_visual_profile": True,
-        }, timeout=max(self.timeout, 10.0), isolated=True)
+        }
+        if isinstance(mood, str) and mood in MOOD_VALUES:
+            payload["mood"] = MOOD_VALUES[mood]
+        data = self._request(binding, "POST", "track_insight", payload,
+                             timeout=max(self.timeout, 10.0), isolated=True)
         subject = data.get("subject")
         if (not isinstance(subject, dict) or subject.get("mode") != "explicit"
                 or not moment_insight_reference(subject.get("reference")) or subject["reference"] != reference):
