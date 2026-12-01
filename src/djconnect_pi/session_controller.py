@@ -74,6 +74,7 @@ from .session_projection import (
 )
 from .session_retained_artwork import RetainedEntryArtwork
 from .session_transport import (
+    ASK_DJ_AGENT_UNAVAILABLE,
     SessionBinding,
     SessionError,
     SessionTransport,
@@ -1625,7 +1626,7 @@ class SessionController(QObject):
         if not record:
             return {}
         expected_statuses = ({"accepted_unavailable"} if record.get("delivery_confirmed")
-                             else {"uncertain", "failed", "busy", "reference_unavailable"})
+                             else {"uncertain", "failed", "busy", "reference_unavailable", "agent_unavailable"})
         if (self._question_status not in expected_statuses or self._question_receipt
                 or record["epoch"] != self._question_epoch
                 or not self._composer_supported()
@@ -3302,6 +3303,15 @@ class SessionController(QObject):
             error = result.get("error")
             retry = result.get("busy_retry")
             can_retry = bool(retry)
+            if (recovery and result.get("error_code") == ASK_DJ_AGENT_UNAVAILABLE
+                    and result.get("question_review_generation") == self._question_review_generation
+                    and (scope := self._active_conversation_scope())
+                    and scope == (pending_binding, pending.get("session_id"))):
+                self._question_status = "agent_unavailable"
+                self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
+                    "request_id": pending["client_message_id"], "action": "refresh", "error": ""}
+                self.changed.emit()
+                return
             unavailable_entry = result.get("unavailable_question_entry")
             if (unavailable_entry and recovery
                     and result.get("question_review_generation") == self._question_review_generation

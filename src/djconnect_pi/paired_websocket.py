@@ -23,14 +23,18 @@ RECOVER = "djconnect/session/broadcast/recover"
 READ = "djconnect/read"
 EXECUTE = "djconnect/operation/execute"
 STATUS = "djconnect/operation/status"
+SETTINGS_UPDATE = "djconnect/profile/settings/update"
+ASK_DJ_AGENT_UNAVAILABLE = "conversation_agent_scope_unqualified"
 READ_COMMANDS = frozenset({"status", "devices", "queue", "playlists", "search_tracks",
                            "search_albums", "search_playlists", "search_media"})
 WRITE_COMMANDS = frozenset({"play", "play_uris", "pause", "next", "previous", "set_output",
                             "set_volume", "volume_delta", "set_shuffle", "set_repeat", "seek_relative",
                             "ask_dj_play_recommendation", "ask_dj_followup_response"})
 READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "session/broadcast/recover",
-                             "ask_dj/moments", "ask_dj/moments/status", "command"})
-WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command"})
+                             "ask_dj/moments", "ask_dj/moments/status", "command",
+                             "profile/settings", "profile/settings/operation"})
+WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command",
+                              "profile/settings"})
 AUTHORITY_ERRORS = frozenset({"invalid_identity", "unauthorized", "pairing_revoked",
                               "profile_changed", "profile_unavailable", "profile_device_mismatch",
                               "profile_access_denied"})
@@ -264,30 +268,34 @@ class PairedWebSocket:
             return None
         sent = False
         active_envelope = None
+        settings_write = write and operation == "profile/settings"
         try:
             install, policy, _ = self._qualify(ticket)
-            frame_type = EXECUTE if write else READ
+            frame_type = SETTINGS_UPDATE if settings_write else EXECUTE if write else READ
             operation_field = "action_operations" if write else "read_operations"
             command_field = "action_commands" if write else "read_commands"
-            if (not _supports(policy, "commands", frame_type) or not _supports(policy, operation_field, operation)
+            if (not _supports(policy, "commands", frame_type)
+                    or (not settings_write and not _supports(policy, operation_field, operation))
                     or (command and not _supports(policy, command_field, command))):
                 return None
-            # The Moments handler accepts a closed payload plus socket identity.
+            # Moments and Settings accept closed payloads plus socket identity.
             body = dict(payload)
-            if ticket[3] and not operation.startswith("ask_dj/moments"):
+            if ticket[3] and not operation.startswith(("ask_dj/moments", "profile/settings")):
                 body.setdefault("profile_id", ticket[3])
             with self._actions(ticket, install, policy, timeout) as (socket, auth):
-                if not _supports(auth, "commands", frame_type) or not _supports(auth, operation_field, operation):
+                if (not _supports(auth, "commands", frame_type)
+                        or (not settings_write and not _supports(auth, operation_field, operation))):
                     return None
-                if write:
+                if write and not settings_write:
                     active_envelope = envelope if envelope is not None else {
                         "contract_version": 1, "operation_id": str(uuid7()),
                         "operation_epoch": auth["operation_epoch"],
                     }
                     if active_envelope["operation_epoch"] != auth["operation_epoch"]:
                         raise PairedDenied("operation_epoch_changed")
-                frame = {"id": 1, "type": frame_type, "operation": operation, "payload": body,
-                         **(active_envelope or {})}
+                frame = {"id": 1, "type": frame_type, "payload": body}
+                if not settings_write:
+                    frame.update({"operation": operation, **(active_envelope or {})})
                 encoded = json.dumps(frame, separators=(",", ":"), allow_nan=False)
                 if len(encoded.encode()) > 65_536:
                     return None
@@ -299,8 +307,16 @@ class PairedWebSocket:
                 socket.send(encoded)
                 response = self._result(ticket, socket, auth, 1)
             result = _object(response.get("result"))
+            if settings_write:
+                if response["status"] >= 500:
+                    raise PairedUnavailable("settings_result_unavailable")
+                return PairedReply(response["status"], result or {"success": False, "error": _error_code(response)})
             if not write and response["status"] >= 500:
                 raise PairedUnavailable("read_unavailable")
+            if (operation == "ask_dj/message" and response["status"] == 503 and not response["success"]
+                    and (result.get("error") if result else _error_code(response)) == ASK_DJ_AGENT_UNAVAILABLE
+                    and (not result or self._receipt_matches(_object(result.get("operation_receipt")), active_envelope))):
+                return PairedReply(503, {"success": False, "error": ASK_DJ_AGENT_UNAVAILABLE})
             if write and result:
                 receipt = _object(result.get("operation_receipt"))
                 if not self._receipt_matches(receipt, active_envelope):
@@ -315,6 +331,9 @@ class PairedWebSocket:
             })
         except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError) as exc:
             if write and sent:
+                if settings_write:
+                    # The Settings owner checks its own operation receipt.
+                    raise PairedWriteUnconfirmed("settings_result_unavailable") from None
                 confirmed = self._reconcile(ticket, install, policy, active_envelope, timeout)
                 if confirmed and operation == "ask_dj/message" and "choice_action" not in body:
                     self._require_current(ticket)

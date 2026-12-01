@@ -259,7 +259,10 @@ the recovery cursor supplied by Core.
 
 Reads and operations that have yet to be sent can fall back to HTTPS. After a
 write may have reached Core, the Pi can check the original operation ID and
-epoch on a new socket. Settings, media transfers and history use HTTPS.
+epoch on a new socket. When Core advertises the Profile settings routes, the
+Pi reads Settings version 3 and uses its dedicated WSS update command. After
+an interrupted settings update, the Pi checks the original Settings receipt.
+Media transfers and history use HTTPS.
 The fast path can be disabled in Settings or the web portal. Direct HTTP
 installations retain the legacy Home Assistant `/api/websocket` fast path and
 its short-lived token issued by `/api/djconnect/v1/websocket/session`.

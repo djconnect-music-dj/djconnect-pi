@@ -174,7 +174,7 @@ class HAClient:
         self.fast_path = WebSocketFastPath(cfg, default_timeout=timeout)
         self.paired_websocket = PairedWebSocket(lambda: self.cfg)
         self.active_session_id = lambda: ""
-        self.shared_settings = SharedSettingsClient(lambda: self.cfg, timeout)
+        self.shared_settings = SharedSettingsClient(lambda: self.cfg, timeout, paired_websocket=self.paired_websocket)
 
     def pair(self, pair_code: str) -> dict[str, Any]:
         payload = self._base_payload(include_language=False, include_mood=False, pair_code=pair_code, ha_pairing_status="pending")

@@ -2122,6 +2122,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "session_question_busy": ("The DJ is busy. Try again in a moment.", "De DJ is bezig. Probeer het zo opnieuw.", "Der DJ ist beschäftigt. Versuche es gleich erneut.", "Le DJ est occupé. Réessayez dans un instant.", "El DJ está ocupado. Vuelve a intentarlo en un momento."),
     "session_question_awaiting_reply": ("Waiting for the DJ response", "Wachten op het DJ-antwoord", "Warten auf die DJ-Antwort", "En attente de la réponse du DJ", "Esperando la respuesta del DJ"),
     "session_question_accepted": ("Question sent", "Vraag verstuurd", "Frage gesendet", "Question envoyée", "Pregunta enviada"),
+    "session_question_agent_unavailable": (
+        "Ask DJ is unavailable because Home Assistant has no eligible conversation agent.",
+        "Ask DJ is niet beschikbaar omdat Home Assistant geen geschikte gespreksagent heeft.",
+        "Ask DJ ist nicht verfügbar, da Home Assistant keinen geeigneten Gesprächsagenten hat.",
+        "Ask DJ est indisponible, car Home Assistant ne dispose pas d’un agent conversationnel compatible.",
+        "Ask DJ no está disponible porque Home Assistant no tiene un agente de conversación compatible.",
+    ),
     "session_question_accepted_unavailable": ("Question accepted. The saved answer is not available yet.", "Vraag ontvangen. Het opgeslagen antwoord is nog niet beschikbaar.", "Frage angenommen. Die gespeicherte Antwort ist noch nicht verfügbar.", "Question reçue. La réponse enregistrée n’est pas encore disponible.", "Pregunta recibida. La respuesta guardada aún no está disponible."),
     "session_question_uncertain": ("Delivery is not confirmed. Refresh before sending another question.", "Verzending is niet bevestigd. Vernieuw voordat je opnieuw een vraag verstuurt.", "Zustellung nicht bestätigt. Vor einer weiteren Frage aktualisieren.", "Envoi non confirmé. Actualisez avant d’envoyer une autre question.", "Envío sin confirmar. Actualiza antes de enviar otra pregunta."),
     "session_question_failed": ("The question could not be confirmed. Refresh and check the session.", "De vraag kon niet worden bevestigd. Vernieuw en controleer de sessie.", "Die Frage konnte nicht bestätigt werden. Aktualisiere die Session.", "La question n’a pas pu être confirmée. Actualisez la session.", "No se pudo confirmar la pregunta. Actualiza la sesión."),

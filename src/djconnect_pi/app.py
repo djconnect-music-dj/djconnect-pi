@@ -135,7 +135,12 @@ from .session_projection import (
     volume_observation,
 )
 from .session_projection import text as bounded_text
-from .session_transport import SessionBinding, SessionError, session_profile_id
+from .session_transport import (
+    ASK_DJ_AGENT_UNAVAILABLE,
+    SessionBinding,
+    SessionError,
+    session_profile_id,
+)
 from .shared_settings import MOOD_VALUES, SettingsError
 from .system_info import log_raspberry_pi_system_info
 from .track_insight_clip import TrackInsightClip, clip_format
@@ -3733,6 +3738,8 @@ class DJConnectBackend(QObject):
                             text, message_id, binding, owner, destination, reply_id, session_id, entry_id))
                         return
                     key = "session_question_accepted_unavailable" if accepted else "session_question_uncertain"
+                    if not accepted and exc.code == ASK_DJ_AGENT_UNAVAILABLE:
+                        key = "session_question_agent_unavailable"
                     track_answer = accepted or exc.category == "uncertain"
                     self._askDjDeliveryReady.emit(ticket, key, message_id if track_answer else "")
 
