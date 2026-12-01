@@ -176,7 +176,8 @@ def test_uncertain_question_with_a_selection_has_readback_only(controller):
 
 
 @pytest.mark.parametrize("change", [
-    "profile", "view", "replacement", "end", "withdrawal", "history_readback", "withdrawn_readback",
+    "profile", "view", "replacement", "end", "withdrawal", "history_readback", "question_only_readback",
+    "withdrawn_readback",
 ])
 def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(controller, change):
     owner, backend = controller
@@ -195,7 +196,9 @@ def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(cont
         owner.end("s1")
     elif change == "withdrawal":
         owner.applyContentWithdrawal(SimpleNamespace(moments=[], entries=[("s1", "entry-id", "deleted")]))
-    elif change in ("history_readback", "withdrawn_readback"):
+    elif change in ("history_readback", "question_only_readback", "withdrawn_readback"):
+        if change == "question_only_readback":
+            page["entries"] = page["entries"][:1]
         for row in page["entries"]:
             row["client_message_id"] = client_id
             if change == "withdrawn_readback":
@@ -203,7 +206,7 @@ def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(cont
                            origin_message_id="original-" + row["role"])
         owner.refresh()
         backend.jobs.pop()()
-        assert owner.screenState["question_status"] == "uncertain"
+        assert owner.screenState["question_status"] == ("accepted" if change == "history_readback" else "uncertain")
     assert not owner.screenState["question_recovery"]
     assert not owner.reviewUnconfirmedQuestion(client_id)
     owner.transport.question.assert_called_once()
@@ -241,7 +244,7 @@ def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(con
     backend.jobs.pop()()
     assert owner._retained_flow and owner.screenState["question_status"] == "sending"
     post()
-    assert owner.screenState["question_status"] == "uncertain"
+    assert owner.screenState["question_status"] == "accepted"
     assert not owner.screenState["question_recovery"]
     owner.transport.question.assert_called_once()
 

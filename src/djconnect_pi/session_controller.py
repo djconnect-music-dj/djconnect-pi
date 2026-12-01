@@ -114,6 +114,12 @@ def _conversation_request_observed(rows, request_id):
                for row in rows)
 
 
+def _conversation_answer_observed(rows, request_id, now):
+    return any(row["role"] == "assistant" and row.get("client_message_id") == request_id
+               and row["text"].strip() and (timestamp(row.get("retained_until")) or 0) > now
+               for row in rows)
+
+
 class SessionController(QObject):
     changed = Signal()
     refreshingChanged = Signal()
@@ -3097,14 +3103,19 @@ class SessionController(QObject):
             if (recovery and result.get("error") == "uncertain" and not result.get("question_accepted")
                     and result.get("question_review_generation") == self._question_review_generation
                     and (scope := self._active_conversation_scope(allow_uncertain=True))
-                    and scope == (pending_binding, pending.get("session_id"))
-                    and not (self._flow_window and self._flow_window[:2] == scope
-                             and _conversation_request_observed(self._retained_flow, pending["client_message_id"]))):
-                body = _conversation_draft_text(pending["text"], pending["text"]) if recovery == "review" else ""
-                self._unconfirmed_question = {
-                    "scope": scope, "epoch": self._question_epoch, "request_id": pending["client_message_id"],
-                    "action": "review" if body else "refresh", "text": body,
-                }
+                    and scope == (pending_binding, pending.get("session_id"))):
+                request_id = pending["client_message_id"]
+                observed = self._flow_window and self._flow_window[:2] == scope
+                if observed and _conversation_answer_observed(self._conversation, request_id, self._clock.now()):
+                    self._question_status = "accepted"
+                    self.changed.emit()
+                    return
+                if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
+                    body = _conversation_draft_text(pending["text"], pending["text"]) if recovery == "review" else ""
+                    self._unconfirmed_question = {
+                        "scope": scope, "epoch": self._question_epoch, "request_id": request_id,
+                        "action": "review" if body else "refresh", "text": body,
+                    }
             # A concurrent current read owns Runtime/capability authority. Reconcile with a new
             # read after it, never overwrite it with the question worker's older snapshot.
             if result.get("error") in {"denied", "unpaired"}:
@@ -3521,6 +3532,8 @@ class SessionController(QObject):
         record = self._unconfirmed_question
         if (record and self._flow_window and self._flow_window[:2] == record["scope"]
                 and result.get("question_recovery_readback") == record["request_id"]):
+            if _conversation_answer_observed(self._conversation, record["request_id"], self._clock.now()):
+                self._question_status = "accepted"
             self._clear_question_recovery()
 
     def _read_conversation(self, binding, session_id, receipt, check, *, limit=20, recovery_id=""):
