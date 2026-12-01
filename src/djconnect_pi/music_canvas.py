@@ -135,7 +135,7 @@ class MusicCanvas(QObject):
         self.preview_read = None
         self.preview_render = None
         self.shown_artwork_revision = None
-        self.requested_preview = None
+        self.requested_previews = {}
         self.cleanup_failed = ""
         self.generation = 0
         self.closed = False
@@ -282,7 +282,7 @@ class MusicCanvas(QObject):
         self.snapshot_connection = None
         self.target_id = self.notice = self.cleanup_failed = ""
         self._activity = None
-        self.requested_preview = None
+        self.requested_previews.clear()
         self.clear_preview()
         self.changed.emit()
 
@@ -313,7 +313,6 @@ class MusicCanvas(QObject):
                                    or not any(target["id"] == target_id for target in self.snapshot["targets"])))):
             return False
         self.target_id = target_id
-        self.requested_preview = None
         self.clear_preview()
         self.changed.emit()
         self.refresh()
@@ -394,7 +393,7 @@ class MusicCanvas(QObject):
         return None
 
     def artwork_pending(self, target):
-        return (target.get("artwork_request_pending") is True or self.requested_preview is not None
+        return (target.get("artwork_request_pending") is True or target["id"] in self.requested_previews
                 or self.unshown_artwork_revision(target) is not None)
 
     def can_request_artwork(self, target):
@@ -450,7 +449,8 @@ class MusicCanvas(QObject):
         self.notice = ""
         self.pending = (self.scope, self.target_id, operation)
         if action == "new_artwork":
-            self.requested_preview = (self.target_id, self.current_target().get("artwork_preview_revision"))
+            self.requested_previews[self.target_id] = (
+                operation["binding"], operation["operation_id"], self.current_target().get("artwork_preview_revision"))
         self.launch(action, payload, self.pending)
 
     def launch(self, action, payload, pending, *, acknowledge_notice=False):
@@ -536,10 +536,11 @@ class MusicCanvas(QObject):
             self.notice = ""
         if notice == "cleanup_failed" and pending:
             self.cleanup_failed = pending[1]
-        if self.requested_preview and notice in {"change_failed", "conflict"}:
-            self.requested_preview = None
+        if pending and notice in {"change_failed", "conflict"}:
+            request = self.requested_previews.get(pending[1])
+            if request and request[:2] == (pending[2]["binding"], pending[2]["operation_id"]):
+                del self.requested_previews[pending[1]]
         if self.snapshot and snapshot and self.snapshot["binding"] != snapshot["binding"]:
-            self.requested_preview = None
             self.clear_preview()
         self.snapshot_connection = read_connection if snapshot is not None else None
         if snapshot is not None or not keep_snapshot:
@@ -547,10 +548,13 @@ class MusicCanvas(QObject):
         target = self.current_target() if self.snapshot else None
         if snapshot and target is None:
             self.target_id = ""
-            self.requested_preview = None
-        elif (snapshot and target and self.requested_preview and not target.get("artwork_request_pending")
-                and (not target.get("artwork_preview_revision") or target["state"].startswith("canvas_"))):
-            self.requested_preview = None
+        if snapshot is not None and read_connection == self.connection_generation and not self.owner._connection_offline:
+            self.requested_previews = {
+                item["id"]: request for item in snapshot["targets"]
+                if (request := self.requested_previews.get(item["id"])) and request[0] == snapshot["binding"]
+                and (item.get("artwork_request_pending")
+                     or (item.get("artwork_preview_revision") and not item["state"].startswith("canvas_")))
+            }
         if snapshot is None:
             self.clear_preview()
         self.changed.emit()
@@ -565,7 +569,8 @@ class MusicCanvas(QObject):
             self.clear_preview()
             return
         artwork_revision = target.get("artwork_preview_revision")
-        if self.requested_preview and self.requested_preview[1] == artwork_revision:
+        request = self.requested_previews.get(target["id"])
+        if request and request[2] == artwork_revision:
             return
         key = (self.snapshot["binding"], target["id"], target.get("preview_revision"), artwork_revision)
         if self.preview_read is not None and self.preview_read[0] == key:
@@ -627,8 +632,9 @@ class MusicCanvas(QObject):
         self.preview_render = None
         if ready:
             self.shown_artwork_revision = key[3]
-            if self.requested_preview and self.requested_preview[1] != key[3]:
-                self.requested_preview = None
+            request = self.requested_previews.get(target["id"])
+            if request and request[0] == key[0] and request[2] != key[3]:
+                del self.requested_previews[target["id"]]
             self.changed.emit()
             if target.get("artwork_request_pending") is True:
                 self.refresh()

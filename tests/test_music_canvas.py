@@ -630,6 +630,48 @@ def test_canvas_ignores_render_from_a_closed_session(canvas, monkeypatch):
     assert not panel.opened and panel.previewSource.isEmpty()
 
 
+def test_canvas_keeps_each_artwork_request_across_navigation_and_reconnect(canvas, monkeypatch):
+    panel, owner = canvas
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: QUrl("data:image/jpeg;base64,AAAA"))
+    owner.document["manual_artwork_refresh"] = True
+    tv, frame = owner.document["targets"]
+    tv.update(state="displayed", can_request_artwork=True, preview_available=True, artwork_preview_revision="a" * 64)
+    frame["can_request_artwork"] = True
+    assert panel.select("tv")
+    owner.flush()
+    original = QUrl(panel.previewSource)
+    panel.reportPreviewRendered(original, True)
+    panel.newArtwork()
+    owner.flush()
+
+    assert panel.select("")
+    owner.flush()
+    assert panel.select("frame")
+    owner.flush()
+    assert panel.state["target"]["can_request_artwork"]
+    owner._connection_offline = True
+    owner.changed.emit()
+    owner._connection_offline = False
+    owner.changed.emit()
+    owner.flush()
+    assert panel.select("tv")
+    owner.flush()
+    assert panel.state["target"]["artwork_pending"]
+    assert panel.previewSource.isEmpty()
+    panel.reportPreviewRendered(original, True)
+    panel.newArtwork()
+    assert [kind for kind, _ in owner.calls].count("new_artwork") == 1
+
+    tv["artwork_preview_revision"] = "b" * 64
+    panel.refresh()
+    owner.flush()
+    assert not panel.state["target"]["can_request_artwork"]
+    replacement = QUrl(panel.previewSource)
+    assert replacement != original
+    panel.reportPreviewRendered(replacement, True)
+    assert panel.state["target"]["can_request_artwork"]
+
+
 def test_session_switch_withdraws_snapshot_and_cancels_queued_effect(canvas):
     panel, owner = canvas
     panel.toggleTarget("tv")
