@@ -53,6 +53,20 @@ GlassCard {
     readonly property bool canExplore: !sourceWithdrawn && historySources.ready && explorationAvailable
         && ["dj_moment", "playback_observed", "conversation_dj"].includes(entry.kind)
         && [entry.text, played.title, played.artist, played.album].some(value => !!String(value || "").trim())
+    component ContributionTap: TapHandler {
+        enabled: (historyCard.canAsk || historyCard.canExplore) && !historyCard.selectionBusy
+            && ["dj_moment", "playback_observed", "conversation_dj"].includes(historyCard.entry.kind)
+        onTapped: historyCard.canExplore
+            ? historyCard.tellMore(historyCard.entry.session_id, historyCard.entry.entry_id) : historyCard.askAboutEntry()
+    }
+    component PlaybackField: Text {
+        visible: text.length > 0
+        textFormat: Text.PlainText
+        color: BrandTheme.colors.muted
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+        ContributionTap {}
+    }
     Layout.fillWidth: true
     SessionContributionHeading {
         visible: !historyCard.sourceWithdrawn && historySources.ready && entry.music_announcement_display === true
@@ -183,12 +197,7 @@ GlassCard {
             Layout.alignment: Qt.AlignTop
             color: BrandTheme.colors.text; font.pixelSize: 22
             wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
-            TapHandler {
-                enabled: (historyCard.canAsk || historyCard.canExplore) && !historyCard.selectionBusy
-                    && ["dj_moment", "playback_observed", "conversation_dj"].includes(historyCard.entry.kind)
-                onTapped: historyCard.canExplore
-                    ? historyCard.tellMore(entry.session_id, entry.entry_id) : historyCard.askAboutEntry()
-            }
+            ContributionTap {}
         }
     }
     GlassButton {
@@ -221,9 +230,9 @@ GlassCard {
         }
         ColumnLayout {
             Layout.fillWidth: true
-            Text { visible: text.length > 0; text: historyCard.played.title || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            Text { visible: text.length > 0; text: historyCard.played.artist || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 23; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            Text { visible: text.length > 0; text: historyCard.played.album || ""; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            PlaybackField { text: historyCard.played.title || ""; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true }
+            PlaybackField { text: historyCard.played.artist || ""; font.pixelSize: 23 }
+            PlaybackField { text: historyCard.played.album || ""; font.pixelSize: 19 }
         }
     }
     ColumnLayout {
