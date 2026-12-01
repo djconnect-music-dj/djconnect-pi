@@ -404,6 +404,7 @@ def test_profile_question_requires_its_confirmed_active_session_and_saved_entrie
     (409, "conversation_source_withdrawn", None, "reference_unavailable"),
     (409, "session_context_changed", None, "conflict"),
     (409, "session_context_changed", "current-session", "session_changed"),
+    (409, "conversation_busy", "current-session", "conversation_busy"),
     (404, "route_missing", None, "unavailable"),
 ])
 def test_profile_follow_up_distinguishes_context_changes_from_other_errors(

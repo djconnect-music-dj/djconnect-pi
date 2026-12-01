@@ -709,7 +709,7 @@ Item {
         syncSavedImpressionView()
     }
     onStateChanged: {
-        if (submittedQuestion && ["", "uncertain", "failed", "reference_unavailable"].includes(state.question_status))
+        if (submittedQuestion && ["", "uncertain", "failed", "busy", "reference_unavailable"].includes(state.question_status))
             stopSubmittedQuestionFollowing()
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
                 && (!state.content_delete.status
@@ -3548,7 +3548,8 @@ Item {
                 visible: screen.liveViewOpen && !screen.vibeScapeActive && !!recovery.action
                 enabled: recovery.action === "review" ? screen.conversationDraftEnabled
                     : !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
-                text: screen.tr(recovery.action === "review" ? "session_review_question" : "refresh")
+                text: screen.tr(recovery.action === "review" ? "session_review_question"
+                    : recovery.action === "retry" ? "track_insight_retry_action" : "refresh")
                 iconName: recovery.action === "review" ? "text_cursor" : "refresh"
                 tertiary: true
                 Layout.fillWidth: true
@@ -3558,6 +3559,11 @@ Item {
                         screen.openConversationDraft(screen.owner.reviewUnconfirmedQuestion(recovery.request_id))
                     else if (recovery.action === "refresh")
                         screen.owner.refresh(true)
+                    else if (recovery.action === "retry") {
+                        screen.submittingManualQuestion = true
+                        screen.owner.retryBusyQuestion(recovery.request_id)
+                        screen.submittingManualQuestion = false
+                    }
                 }
             }
             Text {

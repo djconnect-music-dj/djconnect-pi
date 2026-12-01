@@ -1521,7 +1521,7 @@ class SessionController(QObject):
         record = self._unconfirmed_question
         if not record:
             return {}
-        if (self._question_status not in {"uncertain", "failed"} or self._question_receipt
+        if (self._question_status not in {"uncertain", "failed", "busy"} or self._question_receipt
                 or record["epoch"] != self._question_epoch
                 or not self._composer_supported()
                 or self._active_conversation_scope(question_error=record["error"]) != record["scope"]):
@@ -1539,6 +1539,16 @@ class SessionController(QObject):
         self._clear_question_recovery()
         self.changed.emit()
         return body
+
+    @Slot(str, result=bool)
+    def retryBusyQuestion(self, request_id):
+        if self.busy or self.questionBusy or self.refreshing or self._selection:
+            return False
+        if self._question_recovery() != {"action": "retry", "request_id": request_id}:
+            return False
+        self._launch("question", {"text": self._unconfirmed_question["text"],
+            "session_id": self._session["session_id"], "client_message_id": request_id, "selected": {}})
+        return bool(self._question_running)
 
     def _retained_conversation_scope(self):
         if not self._flow_window or not self._history_supported():
@@ -3109,7 +3119,8 @@ class SessionController(QObject):
                 self._selection = {}
             recovery = result.get("question_attempt")
             error = result.get("error")
-            if (recovery and error in {"uncertain", "unavailable"} and not result.get("question_accepted")
+            can_retry = recovery == "review" and error == "conversation_busy"
+            if (recovery and (can_retry or error in {"uncertain", "unavailable"}) and not result.get("question_accepted")
                     and result.get("question_review_generation") == self._question_review_generation
                     and (scope := self._active_conversation_scope(question_error=error))
                     and scope == (pending_binding, pending.get("session_id"))):
@@ -3120,14 +3131,20 @@ class SessionController(QObject):
                     self.changed.emit()
                     return
                 if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
-                    body = (_conversation_draft_text(pending["text"], pending["text"])
-                            if recovery == "review" and error == "uncertain" else "")
+                    # Core reports busy before reserving or executing this question.
+                    body = ""
+                    if can_retry:
+                        body = pending["text"]
+                    elif recovery == "review" and error == "uncertain":
+                        body = _conversation_draft_text(pending["text"], pending["text"])
+                    action = "retry" if can_retry else "review" if body else "refresh"
                     self._unconfirmed_question = {
                         "scope": scope, "epoch": self._question_epoch, "request_id": request_id,
-                        "action": "review" if body else "refresh", "text": body, "error": error,
+                        "action": action, "text": body, "error": error,
                     }
             # A concurrent current read owns Runtime/capability authority. Reconcile with a new
             # read after it, never overwrite it with the question worker's older snapshot.
+            failure_status = "busy" if can_retry else "uncertain" if error == "uncertain" else "failed"
             if result.get("error") in {"denied", "unpaired"}:
                 self.invalidate()
                 self._error = result["error"]
@@ -3147,14 +3164,14 @@ class SessionController(QObject):
                     self.currentReplyReady.emit()
                 return
             if self._last_current_read > result["serial"]:
-                self._question_status = "accepted_unavailable" if result.get("question_accepted") else "uncertain" if result.get("error") == "uncertain" else "failed"
+                self._question_status = "accepted_unavailable" if result.get("question_accepted") else failure_status
                 self._reconcile_question = True
                 self.changed.emit()
                 self._reconcile_if_idle()
                 return
             if "error" in result:
-                self._question_status = "accepted_unavailable" if result.get("question_accepted") else "uncertain" if result["error"] == "uncertain" else "failed"
-                if speaker_scope:
+                self._question_status = "accepted_unavailable" if result.get("question_accepted") else failure_status
+                if speaker_scope or can_retry:
                     self.changed.emit()
                     return
                 self._conversation = []

@@ -185,6 +185,37 @@ def test_rejected_question_offers_read_only_recovery(controller):
     owner.transport.question.assert_called_once()
 
 
+@pytest.mark.parametrize("block_retry", ["selected", "profile-change", None])
+def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(controller, block_retry):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+    owner.transport.question.side_effect = SessionError("conversation_busy")
+    if block_retry == "selected":
+        assert owner.selectMoment("s1", "m1")
+
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert not backend.jobs
+    assert not owner.retryBusyQuestion("different-request")
+    if block_retry == "profile-change":
+        backend.cfg.active_profile_id = "different-profile"
+    if block_retry:
+        assert not owner.screenState["question_recovery"]
+        assert not owner.retryBusyQuestion(client_id)
+        assert not backend.jobs
+        owner.transport.question.assert_called_once()
+        return
+    assert owner.screenState["question_recovery"] == {"action": "retry", "request_id": client_id}
+    assert owner.retryBusyQuestion(client_id)
+    assert not owner.retryBusyQuestion(client_id)
+    backend.jobs.pop()()
+    assert len(owner.transport.question.call_args_list) == 2
+    assert owner.transport.question.call_args_list[0] == owner.transport.question.call_args_list[1]
+
+
 def test_uncertain_question_with_a_selection_has_readback_only(controller):
     owner, backend = controller
     client_id, _ = uncertain_question(owner, backend, selected=True)

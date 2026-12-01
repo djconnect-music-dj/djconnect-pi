@@ -401,6 +401,8 @@ class SessionTransport:
                         if admitted and admitted != "history_delete_outcome_unknown" else "uncertain")
                     raise SessionError(category, admitted)
                 if method == "POST" and route == "ask_dj/message" and data.get("success") is False:
+                    if response.status_code == 409 and code == "conversation_busy":
+                        raise SessionError("conversation_busy")
                     selected_context = body.get("conversation_context")
                     unavailable = (response.status_code == 404 and code == "history_unavailable"
                         or response.status_code == 409 and code in {"source_withdrawn", "conversation_source_withdrawn"})
