@@ -1425,8 +1425,10 @@ BrandWindow {
                     }
                     Text {
                         objectName: "mediaSearchMatchCount"
-                        visible: panel.query.length > 0 && panel.matches.length > 0
-                        text: (panel.selectedMatchIndex + 1) + " / " + panel.matches.length
+                        visible: panel.query.length > 0
+                        text: panel.matches.length > 0 ? (panel.selectedMatchIndex + 1) + " / " + panel.matches.length : "0"
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: panel.matches.length > 0 ? text : root.tr("media_no_matches")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 16
                     }
