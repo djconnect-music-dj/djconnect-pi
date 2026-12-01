@@ -5,6 +5,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
 from math import ceil, isfinite
+from threading import Event, Thread
 from time import monotonic
 from unicodedata import combining, normalize
 from uuid import uuid4
@@ -162,12 +163,17 @@ class SessionController(QObject):
     momentInsightChanged = Signal()
     _momentInsightReady = Signal(object, object, object)
     _ready = Signal(object)
+    _pairedBroadcast = Signal(object, str)
 
     def __init__(self, backend, *, view_active=True):
         super().__init__(backend)
         self.backend = backend
         self._demo_preferences = {"mood": "groove", "presence": "balanced", "persona": "home_dj"}
-        self.transport = SessionTransport(lambda: backend.cfg, owner_scope=self._owner_scope)
+        self._paired_ws = getattr(getattr(backend, "client", None), "paired_websocket", None)
+        self.transport = SessionTransport(lambda: backend.cfg, owner_scope=self._owner_scope,
+            paired_websocket=self._paired_ws, active_session_id=self.active_session_id)
+        self._broadcast_scope = None
+        self._broadcast_stop = None
         self._clock = ExpiryClock()
         self._foreground = True
         self._view_active = view_active
@@ -303,6 +309,9 @@ class SessionController(QObject):
         self.changed.connect(self._notify_flow_rows)
         self.contextCleared.connect(self._content_delete.cancel)
         self._ready.connect(self._apply)
+        self._pairedBroadcast.connect(self._apply_paired_broadcast)
+        self.changed.connect(self._sync_paired_broadcast)
+        backend.settingsChanged.connect(self._sync_paired_broadcast)
         self._momentInsightReady.connect(self._apply_moment_insight)
         self.changed.connect(self._reconcile_moment_insight)
         self._moment_insight_timer = QTimer(self)
@@ -930,6 +939,7 @@ class SessionController(QObject):
 
     @Slot()
     def shutdownImages(self):
+        self._stop_paired_broadcast()
         self._visibility_notify.stop()
         self._requested_moments.shutdown()
         self._flow_impression_images.shutdown()
@@ -945,6 +955,45 @@ class SessionController(QObject):
         self._content_delete.shutdown()
         self._vibecast.shutdown()
         self._music_canvas.shutdown()
+
+    def active_session_id(self):
+        header, _, revoked = self._runtime_header()
+        if (self._loaded and not revoked and not header["owner_read_only"]
+                and header["runtime_state"] == "active" and not self.backend.demoMode):
+            return header["session_id"]
+        return ""
+
+    def _stop_paired_broadcast(self):
+        if self._broadcast_stop:
+            self._broadcast_stop.set()
+        self._broadcast_scope = self._broadcast_stop = None
+
+    def _sync_paired_broadcast(self):
+        if self._paired_ws is None or getattr(self.backend, "_shutting_down", False):
+            return
+        ticket = self._paired_ws.broadcast_ticket()
+        session_id = self.active_session_id()
+        scope = (ticket, session_id) if ticket and session_id and self._foreground and self._view_active else None
+        if scope == self._broadcast_scope:
+            return
+        self._stop_paired_broadcast()
+        if scope is None:
+            return
+        self._broadcast_scope = scope
+        stop = self._broadcast_stop = Event()
+        Thread(target=self._paired_ws.watch, args=(ticket, session_id, stop,
+            lambda event: self._pairedBroadcast.emit(stop, event)), daemon=True, name="djconnect-paired-broadcast").start()
+
+    @Slot(object, str)
+    def _apply_paired_broadcast(self, stop, event):
+        if self._broadcast_stop is not stop or stop.is_set():
+            return
+        if event == "withdraw":
+            self.invalidate()
+            self._error = "denied"
+            self.changed.emit()
+        elif not self._running and not self.questionBusy and not self.busy:
+            self.refresh()
 
     @Property(bool, notify=changed)
     def busy(self):
@@ -1074,6 +1123,7 @@ class SessionController(QObject):
         if self._view_active == active:
             return
         self._view_active = active
+        self._sync_paired_broadcast()
         self._playback_control.sync_progress()
         self._playback_control.sync_artwork_presentation()
         self._music_canvas.sync()

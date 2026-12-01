@@ -10,6 +10,7 @@ import requests
 
 from .config import CLIENT_TYPE, Config, normalize_dj_announcement_output
 from .ha_websocket import WebSocketFastPath, WebSocketWriteUnconfirmed
+from .paired_websocket import PairedDenied, PairedWebSocket, PairedWriteUnconfirmed, READ_COMMANDS, WRITE_COMMANDS, tls_origin
 from .i18n import locale_for_language, translate
 from .session_projection import volume_observation
 from .session_transport import SessionError
@@ -164,6 +165,8 @@ class HAClient:
         self.cfg = cfg
         self.timeout = timeout
         self.fast_path = WebSocketFastPath(cfg, default_timeout=timeout)
+        self.paired_websocket = PairedWebSocket(lambda: self.cfg)
+        self.active_session_id = lambda: ""
         self.shared_settings = SharedSettingsClient(lambda: self.cfg, timeout)
 
     def pair(self, pair_code: str) -> dict[str, Any]:
@@ -259,7 +262,7 @@ class HAClient:
                 self.cfg.dj_announcement_output,
                 self.cfg.music_backend_capabilities,
             )
-        if command in WEBSOCKET_COMMANDS:
+        if command in WEBSOCKET_COMMANDS or (tls_origin(self.cfg.ha_url) and command in READ_COMMANDS | WRITE_COMMANDS):
             data = self._try_websocket("djconnect/command", body, command="djconnect/command", timeout=_command_timeout(command, self.timeout))
             if data is not None:
                 self.update_backend_summary(data)
@@ -587,6 +590,10 @@ class HAClient:
         return _http_error_response(response, data)
 
     def music_discovery_feedback_supported(self) -> bool:
+        if tls_origin(self.cfg.ha_url):
+            # The HTTPS feed can advertise its own feedback support. The Pi
+            # action socket does not grant discovery or settings operations.
+            return False
         self._refresh_websocket_capabilities()
         return bool(
             self.fast_path.features.get("music_discovery_feedback")
@@ -595,10 +602,14 @@ class HAClient:
         )
 
     def _refresh_websocket_capabilities(self) -> None:
+        if not self.cfg.ha_url.lower().startswith("http://"):
+            return
         if not self.fast_path.can_handle("__capability_probe__"):
             return
 
     def _music_discovery_fallback_url(self, key: str, path: str) -> str:
+        if tls_origin(self.cfg.ha_url):
+            return self._djconnect_url(path)
         candidates = (
             key,
             key.replace("/", "_"),
@@ -616,6 +627,8 @@ class HAClient:
         return self._djconnect_url(path)
 
     def _music_dna_fallback_url(self, key: str, path: str) -> str:
+        if tls_origin(self.cfg.ha_url):
+            return self._djconnect_url(path)
         candidates = (
             key,
             key.replace("/", "_"),
@@ -918,7 +931,12 @@ class HAClient:
 
     def diagnostics(self) -> dict[str, Any]:
         self.fast_path.update_config(self.cfg)
-        return self.fast_path.diagnostics()
+        data = self.fast_path.diagnostics()
+        if tls_origin(self.cfg.ha_url):
+            transport = self.paired_websocket.last_transport
+            data.update(fast_path_transport=transport, fastPathTransport=transport,
+                        websocket_connected=False, websocketConnected=False)
+        return data
 
     def _url(self, path: str) -> str:
         if not self.cfg.ha_url:
@@ -929,6 +947,26 @@ class HAClient:
         return self._url(f"{DJCONNECT_API_PREFIX}/{route.lstrip('/')}")
 
     def _try_websocket(self, message_type: str, body: dict[str, Any], *, command: str, timeout: float) -> dict[str, Any] | None:
+        if tls_origin(self.cfg.ha_url):
+            if message_type != "djconnect/command":
+                return None
+            write = body.get("command") in WRITE_COMMANDS
+            session_id = self.active_session_id() if write else ""
+            if write:
+                body = {**body, "session_id": session_id}
+            try:
+                reply = self.paired_websocket.request("command", body, write=write, timeout=timeout,
+                    current=lambda: not session_id or session_id == self.active_session_id())
+            except PairedDenied:
+                raise ProfileContextError("profile_access_denied", translate(self.cfg.language, "shared_error_denied")) from None
+            except PairedWriteUnconfirmed:
+                raise DJConnectError(translate(self.cfg.language, "session_uncertain")) from None
+            if reply is not None:
+                _raise_response_domain_error(reply.body)
+                return reply.body
+            return None
+        if not self.cfg.ha_url.lower().startswith("http://"):
+            return None
         self.fast_path.update_config(self.cfg)
         try:
             return self.fast_path.try_request(message_type, body, command=command, timeout=timeout)

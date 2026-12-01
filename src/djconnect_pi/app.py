@@ -528,6 +528,7 @@ class DJConnectBackend(QObject):
         self._session_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="djconnect-session")
         self._question_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="djconnect-question")
         self._session_controller = SessionController(self, view_active=False)
+        self.client.active_session_id = self._session_controller.active_session_id
         self._shared_settings.owner_context = self._session_controller.scope_context
         self._shared_owner_context = self._shared_settings.context()
         self._session_controller.ownerScopeChanged.connect(self._session_owner_changed)

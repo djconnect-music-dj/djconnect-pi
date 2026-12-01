@@ -1,0 +1,298 @@
+import json
+from threading import Event
+from unittest.mock import Mock, call
+
+import pytest
+import websocket
+
+from djconnect_pi.config import Config
+from djconnect_pi.ha import DJConnectError, HAClient
+from djconnect_pi.paired_websocket import (
+    ACTION_PATH, ACTIONS, BROADCAST, BROADCAST_PATH, EXECUTE, READ, RECOVER, STATUS, SUBSCRIBE,
+    PairedDenied, PairedWebSocket,
+)
+from djconnect_pi.session_transport import SessionTransport
+
+
+POLICY = {
+    "requires_authenticated_tls": True, "after_send_retry": "reconcile_original_operation_only",
+    "commands": [READ, EXECUTE, STATUS], "read_operations": ["session/active", "command", "ask_dj/moments"],
+    "action_operations": ["command", "ask_dj/message", "ask_dj/moments/request"],
+    "read_commands": ["status"], "action_commands": ["next"],
+}
+CONTEXT = {"success": True, "contract_version": 1, "ha_install_id": "installation-fixture", "pi_wss": POLICY}
+ORIGIN = "https://ha-dev.example.test"
+
+
+def http_response(body):
+    response = Mock(status_code=200)
+    response.__enter__ = Mock(return_value=response)
+    response.__exit__ = Mock(return_value=False)
+    response.json.return_value = body
+    return response
+
+
+class Socket:
+    def __init__(self, packets, *, audience=ACTIONS, installation=CONTEXT["ha_install_id"], status=101):
+        auth = {"type": "auth_ok", "audience": audience, "protocol_version": 1}
+        if audience == ACTIONS:
+            auth.update(CONTEXT, connection_id="connection", operation_epoch="epoch",
+                        commands=POLICY["commands"], read_operations=POLICY["read_operations"],
+                        action_operations=POLICY["action_operations"], ha_install_id=installation)
+        else:
+            auth["commands"] = [SUBSCRIBE, RECOVER]
+        challenge = {"type": "auth_required", "audience": audience, "protocol_version": 1}
+        self.frames = iter([challenge, auth, *packets])
+        self.sent = []
+        self.timeout = None
+        self.status = status
+        self.shutdown = Mock()
+
+    def getstatus(self):
+        return self.status
+
+    def recv(self):
+        frame = next(self.frames)
+        if isinstance(frame, Exception):
+            raise frame
+        if callable(frame):
+            frame = frame(self.sent[-1])
+        return json.dumps(frame)
+
+    def recv_data(self, *, control_frame):
+        assert control_frame
+        return websocket.ABNF.OPCODE_TEXT, self.recv().encode()
+
+    def send(self, raw):
+        self.sent.append(json.loads(raw))
+
+    def settimeout(self, value):
+        self.timeout = value
+
+
+def result(body, status=200):
+    return {"type": "result", "id": 1, "connection_id": "connection", "success": status < 400,
+            "status": status, "result": body}
+
+
+@pytest.fixture
+def connection(monkeypatch):
+    cfg = Config(ha_url=ORIGIN, paired=True, device_id="djconnect-raspberry-pi-ABCDEF123456",
+                 device_token="fixture-token", active_profile_id="owner", explicit_profile_id="owner",
+                 active_profile_type="personal", active_profile_privacy_mode="private", language="nl")
+    http = Mock()
+    scope = Mock()
+    scope.__enter__ = Mock(return_value=http)
+    scope.__exit__ = Mock(return_value=False)
+    http.get.return_value = http_response({
+        "success": True,
+        "hybrid_transport": {"available": True, "version": 1, "audience": ACTIONS, "path": ACTION_PATH,
+                             "client_types": ["raspberry_pi"], "client_policy": {"raspberry_pi": POLICY}},
+        "session_broadcast": {"paired_owner_websocket": {
+            "available": True, "version": 1, "audience": BROADCAST, "path": BROADCAST_PATH,
+            "client_types": ["raspberry_pi"], "commands": [SUBSCRIBE, RECOVER],
+        }},
+    })
+    http.post.return_value = http_response(CONTEXT)
+    monkeypatch.setattr("djconnect_pi.paired_websocket.requests.Session", lambda: scope)
+    connect = Mock()
+    monkeypatch.setattr("djconnect_pi.paired_websocket.websocket.create_connection", connect)
+    return cfg, http, connect
+
+
+def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connection):
+    cfg, http, connect = connection
+    socket = Socket([result({"success": True, "session": {"session_id": "active"}})])
+    connect.return_value = socket
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter)
+    assert transport.active(transport.binding())["session"] == {"session_id": "active"}
+    assert connect.call_args.args == ("wss://ha-dev.example.test" + ACTION_PATH,)
+    assert connect.call_args.kwargs["redirect_limit"] == 0
+    assert http.get.call_args.args == (ORIGIN + "/api/djconnect/v1/capabilities",)
+    assert http.post.call_args.args == (ORIGIN + "/api/djconnect/v1/transport/context",)
+    assert http.post.call_args.kwargs["headers"]["Authorization"] == "Bearer fixture-token"
+    assert socket.sent[0] == {"type": "auth", "protocol_version": 1, "audience": ACTIONS,
+        "device_id": cfg.device_id, "client_type": "raspberry_pi", "device_token": "fixture-token"}
+    assert socket.sent[1] == {"id": 1, "type": READ, "operation": "session/active",
+                             "payload": {"profile_id": "owner", "language": "nl-NL"}}
+
+
+def test_existing_device_pairing_can_read_active_session_without_a_local_profile(connection):
+    cfg, _, connect = connection
+    cfg.explicit_profile_id = cfg.active_profile_id = ""
+    socket = Socket([result({"success": True, "session": None})])
+    connect.return_value = socket
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter)
+
+    assert transport.active(transport.binding())["session"] is None
+    assert socket.sent[1]["payload"] == {"language": "nl-NL"}
+
+
+def test_after_send_loss_reconciles_original_without_https_fallback(connection, monkeypatch):
+    cfg, _, connect = connection
+    mutation = Socket([websocket.WebSocketConnectionClosedException()])
+    def receipt(phase):
+        def response(frame):
+            return {**result({"success": True, "result_available": False, "operation_receipt": {
+                "contract_version": 1, "operation_id": frame["operation_id"],
+                "operation_epoch": frame["operation_epoch"], "phase": phase,
+            }}, 202 if phase == "accepted" else 200), "id": frame["id"]}
+        return response
+    recovery = Socket([receipt("accepted"), receipt("confirmed")])
+    connect.side_effect = [mutation, recovery]
+    monkeypatch.setattr("djconnect_pi.paired_websocket.sleep", lambda _: None)
+    https = Mock(side_effect=AssertionError("HTTPS must not replay a dispatched operation"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    with pytest.raises(DJConnectError):
+        client.command("next")
+    sent, status = mutation.sent[1], recovery.sent[1]
+    assert sent["type"] == EXECUTE and sent["payload"]["session_id"] == "active"
+    assert status == {**{k: sent[k] for k in ("contract_version", "operation_id", "operation_epoch")},
+                      "id": 1, "type": STATUS}
+    assert recovery.sent[2] == {**status, "id": 2}
+    https.assert_not_called()
+
+
+def test_acknowledged_playback_keeps_exact_owner_and_receipt(connection):
+    cfg, _, connect = connection
+    def receipt(frame):
+        return result({"success": True, "operation_receipt": {
+            "contract_version": 1, "operation_id": frame["operation_id"],
+            "operation_epoch": frame["operation_epoch"], "phase": "confirmed",
+        }})
+    socket = Socket([receipt])
+    connect.return_value = socket
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    assert client.command("next")["success"]
+    assert socket.sent[1]["payload"]["profile_id"] == "owner"
+
+
+def test_session_change_during_handshake_blocks_playback_dispatch(connection, monkeypatch):
+    cfg, _, connect = connection
+    socket = Socket([])
+    connect.return_value = socket
+    https = Mock(side_effect=AssertionError("The stale playback request must not be dispatched"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    client = HAClient(cfg)
+    client.active_session_id = Mock(side_effect=["old-session", "new-session"])
+
+    with pytest.raises(DJConnectError):
+        client.command("next")
+
+    assert len(socket.sent) == 1
+    https.assert_not_called()
+
+
+def test_missing_pi_admission_selects_existing_https_route(connection, monkeypatch):
+    cfg, http, connect = connection
+    http.get.return_value = http_response({"success": True})
+    https = Mock(return_value=http_response({"success": True}))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    assert client.command("next")["success"]
+    connect.assert_not_called()
+    http.post.assert_not_called()
+    https.assert_called_once()
+    assert https.call_args.args == (ORIGIN + "/api/djconnect/v1/command",)
+
+
+def test_moments_keep_existing_uuid_epoch_and_domain_projection(connection):
+    from uuid import uuid7
+    cfg, _, connect = connection
+    operation_id = str(uuid7())
+    socket = Socket([result({"success": True, "contract_version": 1, "state": "accepted",
+        "operation_receipt": {"contract_version": 1, "phase": "confirmed",
+                              "operation_id": operation_id, "operation_epoch": "epoch"}})])
+    connect.return_value = socket
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter)
+    reply = transport.moments_action(transport.binding(), "active", "epoch", operation_id,
+                                    selection={"type_id": "artist_story", "subject_ref": "subject"})
+    assert reply["state"] == "accepted"
+    assert socket.sent[1] == {"id": 1, "type": EXECUTE, "contract_version": 1,
+        "operation_id": operation_id, "operation_epoch": "epoch", "operation": "ask_dj/moments/request",
+        "payload": {"contract_version": 1, "session_id": "active", "type_id": "artist_story",
+                    "subject_ref": "subject"}}
+
+
+def test_rejected_redirect_and_unqualified_operations_never_send_credentials(connection):
+    cfg, http, connect = connection
+    adapter = PairedWebSocket(lambda: cfg)
+    assert adapter.request("command", {"command": "save_current_track"}, write=True) is None
+    connect.assert_not_called()
+    http.get.assert_not_called()
+    redirected = Socket([], status=302)
+    connect.return_value = redirected
+    assert adapter.request("session/active", {}) is None
+    assert not redirected.sent
+    redirected.shutdown.assert_called_once()
+
+
+def test_wrong_installation_withdraws_action_authority(connection):
+    cfg, _, connect = connection
+    socket = Socket([], installation="other-install")
+    connect.return_value = socket
+    adapter = PairedWebSocket(lambda: cfg)
+    with pytest.raises(PairedDenied, match="installation_changed"):
+        adapter.request("session/active", {})
+    assert len(socket.sent) == 1
+
+
+def test_broadcast_reconnect_uses_the_original_opaque_cursor(connection):
+    cfg, _, connect = connection
+    def subscribed(cursor):
+        return {"type": "result", "id": 1, "success": True,
+                "result": {"session_id": "active", "recovery_cursor": cursor}}
+    first = Socket([subscribed("initial"), {
+        "type": "event", "event_type": "djconnect/session/broadcast",
+        "data": {"session_id": "active", "event_type": "presence_changed"},
+    }, websocket.WebSocketConnectionClosedException()], audience=BROADCAST)
+    second = Socket([subscribed("recovered")], audience=BROADCAST)
+    connect.side_effect = [first, second]
+    adapter = PairedWebSocket(lambda: cfg)
+    stop = Event()
+    stop.wait = Mock(return_value=False)
+    updates = []
+    def notify(event):
+        updates.append(event)
+        if len(updates) == 3:
+            stop.set()
+
+    adapter.watch(adapter.ticket(), "active", stop, notify)
+    assert first.sent[1] == {"id": 1, "type": SUBSCRIBE, "session_id": "active"}
+    assert second.sent[1] == {"id": 1, "type": RECOVER, "session_id": "active", "recovery_cursor": "initial"}
+    assert connect.call_args_list == [call("wss://ha-dev.example.test" + BROADCAST_PATH,
+        timeout=5, redirect_limit=0, suppress_origin=True)] * 2
+
+
+def test_broadcast_waits_through_core_heartbeat_interval(connection, monkeypatch):
+    cfg, _, connect = connection
+    socket = Socket([{"type": "result", "id": 1, "success": True,
+                      "result": {"session_id": "active"}}], audience=BROADCAST)
+    connect.return_value = socket
+    stop = Event()
+    now = 0
+    monkeypatch.setattr("djconnect_pi.paired_websocket.monotonic", lambda: now)
+
+    def receive(*, control_frame):
+        nonlocal now
+        assert control_frame
+        now += 1
+        if now < 30:
+            raise websocket.WebSocketTimeoutException()
+        stop.set()
+        return websocket.ABNF.OPCODE_PING, b""
+
+    socket.recv_data = receive
+    notify = Mock()
+    adapter = PairedWebSocket(lambda: cfg)
+    adapter.watch(adapter.ticket(), "active", stop, notify)
+
+    connect.assert_called_once()
+    notify.assert_not_called()

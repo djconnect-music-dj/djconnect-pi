@@ -97,14 +97,12 @@ authorized Universal Receiver session/Broadcast smoke scenario.
 - `client_type`: `raspberry_pi`
 - Device ID: `djconnect-raspberry-pi-XXXXXXXXXXXX`
 - Protocol: `3.3.x`
-- Transport: local only. Pairing stores and uses only `ha_local_url`; the Pi
+- Pairing stores and uses only `ha_local_url`; the Pi
   ignores any accidental `ha_remote_url`/Nabu Casa URL fields.
-- HTTP is the canonical fallback. The native Home Assistant `/api/websocket`
-  fast path is enabled by default for the Pi's local Home Assistant connection.
-  The Pi bootstraps a short-lived websocket token through DJConnect bearer auth,
-  checks `djconnect/capabilities` and only uses websocket when HA advertises the
-  needed `djconnect/*` command. HTTP remains the one-shot fallback for every
-  websocket failure or missing capability.
+- On an HTTPS origin, the Pi uses DJConnect paired WSS for supported operations
+  when Core advertises Raspberry Pi support. It opens a separate WSS connection
+  for live updates while an active Session is visible. Reads and operations
+  that have yet to be sent can fall back to HTTPS.
 - Music backend selection is Home Assistant-side. The Pi displays the backend
   summary returned by HA and does not store Spotify credentials or assume
   Spotify Direct over Music Assistant.
@@ -160,13 +158,10 @@ authorized Universal Receiver session/Broadcast smoke scenario.
 - Profile-scoped touch caches are isolated. When the backend-resolved profile
   changes, Ask DJ history, Music DNA, Discover and Track Insight view state are
   cleared before rendering the new profile's data.
-- Home Assistant WebSocket fast path is enabled by default for the Pi's local HA
-  connection. The client bootstraps a short-lived HA websocket token with
-  `POST /api/djconnect/v1/websocket/session` using the paired DJConnect bearer
-  token, authenticates to `/api/websocket`, checks `djconnect/capabilities`,
-  uses only advertised `djconnect/*` routes and falls back once to HTTP on
-  websocket failures or missing capabilities. Short-lived websocket tokens are
-  cached only in memory and are never logged or exported.
+- The WebSocket fast path is enabled by default. DJConnect paired WSS uses the
+  existing device pairing and reconciles the original operation after a lost
+  write response. Direct HTTP installations retain the legacy local Home
+  Assistant WebSocket flow.
 - Home Assistant endpoints:
   - `POST /api/djconnect/v1/pair`
   - `POST /api/djconnect/v1/status`
@@ -174,7 +169,10 @@ authorized Universal Receiver session/Broadcast smoke scenario.
   - `POST /api/djconnect/v1/event`
   - `POST /api/djconnect/v1/voice` (fixture-only compatibility coverage;
     the Pi client does not advertise voice/PTT)
-  - `POST /api/djconnect/v1/websocket/session`
+  - `GET /api/djconnect/v1/capabilities` and `POST /api/djconnect/v1/transport/context`
+  - `WSS /api/djconnect/v1/actions/paired`
+  - `WSS /api/djconnect/v1/session/broadcast/paired`
+  - `POST /api/djconnect/v1/websocket/session` (legacy direct HTTP)
   - `POST /api/djconnect/v1/track_insight`
   - `POST /api/djconnect/v1/music_dna/profile`
   - `POST /api/djconnect/v1/music_dna/settings`
