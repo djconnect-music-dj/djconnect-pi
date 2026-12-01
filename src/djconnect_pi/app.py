@@ -90,7 +90,7 @@ from .ha import (
     playlist_command_target,
 )
 from .i18n import LANGUAGES, normalize_language, translate
-from .logging_config import clear_log_files, setup_logging
+from .logging_config import clear_active_log, clear_log_files, setup_logging
 from .navigation_gesture import EdgeBackGesture
 from .queue_projection import (
     compact_adjacent_tracks,
@@ -4350,7 +4350,7 @@ class DJConnectBackend(QObject):
         path = Path(self.cfg.log_file)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("", encoding="utf-8")
+            clear_active_log(path)
             self._logs_text = ""
             self._logs_read_error = ""
             self.showToastForContext(self.tr_key("logs_cleared"), "diagnostics")

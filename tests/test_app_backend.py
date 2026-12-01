@@ -5353,6 +5353,33 @@ def test_switching_logging_off_clears_app_logs_and_hides_the_open_view(tmp_path,
     assert not backend.logsVisible
 
 
+def test_clear_logs_erases_app_rotations_and_keeps_the_active_writer(tmp_path):
+    ensure_app()
+    config = tmp_path / "client.json"
+    active = tmp_path / "client.log"
+    save_config(config, Config(log_level="INFO", log_file=str(active)))
+    active.write_text("Old app diagnostics")
+    rotations = [tmp_path / f"client.log.{index}" for index in range(1, 4)]
+    for rotation in rotations:
+        rotation.write_text("Older app diagnostics")
+    sibling = tmp_path / "client-api.log"
+    sibling.write_text("Unrelated service diagnostics")
+    backend = DJConnectBackend(config)
+    backend.showLogs()
+    previous_revision = backend.logsRevision
+    with active.open("a") as writer:
+        backend.clearLogs()
+        assert active.read_text() == ""
+        assert not any(rotation.exists() for rotation in rotations)
+        assert not backend.logsText and backend.logsRevision > previous_revision
+        assert backend.toastText == backend.t("logs_cleared")
+        writer.write("Fresh app diagnostics")
+
+    assert active.read_text() == "Fresh app diagnostics"
+    assert sibling.read_text() == "Unrelated service diagnostics"
+    assert backend.logsVisible and backend.logLevel == "INFO"
+
+
 def test_backend_output_device_can_be_cleared_locally(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

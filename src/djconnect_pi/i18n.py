@@ -1595,11 +1595,11 @@ _LOG_SEARCH_TRANSLATIONS = {
     "logs_empty": ("No log entries", "Geen logregels", "Keine Protokolleinträge", "Aucune entrée dans le journal", "No hay entradas en el registro"),
     "logs_read_unavailable": ("Could not read the log file", "Logbestand kon niet worden gelezen", "Die Protokolldatei konnte nicht gelesen werden", "Impossible de lire le fichier journal", "No se pudo leer el archivo de registro"),
     "clear_logs_confirm_message": (
-        "This clears the local DJConnect log file. New entries will be recorded as usual.",
-        "Dit wist het lokale DJConnect-logbestand. Nieuwe regels worden daarna gewoon vastgelegd.",
-        "Dadurch wird die lokale DJConnect-Protokolldatei geleert. Neue Einträge werden wie gewohnt aufgezeichnet.",
-        "Cette action vide le fichier journal local de DJConnect. Les nouvelles entrées seront enregistrées comme d’habitude.",
-        "Esto vacía el archivo de registro local de DJConnect. Las nuevas entradas se guardarán como de costumbre.",
+        "This clears the current and archived logs for the DJConnect app. New entries will be recorded as usual.",
+        "Dit wist het huidige logbestand en de gearchiveerde logs van de DJConnect-app. Nieuwe regels worden gewoon vastgelegd.",
+        "Dadurch werden das aktuelle Protokoll und die archivierten Protokolle der DJConnect-App gelöscht. Neue Einträge werden wie gewohnt aufgezeichnet.",
+        "Cette action efface le journal actuel et les journaux archivés de l’application DJConnect. Les nouvelles entrées seront enregistrées comme d’habitude.",
+        "Esto borra el registro actual y los registros archivados de la aplicación DJConnect. Las nuevas entradas se guardarán como de costumbre.",
     ),
 }
 for _key, _values in _LOG_SEARCH_TRANSLATIONS.items():

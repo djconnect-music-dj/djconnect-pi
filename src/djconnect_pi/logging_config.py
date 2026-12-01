@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from contextlib import nullcontext
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -56,5 +57,19 @@ def setup_logging(log_file: str, level: str = DEFAULT_LOG_LEVEL) -> Path:
 
 def clear_log_files(path: Path) -> None:
     path.unlink(missing_ok=True)
+    _clear_log_backups(path)
+
+
+def clear_active_log(path: Path) -> None:
+    absolute_path = path.absolute()
+    handler = next((handler for handler in logging.getLogger().handlers
+                    if isinstance(handler, RotatingFileHandler) and Path(handler.baseFilename) == absolute_path), None)
+    with handler.lock if handler is not None else nullcontext():
+        # Preserve the active file for the existing writer.
+        _clear_log_backups(path)
+        path.write_text("", encoding="utf-8")
+
+
+def _clear_log_backups(path: Path) -> None:
     for index in range(1, LOG_BACKUP_COUNT + 1):
         path.with_name(f"{path.name}.{index}").unlink(missing_ok=True)
