@@ -6753,7 +6753,8 @@ BrandWindow {
         function structuredActionMatches(pending, message, actionIndex, action, itemIndex) {
             return message && root.matchesAskDjActionRow(pending, message, actionIndex, action)
                 && pending.itemIndex === itemIndex
-                && (action.isMedia || (action.isFavorite && !action.favoriteActive) || !!action.followupText)
+                && (action.isMedia || (action.isOutput && !action.outputActive)
+                    || (action.isFavorite && !action.favoriteActive) || !!action.followupText)
         }
 
         function hasStructuredAction(pending) {
@@ -8018,7 +8019,8 @@ BrandWindow {
 
                                                         BusyIndicator {
                                                             objectName: modelData.isFavorite ? "askDjFavoriteSpinner"
-                                                                : modelData.isFollowup ? "askDjFollowupSpinner" : "askDjMediaSpinner"
+                                                                : modelData.isFollowup ? "askDjFollowupSpinner"
+                                                                : modelData.isOutput ? "askDjOutputSpinner" : "askDjMediaSpinner"
                                                             visible: askDjActionRow.starting
                                                             running: visible
                                                             Accessible.ignored: true
@@ -8054,7 +8056,7 @@ BrandWindow {
                                                     function activateAction() {
                                                         if (!enabled) return
                                                         const payload = modelData.payload || "{}"
-                                                        if (modelData.isMedia || modelData.isFavorite || modelData.isFollowup)
+                                                        if (modelData.isMedia || modelData.isOutput || modelData.isFavorite || modelData.isFollowup)
                                                             askDjPanel.sendTrackedAction(askDjMessage.modelData, askDjActionRow.index, payload, -1)
                                                         else djconnect.sendAskDjAction(payload)
                                                     }
