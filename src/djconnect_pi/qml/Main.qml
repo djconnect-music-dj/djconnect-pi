@@ -7070,6 +7070,15 @@ BrandWindow {
                             property bool userBubble: modelData.role === "user"
                             readonly property string messageId: modelData.id || ""
                             property bool systemBubble: modelData.role === "system" || modelData.role === "status" || modelData.messageKind === "system" || modelData.messageKind === "status"
+                            function exploreAnswer() {
+                                if (!tellMoreAction.visible || !tellMoreAction.enabled) return
+                                const ref = askDjAnswerContextButton.reference
+                                if (!djconnect.exploreAskDjAnswer(messageId, ref.session_id, ref.entry_id)) return
+                                root.askDjPendingQuestion = djconnect.askDjContributionQuestion
+                                askDjPanel.closeSearch(false)
+                                askDjPanel.chatKeyboardOpen = false
+                                Qt.callLater(askDjPanel.scrollToTop)
+                            }
 
                             width: bubble.userBubble ? Math.min(parent.width * 0.78, 520) : parent.width
                             anchors.right: parent.right
@@ -7118,6 +7127,10 @@ BrandWindow {
                                     font.weight: Font.Normal
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
+                                    TapHandler {
+                                        enabled: tellMoreAction.visible && tellMoreAction.enabled
+                                        onTapped: bubble.exploreAnswer()
+                                    }
                                 }
 
                                 RowLayout {
@@ -7183,6 +7196,7 @@ BrandWindow {
                                 }
 
                                 GlassButton {
+                                    id: tellMoreAction
                                     objectName: "askDjTellMore"
                                     visible: !askDjPanel.historyOffline && !bubble.systemBubble
                                         && !!askDjAnswerContextButton.reference.entry_id
@@ -7191,14 +7205,7 @@ BrandWindow {
                                     text: root.tr("ask_dj_tell_more")
                                     tertiary: true
                                     Layout.alignment: Qt.AlignLeft
-                                    onClicked: {
-                                        const ref = askDjAnswerContextButton.reference
-                                        if (!djconnect.exploreAskDjAnswer(bubble.messageId, ref.session_id, ref.entry_id)) return
-                                        root.askDjPendingQuestion = djconnect.askDjContributionQuestion
-                                        askDjPanel.closeSearch(false)
-                                        askDjPanel.chatKeyboardOpen = false
-                                        Qt.callLater(askDjPanel.scrollToTop)
-                                    }
+                                    onClicked: bubble.exploreAnswer()
                                 }
 
                                 Repeater {
