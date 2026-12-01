@@ -3175,6 +3175,7 @@ Item {
                             objectName: "sessionConversationCard"
                             sourceView: "flow"
                             readonly property var modelData: flowRow.modelData.contribution
+                            readonly property var playbackOffer: screen.state.reply_playback || ({})
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
                             selectionAvailable: screen.state.composer_available
@@ -3186,6 +3187,11 @@ Item {
                                 && screen.state.retained_conversation_actions_available
                             draftAvailable: feedbackAvailable && screen.state.composer_available
                             draftEnabled: screen.conversationDraftEnabled
+                            playbackChoices: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+                                && playbackOffer.entry_id === modelData.entry_id ? playbackOffer.choices : []
+                            playbackChoiceEnabled: !selectionBusy && !screen.owner.refreshing
+                            playbackChoiceSending: playbackOffer.sending || ""
+                            onPlaybackChoiceRequested: (entryId, actionId) => screen.owner.playReplyChoice(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
                                 if (draftAvailable && draftEnabled)
                                     screen.openConversationDraft(screen.owner.retainedConversationDraft(

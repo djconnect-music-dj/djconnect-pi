@@ -1,10 +1,52 @@
-"""Narrow current-response text projection; never historical or executable rights."""
+"""Current Ask DJ reply projections backed by the direct response."""
 import hashlib
 import json
 
 from .session_history_view import accepted_question, live_presentations, sources
 from .session_projection import timestamp
 from .session_transport import SessionError
+
+
+def reply_playback_offer(response, receipt, request, *, now):
+    assistant = response.get("assistant_message")
+    result = response.get("result_set")
+    if (response.get("error") is not None or len(receipt["entry_ids"]) != 2
+            or receipt.get("history_scope") == "private_ephemeral"
+            or not isinstance(assistant, dict) or assistant.get("role") != "assistant"
+            or assistant.get("message_kind") in ("system", "status")
+            or assistant.get("client_message_id") != request["client_message_id"]
+            or not isinstance(result, dict) or type(result.get("schema_version")) is not int
+            or result["schema_version"] != 1):
+        return {}
+    origin, body = assistant.get("id"), assistant.get("text")
+    result_id, remaining = result.get("result_set_id"), result.get("expires_in")
+    if (not isinstance(origin, str) or not 1 <= len(origin.strip()) <= 128
+            or not isinstance(body, str) or not 1 <= len(body) <= 32768 or not body.strip()
+            or not isinstance(result_id, str) or not 1 <= len(result_id.strip()) <= 256
+            or type(remaining) not in {int, float} or not 0 < remaining <= 600):
+        return {}
+    server_time = timestamp(response.get("server_time"))
+    deadline = min(now, server_time if server_time is not None else now) + remaining
+    actions, offered = assistant.get("playback_actions"), result.get("items")
+    if deadline <= now or not isinstance(actions, list) or not isinstance(offered, list):
+        return {}
+    choices = {}
+    for action in actions[:51]:
+        if (not isinstance(action, dict) or action.get("result_set_id") != result_id
+                or action.get("kind") not in ("track", "album", "artist", "playlist", "track_mix")
+                or action.get("command") not in (None, "", "ask_dj_play_recommendation")
+                or action.get("active") is True or action not in offered):
+            continue
+        action_id, title = action.get("action_id"), action.get("title") or action.get("label")
+        if not isinstance(action_id, str) or not 1 <= len(action_id.strip()) <= 256:
+            continue
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 512:
+            continue
+        if action_id in choices:
+            return {}
+        choices[action_id] = title.strip()
+    return {"origin": origin, "text": body, "result_id": result_id,
+            "deadline": deadline, "choices": choices} if choices else {}
 
 
 def moment_reference(session, selected, *, now, requested=None):

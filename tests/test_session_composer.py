@@ -93,6 +93,72 @@ def test_explicit_send_reads_confirmed_conversation_not_transient_response_and_n
     assert owner.state['session_id'] == 's1'
 
 
+def offer_reply_playback(owner, backend):
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.play_reply_choice = Mock()
+    backend.tr_key = lambda key: key
+    backend.showToastForContext = Mock()
+    original_answer = owner.transport.question.side_effect
+    entry = page["entries"][1]
+    entry["origin_message_id"] = "direct-reply"
+    choice = {"kind": "track", "title": "Offered track", "result_set_id": "set-1", "action_id": "track-1"}
+
+    def answer(binding, request):
+        response = original_answer(binding, request)
+        response["assistant_message"] = {"id": "direct-reply", "role": "assistant", "text": entry["text"],
+            "client_message_id": request["client_message_id"], "playback_actions": [choice]}
+        response["result_set"] = {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]}
+        return response
+
+    owner.transport.question.side_effect = answer
+    assert owner.sendQuestion("What should I play?")
+    backend.jobs.pop()()
+    return entry
+
+
+def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    choice = {"id": "track-1", "title": "Offered track"}
+    assert owner.screenState["reply_playback"] == {"entry_id": entry["entry_id"], "choices": [choice], "sending": ""}
+    assert not owner.playReplyChoice("another-reply", choice["id"])
+    assert owner.playReplyChoice(entry["entry_id"], choice["id"])
+    assert owner.screenState["reply_playback"]["sending"] == choice["id"]
+    assert not owner.playReplyChoice(entry["entry_id"], choice["id"])
+    owner.transport.play_reply_choice.side_effect = SessionError("uncertain")
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_called_once()
+    binding, session_id, message_id, result_id, action_id = owner.transport.play_reply_choice.call_args.args
+    assert binding == owner.transport.binding() and message_id.startswith("pi-play-")
+    assert (session_id, result_id, action_id) == ("s1", "set-1", "track-1")
+    assert not owner.screenState["reply_playback"]
+    assert not owner.playReplyChoice(entry["entry_id"], choice["id"])
+    backend.showToastForContext.assert_called_once_with("session_uncertain", "playback")
+
+
+def test_flow_playback_choice_revalidates_the_answer_before_dispatch(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    assert owner.playReplyChoice(entry["entry_id"], "track-1")
+    owner._retained_flow = []
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_not_called()
+    assert not owner.screenState["reply_playback"]
+
+
+def test_flow_playback_choice_expires_without_extending_history_retention(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    deadline = owner._reply_playback["deadline"]
+    owner._clock = SimpleNamespace(now=lambda: deadline + 1)
+    owner._expire()
+    assert not owner.screenState["reply_playback"]
+    assert any(row["entry_id"] == entry["entry_id"] for row in owner.screenState["retained_flow"])
+    assert not owner.playReplyChoice(entry["entry_id"], "track-1")
+    owner.transport.play_reply_choice.assert_not_called()
+
+
 def test_timeout_keeps_runtime_but_never_optimistically_adds_a_bubble(controller):
     owner, backend = controller
     setup_composer(owner)

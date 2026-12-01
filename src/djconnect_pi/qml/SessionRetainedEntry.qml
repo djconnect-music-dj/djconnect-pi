@@ -15,6 +15,9 @@ GlassCard {
     property bool feedbackAvailable: false
     property bool draftAvailable: false
     property bool draftEnabled: false
+    property var playbackChoices: []
+    property bool playbackChoiceEnabled: false
+    property string playbackChoiceSending: ""
     property bool musicOriginDiscoveryAvailable: false
     property bool savedPhotoAvailable: false
     property var savedPhoto: ({})
@@ -36,6 +39,7 @@ GlassCard {
     signal entryArtworkRequested(string sessionId, string entryId)
     signal feedbackRequested(string sessionId, string entryId)
     signal draftRequested(string sessionId, string entryId, string turnId, string displayedText)
+    signal playbackChoiceRequested(string entryId, string actionId)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
@@ -207,6 +211,23 @@ GlassCard {
         wrapText: true
         tertiary: true
         onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
+    }
+    Repeater {
+        model: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.playbackChoices : []
+        GlassButton {
+            required property var modelData
+            objectName: "sessionReplyPlayChoice"
+            Layout.fillWidth: true
+            iconName: "play"
+            text: modelData.title
+            wrapText: true
+            tertiary: true
+            Accessible.name: historyCard.translate("play_now") + " · " + text
+            busy: historyCard.playbackChoiceSending === modelData.id
+            enabled: historyCard.playbackChoiceEnabled && !historyCard.playbackChoiceSending
+            opacity: enabled || busy ? 1 : 0.4
+            onClicked: historyCard.playbackChoiceRequested(historyCard.entry.entry_id, modelData.id)
+        }
     }
     RowLayout {
         visible: historySources.ready && !!(historyCard.played.title || historyCard.played.artist || historyCard.played.album)
