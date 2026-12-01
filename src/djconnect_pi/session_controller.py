@@ -1540,6 +1540,7 @@ class SessionController(QObject):
                         and retry["live_reference"] != refresh_moment_reference(
                             self._session, retry["live_reference"], now=self._clock.now()))):
                 self._clear_question_recovery()
+                self._question_status = "reference_unavailable"
                 return {}
         return {"action": record["action"], "request_id": record["request_id"]}
 
@@ -1558,7 +1559,10 @@ class SessionController(QObject):
     def retryBusyQuestion(self, request_id):
         if self.busy or self.questionBusy or self.refreshing or self._selection:
             return False
+        previous_status = self._question_status
         if self._question_recovery() != {"action": "retry", "request_id": request_id}:
+            if self._question_status != previous_status:
+                self.changed.emit()
             return False
         retry = self._unconfirmed_question["retry"]
         self._launch("question", {**retry, "preserve_selection": True, "retry_attempt": True})

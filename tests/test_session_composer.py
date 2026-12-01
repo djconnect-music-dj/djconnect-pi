@@ -213,6 +213,8 @@ def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(
         owner._retained_flow[0]["state"] = "source_withdrawn"
     if scenario in {"withdrawn", "withdrawn-entry", "profile-change"}:
         assert not owner.screenState["question_recovery"]
+        if scenario != "profile-change":
+            assert owner.screenState["question_status"] == "reference_unavailable"
         assert not owner.retryBusyQuestion(client_id)
         assert not backend.jobs
         owner.transport.question.assert_called_once()
