@@ -1297,7 +1297,6 @@ BrandWindow {
         onVisibleChanged: {
             if (visible) mediaRows.positionViewAtBeginning()
             else {
-                if (!trackQueue && root.pendingMediaStart?.command === playCommand) root.pendingMediaStart = null
                 profileReloadPending = false
                 closeSearch(true)
                 if (modelUpdatePending) updateMediaRows()
