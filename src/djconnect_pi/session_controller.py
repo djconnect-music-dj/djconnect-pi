@@ -30,6 +30,7 @@ from .session_artwork_prepare import ArtworkPreparation
 from .session_content_delete_control import ContentDeleteControl
 from .session_current_reply import (
     current_reply,
+    frozen_playback_offer,
     moment_reference,
     refresh_moment_reference,
     reply_playback_offer,
@@ -1541,7 +1542,16 @@ class SessionController(QObject):
             return {}
         return {"entry_id": entry_id, "choices": [
             {"id": action_id, "title": title} for action_id, title in offer["choices"].items()
-        ], "sending": self._reply_playback_busy}
+        ], "sending": self._reply_playback_busy, "output": offer["output"]}
+
+    def _remember_reply_playback(self, offer, binding):
+        result_id = offer["result_id"]
+        deadlines = self._reply_playback_deadlines
+        deadline = min(offer["deadline"], deadlines.get(result_id, float("inf")))
+        if result_id not in deadlines and len(deadlines) == 32:
+            del deadlines[next(iter(deadlines))]
+        deadlines[result_id] = deadline
+        self._reply_playback = {**offer, "deadline": deadline, "binding": binding}
 
     @Slot(str, str, result=bool)
     def playReplyChoice(self, entry_id, action_id):
@@ -2920,8 +2930,17 @@ class SessionController(QObject):
                             or self._reply_playback.get("result_id") != value["result_id"]
                             or self._reply_playback_view().get("entry_id") != value["entry_id"]):
                         raise SessionError("context_changed")
-                    self.transport.play_reply_choice(binding, value["session_id"], value["client_message_id"],
+                    result["reply_playback_entry"] = value["entry_id"]
+                    response = self.transport.play_reply_choice(binding, value["session_id"], value["client_message_id"],
                         value["result_id"], value["action_id"])
+                    accepted_question(response, binding, value)
+                    if response.get("action") == "select_output":
+                        result["reply_playback_output_required"] = True
+                        if not self._reply_playback.get("output"):
+                            result["reply_playback_output"] = frozen_playback_offer(
+                                response, response.get("playback_actions"), now=self._clock.now(), output=True)
+                    elif response.get("selected_action_id") != value["action_id"]:
+                        raise SessionError("uncertain")
                 elif action == "question":
                     # Queued work must validate the original intent without a GUI getter/tick.
                     check_conversation_read()
@@ -3175,14 +3194,27 @@ class SessionController(QObject):
         if result["action"] == "reply_playback":
             self._reply_playback_busy = ""
             error = result.get("error")
-            if error != "conversation_busy":
+            current = (result["view_epoch"] == self._view_epoch and result["question_epoch"] == self._question_epoch
+                       and self._active_conversation_scope())
+            continuation = result.get("reply_playback_output")
+            offer = self._reply_playback
+            show_outputs = bool(current and continuation and continuation["result_id"] != offer.get("result_id")
+                and self._reply_playback_view().get("entry_id") == result["reply_playback_entry"])
+            if show_outputs:
+                self._remember_reply_playback({**offer, **continuation,
+                    "deadline": min(offer["deadline"], continuation["deadline"])}, result["binding"])
+            elif error != "conversation_busy":
                 self._reply_playback = {}
             if error == "denied":
                 self.invalidate()
             self.changed.emit()
-            if (result["view_epoch"] == self._view_epoch and result["question_epoch"] == self._question_epoch
-                    and self._active_conversation_scope() and error != "context_changed"):
-                key = "session_playback_sent" if not error else "session_uncertain" if error == "uncertain" else "ask_dj_action_rejected"
+            if current and not show_outputs and error not in {"context_changed", "denied"}:
+                if result.get("reply_playback_output_required"):
+                    key = "session_output_unavailable"
+                elif error:
+                    key = "session_uncertain" if error == "uncertain" else "ask_dj_action_rejected"
+                else:
+                    key = "session_playback_sent"
                 self.backend.showToastForContext(self.backend.tr_key(key), "playback")
                 self.refresh()
             return
@@ -3208,13 +3240,7 @@ class SessionController(QObject):
             self._question_receipt = result.get("question_receipt", {})
             offer = result.get("reply_playback")
             if offer and not result.get("error") and result["view_epoch"] == self._view_epoch:
-                result_id = offer["result_id"]
-                deadlines = self._reply_playback_deadlines
-                deadline = min(offer["deadline"], deadlines.get(result_id, float("inf")))
-                if result_id not in deadlines and len(deadlines) == 32:
-                    del deadlines[next(iter(deadlines))]
-                deadlines[result_id] = deadline
-                self._reply_playback = {**offer, "deadline": deadline, "binding": result["binding"]}
+                self._remember_reply_playback(offer, result["binding"])
             if not result.get("preserve_selection"):
                 self._selection = {}
             recovery = result.get("question_attempt")

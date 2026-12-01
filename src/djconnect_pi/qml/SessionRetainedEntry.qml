@@ -18,6 +18,7 @@ GlassCard {
     property var playbackChoices: []
     property bool playbackChoiceEnabled: false
     property string playbackChoiceSending: ""
+    property bool playbackChoiceIsOutput: false
     property bool musicOriginDiscoveryAvailable: false
     property bool savedPhotoAvailable: false
     property var savedPhoto: ({})
@@ -212,13 +213,24 @@ GlassCard {
         tertiary: true
         onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
     }
+    Text {
+        objectName: "sessionReplyChooseOutput"
+        visible: historySources.ready && !historyCard.sourceWithdrawn
+            && historyCard.playbackChoiceIsOutput && historyCard.playbackChoices.length > 0
+        text: historyCard.translate("session_output_choose")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: BrandTheme.colors.muted
+        font.pixelSize: 18
+        Layout.fillWidth: true
+    }
     Repeater {
         model: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.playbackChoices : []
         GlassButton {
             required property var modelData
             objectName: "sessionReplyPlayChoice"
             Layout.fillWidth: true
-            iconName: "play"
+            iconName: historyCard.playbackChoiceIsOutput ? "speaker" : "play"
             text: modelData.title
             wrapText: true
             tertiary: true

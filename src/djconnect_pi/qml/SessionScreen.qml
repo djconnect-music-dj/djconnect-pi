@@ -3191,6 +3191,7 @@ Item {
                                 && playbackOffer.entry_id === modelData.entry_id ? playbackOffer.choices : []
                             playbackChoiceEnabled: !selectionBusy && !screen.owner.refreshing
                             playbackChoiceSending: playbackOffer.sending || ""
+                            playbackChoiceIsOutput: playbackOffer.output === true
                             onPlaybackChoiceRequested: (entryId, actionId) => screen.owner.playReplyChoice(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
                                 if (draftAvailable && draftEnabled)
