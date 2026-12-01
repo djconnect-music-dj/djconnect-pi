@@ -5297,7 +5297,13 @@ def test_music_dna_import_does_not_upload_after_profile_changes(tmp_path: Path, 
     assert not backend.musicDnaImportPreview
 
 
-def test_music_dna_invalid_file_stays_visible_until_another_file_is_prepared(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("contents", "failure"), [
+    ('{"format": "unknown"}', "music_dna_import_invalid"),
+    (None, "music_dna_import_read_failed"),
+])
+def test_music_dna_file_error_can_be_replaced_by_a_new_preview(
+    tmp_path: Path, contents: str | None, failure: str,
+) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", active_profile_id="owner",
@@ -5306,12 +5312,13 @@ def test_music_dna_invalid_file_stays_visible_until_another_file_is_prepared(tmp
     backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {}})
     backend._executor.submit = Mock()
     source = tmp_path / "music-dna.json"
-    source.write_text('{"format": "unknown"}', encoding="utf-8")
+    if contents is not None:
+        source.write_text(contents, encoding="utf-8")
     url = QUrl.fromLocalFile(str(source))
 
     backend.prepareMusicDnaImport(url, backend.musicDnaContextRevision)
     backend._executor.submit.call_args.args[0]()
-    assert backend.musicDnaImportFailureKey == "music_dna_import_invalid"
+    assert backend.musicDnaImportFailureKey == failure
     assert not backend.musicDnaImportPreview
     backend.confirmMusicDnaImport()
     backend._executor.submit.assert_called_once()
@@ -5321,6 +5328,10 @@ def test_music_dna_invalid_file_stays_visible_until_another_file_is_prepared(tmp
     backend._executor.submit.call_args.args[0]()
     assert not backend.musicDnaImportFailureKey
     assert backend.musicDnaImportPreview["filename"] == source.name
+    backend.cancelMusicDnaImport()
+    backend.confirmMusicDnaImport()
+    assert not backend.musicDnaImportPreview
+    assert backend._executor.submit.call_count == 2
     backend.shutdown()
 
 

@@ -352,7 +352,7 @@ class DJConnectBackend(QObject):
     askDjSuggestionSelected = Signal(str, int)
     _askDjHelpReady = Signal(object, object, object)
     _musicDnaReady = Signal(object)
-    _musicDnaImportPrepared = Signal(object, object, object)
+    _musicDnaImportPrepared = Signal(object, object, object, str)
     _musicDnaImportFinished = Signal(object, object, str)
     _musicDiscoveryReady = Signal(object)
     _musicDiscoveryConsentFinished = Signal(object, object)
@@ -3801,21 +3801,25 @@ class DJConnectBackend(QObject):
         def prepare() -> None:
             if not self._music_dna_import_current(request):
                 return
+            payload, preview = None, {}
+            failure = ""
             try:
                 payload, preview = _read_music_dna_import(Path(source.toLocalFile()))
-            except (OSError, ValueError, RecursionError):
-                payload, preview = None, {}
-            self._musicDnaImportPrepared.emit(request, payload, preview)
+            except OSError:
+                failure = "music_dna_import_read_failed"
+            except (ValueError, RecursionError):
+                failure = "music_dna_import_invalid"
+            self._musicDnaImportPrepared.emit(request, payload, preview, failure)
 
         self._run(self.tr_key("music_dna_import"), prepare,
                   done=lambda: self._set_music_dna_busy(False), interactive=False)
 
-    @Slot(object, object, object)
-    def _apply_music_dna_import(self, request: dict, payload: dict | None, preview: dict) -> None:
+    @Slot(object, object, object, str)
+    def _apply_music_dna_import(self, request: dict, payload: dict | None, preview: dict, failure: str) -> None:
         if not self._music_dna_import_current(request):
             return
         if payload is None:
-            request["failure"] = "music_dna_import_invalid"
+            request["failure"] = failure
             self.musicDnaChanged.emit()
             return
         request["payload"] = payload

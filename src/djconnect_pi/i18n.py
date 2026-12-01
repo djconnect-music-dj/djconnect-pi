@@ -1731,6 +1731,13 @@ _KEYBOARD_TRANSLATIONS = {
     "music_dna_export_failed": ("Could not save Music DNA", "Music DNA kon niet worden opgeslagen", "Music DNA konnte nicht gespeichert werden", "Impossible d’enregistrer Music DNA", "No se pudo guardar Music DNA"),
     "music_dna_import": ("Import Music DNA", "Music DNA importeren", "Music DNA importieren", "Importer Music DNA", "Importar Music DNA"),
     "music_dna_import_invalid": ("Choose a valid Music DNA JSON file.", "Kies een geldig Music DNA-bestand in JSON-formaat.", "Wähle eine gültige Music-DNA-Datei im JSON-Format.", "Choisissez un fichier JSON Music DNA valide.", "Elige un archivo JSON de Music DNA válido."),
+    "music_dna_import_read_failed": (
+        "Could not read the selected Music DNA file.",
+        "Het gekozen Music DNA-bestand kon niet worden gelezen.",
+        "Die ausgewählte Music-DNA-Datei konnte nicht gelesen werden.",
+        "Impossible de lire le fichier Music DNA sélectionné.",
+        "No se pudo leer el archivo de Music DNA seleccionado.",
+    ),
     "music_dna_import_generation": ("Generation", "Generatie", "Generation", "Génération", "Generación"),
     "music_dna_import_upload": ("Upload to Home Assistant", "Uploaden naar Home Assistant", "Zu Home Assistant hochladen", "Envoyer à Home Assistant", "Subir a Home Assistant"),
     "music_dna_import_uploading": ("Uploading to Home Assistant…", "Wordt geüpload naar Home Assistant…", "Wird zu Home Assistant hochgeladen…", "Envoi à Home Assistant…", "Subiendo a Home Assistant…"),
