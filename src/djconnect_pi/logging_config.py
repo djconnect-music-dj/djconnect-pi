@@ -13,11 +13,19 @@ SENSITIVE_MARKERS = ("token", "authorization", "bearer", "password", "secret")
 SENSITIVE_PATHS = ("/api/djconnect/v1/session/forecast/art/", "/api/djconnect/v1/session/media/image/")
 
 
+def redact_log_message(message: str) -> str:
+    lowered = message.lower()
+    if any(marker in lowered for marker in (*SENSITIVE_MARKERS, *SENSITIVE_PATHS)):
+        return "[redacted sensitive log message]"
+    return message
+
+
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()
-        if any(marker in message.lower() for marker in (*SENSITIVE_MARKERS, *SENSITIVE_PATHS)):
-            record.msg = "[redacted sensitive log message]"
+        redacted = redact_log_message(message)
+        if redacted != message:
+            record.msg = redacted
             record.args = ()
         return True
 

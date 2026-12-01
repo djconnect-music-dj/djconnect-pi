@@ -992,11 +992,42 @@ def test_log_display_keeps_prefix_when_the_newest_record_alone_exceeds_the_budge
     assert "older" not in result
 
 
-def test_log_tail_reader_caps_large_files(tmp_path: Path) -> None:
-    log_file = tmp_path / "client.log"
-    log_file.write_text("A" * 200 + "TAIL", encoding="utf-8")
+def test_log_display_redacts_old_records_before_applying_the_display_budget() -> None:
+    data = (
+        "2026-06-13 17:53:49,528 INFO fixture: Ready\n"
+        "2026-06-13 17:53:50,100 WARNING fixture: Authorization: Bearer synthetic-placeholder\n"
+        "synthetic continuation\n"
+        "2026-06-13 17:53:51,200 ERROR fixture: Request failed\n"
+        "/api/djconnect/v1/session/media/image/synthetic-route\n"
+        "2026-06-13 17:53:52,300 INFO fixture: Done\n"
+    )
 
-    assert _read_tail_text(log_file, 8) == "AAAATAIL"
+    assert _format_logs_for_display(data) == (
+        "17:53:52 INF fixture: Done\n"
+        "17:53:51 ERR [redacted sensitive log message]\n"
+        "17:53:50 WRN [redacted sensitive log message]\n"
+        "17:53:49 INF fixture: Ready"
+    )
+    long_record = data.splitlines()[1] + "\n" + "\n".join(["synthetic continuation"] * 230)
+    assert _format_logs_for_display(long_record, max_chars=48) == (
+        "17:53:50 WRN [redacted sensitive log message]"
+    )
+
+
+def test_log_tail_reader_skips_incomplete_records(tmp_path: Path) -> None:
+    log_file = tmp_path / "client.log"
+    old_record = (
+        "2026-06-13 17:53:50,100 WARNING fixture: Authorization: Bearer synthetic-placeholder\n"
+        + "synthetic continuation " * 20
+        + "\nsynthetic last line\n"
+    )
+    latest = "2026-06-13 17:53:52,300 INFO fixture: Done\n"
+    log_file.write_text(old_record + latest, encoding="utf-8")
+
+    assert _read_tail_text(log_file, len(latest) + 35) == latest
+    assert _read_tail_text(log_file, len(latest) + len("synthetic last line\n")) == latest
+    assert _read_tail_text(log_file, 8) == ""
+    assert _read_tail_text(log_file, len(old_record + latest)) == old_record + latest
 
 
 def test_duration_format_for_now_playing_progress() -> None:

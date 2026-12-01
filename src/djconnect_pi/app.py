@@ -90,7 +90,12 @@ from .ha import (
     playlist_command_target,
 )
 from .i18n import LANGUAGES, normalize_language, translate
-from .logging_config import clear_active_log, clear_log_files, setup_logging
+from .logging_config import (
+    clear_active_log,
+    clear_log_files,
+    redact_log_message,
+    setup_logging,
+)
 from .navigation_gesture import EdgeBackGesture
 from .queue_projection import (
     compact_adjacent_tracks,
@@ -6652,14 +6657,23 @@ def main() -> None:
 def _format_logs_for_display(data: str, max_chars: int = 12000) -> str:
     if max_chars <= 0:
         return ""
-    lines = data.splitlines()[-220:]
-    formatted: list[str] = []
-    remaining = max_chars
-    for line in reversed(lines):
+    records: list[tuple[str, list[str]]] = []
+    for line in data.splitlines():
         match = LOG_LINE_RE.match(line)
         if match:
             level = LOG_LEVEL_SHORT.get(match.group("level"), match.group("level")[:3])
-            line = f"{match.group('time')} {level} {match.group('rest')}"
+            records.append((f"{match.group('time')} {level} ", [match.group("rest")]))
+        elif records and records[-1][0]:
+            records[-1][1].append(line)
+        else:
+            records.append(("", [line]))
+    lines: list[str] = []
+    for prefix, body in records:
+        lines.extend((prefix + redact_log_message("\n".join(body))).split("\n"))
+
+    formatted: list[str] = []
+    remaining = max_chars
+    for line in reversed(lines[-220:]):
         if len(line) > remaining:
             if not formatted:
                 formatted.append(line[:remaining])
@@ -6672,12 +6686,20 @@ def _format_logs_for_display(data: str, max_chars: int = 12000) -> str:
 
 
 def _read_tail_text(path: Path, max_bytes: int) -> str:
-    size = path.stat().st_size
     with path.open("rb") as handle:
-        if size > max_bytes:
-            handle.seek(-max_bytes, 2)
-        data = handle.read()
-    return data.decode("utf-8", errors="replace")
+        offset = max(0, handle.seek(0, 2) - max_bytes)
+        handle.seek(max(0, offset - 1))
+        starts_at_line = not offset or handle.read(1) == b"\n"
+        data = handle.read(max_bytes)
+    if not starts_at_line:
+        data = data.partition(b"\n")[2]
+    decoded = data.decode("utf-8", errors="replace")
+    if not offset:
+        return decoded
+    # A leading continuation could belong to a sensitive record outside the window.
+    lines = decoded.splitlines(keepends=True)
+    first_record = next((index for index, line in enumerate(lines) if LOG_LINE_RE.match(line)), len(lines))
+    return "".join(lines[first_record:])
 
 
 def _elapsed_ms(started: float) -> float:
