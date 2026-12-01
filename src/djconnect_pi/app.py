@@ -420,6 +420,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_delivery_message_id = ""
         self._ask_dj_clear_revision = 0
         self._ask_dj_busy = False
+        self._ask_dj_history_loading = False
         self._ask_dj_action_request: object | None = None
         self._ask_dj_help_request = None
         self._ask_dj_help_busy = False
@@ -978,6 +979,10 @@ class DJConnectBackend(QObject):
     @Property(bool, notify=askDjChanged)
     def askDjBusy(self) -> bool:
         return self._ask_dj_busy
+
+    @Property(bool, notify=askDjChanged)
+    def askDjHistoryLoading(self) -> bool:
+        return self._ask_dj_history_loading
 
     @Property(bool, notify=trackInsightLoadingChanged)
     def trackInsightLoading(self) -> bool:
@@ -3537,6 +3542,7 @@ class DJConnectBackend(QObject):
         ticket = self._private_read_context()
         request = self._ask_dj_context_request = object()
         self._ask_dj_destination_loading = True
+        self._ask_dj_history_loading = True
         self._set_ask_dj_busy(True)
 
         def load_history():
@@ -3548,7 +3554,11 @@ class DJConnectBackend(QObject):
                 if not reading_destination:
                     self._askDjContextReady.emit(ticket, request, ("", [], ""))
 
-        self._run(self.tr_key("ask_dj"), load_history, done=lambda: self._set_ask_dj_busy(False))
+        def finish():
+            self._ask_dj_history_loading = False
+            self._set_ask_dj_busy(False)
+
+        self._run(self.tr_key("ask_dj"), load_history, done=finish)
 
     @Slot(str, result=bool)
     @Slot(str, str, str, str, result=bool)

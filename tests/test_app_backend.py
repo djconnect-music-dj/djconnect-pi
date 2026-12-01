@@ -4583,13 +4583,19 @@ def test_backend_ask_dj_refresh_shows_toast(tmp_path: Path, failure: bool) -> No
     backend.refreshAskDjHistory()
 
     assert backend.toastText == backend.t("refreshing")
-    assert calls
+    assert backend.askDjHistoryLoading
+    backend.refreshAskDjHistory()
+    assert len(calls) == 1
     assert calls[0][0] == backend.t("ask_dj")
     calls[0][1]()
+    calls[0][2]()
+    assert not backend.askDjHistoryLoading
     result_key = "ask_dj_history_refresh_failed" if failure else "ask_dj_history_updated"
     assert backend.toastText == backend.t(result_key) and backend.toastIcon == "chat"
     assert backend.backendAvailable is not failure
     assert [item["id"] for item in backend.askDjMessages] == ["history-fixture"]
+    backend._set_ask_dj_busy(True)
+    assert not backend.askDjHistoryLoading
 
 
 def test_backend_music_dna_refresh_shows_toast(tmp_path: Path) -> None:

@@ -6894,7 +6894,7 @@ BrandWindow {
                     id: askDjRefreshButton
                     objectName: "askDjRefreshButton"
                     text: root.tr("refresh_ask_dj")
-                    loading: djconnect.askDjBusy
+                    loading: djconnect.askDjHistoryLoading
                     enabled: askDjPanel.canRefreshHistory
                     onClicked: askDjPanel.refreshHistory()
                 }
