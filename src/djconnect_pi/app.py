@@ -234,6 +234,9 @@ class _AskDjBusyQuestion:
     binding: SessionBinding
     owner: str
     destination: str
+    reply_id: str
+    session_id: str
+    entry_id: str
 
 
 COMPACT_PROGRESS_MAX_AGE_MS = 6000
@@ -3585,7 +3588,9 @@ class DJConnectBackend(QObject):
     @Slot(result=str)
     def retryBusyAskDjQuestion(self) -> str:
         question = self._ask_dj_busy_question
-        if question and self._send_ask_dj_question(question.text, "", "", "", restore_draft=True, retry=question):
+        if question and self._send_ask_dj_question(
+                question.text, question.reply_id, question.session_id, question.entry_id,
+                restore_draft=True, retry=question):
             return question.text
         return ""
 
@@ -3618,7 +3623,10 @@ class DJConnectBackend(QObject):
             return selected is None or self.askDjContextEntry(reply_id) == selected
 
         if not reference_current():
-            self.showToastForContext(self.tr_key("session_question_reference_unavailable"), "askdj")
+            if retry:
+                self._apply_ask_dj_delivery(self._private_read_context(), "session_question_reference_unavailable")
+            else:
+                self.showToastForContext(self.tr_key("session_question_reference_unavailable"), "askdj")
             return False
         transport = self._session_controller.transport
         try:
@@ -3707,9 +3715,9 @@ class DJConnectBackend(QObject):
                         restore_unsent()
                         self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "")
                         return
-                    if not accepted and exc.category == "conversation_busy" and selected is None and restore_draft:
+                    if not accepted and exc.category == "conversation_busy" and not from_archive and restore_draft:
                         self._askDjBusyQuestionReady.emit(ticket, _AskDjBusyQuestion(
-                            text, message_id, binding, owner, destination))
+                            text, message_id, binding, owner, destination, reply_id, session_id, entry_id))
                         return
                     key = "session_question_accepted_unavailable" if accepted else "session_question_uncertain"
                     track_answer = accepted or exc.category == "uncertain"

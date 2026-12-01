@@ -872,7 +872,8 @@ def test_ask_dj_history_poll_reconciles_uncertain_delivery(tmp_path):
     transport.standalone_question.assert_called_once()
 
 
-@pytest.mark.parametrize("changed", [None, "destination", "server-destination", "owner", "background"])
+@pytest.mark.parametrize("changed", [None, "destination", "server-destination", "owner", "background",
+                                     "selected", "withdrawn", "withdrawn-after-tap"])
 def test_ask_dj_busy_question_retries_only_in_its_original_scope(tmp_path, changed):
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -890,7 +891,12 @@ def test_ask_dj_busy_question_retries_only_in_its_original_scope(tmp_path, chang
         "session_id": current, "runtime_state": "active", "broadcast": {"session": {"session_id": current}},
     }})
 
-    assert backend.sendAskDjQuestion("Original question")
+    selected = changed in {"selected", "withdrawn", "withdrawn-after-tap"}
+    if selected:
+        backend.askDjContextEntry = Mock(return_value={"session_id": "first-session", "entry_id": "original"})
+        assert backend.sendAskDjQuestion("Original question", "reply", "first-session", "original")
+    else:
+        assert backend.sendAskDjQuestion("Original question")
     worker = backend._question_executor.submit
     worker.call_args.args[0]()
     assert backend.askDjDeliveryKey == "session_question_busy"
@@ -902,15 +908,19 @@ def test_ask_dj_busy_question_retries_only_in_its_original_scope(tmp_path, chang
         transport.private_scope_owner.return_value = "next-owner"
     elif changed == "background":
         backend.setApplicationForeground(False)
+    elif changed == "withdrawn":
+        backend.askDjContextEntry.return_value = {}
 
-    if changed in {"destination", "background"}:
+    if changed in {"destination", "background", "withdrawn"}:
         assert not backend.retryBusyAskDjQuestion()
         worker.assert_called_once()
     else:
         assert backend.retryBusyAskDjQuestion() == "Original question"
         assert not backend.retryBusyAskDjQuestion()
+        if changed == "withdrawn-after-tap":
+            backend.askDjContextEntry.return_value = {}
         worker.call_args.args[0]()
-    if changed:
+    if changed not in {None, "selected"}:
         transport.standalone_question.assert_called_once()
     else:
         assert transport.standalone_question.call_count == 2
