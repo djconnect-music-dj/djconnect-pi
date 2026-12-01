@@ -342,7 +342,7 @@ class DJConnectBackend(QObject):
     _updateCheckFinished = Signal(str)
     _askDjReady = Signal(object)
     _askDjQuestionHistoryReady = Signal(object, object, str)
-    _askDjActionFinished = Signal(object)
+    _askDjActionFinished = Signal(object, object)
     _askDjFavoriteReady = Signal(object, object, str, str)
     _askDjContextReady = Signal(object, object, object)
     _askDjContextWithdrawn = Signal(object, object)
@@ -3760,13 +3760,16 @@ class DJConnectBackend(QObject):
         request = object()
         ticket = self._private_read_context()
         favorite_context = self._ask_dj_favorite_context() if _is_ask_dj_favorite_action(action) else None
+        rejected = False
 
         def send_action() -> None:
+            nonlocal rejected
             if not self._ask_dj_can_dispatch_action():
                 return
             if favorite_context is not None and favorite_context != self._ask_dj_favorite_context():
                 return
             data = self._send_ask_dj_action_worker(action, ticket=ticket)
+            rejected = data is not None and data.get("success") is False
             if favorite_context is not None:
                 key = _ask_dj_confirmed_favorite_key(action, data, favorite_context[1])
                 if key:
@@ -3775,7 +3778,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_action_request = request
         self._set_ask_dj_busy(True)
         self._run(self.tr_key("ask_dj"), send_action,
-                  done=lambda: self._askDjActionFinished.emit(request))
+                  done=lambda: self._askDjActionFinished.emit(request, ticket if rejected else None))
         return True
 
     @Slot(str, int, str, result=bool)
@@ -3811,11 +3814,13 @@ class DJConnectBackend(QObject):
         if self._ask_dj_action_request is request and context == self._ask_dj_favorite_context():
             self.askDjFavoriteConfirmed.emit(payload, key)
 
-    @Slot(object)
-    def _finish_ask_dj_action(self, request: object) -> None:
+    @Slot(object, object)
+    def _finish_ask_dj_action(self, request: object, rejected_context) -> None:
         if self._ask_dj_action_request is request:
             self._ask_dj_action_request = None
             self._set_ask_dj_busy(False)
+            if rejected_context == self._private_read_context() and self._ask_dj_can_dispatch_action():
+                self._show_toast(self.tr_key("ask_dj_action_rejected"), 3500, "askdj")
 
     @Slot()
     def loadMusicDna(self) -> None:

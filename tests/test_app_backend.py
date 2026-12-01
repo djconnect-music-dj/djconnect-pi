@@ -2726,6 +2726,35 @@ def test_ask_dj_action_ignores_completion_from_an_earlier_request(tmp_path: Path
     assert not backend.askDjBusy
 
 
+def test_ask_dj_reports_a_rejected_action_and_allows_an_explicit_retry(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._run = Mock()
+    backend.client.ask_dj_action = Mock(side_effect=[
+        {"success": False, "error": "fixture_provider_detail"},
+        {"success": True, "messages": []},
+    ])
+    payload = '{"kind":"track","uri":"spotify:track:fixture"}'
+
+    assert backend.sendAskDjAction(payload)
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    assert backend.toastText == backend.t("ask_dj_action_rejected")
+    assert backend.toastIcon == "chat" and not backend.askDjBusy
+    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
+
+    backend.hideToast()
+    assert backend.sendAskDjAction(payload)
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    assert not backend.toastText and not backend.askDjBusy
+    assert backend.client.ask_dj_action.call_count == 2
+
+
 @pytest.mark.parametrize("change", ["connection", "profile"])
 def test_ask_dj_action_requires_current_connection_and_profile(tmp_path: Path, change: str) -> None:
     ensure_app()

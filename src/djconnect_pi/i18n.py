@@ -1847,6 +1847,11 @@ for _key, _values in _SESSION_LIFECYCLE_TRANSLATIONS.items():
 
 _SESSION_COMPOSER_TRANSLATIONS = {
     "ask_dj_tell_more": ("Tell me more", "Vertel meer", "Erzähl mir mehr", "Dis-m’en plus", "Cuéntame más"),
+    "ask_dj_action_rejected": (
+        "The action couldn’t be completed.", "De actie kon niet worden uitgevoerd.",
+        "Die Aktion konnte nicht ausgeführt werden.", "L’action n’a pas pu être effectuée.",
+        "No se pudo completar la acción.",
+    ),
     "ask_dj_profile_check_failed": (
         "Couldn’t verify your profile. Refresh and try again.",
         "Je profiel kon niet worden gecontroleerd. Vernieuw en probeer het opnieuw.",
