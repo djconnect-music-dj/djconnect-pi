@@ -427,6 +427,23 @@ def test_question_timeout_is_uncertain_with_no_write_replay(transport):
     request.assert_called_once()
 
 
+def test_reply_playback_timeout_sends_one_exact_paired_choice_without_replay(transport):
+    client, cfg, request, _ = transport
+    request.side_effect = requests.Timeout()
+    with pytest.raises(SessionError, match="^uncertain$"):
+        client.play_reply_choice(client.binding(), "active", "pi-play-fixture", "offered-set", "chosen-item")
+    request.assert_called_once()
+    assert request.call_args.args == ("POST", "http://fixture.invalid/api/djconnect/v1/ask_dj/message")
+    sent = request.call_args.kwargs
+    assert sent["allow_redirects"] is False
+    assert sent["json"] == {
+        "device_id": cfg.device_id, "client_type": "raspberry_pi", "profile_id": cfg.explicit_profile_id,
+        "text": "Play", "client_message_id": "pi-play-fixture", "conversation_context": {"session_id": "active"},
+        "conversation_scope": "profile", "language": "nl-NL", "audio_response": "never",
+        "choice_action": {"result_set_id": "offered-set", "action_id": "chosen-item", "operation": "play"},
+    }
+
+
 def test_malformed_success_body_after_question_is_an_uncertain_mutation(transport):
     client, _, request, response = transport
     response.json.return_value = []
