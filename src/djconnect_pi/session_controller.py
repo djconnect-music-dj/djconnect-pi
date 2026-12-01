@@ -1513,6 +1513,11 @@ class SessionController(QObject):
         return had_record
 
     def _question_recovery(self):
+        receipt = self._question_receipt
+        if (self._question_status == "accepted_unavailable" and self._foreground and self._view_active
+                and self._composer_supported() and receipt.get("session_id") == self._session.get("session_id")
+                and len(receipt.get("entry_ids", ())) == 2):
+            return {"action": "refresh"}
         record = self._unconfirmed_question
         if not record:
             return {}

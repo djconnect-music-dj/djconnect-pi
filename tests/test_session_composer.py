@@ -252,11 +252,23 @@ def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(con
 def test_post_accepted_history_failure_is_distinct_from_unconfirmed_delivery(controller):
     owner, backend = controller
     setup_composer(owner)
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
     owner.transport.timeline.side_effect = SessionError('offline')
     owner.sendQuestion('Question')
     backend.jobs.pop()()
     assert owner.state['question_status'] == 'accepted_unavailable'
     assert owner.state['conversation'] == []
+    assert owner.screenState["question_recovery"] == {"action": "refresh"}
+    assert not owner.reviewUnconfirmedQuestion(owner._question_receipt["client_message_id"])
+    profile = backend.cfg.active_profile_id
+    backend.cfg.active_profile_id = "another-profile"
+    assert not owner.screenState["question_recovery"]
+    backend.cfg.active_profile_id = profile
+    owner.transport.timeline.side_effect = None
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.state["question_status"] == "accepted"
+    assert not owner.screenState["question_recovery"]
     owner.transport.question.assert_called_once()
 
 
