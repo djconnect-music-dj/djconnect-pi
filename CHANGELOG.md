@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.1.10
+
+- Use paired WSS over HTTPS for supported Session, playback, Ask DJ and requested DJ Moments operations. Subscribe separately to live Session updates.
+- Play Ask DJ recommendations directly from Flow and select a speaker on the same reply when Core requires one.
+- Show progress and preserve the original question during eligible retries. Recover confirmed questions from history after a lost response and offer a read-only refresh when a selected contribution is unavailable.
+- Keep Session settings visible while checking a save and identify retained voice questions in history.
+
 ## 4.1.9
 
 - Improve Session Flow, Ask DJ feedback and searches, and recovery after connection interruptions.

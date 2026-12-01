@@ -182,7 +182,8 @@ Item {
     readonly property bool archiveHasOtherWindows: state.archive_older_window
         || state.has_more_sessions || state.has_older_sessions
     readonly property bool sessionVoiceAvailable: backend.sessionVoiceAvailable
-    onSessionVoiceAvailableChanged: if (!sessionVoiceAvailable && choices && choices.field === "voice") choices.close()
+    onSessionVoiceAvailableChanged: if (!sessionVoiceAvailable && choices && choices.field === "voice"
+        && !choices.settingsAction && !choices.errorKey) choices.close()
     readonly property var projectedFlow: visible && !historical ? owner.flowRows : []
     property var displayedFlow: []
     property string displayedFlowKey: "[]"
@@ -709,8 +710,10 @@ Item {
         syncSavedImpressionView()
     }
     onStateChanged: {
-        if (submittedQuestion && ["", "uncertain", "failed", "reference_unavailable"].includes(state.question_status))
+        if (submittedQuestion && ["", "uncertain", "failed", "busy", "reference_unavailable"].includes(state.question_status))
             stopSubmittedQuestionFollowing()
+        if (endConfirmation && endConfirmation.visible && !endConfirmation.currentSession)
+            endConfirmation.close()
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
                 && (!state.content_delete.status
                     || (!state.content_delete.available && !state.content_delete.status_available)))
@@ -1675,9 +1678,7 @@ Item {
     Connections {
         target: screen.backend
         function onProfileChanged() { screen.cancelArchiveRead(); screen.clearFlowReturn(); if (screen.historyReadPending) screen.navigate(screen.historyReadKind === "current" ? "session" : "more"); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; screen.historyReadPending = false; screen.closeTransient(); screen.proposedMood = "groove" }
-        function onSharedSettingsChanged() {
-            if (choices.opened && choices.editToken !== (screen.backend.sharedSettings.edit_token || "")) choices.close()
-        }
+        function onSharedSettingsChanged() { choices.sharedSettingsChanged() }
     }
     RowLayout {
         id: toolbar
@@ -2403,6 +2404,18 @@ Item {
                     onClicked: screen.refreshDisplayedSession()
                 }
                 GlassButton {
+                    objectName: "sessionRuntimeRetry"
+                    visible: screen.liveViewOpen && !screen.showForecast && !flowConnectionCard.visible
+                        && screen.backend.paired && !screen.backend.demoMode
+                        && !(screen.state.question_recovery || ({})).action
+                        && ["offline", "unavailable", "conflict", "uncertain"].includes(screen.state.error)
+                    enabled: toolbarRefresh.enabled
+                    busy: toolbarRefresh.refreshing
+                    iconName: "refresh"
+                    text: screen.tr("session_archive_retry")
+                    onClicked: screen.owner.refresh(true)
+                }
+                GlassButton {
                     objectName: "sessionArchiveRetry"
                     visible: screen.historyViewOpen && (screen.state.history_available || screen.currentHistory)
                         && ["offline", "unavailable", "conflict"].indexOf(screen.state.error) >= 0
@@ -2448,6 +2461,7 @@ Item {
                 Layout.fillWidth: true
                 backend: screen.backend
                 busy: screen.owner.busy
+                starting: screen.owner.startingSession
                 onStartRequested: function(mood) { screen.owner.start(mood) }
             }
             // Current music context precedes admitted native Moments, as in the Apple header.
@@ -2987,12 +3001,29 @@ Item {
                     }
                 }
             }
-            GlassButton {
-                objectName: "sessionContentDeleteStatus"
+            GlassCard {
+                objectName: "sessionContentDeleteNotice"
                 visible: !!screen.contentDeletion.status_available
-                text: screen.tr("session_delete_status_action")
-                enabled: !screen.owner.busy && !screen.owner.questionBusy
-                onClicked: { if (screen.owner.checkContentDeleteStatus()) contentDeletePanel.open() }
+                Layout.fillWidth: true
+                Text {
+                    objectName: "sessionContentDeleteNoticeText"
+                    text: screen.tr(screen.contentDeletion.status === "pending" ? "session_delete_status_pending"
+                        : screen.contentDeletion.status === "expired_unknown" ? "session_delete_status_expired"
+                        : "session_content_delete_uncertain")
+                    textFormat: Text.PlainText
+                    color: BrandTheme.colors.warning
+                    font.pixelSize: 18
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                GlassButton {
+                    objectName: "sessionContentDeleteStatus"
+                    iconName: "refresh"
+                    text: screen.tr("session_delete_status_action")
+                    busy: screen.contentDeletion.status === "loading"
+                    enabled: !screen.owner.busy && !screen.owner.questionBusy
+                    onClicked: { if (screen.owner.checkContentDeleteStatus()) contentDeletePanel.open() }
+                }
             }
             Repeater {
                 id: liveMomentRows
@@ -3038,7 +3069,25 @@ Item {
                 Layout.alignment: Qt.AlignRight
                 Text { text: screen.tr("session_you"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; Layout.fillWidth: true }
                 Text { objectName: "sessionPendingQuestionText"; text: screen.state.pending_question.text || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                Text { text: screen.tr("session_question_sending"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    FeatureIcon {
+                        iconName: "chat"
+                        iconColor: BrandTheme.colors.muted
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 22
+                    }
+                    Text {
+                        objectName: "sessionPendingQuestionStatus"
+                        text: screen.tr("session_question_awaiting_reply")
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 16
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
             }
             ColumnLayout {
                 id: currentReplyCard
@@ -3125,6 +3174,7 @@ Item {
                             objectName: "sessionConversationCard"
                             sourceView: "flow"
                             readonly property var modelData: flowRow.modelData.contribution
+                            readonly property var playbackOffer: screen.state.reply_playback || ({})
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
                             selectionAvailable: screen.state.composer_available
@@ -3136,6 +3186,12 @@ Item {
                                 && screen.state.retained_conversation_actions_available
                             draftAvailable: feedbackAvailable && screen.state.composer_available
                             draftEnabled: screen.conversationDraftEnabled
+                            playbackChoices: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+                                && playbackOffer.entry_id === modelData.entry_id ? playbackOffer.choices : []
+                            playbackChoiceEnabled: !selectionBusy && !screen.owner.refreshing
+                            playbackChoiceSending: playbackOffer.sending || ""
+                            playbackChoiceIsOutput: playbackOffer.output === true
+                            onPlaybackChoiceRequested: (entryId, actionId) => screen.owner.playReplyChoice(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
                                 if (draftAvailable && draftEnabled)
                                     screen.openConversationDraft(screen.owner.retainedConversationDraft(
@@ -3530,7 +3586,8 @@ Item {
                 visible: screen.liveViewOpen && !screen.vibeScapeActive && !!recovery.action
                 enabled: recovery.action === "review" ? screen.conversationDraftEnabled
                     : !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
-                text: screen.tr(recovery.action === "review" ? "session_review_question" : "refresh")
+                text: screen.tr(recovery.action === "review" ? "session_review_question"
+                    : recovery.action === "retry" ? "track_insight_retry_action" : "refresh")
                 iconName: recovery.action === "review" ? "text_cursor" : "refresh"
                 tertiary: true
                 Layout.fillWidth: true
@@ -3540,6 +3597,11 @@ Item {
                         screen.openConversationDraft(screen.owner.reviewUnconfirmedQuestion(recovery.request_id))
                     else if (recovery.action === "refresh")
                         screen.owner.refresh(true)
+                    else if (recovery.action === "retry") {
+                        screen.submittingManualQuestion = true
+                        screen.owner.retryBusyQuestion(recovery.request_id)
+                        screen.submittingManualQuestion = false
+                    }
                 }
             }
             Text {
@@ -5835,6 +5897,21 @@ Item {
         property string profileId: ""
         property string field: "mood"
         property string editToken: ""
+        property string settingsAction: ""
+        property var requestedValue: null
+        property bool saveRejected: false
+        readonly property var settings: screen.backend.sharedSettings
+        readonly property bool outcomeUncertain: settings.error === "uncertain"
+            || !!settings.operation_pending || !!settings.operation_unknown
+        readonly property bool progressVisible: !screen.backend.demoMode && screen.backend.sharedSettingsBusy
+            && (!!settingsAction || !settings.available)
+        readonly property string errorKey: {
+            if (outcomeUncertain) return "shared_error_uncertain"
+            const error = settings.error || ""
+            if (["denied", "unsupported", "conflict", "offline"].includes(error)) return "shared_error_" + error
+            if (settings.selection_required) return "shared_selection_required"
+            return error || saveRejected ? "shared_error_rejected" : ""
+        }
         readonly property bool iconPicker: field === "mood" || field === "persona" || field === "presence"
         readonly property var options: (screen.backend.demoMode
             ? screen.owner.demoOptions : screen.backend.sharedSettings.options || {})[field] || []
@@ -5850,12 +5927,40 @@ Item {
             if (!canSubmit) return
             if (screen.backend.demoMode) {
                 screen.owner.setDemoPreference(field, value)
-            } else {
-                var patch = {_edit_token: editToken}
-                patch[field] = value
-                screen.backend.saveSharedSettings(patch)
+                close()
+                return
             }
-            close()
+            var patch = {_edit_token: editToken}
+            patch[field] = value
+            requestedValue = value
+            saveRejected = false
+            settingsAction = "save"
+            screen.backend.saveSharedSettings(patch)
+            if (!screen.backend.sharedSettingsBusy && settingsAction) settingsAction = ""
+        }
+        function checkSettings(acceptCurrent) {
+            if (!canCheck) return
+            saveRejected = false
+            settingsAction = "read"
+            if (acceptCurrent) screen.backend.useConfirmedSharedSettings()
+            else screen.backend.pollSharedSettings()
+            if (!screen.backend.sharedSettingsBusy && settingsAction) settingsAction = ""
+        }
+        function sharedSettingsChanged() {
+            if (!visible || screen.backend.demoMode) return
+            if (!scopeCurrent) { close(); return }
+            if (settingsAction) {
+                if (screen.backend.sharedSettingsBusy) return
+                const action = settingsAction
+                settingsAction = ""
+                editToken = settings.edit_token || ""
+                if (action === "save" && settings.available && !outcomeUncertain && !errorKey) {
+                    const confirmed = (settings.values || {})[field]
+                    if (field === "voice" ? confirmed && isSelected({value: requestedValue}) : confirmed === requestedValue) close()
+                    else saveRejected = true
+                }
+                requestedValue = null
+            } else if (editToken !== (settings.edit_token || "")) close()
         }
         function voiceOptionAllowed(option) {
             return field !== "voice" || option.value.kind === "provider_default"
@@ -5868,10 +5973,13 @@ Item {
                 && voice.provider_id === selectedVoice.provider_id && voice.voice_id === selectedVoice.voice_id
         }
 
-        readonly property bool canSubmit: choices.visible && screen.state.runtime_state === "active"
+        readonly property bool scopeCurrent: screen.state.runtime_state === "active"
             && screen.sessionControlsVisible && choices.sessionId === screen.state.session_id
             && choices.profileId === screen.scopeProfileId
             && (!choices.fromTrackInsight || !!screen.trackInsightMoodSurface)
+        readonly property bool canCheck: visible && scopeCurrent && !screen.backend.demoMode
+            && screen.backend.paired && !screen.backend.sharedSettingsBusy && !settingsAction
+        readonly property bool canSubmit: visible && scopeCurrent && !settingsAction
             && (screen.backend.demoMode ? (screen.owner.demoOptions[choices.field] || []).length > 0
                 : ((choices.field !== "voice" || screen.sessionVoiceAvailable)
                     && choices.editToken === (screen.backend.sharedSettings.edit_token || "")
@@ -5883,6 +5991,11 @@ Item {
         width: Math.min(screen.width - 24, 560); padding: 22
         modal: true; dim: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: {
+            settingsAction = ""
+            requestedValue = null
+            saveRejected = false
+        }
         background: GlassSurface { radius: 28; elevated: true }
         contentItem: ColumnLayout {
             spacing: 16
@@ -5977,6 +6090,53 @@ Item {
                 font.pixelSize: 17
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+            }
+            RowLayout {
+                visible: choices.progressVisible
+                Layout.fillWidth: true
+                BusyIndicator {
+                    objectName: "sessionToolbarSettingsProgress"
+                    running: parent.visible
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 30
+                }
+                Text {
+                    text: screen.tr(choices.settingsAction === "save" ? "shared_saving" : "loading")
+                    textFormat: Text.PlainText
+                    color: BrandTheme.colors.muted
+                    font.pixelSize: 18
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
+            Text {
+                objectName: "sessionToolbarSettingsError"
+                visible: !screen.backend.demoMode && !!choices.errorKey && !choices.progressVisible
+                text: visible ? screen.tr(choices.errorKey) : ""
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.warning
+                font.pixelSize: 18
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            GlassButton {
+                objectName: "sessionToolbarSettingsCheck"
+                visible: !screen.backend.demoMode && !choices.progressVisible
+                    && (!!choices.errorKey || !choices.settings.available)
+                enabled: choices.canCheck
+                text: screen.tr(choices.outcomeUncertain ? "shared_check_outcome" : "shared_reload")
+                iconName: "refresh"
+                Layout.fillWidth: true
+                onClicked: choices.checkSettings(false)
+            }
+            GlassButton {
+                objectName: "sessionToolbarSettingsUseConfirmed"
+                visible: !screen.backend.demoMode && !choices.progressVisible && !!choices.settings.operation_unknown
+                enabled: choices.canCheck
+                text: screen.tr("shared_use_confirmed")
+                wrapText: true
+                Layout.fillWidth: true
+                onClicked: choices.checkSettings(true)
             }
         }
     }
@@ -6304,14 +6464,35 @@ Item {
     }
     GlassPopup {
         id: endConfirmation
+        objectName: "sessionEndConfirmation"
         property string expectedSessionId: ""
+        readonly property bool currentSession: !!expectedSessionId && expectedSessionId === screen.state.session_id
         anchors.centerIn: parent
         width: Math.min(screen.width - 40, 520); padding: 24; modal: true
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: 20
             Text { text: screen.tr("session_end_confirm"); color: BrandTheme.colors.text; font.pixelSize: 26; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            GlassButton { text: screen.tr("session_end"); onClicked: { screen.owner.end(endConfirmation.expectedSessionId); endConfirmation.close() } }
+            Text {
+                objectName: "sessionEndHistoryNotice"
+                visible: screen.state.history_available && !screen.backend.demoMode
+                text: screen.tr("session_end_saved_in_profile")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 18
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            GlassButton {
+                objectName: "sessionEndConfirmAction"
+                text: screen.tr("session_end")
+                enabled: endConfirmation.currentSession && !screen.owner.lifecycleBusy
+                onClicked: {
+                    if (!enabled) return
+                    screen.owner.end(endConfirmation.expectedSessionId)
+                    endConfirmation.close()
+                }
+            }
             GlassButton { text: screen.tr("cancel"); onClicked: endConfirmation.close() }
         }
     }

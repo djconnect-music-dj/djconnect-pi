@@ -41,6 +41,7 @@ The app split is:
 src/djconnect_pi/app.py       PySide6 backend, properties, slots, polling
 src/djconnect_pi/ha.py        Home Assistant outbound HTTP/websocket contract
 src/djconnect_pi/ha_websocket.py  WebSocket fast-path session/capability layer
+src/djconnect_pi/paired_websocket.py  DJConnect paired WSS actions and live Session Broadcast
 src/djconnect_pi/qml/*.qml    touch UI, gestures and animations
 ```
 
@@ -247,29 +248,21 @@ Pairing, status and command payloads all include the stable `device_id` and
 `client_type=raspberry_pi`. Command payloads also include the command name and
 any command-specific value fields.
 
-HTTP remains the canonical fallback. On Raspberry Pi the Home Assistant
-WebSocket fast path is enabled by default because the client is intended to use
-a local HA connection. The setting can be disabled in Settings or the web
-portal. When enabled, the client first requests a short-lived HA websocket
-session with `POST /api/djconnect/v1/websocket/session` using the paired
-DJConnect bearer token. The request includes `device_id`,
-`client_type:"raspberry_pi"` and all Pi-relevant requested `djconnect/*`
-commands; it never sends a Home Assistant long-lived access token. The returned
-HA websocket `access_token`, optional `expires_at` and optional `websocket_url`
-are cached only in memory and are never logged or exported.
+On an HTTPS origin, the Pi reads Core capabilities and checks the owner-bound
+transport context before authenticating to `/api/djconnect/v1/actions/paired`
+on the same origin. It uses the existing paired device token and dispatches
+only operations admitted for `raspberry_pi`. Supported operations include
+active Session reads, playback, Ask DJ questions and requested Moments. A
+separate `/api/djconnect/v1/session/broadcast/paired` connection subscribes to
+the active Session while the Session screen is visible. On reconnect it uses
+the recovery cursor supplied by Core.
 
-After HA websocket auth, the client sends `djconnect/capabilities`, stores the
-advertised commands/features/fallbacks in memory and uses only routes that HA
-advertises. Supported websocket routes include `djconnect/command`, Ask DJ
-message/history/history clear, Music DNA profile/settings/clear, Music
-Discovery feed/refresh/play/feedback, Track Insight and Vibecast. Music DNA
-export/import remain HTTP-only. Any websocket auth failure, timeout,
-disconnect, malformed response, decode error, missing route or missing
-capability falls back exactly once to the existing HTTP flow and does not clear
-pairing or device tokens. Only the existing HTTP authentication stale/not
-configured flows can trigger pairing recovery. Diagnostics expose
-`fast_path_enabled`, `fast_path_transport`, `websocket_connected`, advertised
-commands, last capability refresh and a redacted last error.
+Reads and operations that have yet to be sent can fall back to HTTPS. After a
+write may have reached Core, the Pi can check the original operation ID and
+epoch on a new socket. Settings, media transfers and history use HTTPS.
+The fast path can be disabled in Settings or the web portal. Direct HTTP
+installations retain the legacy Home Assistant `/api/websocket` fast path and
+its short-lived token issued by `/api/djconnect/v1/websocket/session`.
 
 Profile-aware requests include the canonical request context fields the Pi can
 reliably know: `device_id`, `client_type:"raspberry_pi"`, `request_source` and

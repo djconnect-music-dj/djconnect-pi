@@ -93,6 +93,108 @@ def test_explicit_send_reads_confirmed_conversation_not_transient_response_and_n
     assert owner.state['session_id'] == 's1'
 
 
+def offer_reply_playback(owner, backend):
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.play_reply_choice = Mock()
+    backend.tr_key = lambda key: key
+    backend.showToastForContext = Mock()
+    original_answer = owner.transport.question.side_effect
+    entry = page["entries"][1]
+    entry["origin_message_id"] = "direct-reply"
+    choice = {"kind": "track", "title": "Offered track", "result_set_id": "set-1", "action_id": "track-1"}
+
+    def answer(binding, request):
+        response = original_answer(binding, request)
+        response["assistant_message"] = {"id": "direct-reply", "role": "assistant", "text": entry["text"],
+            "client_message_id": request["client_message_id"], "playback_actions": [choice]}
+        response["result_set"] = {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]}
+        return response
+
+    owner.transport.question.side_effect = answer
+    assert owner.sendQuestion("What should I play?")
+    backend.jobs.pop()()
+    return entry
+
+
+def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    choice = {"id": "track-1", "title": "Offered track"}
+    assert owner.screenState["reply_playback"] == {"entry_id": entry["entry_id"], "choices": [choice], "sending": "", "output": False}
+    assert not owner.playReplyChoice("another-reply", choice["id"])
+    assert owner.playReplyChoice(entry["entry_id"], choice["id"])
+    assert owner.screenState["reply_playback"]["sending"] == choice["id"]
+    assert not owner.playReplyChoice(entry["entry_id"], choice["id"])
+    owner.transport.play_reply_choice.side_effect = SessionError("uncertain")
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_called_once()
+    binding, session_id, message_id, result_id, action_id = owner.transport.play_reply_choice.call_args.args
+    assert binding == owner.transport.binding() and message_id.startswith("pi-play-")
+    assert (session_id, result_id, action_id) == ("s1", "set-1", "track-1")
+    assert not owner.screenState["reply_playback"]
+    assert not owner.playReplyChoice(entry["entry_id"], choice["id"])
+    backend.showToastForContext.assert_called_once_with("session_uncertain", "playback")
+
+
+def test_flow_playback_choice_revalidates_the_answer_before_dispatch(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    assert owner.playReplyChoice(entry["entry_id"], "track-1")
+    owner._retained_flow = []
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_not_called()
+    assert not owner.screenState["reply_playback"]
+
+
+def test_flow_playback_choice_expires_without_extending_history_retention(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    deadline = owner._reply_playback["deadline"]
+    owner._clock = SimpleNamespace(now=lambda: deadline + 1)
+    owner._expire()
+    assert not owner.screenState["reply_playback"]
+    assert any(row["entry_id"] == entry["entry_id"] for row in owner.screenState["retained_flow"])
+    assert not owner.playReplyChoice(entry["entry_id"], "track-1")
+    owner.transport.play_reply_choice.assert_not_called()
+
+
+def test_flow_playback_output_choice_waits_for_an_explicit_speaker_tap(controller):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend)
+    output = {"kind": "output", "command": "ask_dj_play_recommendation_on_output", "device_id": "speaker-a",
+        "title": "Speaker A", "result_set_id": "set-2", "action_id": "output-1"}
+
+    def choose_output(binding, session_id, message_id, _result_id, _action_id):
+        return {"success": True, "owner_profile_id": binding.resolved_profile_id, "client_message_id": message_id,
+            "action": "select_output", "playback_actions": [output],
+            "result_set": {"schema_version": 1, "result_set_id": "set-2", "expires_in": 60, "items": [output]},
+            "conversation": {"schema_version": 1, "turn_id": "output-turn", "input_type": "text",
+                "context": {"session_id": session_id}, "entry_ids": []}}
+
+    owner.transport.play_reply_choice.side_effect = choose_output
+    deadline = owner._reply_playback["deadline"]
+    assert owner.playReplyChoice(entry["entry_id"], "track-1")
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_called_once()
+    assert not backend.jobs
+    backend.showToastForContext.assert_not_called()
+    assert owner.screenState["reply_playback"]["output"] is True
+    assert owner.screenState["reply_playback"]["choices"] == [{"id": "output-1", "title": "Speaker A"}]
+    assert owner._reply_playback["deadline"] == deadline
+    assert not owner.playReplyChoice(entry["entry_id"], "track-1")
+    def output_played(binding, session_id, message_id, result_id, action_id):
+        response = choose_output(binding, session_id, message_id, result_id, action_id)
+        return {**response, "action": "play", "selected_action_id": action_id}
+
+    owner.transport.play_reply_choice.side_effect = output_played
+    assert owner.playReplyChoice(entry["entry_id"], "output-1")
+    backend.jobs.pop()()
+    assert owner.transport.play_reply_choice.call_args.args[-2:] == ("set-2", "output-1")
+    assert not owner.screenState["reply_playback"]
+    backend.showToastForContext.assert_called_once_with("session_playback_sent", "playback")
+
+
 def test_timeout_keeps_runtime_but_never_optimistically_adds_a_bubble(controller):
     owner, backend = controller
     setup_composer(owner)
@@ -162,6 +264,133 @@ def test_uncertain_typed_question_can_be_reviewed_once_without_replay(controller
     assert not owner.screenState["question_recovery"]
     assert not backend.jobs
     owner.transport.question.assert_called_once()
+
+
+def test_rejected_question_offers_read_only_recovery(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("unavailable")
+
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert owner.screenState["question_status"] == "failed"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    owner.transport.timeline.assert_called_once()
+    owner.transport.question.assert_called_once()
+
+
+def test_confirmed_wss_flow_question_recovers_only_the_retained_answer(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("uncertain", "operation_confirmed")
+
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert owner.screenState["question_status"] == "accepted_unavailable"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    assert not owner._question_receipt
+    page["entries"][0]["client_message_id"] = client_id
+    page["entries"][1]["client_message_id"] = "other-question"
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "accepted_unavailable"
+    assert owner.screenState["question_recovery"]["action"] == "refresh"
+
+    page["entries"][1]["client_message_id"] = client_id
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "accepted"
+    assert not owner.screenState["question_recovery"]
+    assert not owner._question_receipt
+    assert owner.transport.timeline.call_count == 2
+    owner.transport.question.assert_called_once()
+
+
+def test_unavailable_flow_question_source_is_hidden_without_clearing_other_entries(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.refresh()
+    backend.jobs.pop()()
+    source, other = (entry["entry_id"] for entry in page["entries"])
+    assert owner.selectFlowEntry("s1", source)
+    owner.transport.question.side_effect = SessionError("reference_unavailable")
+    assert owner.sendQuestion("Question about this entry")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert owner.screenState["question_status"] == "reference_unavailable"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.screenState["selection"]
+    assert [row["entry_id"] for row in owner._retained_flow] == [other]
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    assert not backend.jobs
+
+    page["entries"] = page["entries"][1:]
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert not owner.screenState["question_recovery"]
+    assert [row["entry_id"] for row in owner._retained_flow] == [other]
+    owner.transport.question.assert_called_once()
+
+
+@pytest.mark.parametrize("scenario", ["plain", "selected", "withdrawn", "flow-entry", "withdrawn-entry", "profile-change"])
+def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(controller, scenario):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+    owner.transport.question.side_effect = SessionError("conversation_busy")
+    if scenario in {"selected", "withdrawn"}:
+        assert owner.selectMoment("s1", "m1")
+    elif scenario in {"flow-entry", "withdrawn-entry"}:
+        owner._retained_flow = [{
+            "session_id": "s1", "entry_id": "original-entry", "retained_until": "9999-01-01T00:00:00Z",
+        }]
+        assert owner.selectFlowEntry("s1", "original-entry")
+
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert not backend.jobs
+    assert not owner.retryBusyQuestion("different-request")
+    if scenario == "profile-change":
+        backend.cfg.active_profile_id = "different-profile"
+    if scenario == "withdrawn":
+        owner._session["broadcast"]["dj_moments"] = []
+    if scenario == "withdrawn-entry":
+        owner._retained_flow[0]["state"] = "source_withdrawn"
+    if scenario in {"withdrawn", "withdrawn-entry", "profile-change"}:
+        assert not owner.screenState["question_recovery"]
+        if scenario != "profile-change":
+            assert owner.screenState["question_status"] == "reference_unavailable"
+        assert not owner.retryBusyQuestion(client_id)
+        assert not backend.jobs
+        owner.transport.question.assert_called_once()
+        return
+    assert owner.screenState["question_recovery"] == {"action": "retry", "request_id": client_id}
+    assert owner.retryBusyQuestion(client_id)
+    assert not owner.retryBusyQuestion(client_id)
+    backend.jobs.pop()()
+    assert len(owner.transport.question.call_args_list) == 2
+    original, repeated = (call.args for call in owner.transport.question.call_args_list)
+    assert original[0] == repeated[0]
+    for key in ("text", "session_id", "client_message_id", "selected"):
+        assert original[1][key] == repeated[1][key]
+    assert original[1].get("live_reference", {}) == repeated[1]["live_reference"]
 
 
 def test_uncertain_question_with_a_selection_has_readback_only(controller):

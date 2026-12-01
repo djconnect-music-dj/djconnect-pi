@@ -773,7 +773,7 @@ def test_ask_dj_send_is_not_queued_offline_or_with_an_incompatible_backend(tmp_p
     assert not backend.askDjBusy and backend.askDjMessages == []
 
 
-@pytest.mark.parametrize("history_mode", ["unconfirmed", "unavailable", "stale", "empty"])
+@pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
 def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -785,6 +785,8 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     transport.private_scope_owner = Mock(return_value="owner")
     accepted = history_mode != "unconfirmed"
     transport.standalone_question = Mock(side_effect=None if accepted else SessionError("uncertain"))
+    if history_mode == "confirmed_receipt":
+        transport.standalone_question.side_effect = SessionError("uncertain", "operation_confirmed")
     transport.standalone_history = Mock(side_effect=SessionError("unavailable"))
     if history_mode == "stale":
         backend._ask_dj_history_revision = 3
@@ -870,6 +872,62 @@ def test_ask_dj_history_poll_reconciles_uncertain_delivery(tmp_path):
     assert any(message["id"] == "answer" for message in backend.askDjMessages)
     transport.standalone_history.assert_not_called()
     transport.standalone_question.assert_called_once()
+
+
+@pytest.mark.parametrize("changed", [None, "destination", "server-destination", "owner", "background",
+                                     "selected", "withdrawn", "withdrawn-after-tap"])
+def test_ask_dj_busy_question_retries_only_in_its_original_scope(tmp_path, changed):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    transport = backend.djSession.transport
+    transport.binding = Mock(return_value=transport.binding())
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_question = Mock(side_effect=SessionError("conversation_busy"))
+    transport.standalone_history = Mock()
+    backend.djSession.ask_dj_session_destination = Mock(return_value="first-session")
+    current = "next-session" if changed == "server-destination" else "first-session"
+    transport.active = Mock(return_value={"success": True, "session": {
+        "session_id": current, "runtime_state": "active", "broadcast": {"session": {"session_id": current}},
+    }})
+
+    selected = changed in {"selected", "withdrawn", "withdrawn-after-tap"}
+    if selected:
+        backend.askDjContextEntry = Mock(return_value={"session_id": "first-session", "entry_id": "original"})
+        assert backend.sendAskDjQuestion("Original question", "reply", "first-session", "original")
+    else:
+        assert backend.sendAskDjQuestion("Original question")
+    worker = backend._question_executor.submit
+    worker.call_args.args[0]()
+    assert backend.askDjDeliveryKey == "session_question_busy"
+    worker.assert_called_once()
+    transport.standalone_question.assert_called_once()
+    if changed == "destination":
+        backend.djSession.ask_dj_session_destination.return_value = "next-session"
+    elif changed == "owner":
+        transport.private_scope_owner.return_value = "next-owner"
+    elif changed == "background":
+        backend.setApplicationForeground(False)
+    elif changed == "withdrawn":
+        backend.askDjContextEntry.return_value = {}
+
+    if changed in {"destination", "background", "withdrawn"}:
+        assert not backend.retryBusyAskDjQuestion()
+        worker.assert_called_once()
+    else:
+        assert backend.retryBusyAskDjQuestion() == "Original question"
+        assert not backend.retryBusyAskDjQuestion()
+        if changed == "withdrawn-after-tap":
+            backend.askDjContextEntry.return_value = {}
+        worker.call_args.args[0]()
+    if changed not in {None, "selected"}:
+        transport.standalone_question.assert_called_once()
+    else:
+        assert transport.standalone_question.call_count == 2
+        assert transport.standalone_question.call_args_list[0] == transport.standalone_question.call_args_list[1]
+    transport.standalone_history.assert_not_called()
 
 
 @pytest.mark.parametrize("profile_error", [None, "offline", "denied"])
@@ -2605,6 +2663,13 @@ def test_ask_dj_clear_requires_an_authoritative_receipt(tmp_path, response, conf
 
     assert bool(backend.askDjMessages) is not confirmed
     assert backend.toastText == backend.t("ask_dj_cleared" if confirmed else "ask_dj_clear_unconfirmed")
+    assert backend.askDjDeliveryKey == ("" if confirmed else "ask_dj_clear_unconfirmed")
+    if not confirmed:
+        backend._apply_ask_dj_delivery(backend._private_read_context(), "session_question_uncertain")
+        backend._apply_ask_dj_refresh_result({"success": False})
+        assert backend.askDjDeliveryKey == "ask_dj_clear_unconfirmed"
+        backend._apply_ask_dj_refresh_result({"success": True, "messages": []})
+        assert backend.askDjDeliveryKey == ""
 
 
 def test_ask_dj_clear_history_success_clears_local_messages_and_revisions(tmp_path: Path) -> None:
@@ -4734,6 +4799,46 @@ def test_backend_ask_dj_refresh_shows_toast(tmp_path: Path, failure: bool) -> No
     assert [item["id"] for item in backend.askDjMessages] == ["history-fixture"]
     backend._set_ask_dj_busy(True)
     assert not backend.askDjHistoryLoading
+
+
+def test_ask_dj_history_denial_withdraws_history_without_forgetting_pairing(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture-token"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = "owner"
+    backend._sync_config_from_disk = Mock()
+    backend._session_executor.submit = Mock()
+    backend.client.ask_dj_message = Mock()
+    backend.client.ask_dj_action = Mock()
+    backend.client.ask_dj_history_clear = Mock()
+    backend._apply_ask_dj_data({"success": True, "messages": [{"id": "previous", "role": "assistant", "text": "Previous"}]})
+    assert backend.askDjMessages and backend.backendAvailable
+
+    response = Mock(status_code=403, content=b"fixture")
+    response.json.return_value = {"success": False, "error": "history_not_allowed"}
+    backend._executor.submit = lambda worker: worker()
+    with patch("djconnect_pi.ha.requests.get", return_value=response):
+        backend.refreshAskDjHistory()
+    assert backend.paired and backend.cfg.device_token == "fixture-token" and backend.backendAvailable
+    assert backend.askDjHistoryDenied and not backend.askDjMessages
+    assert backend.askDjDeliveryKey == "ask_dj_history_access_denied"
+    assert not backend.sendAskDjQuestion("Do not send")
+    assert not backend.sendAskDjAction('{"kind":"track"}')
+    backend.clearAskDjHistory()
+    backend.client.ask_dj_message.assert_not_called()
+    backend.client.ask_dj_action.assert_not_called()
+    backend.client.ask_dj_history_clear.assert_not_called()
+
+    reply = {"success": True, "history_scope": "profile", "owner_profile_id": "owner", "messages": []}
+    assert not backend._apply_ask_dj_data(reply) and backend.askDjHistoryDenied
+    response.status_code = 200
+    response.json.return_value = reply
+    with patch("djconnect_pi.ha.requests.get", return_value=response) as history:
+        backend.refreshAskDjHistory()
+        assert history.call_args.args[0].endswith("ask_dj/history?since_revision=0")
+    assert not backend.askDjHistoryDenied and not backend.askDjDeliveryKey
 
 
 def test_backend_music_dna_refresh_shows_toast(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ GlassCard {
     implicitWidth: 640
     property var backend
     property bool busy: false
+    property bool starting: false
     property bool advancedSettingsOpen: false
     readonly property bool compact: width < 850
     readonly property real ipadScale: compact ? 1 : Math.min(1.45, width / 800)
@@ -140,6 +141,7 @@ GlassCard {
         text: card.tr("session_start")
         iconName: "session"
         primary: true
+        busy: card.starting
         enabled: card.ready && !card.busy && ["chill", "groove", "energy", "party"].indexOf(card.selected("mood")) >= 0
         background: Rectangle {
             radius: height / 2

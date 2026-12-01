@@ -1715,7 +1715,8 @@ BrandWindow {
             }
             if (panel && messages.length === 0 && panel.searchOpen)
                 panel.closeSearch()
-            if (root.askDjClearConfirmOpen && messages.length === 0) {
+            if (root.askDjClearConfirmOpen
+                    && (messages.length === 0 || djconnect.askDjDeliveryKey === "ask_dj_clear_unconfirmed")) {
                 root.askDjClearConfirmOpen = false
             }
         }
@@ -6470,9 +6471,9 @@ BrandWindow {
         onProfileContextRevisionChanged: clearQuestionUi(false)
         readonly property bool historyOffline: !djconnect.demoMode
             && (!djconnect.paired || !djconnect.backendAvailable || djconnect.versionMismatchVisible)
-        readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode
+        readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode && !djconnect.askDjHistoryDenied
             && !djconnect.askDjBusy && root.active && !root.screenBlanked
-        readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy
+        readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy && !djconnect.askDjHistoryDenied
             && !djconnect.askDjDestinationLoading && !djconnect.askDjDestinationUnavailable
 
         AskDjFeedbackPopup {
@@ -6913,6 +6914,7 @@ BrandWindow {
                     id: askDjClearButton
                     objectName: "askDjClearButton"
                     enabled: !askDjPanel.historyOffline && !djconnect.askDjBusy && djconnect.askDjMessages.length > 0
+                        && djconnect.askDjDeliveryKey !== "ask_dj_clear_unconfirmed"
                     ToolTip.visible: hovered
                     ToolTip.text: root.tr("ask_dj_clear_chat")
                     Accessible.name: root.tr("ask_dj_clear_chat")
@@ -7045,9 +7047,22 @@ BrandWindow {
                             message: root.tr("ask_dj_introduction")
                         }
 
+                        BusyIndicator {
+                            objectName: "askDjInitialHistoryProgress"
+                            running: askDjPanel.visible && !root.screenBlanked
+                                && djconnect.askDjMessages.length === 0 && djconnect.askDjHistoryLoading
+                            visible: running
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.topMargin: 36
+                            Layout.preferredWidth: 42
+                            Layout.preferredHeight: 42
+                            Accessible.name: root.tr("loading")
+                        }
                         Text {
+                            objectName: "askDjEmptyHistory"
                             text: root.tr("ask_dj_empty")
-                            visible: djconnect.askDjMessages.length === 0
+                            visible: djconnect.askDjMessages.length === 0 && !djconnect.askDjHistoryLoading
+                                && !djconnect.askDjHistoryDenied
                             color: BrandTheme.colors.muted
                             font.pixelSize: 24
                             font.bold: true
@@ -8198,10 +8213,10 @@ BrandWindow {
             GlassCard {
                 id: askDjDeliveryNotice
                 objectName: "askDjDeliveryNotice"
-                readonly property string statusKey: djconnect.askDjDestinationUnavailable
+                readonly property string statusKey: djconnect.askDjDestinationUnavailable && !djconnect.askDjHistoryDenied
                     ? "ask_dj_destination_unavailable" : djconnect.askDjDeliveryKey
                 visible: statusKey.length > 0 && !askDjPanel.searchOpen
-                    && (!askDjPanel.chatKeyboardOpen || djconnect.askDjDestinationUnavailable)
+                    && (!askDjPanel.chatKeyboardOpen || djconnect.askDjDestinationUnavailable || djconnect.askDjHistoryDenied)
                 Layout.fillWidth: true
                 padding: 12
                 spacing: 8
@@ -8217,10 +8232,20 @@ BrandWindow {
                 GlassButton {
                     objectName: "askDjDeliveryRefresh"
                     iconName: "refresh"
-                    text: root.tr("refresh_ask_dj")
-                    enabled: askDjPanel.canRefreshHistory && !djconnect.askDjBusy
+                    readonly property bool retryQuestion: askDjDeliveryNotice.statusKey === "session_question_busy"
+                    text: root.tr(retryQuestion ? "track_insight_retry_action" : "refresh_ask_dj")
+                    busy: djconnect.askDjHistoryLoading
+                    enabled: askDjPanel.canRefreshHistory && (!retryQuestion || !djconnect.askDjDestinationUnavailable)
                     Layout.fillWidth: true
-                    onClicked: askDjPanel.refreshHistory()
+                    onClicked: {
+                        if (!retryQuestion) {
+                            askDjPanel.refreshHistory()
+                            return
+                        }
+                        const text = djconnect.retryBusyAskDjQuestion()
+                        if (text && djconnect.askDjBusy)
+                            root.askDjPendingQuestion = text
+                    }
                 }
             }
 

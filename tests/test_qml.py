@@ -402,7 +402,8 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "djconnect.clearAskDjHistory(root.askDjClearConfirmationRevision)" in main_qml
     assert "visible: djconnect.askDjBusy" in main_qml
     assert "enabled: !djconnect.askDjBusy" in main_qml
-    assert "root.askDjClearConfirmOpen && messages.length === 0" in main_qml
+    assert 'messages.length === 0 || djconnect.askDjDeliveryKey === "ask_dj_clear_unconfirmed"' in main_qml
+    assert 'djconnect.askDjDeliveryKey !== "ask_dj_clear_unconfirmed"' in ask_dj_block
     assert 'root.tr("ask_dj_readonly_hint")' not in ask_dj_block
     assert "djconnect.sendAskDjAction(payload)" in ask_dj_block
     assert "djconnect.sendAskDjFollowupAction(pending.messageKey, actionIndex, payload)" in ask_dj_block

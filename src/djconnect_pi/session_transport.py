@@ -20,6 +20,12 @@ import requests
 from .ask_dj_help import HELP_RESPONSE_BYTES, HELP_ROUTE, HelpObservation, HelpRequest
 from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
+from .paired_websocket import (
+    READ_COMMANDS,
+    PairedDenied,
+    PairedWriteConfirmed,
+    PairedWriteUnconfirmed,
+)
 from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"
@@ -182,10 +188,67 @@ def moment_insight_reference(value: object) -> bool:
 
 
 class SessionTransport:
-    def __init__(self, config: Callable, timeout: float = 8.0, *, owner_scope=None):
+    def __init__(self, config: Callable, timeout: float = 8.0, *, owner_scope=None, paired_websocket=None, active_session_id=None):
         self.config = config
         self.timeout = timeout
         self.owner_scope = owner_scope
+        self.paired_websocket = paired_websocket
+        self.active_session_id = active_session_id
+
+    def _paired_request(self, binding, method, route, payload, timeout):
+        if self.paired_websocket is None or binding.private_session:
+            return None
+        operation, body, envelope, session_id = route, dict(payload or {}), None, ""
+        write = method == "POST"
+        if route == "command":
+            write = body["command"] not in READ_COMMANDS
+            if write:
+                session_id = self.active_session_id() if self.active_session_id else ""
+                body["session_id"] = session_id
+        elif route in {"transport/operation", "transport/read"}:
+            operation, body = body["operation"], body["payload"]
+            write = route == "transport/operation"
+            if write:
+                envelope = {"contract_version": 1, "operation_id": payload["operation_id"],
+                            "operation_epoch": payload["operation_epoch"]}
+        elif route not in {"session/active", "session/broadcast/snapshot", "ask_dj/message"}:
+            return None
+        if route == "session/active":
+            body["language"] = locale_for_language(binding.language)
+        if binding.profile_id and not operation.startswith("ask_dj/moments"):
+            body.setdefault("profile_id", binding.profile_id)
+        try:
+            reply = self.paired_websocket.request(operation, body, write=write,
+                timeout=(timeout[-1] if isinstance(timeout, tuple) else timeout) or self.timeout, envelope=envelope,
+                current=lambda: binding == self.binding() and (not session_id or session_id == self.active_session_id()))
+        except PairedDenied:
+            raise SessionError("denied") from None
+        except PairedWriteConfirmed:
+            raise SessionError("uncertain", "operation_confirmed") from None
+        except PairedWriteUnconfirmed:
+            raise SessionError("uncertain") from None
+        if reply is None:
+            return None
+        if binding != self.binding():
+            raise SessionError("context_changed")
+        code = reply.body.get("error")
+        if reply.status in (401, 403):
+            raise SessionError("denied")
+        if route in {"transport/operation", "transport/read"} and (
+                reply.status in (200, 202) or type(reply.body.get("contract_version")) is int
+                and reply.body["contract_version"] == 1 and isinstance(reply.body.get("state"), str)):
+            return reply.body
+        if code in ("conversation_busy", "choice_expired"):
+            raise SessionError(code)
+        if code == "session_context_changed":
+            raise SessionError("session_changed")
+        if code in ("history_unavailable", "source_withdrawn", "conversation_source_withdrawn") and body.get("conversation_context", {}).get("selected_entry"):
+            raise SessionError("reference_unavailable")
+        if reply.status == 409:
+            raise SessionError("conflict")
+        if reply.status >= 400 or reply.body.get("success") is not True:
+            raise SessionError("unavailable" if reply.status >= 400 or not write else "uncertain")
+        return reply.body
 
     def binding(self) -> SessionBinding:
         binding = SessionBinding.capture(self.config())
@@ -275,6 +338,9 @@ class SessionTransport:
                 raise SessionError("invalid") from None
             if hybrid_moments and base.scheme != "https":
                 raise SessionError("https_required")
+        paired = self._paired_request(binding, method, route, payload, timeout)
+        if paired is not None:
+            return paired
         headers = {
             "Authorization": "Bearer " + binding.token,
             "X-DJConnect-Device-ID": binding.device_id,
@@ -401,6 +467,8 @@ class SessionTransport:
                         if admitted and admitted != "history_delete_outcome_unknown" else "uncertain")
                     raise SessionError(category, admitted)
                 if method == "POST" and route == "ask_dj/message" and data.get("success") is False:
+                    if response.status_code == 409 and code == "conversation_busy":
+                        raise SessionError("conversation_busy")
                     selected_context = body.get("conversation_context")
                     unavailable = (response.status_code == 404 and code == "history_unavailable"
                         or response.status_code == 409 and code in {"source_withdrawn", "conversation_source_withdrawn"})
@@ -838,6 +906,16 @@ class SessionTransport:
             "text": body, "client_message_id": request["client_message_id"],
             "conversation_context": context, "conversation_scope": "profile",
             "language": locale_for_language(binding.language), "audio_response": "never"}, timeout=(8, 120))
+
+    def play_reply_choice(self, binding, session_id, message_id, result_id, action_id):
+        return self._request(binding, "POST", "ask_dj/message", {
+            "text": "Play", "client_message_id": identifier(message_id),
+            "conversation_context": {"session_id": identifier(session_id)},
+            "conversation_scope": "profile", "language": locale_for_language(binding.language),
+            "audio_response": "never", "choice_action": {
+                "result_set_id": identifier(result_id), "action_id": identifier(action_id), "operation": "play",
+            },
+        }, timeout=(8, 120))
 
     def open_entry(self, binding, session_id: str, entry_id: str):
         return self._request(binding, "POST", "session/history/open", {

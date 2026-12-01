@@ -1688,25 +1688,22 @@ def test_ask_dj_history_clear_rejection_is_not_replayed() -> None:
     assert client.diagnostics()["fastPathTransport"] == "http"
 
 
-def test_track_insight_websocket_success_returns_normalized_result() -> None:
+def test_paired_tls_track_insight_stays_on_https() -> None:
     cfg = Config(ha_url="https://ha.local", device_id="djconnect-raspberry-pi-ABCDEF123456", device_token="token-1", websocket_fast_path_enabled=True, ha_websocket_token="ha-token")
     client = HAClient(cfg)
-    sockets = [
-        FakeWebSocket(_ws_capabilities(["djconnect/track_insight"])),
-        FakeWebSocket(_ws_result({"success": True, "track_insight": {"track": {"title": "Strobe"}}})),
-    ]
-
     with (
-        patch("djconnect_pi.ha_websocket._websocket_create_connection", side_effect=sockets) as connect,
-        patch("djconnect_pi.ha.requests.post", return_value=_ws_session_response()) as post,
+        patch("djconnect_pi.ha_websocket._websocket_create_connection") as connect,
+        patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(200, {
+            "success": True, "track_insight": {"track": {"title": "Strobe"}},
+        })) as post,
     ):
         data = client.track_insight(Playback(title="Strobe", artist="deadmau5"))
 
-    assert connect.call_args_list[0].args[0] == "wss://ha.local/api/websocket"
+    connect.assert_not_called()
     assert data["track_insight"]["track"]["title"] == "Strobe"
     assert post.call_count == 1
-    payload = sockets[1].sent[1]
-    assert payload["type"] == "djconnect/track_insight"
+    assert post.call_args.args[0] == "https://ha.local/api/djconnect/v1/track_insight"
+    payload = post.call_args.kwargs["json"]
     assert payload["title"] == "Strobe"
     assert payload["artist"] == "deadmau5"
     assert payload["include_visual_profile"] is True
@@ -2009,7 +2006,7 @@ def test_remote_or_non_http_url_stays_http() -> None:
     assert post.call_count == 1
 
 
-def test_https_home_assistant_url_tries_websocket_then_falls_back_to_http() -> None:
+def test_https_home_assistant_url_without_active_session_skips_legacy_websocket() -> None:
     cfg = Config(
         ha_url="https://example.ui.nabu.casa",
         device_id="djconnect-raspberry-pi-ABCDEF123456",
@@ -2026,7 +2023,8 @@ def test_https_home_assistant_url_tries_websocket_then_falls_back_to_http() -> N
         data = client.command("play")
 
     assert data["success"] is True
-    assert connect.call_count == 1
+    connect.assert_not_called()
+    post.assert_called_once()
     assert [call.args[0] for call in post.call_args_list].count("https://example.ui.nabu.casa/api/djconnect/v1/command") == 1
 
 
