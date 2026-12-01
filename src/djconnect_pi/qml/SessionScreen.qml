@@ -2409,7 +2409,7 @@ Item {
                     visible: screen.liveViewOpen && !screen.showForecast && !flowConnectionCard.visible
                         && screen.backend.paired && !screen.backend.demoMode
                         && !(screen.state.question_recovery || ({})).action
-                        && ["offline", "unavailable", "conflict"].includes(screen.state.error)
+                        && ["offline", "unavailable", "conflict", "uncertain"].includes(screen.state.error)
                     enabled: toolbarRefresh.enabled
                     busy: toolbarRefresh.refreshing
                     iconName: "refresh"
