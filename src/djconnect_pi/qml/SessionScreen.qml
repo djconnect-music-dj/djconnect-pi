@@ -3688,9 +3688,13 @@ Item {
                 Accessible.name: screen.tr("session_playback_position")
                 value: playbackPositionPointer.epoch > 0 ? playbackPositionPointer.draft
                     : Math.max(0, screen.displayedPlaybackPosition)
-                onMoved: if (!playbackPositionPointer.pressed)
+                function seekIfMoved(target, epoch, output) {
+                    if (Math.abs(target - screen.displayedPlaybackPosition) < 500) return
                     screen.owner.setPlaybackPosition(screen.state.session_id, screen.state.playback.item_id,
-                        transportEpoch, Math.round(value), outputId)
+                        epoch, target, output)
+                }
+                onMoved: if (!playbackPositionPointer.pressed)
+                    seekIfMoved(Math.round(value), transportEpoch, outputId)
                 MouseArea {
                     id: playbackPositionPointer
                     anchors.fill: parent
@@ -3718,8 +3722,7 @@ Item {
                         const captured = epoch
                         epoch = 0
                         if (captured > 0 && playbackPositionSlider.enabled && outputAtPress === playbackPositionSlider.outputId)
-                            screen.owner.setPlaybackPosition(screen.state.session_id, screen.state.playback.item_id,
-                                captured, targetAt(mouse.x), outputAtPress)
+                            playbackPositionSlider.seekIfMoved(targetAt(mouse.x), captured, outputAtPress)
                     }
                     onCanceled: epoch = 0
                 }
