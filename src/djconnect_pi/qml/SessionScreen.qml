@@ -4743,9 +4743,9 @@ Item {
                                 const detail = momentsPanel.detail
                                 if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
                                 if (detail.outcome_unknown) return screen.tr("ask_moments_outcome_unknown")
+                                if (detail.state === "cancelling") return screen.tr("ask_moments_cancelling")
                                 return detail.message || screen.tr(detail.state === "loading" ? "loading"
                                     : detail.state === "pending" ? "ask_moments_pending"
-                                    : detail.state === "cancelling" ? "ask_moments_cancelling"
                                     : detail.state === "cancelled" ? "ask_moments_cancelled"
                                     : detail.state === "choice_expired" ? "ask_moments_choice_expired"
                                     : detail.state === "accepted_result_unavailable" ? "ask_moments_card_unavailable"
