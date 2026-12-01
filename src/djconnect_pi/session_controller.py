@@ -1624,7 +1624,8 @@ class SessionController(QObject):
         record = self._unconfirmed_question
         if not record:
             return {}
-        if (self._question_status not in {"uncertain", "failed", "busy"} or self._question_receipt
+        expected_statuses = {"accepted_unavailable"} if record.get("delivery_confirmed") else {"uncertain", "failed", "busy"}
+        if (self._question_status not in expected_statuses or self._question_receipt
                 or record["epoch"] != self._question_epoch
                 or not self._composer_supported()
                 or self._active_conversation_scope(question_error=record["error"]) != record["scope"]):
@@ -3297,6 +3298,22 @@ class SessionController(QObject):
             error = result.get("error")
             retry = result.get("busy_retry")
             can_retry = bool(retry)
+            if (recovery and result.get("error_code") == "operation_confirmed"
+                    and result.get("question_review_generation") == self._question_review_generation
+                    and (scope := self._active_conversation_scope())
+                    and scope == (pending_binding, pending.get("session_id"))):
+                request_id = pending["client_message_id"]
+                observed = self._flow_window and self._flow_window[:2] == scope
+                if observed and _conversation_answer_observed(self._conversation, request_id, self._clock.now()):
+                    self._question_status = "accepted"
+                else:
+                    self._question_status = "accepted_unavailable"
+                    self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
+                        "request_id": request_id, "action": "refresh", "error": "", "delivery_confirmed": True}
+                    self._reconcile_question = True
+                self.changed.emit()
+                self._reconcile_if_idle()
+                return
             if (recovery and (can_retry or error in {"uncertain", "unavailable"}) and not result.get("question_accepted")
                     and result.get("question_review_generation") == self._question_review_generation
                     and (scope := self._active_conversation_scope(question_error=error))
@@ -3734,7 +3751,9 @@ class SessionController(QObject):
                 and result.get("question_recovery_readback") == record["request_id"]):
             if _conversation_answer_observed(self._conversation, record["request_id"], self._clock.now()):
                 self._question_status = "accepted"
-            self._clear_question_recovery()
+                self._clear_question_recovery()
+            elif not record.get("delivery_confirmed"):
+                self._clear_question_recovery()
 
     def _read_conversation(self, binding, session_id, receipt, check, *, limit=20, recovery_id=""):
         check()

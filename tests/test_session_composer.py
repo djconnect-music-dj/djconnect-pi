@@ -287,6 +287,37 @@ def test_rejected_question_offers_read_only_recovery(controller):
     owner.transport.question.assert_called_once()
 
 
+def test_confirmed_wss_flow_question_recovers_only_the_retained_answer(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("uncertain", "operation_confirmed")
+
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert owner.screenState["question_status"] == "accepted_unavailable"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    assert not owner._question_receipt
+    page["entries"][0]["client_message_id"] = client_id
+    page["entries"][1]["client_message_id"] = "other-question"
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "accepted_unavailable"
+    assert owner.screenState["question_recovery"]["action"] == "refresh"
+
+    page["entries"][1]["client_message_id"] = client_id
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "accepted"
+    assert not owner.screenState["question_recovery"]
+    assert not owner._question_receipt
+    assert owner.transport.timeline.call_count == 2
+    owner.transport.question.assert_called_once()
+
+
 @pytest.mark.parametrize("scenario", ["plain", "selected", "withdrawn", "flow-entry", "withdrawn-entry", "profile-change"])
 def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(controller, scenario):
     owner, backend = controller
