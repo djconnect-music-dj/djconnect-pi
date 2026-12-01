@@ -1490,11 +1490,11 @@ class SessionController(QObject):
                      and row.get("state") != "source_withdrawn"
                      and (timestamp(row.get("retained_until")) or 0) > now), None)
 
-    def _active_conversation_scope(self, *, allow_uncertain=False):
+    def _active_conversation_scope(self, *, question_error=""):
         sid = self._session.get("session_id")
         if (not sid or not self._foreground or not self._view_active or self.backend.demoMode
                 or self._session.get("runtime_state") != "active" or not self._loaded
-                or (self._error and not (allow_uncertain and self._error == "uncertain"))
+                or (self._error and self._error != question_error)
                 or self._connection_offline or self._running_action in ("start", "end")
                 or not private_scope_allowed(self)):
             return None
@@ -1521,9 +1521,10 @@ class SessionController(QObject):
         record = self._unconfirmed_question
         if not record:
             return {}
-        if (self._question_status != "uncertain" or self._question_receipt or record["epoch"] != self._question_epoch
+        if (self._question_status not in {"uncertain", "failed"} or self._question_receipt
+                or record["epoch"] != self._question_epoch
                 or not self._composer_supported()
-                or self._active_conversation_scope(allow_uncertain=True) != record["scope"]):
+                or self._active_conversation_scope(question_error=record["error"]) != record["scope"]):
             self._clear_question_recovery()
             return {}
         return {"action": record["action"], "request_id": record["request_id"]}
@@ -3107,9 +3108,10 @@ class SessionController(QObject):
             if not result.get("preserve_selection"):
                 self._selection = {}
             recovery = result.get("question_attempt")
-            if (recovery and result.get("error") == "uncertain" and not result.get("question_accepted")
+            error = result.get("error")
+            if (recovery and error in {"uncertain", "unavailable"} and not result.get("question_accepted")
                     and result.get("question_review_generation") == self._question_review_generation
-                    and (scope := self._active_conversation_scope(allow_uncertain=True))
+                    and (scope := self._active_conversation_scope(question_error=error))
                     and scope == (pending_binding, pending.get("session_id"))):
                 request_id = pending["client_message_id"]
                 observed = self._flow_window and self._flow_window[:2] == scope
@@ -3118,10 +3120,11 @@ class SessionController(QObject):
                     self.changed.emit()
                     return
                 if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
-                    body = _conversation_draft_text(pending["text"], pending["text"]) if recovery == "review" else ""
+                    body = (_conversation_draft_text(pending["text"], pending["text"])
+                            if recovery == "review" and error == "uncertain" else "")
                     self._unconfirmed_question = {
                         "scope": scope, "epoch": self._question_epoch, "request_id": request_id,
-                        "action": "review" if body else "refresh", "text": body,
+                        "action": "review" if body else "refresh", "text": body, "error": error,
                     }
             # A concurrent current read owns Runtime/capability authority. Reconcile with a new
             # read after it, never overwrite it with the question worker's older snapshot.

@@ -164,6 +164,27 @@ def test_uncertain_typed_question_can_be_reviewed_once_without_replay(controller
     owner.transport.question.assert_called_once()
 
 
+def test_rejected_question_offers_read_only_recovery(controller):
+    owner, backend = controller
+    setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.transport.question.side_effect = SessionError("unavailable")
+
+    assert owner.sendQuestion("The original question")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert owner.screenState["question_status"] == "failed"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    owner.transport.timeline.assert_called_once()
+    owner.transport.question.assert_called_once()
+
+
 def test_uncertain_question_with_a_selection_has_readback_only(controller):
     owner, backend = controller
     client_id, _ = uncertain_question(owner, backend, selected=True)
