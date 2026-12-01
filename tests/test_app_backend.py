@@ -57,6 +57,7 @@ from djconnect_pi.ha import (
     ProfileContextError,
     ProtocolVersionMismatch,
     StaleBackendAction,
+    StatusObservation,
     UnsupportedBackendCapability,
 )
 from djconnect_pi.session_transport import SessionError
@@ -4084,6 +4085,40 @@ def test_about_music_availability_requires_current_paired_status(tmp_path):
     assert backend.aboutMusicAvailability == "unconfirmed"
     backend._refresh_worker()
     assert backend.aboutMusicAvailability == "unconfirmed"
+
+
+def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend.client.command = Mock(return_value=StatusObservation({"success": True}, via_websocket=True))
+    backend.client.playback_from_status = Mock(return_value=Playback(output_device="Receiver", output_devices=("Receiver",)))
+    backend.client.status = Mock(return_value=StatusObservation({"success": True}))
+
+    backend._refresh_worker()
+
+    assert backend.aboutConnectionOrigin == ""
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+    backend.settingsChanged.emit()
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+    clipboard = Mock()
+    with patch("djconnect_pi.app.QGuiApplication.clipboard", return_value=clipboard):
+        backend.copyActiveHaAddress()
+    clipboard.setText.assert_not_called()
+
+    binding = backend._private_read_context()
+    started = backend._about_connection_request_time
+    backend._set_backend_available(False)
+    backend._set_backend_available(True)
+    backend._apply_about_connection_origin(binding, "", started, True)
+    assert backend.aboutConnectionTransport == ""
+
+    backend.client.command.return_value = {"success": True}
+    backend.client.status.return_value = StatusObservation({"success": True}, "https://fixture.invalid")
+    backend._refresh_worker()
+    assert backend.aboutConnectionOrigin == "https://fixture.invalid"
+    assert backend.aboutConnectionTransport == "ha_transport_https"
 
 
 def test_backend_version_mismatch_blocks_ui_and_triggers_update(tmp_path: Path) -> None:

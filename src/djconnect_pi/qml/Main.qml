@@ -9711,14 +9711,16 @@ BrandWindow {
                 readonly property bool liveConnectionEligible: !djconnect.demoMode && djconnect.paired
                     && djconnect.backendAvailable && !djconnect.versionMismatchVisible
                 readonly property bool hasActiveAddress: djconnect.aboutConnectionOrigin.length > 0
+                readonly property bool hasConfirmedTransport: djconnect.aboutConnectionTransport.length > 0
                 readonly property string connectionFallback: djconnect.demoMode ? "demo_mode"
-                    : !liveConnectionEligible ? "ha_address_inactive" : !hasActiveAddress ? "ha_connection_unconfirmed" : ""
+                    : !liveConnectionEligible ? "ha_address_inactive"
+                    : !hasConfirmedTransport ? "ha_connection_unconfirmed" : ""
                 readonly property string connectionStatus: djconnect.demoMode ? "demo_mode"
                     : !djconnect.paired ? "not_connected_value"
                     : !djconnect.haUrl.trim().length ? "session_connection_address_missing"
                     : djconnect.versionMismatchVisible ? "version_mismatch_title"
                     : !djconnect.backendAvailable ? "ha_connection_unavailable"
-                    : hasActiveAddress ? "connected" : "ha_connection_unconfirmed"
+                    : hasConfirmedTransport ? "connected" : "ha_connection_unconfirmed"
                 Text {
                     text: root.tr("connection_section")
                     color: BrandTheme.colors.muted
@@ -9748,7 +9750,8 @@ BrandWindow {
                     Text { text: root.tr("connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
                     Text {
                         objectName: "aboutHaConnectionType"
-                        text: root.tr(aboutConnectionCard.connectionFallback || "local_only")
+                        text: root.tr(aboutConnectionCard.connectionFallback
+                            || (aboutConnectionCard.hasActiveAddress ? "local_only" : "ha_connection_unconfirmed"))
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
                     }

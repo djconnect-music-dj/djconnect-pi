@@ -1628,7 +1628,7 @@ class DJConnectBackend(QObject):
     def _reconcile_about_status(self):
         if self._about_music_availability is not None and self.aboutMusicAvailability == "unconfirmed":
             self._about_music_availability = None
-        if self._about_connection_origin is not None and not self.aboutConnectionOrigin:
+        if self._about_connection_origin is not None and self._current_about_connection() is None:
             self._about_connection_origin = None
             self.aboutConnectionOriginChanged.emit()
         self.aboutMusicAvailabilityChanged.emit()
@@ -1642,21 +1642,26 @@ class DJConnectBackend(QObject):
         self._about_music_availability = (scope, available) if type(available) is bool else None
         self.aboutMusicAvailabilityChanged.emit()
 
-    @Property(str, notify=aboutConnectionOriginChanged)
-    def aboutConnectionOrigin(self) -> str:
+    def _current_about_connection(self):
         observation = self._about_connection_origin
         if (self._demo_mode or not self.paired or not self._backend_available or self._version_mismatch_visible
                 or observation is None or observation[0] != self._private_read_context()):
-            return ""
-        return observation[1]
+            return None
+        return observation
+
+    @Property(str, notify=aboutConnectionOriginChanged)
+    def aboutConnectionOrigin(self) -> str:
+        observation = self._current_about_connection()
+        return observation[1] if observation is not None else ""
 
     @Property(str, notify=aboutConnectionOriginChanged)
     def aboutConnectionTransport(self) -> str:
-        origin = self.aboutConnectionOrigin
-        if not origin:
+        observation = self._current_about_connection()
+        if observation is None:
             return ""
-        if self._about_connection_origin[2]:
-            return "local_websocket_fast_path"
+        _, origin, via_websocket = observation
+        if via_websocket:
+            return "websocket_fast_path"
         return "ha_transport_https" if origin.startswith("https:") else "ha_transport_http"
 
     @Slot(object, str, float, bool)
@@ -1666,7 +1671,7 @@ class DJConnectBackend(QObject):
                 or not self.paired or not self._backend_available or self._version_mismatch_visible):
             return
         self._about_connection_request_time = started
-        self._about_connection_origin = (binding, origin, via_websocket) if origin else None
+        self._about_connection_origin = (binding, origin, via_websocket) if origin or via_websocket else None
         self.aboutConnectionOriginChanged.emit()
 
     @Property(str, notify=settingsChanged)
