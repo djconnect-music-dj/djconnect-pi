@@ -594,10 +594,16 @@ def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_gra
         "result": {"moment": {"user_requested": {"contract_version": 1, "operation_id": "original-operation",
                     "type_id": "live_impression", "subject_ref": "original-recording"}}}})
 
-    elapsed = 8
-    control.setReadingHeld("older-moment", True)
+    generation = control.presentation["generation"]
+    elapsed = 2
+    control._tick()
+    assert control._held_remaining == 20
+    control.setReadingPresentation("moment-a", generation, True, False)
+    elapsed = 10
+    control.setReadingPresentation("moment-a", generation - 1, False, False)
+    control.setReadingPresentation("older-moment", generation, True, True)
     assert control._held_remaining is None
-    control.setReadingHeld("moment-a", True)
+    control.setReadingPresentation("moment-a", generation, True, True)
     assert 0 < control._timer.interval() <= 20_000
     elapsed = 32
     control._tick()
@@ -605,7 +611,7 @@ def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_gra
         assert not control.presentation["card"] and control.presentation["state"] == "expired"
         return
     assert control.presentation["card"]["moment_id"] == "moment-a"
-    control.setReadingHeld("moment-a", False)
+    control.setReadingPresentation("moment-a", generation, True, False)
     elapsed = 43
     control._tick()
     assert control.presentation["card"]["moment_id"] == "moment-a"

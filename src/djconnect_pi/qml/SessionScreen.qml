@@ -4491,9 +4491,31 @@ Item {
         readonly property bool readingHeld: opened && resultId.length > 0
             && (manualReadingHeld || contentDeletePanel.visible || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
                 || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
+        readonly property bool resultInViewport: {
+            const card = requestedCard.item
+            const viewport = momentsScroll.contentItem
+            if (!opened || !screen.liveViewOpen || !card || !card.visible || !viewport || !viewport.visible)
+                return false
+            const origin = requestedCard.parent.mapToItem(viewport.contentItem,
+                requestedCard.x + card.x, requestedCard.y + card.y)
+            const width = Math.min(origin.x + card.width, viewport.contentX + viewport.width)
+                - Math.max(origin.x, viewport.contentX)
+            const height = Math.min(origin.y + card.height, viewport.contentY + viewport.height)
+                - Math.max(origin.y, viewport.contentY)
+            return width > 0 && height > 0 && width * height >= card.width * card.height * 0.01
+        }
+        readonly property var readingPresentation: resultId ? {
+            moment: resultId, generation: detail.generation, visible: resultInViewport, held: readingHeld
+        } : null
         onResultIdChanged: manuallyHeldResult = ""
-        onReadingHeldChanged: if (resultId && screen.requestedMoments)
-            screen.requestedMoments.setReadingHeld(resultId, readingHeld)
+        onReadingPresentationChanged: {
+            const current = readingPresentation
+            if (current) Qt.callLater(function() {
+                if (readingPresentation === current && screen.requestedMoments)
+                    screen.requestedMoments.setReadingPresentation(current.moment, current.generation,
+                        current.visible, current.held)
+            })
+        }
         x: (screen.width - width) / 2
         y: (screen.height - height) / 2
         width: Math.min(screen.width - 32, 660)

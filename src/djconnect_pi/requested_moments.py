@@ -214,7 +214,7 @@ class RequestedMoments(QObject):
                     {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
                     for row in self._choices.values() if row["visible"]
                 ],
-                "card": self._card}
+                "card": self._card, "generation": self._generation}
 
     @Property("QVariantMap", notify=photoChanged)
     def photo(self):
@@ -386,19 +386,20 @@ class RequestedMoments(QObject):
         self._polling = False
         self.changed.emit()
 
-    @Slot(str, bool)
-    def setReadingHeld(self, moment_id, held):
-        if (not self._card or self._card["moment_id"] != moment_id
+    @Slot(str, int, bool, bool)
+    def setReadingPresentation(self, moment_id, generation, visible, held):
+        if (generation != self._generation or not self._card or self._card["moment_id"] != moment_id
                 or self._scope is None or self._scope != self._current_scope()):
             return
         now = monotonic()
         if now >= self._deadline or time() >= self._card_expires_at:
             self._tick()
             return
-        if held and self._held_remaining is None:
+        paused = held or not visible
+        if paused and self._held_remaining is None:
             self._held_remaining = self._deadline - now
             self._deadline = self._card_expires_monotonic
-        elif not held and self._held_remaining is not None:
+        elif not paused and self._held_remaining is not None:
             self._deadline = min(self._card_expires_monotonic, now + self._held_remaining)
             self._held_remaining = None
         else:
@@ -554,8 +555,8 @@ class RequestedMoments(QObject):
             elapsed = monotonic()
             self._card_expires_at = expiry
             self._card_expires_monotonic = elapsed + expiry - now
-            self._deadline = min(self._card_expires_monotonic, elapsed + 20)
-            self._held_remaining = None
+            self._deadline = self._card_expires_monotonic
+            self._held_remaining = 20
             self._next_status_read = elapsed + STATUS_INTERVAL
             self._timer.start(max(1, ceil(min(STATUS_INTERVAL, self._deadline - elapsed) * 1000)))
             entry_id = text(result.get("entry_id"), 512)
