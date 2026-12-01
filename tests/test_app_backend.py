@@ -2661,6 +2661,7 @@ def test_ask_dj_clear_requires_an_authoritative_receipt(tmp_path, response, conf
 
     assert bool(backend.askDjMessages) is not confirmed
     assert backend.toastText == backend.t("ask_dj_cleared" if confirmed else "ask_dj_clear_unconfirmed")
+    assert backend.askDjDeliveryKey == ("" if confirmed else "ask_dj_clear_unconfirmed")
 
 
 def test_ask_dj_clear_history_success_clears_local_messages_and_revisions(tmp_path: Path) -> None:

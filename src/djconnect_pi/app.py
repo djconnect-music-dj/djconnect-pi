@@ -3544,6 +3544,7 @@ class DJConnectBackend(QObject):
         self._sync_config_from_disk()
         if (self._demo_mode or not self.paired or self._ask_dj_busy
                 or not self._backend_available or self._version_mismatch_visible
+                or self._ask_dj_delivery_key == "ask_dj_clear_unconfirmed"
                 or ticket != self._private_read_context()
                 or (revision is not None and revision != self._music_dna_context_revision)):
             return
@@ -5041,6 +5042,7 @@ class DJConnectBackend(QObject):
         except (AuthenticationError, ProtocolVersionMismatch):
             raise
         except (DJConnectError, requests.RequestException) as exc:
+            self._askDjDeliveryReady.emit(ticket, "ask_dj_clear_unconfirmed", "")
             raise BackendUnavailable("Ask DJ clear unavailable") from exc
         if ticket != self._private_read_context():
             return
@@ -5058,7 +5060,7 @@ class DJConnectBackend(QObject):
             and data.get("messages") == []
         )
         if data.get("success") is not True or not (cleared is True or legacy_receipt):
-            self._show_toast(self.tr_key("ask_dj_clear_unconfirmed"), 5000, "askdj")
+            self._apply_ask_dj_delivery(self._private_read_context(), "ask_dj_clear_unconfirmed")
             return
         if self._apply_ask_dj_data(data) and self._profile_result_current(data):
             self._show_toast(self.tr_key("ask_dj_cleared"), 2500, "askdj")

@@ -1715,7 +1715,8 @@ BrandWindow {
             }
             if (panel && messages.length === 0 && panel.searchOpen)
                 panel.closeSearch()
-            if (root.askDjClearConfirmOpen && messages.length === 0) {
+            if (root.askDjClearConfirmOpen
+                    && (messages.length === 0 || djconnect.askDjDeliveryKey === "ask_dj_clear_unconfirmed")) {
                 root.askDjClearConfirmOpen = false
             }
         }
@@ -6913,6 +6914,7 @@ BrandWindow {
                     id: askDjClearButton
                     objectName: "askDjClearButton"
                     enabled: !askDjPanel.historyOffline && !djconnect.askDjBusy && djconnect.askDjMessages.length > 0
+                        && djconnect.askDjDeliveryKey !== "ask_dj_clear_unconfirmed"
                     ToolTip.visible: hovered
                     ToolTip.text: root.tr("ask_dj_clear_chat")
                     Accessible.name: root.tr("ask_dj_clear_chat")
