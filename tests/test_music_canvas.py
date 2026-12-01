@@ -150,6 +150,7 @@ def test_canvas_can_change_pages_during_a_passive_read_without_a_stale_preview(c
     owner.tasks.pop(0)()  # The first target's preview is queued.
     panel.refresh()
     assert panel.state["busy"] and panel.state["can_navigate"] and not panel.state["can_edit"]
+    assert panel.state["can_edit_geometry"]
     assert panel.select("")
     assert panel.select("frame")
     assert not panel.select("unknown-target")
@@ -167,12 +168,14 @@ def test_canvas_navigation_stays_locked_during_change_and_after_scope_loss(canva
     panel, owner = canvas
     panel.toggleTarget("tv")
     assert panel.state["busy"] and not panel.state["can_navigate"]
+    assert not panel.state["can_edit_geometry"]
     assert not panel.select("frame")
     owner.flush()
     assert panel.state["can_navigate"]
     panel.refresh()
     owner._owner_epoch += 1
     assert not panel.state["can_navigate"]
+    assert not panel.state["can_edit_geometry"]
     assert not panel.select("frame")
     owner.changed.emit()
     owner.flush()

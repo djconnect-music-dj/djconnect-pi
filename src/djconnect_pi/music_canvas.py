@@ -202,6 +202,7 @@ class MusicCanvas(QObject):
             "can_manage": confirmed and can_manage,
             "needs_provider": confirmed and snapshot.get("image_generation_available") is not True,
             "can_edit": self.can_edit(),
+            "can_edit_geometry": result["can_navigate"] and self._has_editable_snapshot(),
         })
         if not confirmed:
             return result
@@ -449,9 +450,12 @@ class MusicCanvas(QObject):
             self.mutate("forget", {"target_id": self.target_id, "cleanup_remote": cleanup and target["remote_cleanup"],
                                    "allow_remaining_art": target["forgetting"] or target["allow_remaining"]})
 
-    def can_edit(self):
+    def _has_editable_snapshot(self):
         return (self.snapshot is not None and self.snapshot_connection == self.connection_generation
-                and not self.owner._connection_offline and not self.busy and self.pending is None)
+                and not self.owner._connection_offline and self.pending is None)
+
+    def can_edit(self):
+        return not self.busy and self._has_editable_snapshot()
 
     def mutate(self, action, value):
         if not self.can_edit() or self.basis() != self.scope:

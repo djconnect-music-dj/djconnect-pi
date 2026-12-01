@@ -325,7 +325,7 @@ GlassSheet {
                     }
                     ColumnLayout {
                         visible: !!panel.state.can_manage && !!panel.target.needs_setup
-                        enabled: !!panel.state.can_edit
+                        enabled: !!panel.state.can_edit_geometry
                         Layout.fillWidth: true
                         spacing: 8
                         CanvasText {
@@ -357,6 +357,7 @@ GlassSheet {
                         }
                         GlassButton {
                             Layout.fillWidth: true
+                            enabled: !!panel.state.can_edit
                             text: panel.tr("connect")
                             onClicked: {
                                 panel.input = null
