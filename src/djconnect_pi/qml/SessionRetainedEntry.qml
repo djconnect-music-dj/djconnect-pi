@@ -213,6 +213,28 @@ GlassCard {
         tertiary: true
         onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
     }
+    RowLayout {
+        objectName: "sessionRetainedVoiceOrigin"
+        visible: retainedBody.hasBody && !historyCard.sourceWithdrawn && entry.input_type === "voice"
+            && (entry.kind === "conversation_user" || entry.kind === "conversation_dj")
+        Layout.fillWidth: true
+        spacing: 6
+        FeatureIcon {
+            iconName: "voice"
+            iconColor: BrandTheme.colors.muted
+            Layout.preferredWidth: 18
+            Layout.preferredHeight: 18
+            Accessible.ignored: true
+        }
+        Text {
+            text: historyCard.translate("session_history_voice")
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.muted
+            font.pixelSize: 16
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+    }
     Text {
         objectName: "sessionReplyChooseOutput"
         visible: historySources.ready && !historyCard.sourceWithdrawn

@@ -1485,6 +1485,7 @@ _HISTORY_SEARCH_TRANSLATIONS = {
     "session_start_metadata": ("Session started %1", "Sessie gestart op %1", "Session gestartet am %1", "Session démarrée le %1", "Sesión iniciada el %1"),
     "session_history_first": ("Read from the beginning", "Lees vanaf het begin", "Von Anfang an lesen", "Lire depuis le début", "Leer desde el principio"),
     "session_history_previous": ("Previous contributions", "Vorige bijdragen", "Vorherige Beiträge", "Contributions précédentes", "Contribuciones anteriores"),
+    "session_history_voice": ("Voice question", "Stemvraag", "Sprachfrage", "Question vocale", "Pregunta de voz"),
     "session_history_next": ("Next contributions", "Volgende bijdragen", "Nächste Beiträge", "Contributions suivantes", "Contribuciones siguientes"),
     "session_flow_history_hint": (
         "Flow shows part of this session. Open its history to read from the beginning.",
