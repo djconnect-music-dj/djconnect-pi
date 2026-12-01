@@ -192,12 +192,18 @@ def test_backend_connection_type_reports_websocket_fast_path(tmp_path: Path) -> 
     assert backend.connectionType == "Local WebSocket fast path"
 
 
-def test_music_discovery_disabled_backend_reason_shows_empty_state(tmp_path: Path) -> None:
+@pytest.mark.parametrize("disabled", [
+    {"success": True, "enabled": False, "reason": "music_dna_disabled"},
+    {"success": False, "error": "music_dna_disabled"},
+])
+def test_music_discovery_disabled_backend_reason_shows_empty_state(tmp_path: Path, disabled) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "token"
-    backend.client.music_discovery_feed = Mock(return_value={"success": True, "enabled": False, "reason": "music_dna_disabled"})  # type: ignore[method-assign]
+    backend.client.music_discovery_feed = Mock(return_value=disabled)
+    ticket = backend._private_read_context()
+    epoch = backend._music_discovery_consent_epoch
 
     backend._music_discovery_feed_worker()
 
@@ -205,7 +211,8 @@ def test_music_discovery_disabled_backend_reason_shows_empty_state(tmp_path: Pat
     assert backend.musicDiscoveryItems == []
     assert backend.musicDiscoveryDnaDisabled
     assert backend.musicDiscoveryLoaded
-    assert backend.musicDiscoveryEmptyText == "music_dna_disabled"
+    assert backend.musicDiscoveryEmptyText == backend.t("music_discovery_requires_music_dna")
+    assert not backend._discovery_action_current(ticket, epoch)
     backend._clear_profile_scoped_caches(preserve_session=True)
     assert not backend.musicDiscoveryDnaDisabled
     assert not backend.musicDiscoveryLoaded
@@ -1083,7 +1090,7 @@ def test_music_discovery_disabled_reason_does_not_fabricate_recommendations(tmp_
     backend._apply_music_discovery_data({"enabled": False, "reason": "music_dna_disabled", "sections": [{"items": [{"id": "fake", "kind": "track", "title": "Fake", "uri": "spotify:track:fake"}]}]})
 
     assert backend.musicDiscoveryItems == []
-    assert backend.musicDiscoveryEmptyText == "music_dna_disabled"
+    assert backend.musicDiscoveryEmptyText == backend.t("music_discovery_requires_music_dna")
 
 
 def test_cached_image_url_reuses_24_hour_cache(tmp_path: Path, monkeypatch) -> None:
@@ -6065,9 +6072,54 @@ def test_rejected_discovery_feed_does_not_adopt_profile_or_display_machine_error
     assert backend.cfg.active_profile_id == "original-profile"
     assert backend.musicDiscoveryItems == []
     assert backend.musicDiscoveryEmptyText == ""
-    assert backend.musicDiscoveryError == backend.tr_key("session_profile_missing")
+    assert backend.musicDiscoveryError == backend.tr_key("music_discovery_recovering")
     assert "music_dna_context_changed" not in backend.musicDiscoveryError
     backend.shutdown()
+
+
+@pytest.mark.parametrize(("reason", "recovery"), [
+    ("music_dna_context_changed", True), ("unknown_reason", False), (None, False),
+])
+def test_discovery_unusable_feed_does_not_offer_opt_in_or_keep_old_actions(tmp_path, reason, recovery):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.active_profile_id = "original-profile"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._run = Mock()
+    backend._supports_music_discovery_feedback = Mock(return_value=True)
+    feed = {"success": True, "enabled": True, "feedback_supported": True, "sections": [
+        {"id": "daily", "items": [{"id": "old", "kind": "track", "title": "Old track", "uri": "spotify:track:old"}]},
+    ]}
+    backend._apply_music_discovery_data(feed)
+    assert backend.musicDiscoveryItems and backend.musicDiscoveryFeedbackSupported
+    stale = _DiscoveryReadResult(feed, backend._private_read_context(), backend._music_discovery_consent_epoch)
+    backend.client.music_discovery_feed = Mock(return_value={
+        **feed, "enabled": False, "reason": reason, "profile_id": "different-profile",
+    })
+
+    backend._music_discovery_feed_worker()
+
+    assert backend.cfg.active_profile_id == "original-profile"
+    assert not backend.musicDiscoveryDnaDisabled and not backend.musicDnaLoaded
+    assert backend.musicDiscoveryNeedsRecovery is recovery
+    key = "music_discovery_recovering" if recovery else "music_discovery_load_failed"
+    assert backend.musicDiscoveryError == backend.t(key)
+    assert backend.musicDiscoveryItems == [] and not backend.musicDiscoveryFeedbackSupported
+    backend._supports_music_discovery_feedback.assert_not_called()
+    backend._apply_music_discovery_data(stale)
+    backend.playMusicDiscoveryItem('{"discovery_item_id":"old","section_id":"daily"}')
+    backend.sendMusicDiscoveryFeedback('{"discovery_item_id":"old","section_id":"daily"}', "not_for_me")
+    assert backend.musicDiscoveryItems == []
+    backend._run.assert_not_called()
+
+    backend.client.music_discovery_feed.return_value = feed
+    backend._music_discovery_feed_worker()
+    assert backend.musicDiscoveryItems and backend.musicDiscoveryFeedbackSupported
+    assert not backend.musicDiscoveryNeedsRecovery
+    assert backend.musicDiscoveryError == ""
 
 
 def test_shutdown_late_settings_result_cannot_rearm_network_poll(tmp_path):

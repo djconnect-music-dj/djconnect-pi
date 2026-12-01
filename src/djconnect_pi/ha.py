@@ -477,7 +477,8 @@ class HAClient:
         data = self._try_websocket("djconnect/music_discovery/feed", body, command="djconnect/music_discovery/feed", timeout=max(self.timeout, 10.0))
         if data is not None:
             self.update_backend_summary(data)
-            self.apply_profile_context(data)
+            if data.get("success") is not False and music_discovery_feed_issue(data) in {"", "music_dna_disabled"}:
+                self.apply_profile_context(data)
             self._validate_ha_version(data)
             return data
         url = self._music_discovery_fallback_url("music_discovery", "music_discovery")
@@ -495,7 +496,8 @@ class HAClient:
         response = requests.get(url, params=params, headers=self._headers(), timeout=self.timeout)
         _LOGGER.debug("GET %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
         data = self._json(response)
-        self.apply_profile_context(data)
+        if data.get("success") is not False and music_discovery_feed_issue(data) in {"", "music_dna_disabled"}:
+            self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
@@ -534,7 +536,9 @@ class HAClient:
         data = self._try_websocket(message_type, body, command=message_type, timeout=max(self.timeout, 10.0))
         if data is not None:
             self.update_backend_summary(data)
-            self.apply_profile_context(data)
+            if (path != "music_discovery/refresh" or (data.get("success") is not False
+                    and music_discovery_feed_issue(data) in {"", "music_dna_disabled"})):
+                self.apply_profile_context(data)
             self._validate_ha_version(data)
             return data
         url = self._music_discovery_fallback_url(message_type, path)
@@ -544,7 +548,9 @@ class HAClient:
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
         data = (self._discovery_refresh_http_response(response)
                 if path == "music_discovery/refresh" else self._json(response))
-        self.apply_profile_context(data)
+        if (path != "music_discovery/refresh" or (data.get("success") is not False
+                and music_discovery_feed_issue(data) in {"", "music_dna_disabled"})):
+            self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
@@ -992,6 +998,17 @@ def _response_json_data(response: requests.Response) -> dict[str, Any]:
         _LOGGER.warning("Home Assistant returned non-object JSON: %s", type(parsed).__name__)
         raise DJConnectError("Home Assistant returned non-object JSON")
     return parsed
+
+
+def music_discovery_feed_issue(data: dict[str, Any]) -> str:
+    if data.get("success") is False:
+        return str(data.get("error") or "invalid_feed")
+    if data.get("enabled") is False:
+        reason = data.get("reason")
+        if reason in ("music_dna_disabled", "music_dna_context_changed"):
+            return reason
+        return "invalid_feed"
+    return ""
 
 
 def _http_error_response(response: requests.Response, data: dict[str, Any]) -> dict[str, Any]:

@@ -1995,6 +1995,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "Impossible de charger les recommandations.",
         "No se pudieron cargar las recomendaciones.",
     ),
+    "music_discovery_recovering": (
+        "Recommendations are temporarily unavailable. Trying again automatically.",
+        "Aanbevelingen zijn tijdelijk niet beschikbaar. We proberen het automatisch opnieuw.",
+        "Empfehlungen sind vorübergehend nicht verfügbar. Ein neuer Versuch erfolgt automatisch.",
+        "Les recommandations sont temporairement indisponibles. Une nouvelle tentative aura lieu automatiquement.",
+        "Las recomendaciones no están disponibles temporalmente. Se reintentará automáticamente.",
+    ),
     "music_discovery_updated": (
         "Recommendations updated", "Aanbevelingen vernieuwd", "Empfehlungen aktualisiert",
         "Recommandations actualisées", "Recomendaciones actualizadas",

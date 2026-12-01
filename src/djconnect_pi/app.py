@@ -86,6 +86,7 @@ from .ha import (
     StatusObservation,
     UnsupportedBackendCapability,
     confirms_ha_version,
+    music_discovery_feed_issue,
     playlist_command_target,
 )
 from .i18n import LANGUAGES, normalize_language, translate
@@ -426,6 +427,7 @@ class DJConnectBackend(QObject):
         self._music_discovery_error = ""
         self._music_discovery_action_error = {}
         self._music_discovery_dna_disabled = False
+        self._music_discovery_needs_recovery = False
         self._music_discovery_loaded = False
         self._music_discovery_feed_deadline = None
         self._music_discovery_busy = False
@@ -1075,6 +1077,10 @@ class DJConnectBackend(QObject):
     @Property(bool, notify=musicDiscoveryChanged)
     def musicDiscoveryDnaDisabled(self) -> bool:
         return self._music_discovery_dna_disabled
+
+    @Property(bool, notify=musicDiscoveryChanged)
+    def musicDiscoveryNeedsRecovery(self) -> bool:
+        return self._music_discovery_needs_recovery
 
     @Property(bool, notify=musicDiscoveryChanged)
     def musicDiscoveryLoaded(self) -> bool:
@@ -3895,7 +3901,8 @@ class DJConnectBackend(QObject):
             self._sync_config_from_disk()
             if ticket != self._private_read_context():
                 return
-        if ((not self._demo_mode and (not self.paired or self._music_dna_blocks_discover()))
+        if ((not self._demo_mode and (not self.paired or self._music_dna_blocks_discover()
+                or self._music_discovery_dna_disabled or (self._music_discovery_error and not self._music_discovery_loaded)))
                 or self._music_discovery_busy or self._music_discovery_playing):
             return
         try:
@@ -5020,10 +5027,13 @@ class DJConnectBackend(QObject):
                 data = self.client.music_discovery_feed()
             if not self._discovery_action_current(ticket, consent_epoch):
                 return
-            self._apply_profile_context(data)
-            ticket = self._private_read_context()
-            data["_feedback_supported"] = self._supports_music_discovery_feedback()
-            self._persist_backend_summary()
+            issue = music_discovery_feed_issue(data)
+            if data.get("success") is not False and issue in {"", "music_dna_disabled"}:
+                self._apply_profile_context(data)
+                ticket = self._private_read_context()
+                if not issue:
+                    data["_feedback_supported"] = self._supports_music_discovery_feedback()
+                self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch):
             if ticket == self._private_read_context():
                 raise
@@ -5794,6 +5804,7 @@ class DJConnectBackend(QObject):
         self._music_discovery_error = ""
         self._music_discovery_action_error = {}
         self._music_discovery_dna_disabled = False
+        self._music_discovery_needs_recovery = False
         self._music_discovery_loaded = False
         self._music_discovery_feed_deadline = None
         self._music_discovery_playing = None
@@ -5885,6 +5896,7 @@ class DJConnectBackend(QObject):
             self._music_discovery_consent_epoch += 1
             self._set_music_discovery_items([])
             self._music_discovery_loaded = False
+            self._music_discovery_needs_recovery = False
             self._music_discovery_feed_deadline = None
             self._music_discovery_feedback_supported = False
             self._music_discovery_error = ""
@@ -5909,40 +5921,41 @@ class DJConnectBackend(QObject):
                 isinstance(data, _DiscoveryReadResult) and data.consent_epoch != self._music_discovery_consent_epoch):
             return
         manual = isinstance(data, _DiscoveryReadResult) and data.manual
-        error = str(data.get("error") or "")
-        if data.get("success") is False and error == "music_discovery_unavailable":
+        issue = music_discovery_feed_issue(data)
+        if issue == "music_discovery_unavailable":
             self._music_discovery_error = self.tr_key("music_discovery_load_failed")
             self._set_backend_available(False)
             self.musicDiscoveryChanged.emit()
             if manual:
                 self._show_toast(self._music_discovery_error, 2200, "discover")
             return
-        if data.get("success") is False and error != "music_dna_disabled":
-            # Rejected feeds are not content or Profile authority. Never render
-            # their machine error/message as user-facing recommendation text.
-            self._set_music_discovery_items([])
-            self._music_discovery_feedback_supported = False
-            self._music_discovery_empty_text = ""
-            self._music_discovery_dna_disabled = False
-            self._music_discovery_loaded = False
-            self._music_discovery_feed_deadline = None
-            key = "session_profile_missing" if error in PROFILE_ERROR_CODES | {"music_dna_context_changed"} else "backend_unavailable"
+        if issue and issue != "music_dna_disabled":
+            self._music_discovery_consent_epoch += 1
+            self._clear_music_discovery_projection()
+            self._music_discovery_needs_recovery = issue == "music_dna_context_changed"
+            if self._music_discovery_needs_recovery:
+                key = "music_discovery_recovering"
+            else:
+                key = "session_profile_missing" if issue in PROFILE_ERROR_CODES else "music_discovery_load_failed"
             self._music_discovery_error = self.tr_key(key)
             self.musicDiscoveryChanged.emit()
             if manual:
                 self._show_toast(self._music_discovery_error, 2200, "discover")
             return
-        self._apply_profile_context(data)
+        if data.get("success") is not False:
+            self._apply_profile_context(data)
         self._music_discovery_consent_rejected = False
         self._music_discovery_loaded = True
-        self._music_discovery_dna_disabled = data.get("enabled") is False or error == "music_dna_disabled"
+        self._music_discovery_needs_recovery = False
+        self._music_discovery_dna_disabled = issue == "music_dna_disabled"
         if self._music_discovery_dna_disabled:
+            self._music_discovery_consent_epoch += 1
             self._music_discovery_feed_deadline = None
             self._set_music_discovery_items([])
             self._music_discovery_feedback_supported = False
             self._music_discovery_error = ""
             self._music_discovery_action_error = {}
-            self._music_discovery_empty_text = str(data.get("reason") or data.get("empty_text") or data.get("message") or self.tr_key("music_discovery_requires_music_dna"))
+            self._music_discovery_empty_text = self.tr_key("music_discovery_requires_music_dna")
             self.musicDiscoveryChanged.emit()
             if manual:
                 self._show_toast(self.tr_key("music_discovery_requires_music_dna"), 2200, "discover")

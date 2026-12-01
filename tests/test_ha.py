@@ -674,6 +674,21 @@ def test_music_discovery_feed_get_sends_pi_identity() -> None:
     assert captured["params"]["music_dna_key"] == "dna-1"
 
 
+@pytest.mark.parametrize("operation", ["feed", "refresh"])
+@pytest.mark.parametrize("via_websocket", [False, True])
+def test_discovery_context_change_does_not_replace_resolved_profile(operation, via_websocket):
+    cfg = Config(ha_url="http://ha", device_token="fixture-token", active_profile_id="original-profile",
+                 websocket_fast_path_enabled=False)
+    client = HAClient(cfg)
+    payload = {"success": True, "enabled": False, "reason": "music_dna_context_changed",
+               "profile_id": "different-profile"}
+    verb = "get" if operation == "feed" else "post"
+    with (patch.object(client, "_try_websocket", return_value=payload if via_websocket else None),
+          patch(f"djconnect_pi.ha.requests.{verb}", return_value=FakeResponse(200, payload))):
+        assert getattr(client, f"music_discovery_{operation}")() == payload
+    assert cfg.active_profile_id == "original-profile"
+
+
 def test_music_discovery_refresh_and_play_use_contract_endpoints() -> None:
     cfg = Config(ha_url="http://ha", device_id="djconnect-raspberry-pi-ABCDEF123456", device_token="token-1", websocket_fast_path_enabled=False)
     client = HAClient(cfg)

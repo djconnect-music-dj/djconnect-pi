@@ -5130,10 +5130,26 @@ BrandWindow {
         }
 
         ProfileReadOnOpen {
+            id: discoveryProfileRead
             surfaceVisible: musicDiscoveryPanel.visible && !(djconnect.musicDnaLoaded && !djconnect.musicDnaEnabled)
             busy: djconnect.musicDiscoveryBusy
             loaded: djconnect.musicDiscoveryLoaded
-            onRequested: djconnect.openMusicDiscovery()
+            onRequested: if (!djconnect.musicDiscoveryNeedsRecovery) djconnect.openMusicDiscovery()
+        }
+
+        Timer {
+            readonly property bool recoveryNeeded: djconnect.musicDiscoveryNeedsRecovery
+            readonly property var retryDelays: [3000, 8000, 30000]
+            property int attempt: 0
+            interval: retryDelays[attempt]
+            running: recoveryNeeded && discoveryProfileRead.canLoadProfile
+            onRecoveryNeededChanged: if (!recoveryNeeded) attempt = 0
+            repeat: true
+            onTriggered: {
+                if (!recoveryNeeded || !discoveryProfileRead.canLoadProfile) return
+                attempt = Math.min(attempt + 1, retryDelays.length - 1)
+                djconnect.loadMusicDiscovery()
+            }
         }
 
         readonly property var sections: {
