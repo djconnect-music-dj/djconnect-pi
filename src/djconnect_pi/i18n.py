@@ -1621,6 +1621,13 @@ _KEYBOARD_TRANSLATIONS = {
     ),
     "ask_dj_history_updated": ("Ask DJ history updated", "Ask DJ-geschiedenis vernieuwd", "Ask-DJ-Verlauf aktualisiert", "Historique Ask DJ actualisé", "Historial de Ask DJ actualizado"),
     "ask_dj_history_refresh_failed": ("Could not refresh Ask DJ history", "Ask DJ-geschiedenis kon niet worden vernieuwd", "Ask-DJ-Verlauf konnte nicht aktualisiert werden", "Impossible d’actualiser l’historique Ask DJ", "No se pudo actualizar el historial de Ask DJ"),
+    "ask_dj_history_access_denied": (
+        "This profile does not have access to Ask DJ history.",
+        "Dit profiel heeft geen toegang tot de Ask DJ-geschiedenis.",
+        "Dieses Profil hat keinen Zugriff auf den Ask-DJ-Verlauf.",
+        "Ce profil n’a pas accès à l’historique Ask DJ.",
+        "Este perfil no tiene acceso al historial de Ask DJ.",
+    ),
     "ask_dj_minutes_ago": ("{count} min ago", "{count} min geleden", "vor {count} Min.", "il y a {count} min", "hace {count} min"),
     "ask_dj_yesterday": ("Yesterday", "Gisteren", "Gestern", "Hier", "Ayer"),
     "ask_dj_days_ago": ("{count} days ago", "{count} dagen geleden", "vor {count} Tagen", "il y a {count} jours", "hace {count} días"),

@@ -432,6 +432,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
         self._ask_dj_clear_unconfirmed = False
+        self._ask_dj_history_denied_context = None
         self._ask_dj_busy_question: _AskDjBusyQuestion | None = None
         self._ask_dj_clear_revision = 0
         self._ask_dj_busy = False
@@ -999,6 +1000,10 @@ class DJConnectBackend(QObject):
     @Property(bool, notify=askDjChanged)
     def askDjHistoryLoading(self) -> bool:
         return self._ask_dj_history_loading
+
+    @Property(bool, notify=askDjChanged)
+    def askDjHistoryDenied(self) -> bool:
+        return not self._demo_mode and self._ask_dj_history_denied_context == self._private_read_context()
 
     @Property(bool, notify=trackInsightLoadingChanged)
     def trackInsightLoading(self) -> bool:
@@ -3545,7 +3550,7 @@ class DJConnectBackend(QObject):
         self._sync_config_from_disk()
         if (self._demo_mode or not self.paired or self._ask_dj_busy
                 or not self._backend_available or self._version_mismatch_visible
-                or self._ask_dj_clear_unconfirmed
+                or self._ask_dj_clear_unconfirmed or self.askDjHistoryDenied
                 or ticket != self._private_read_context()
                 or (revision is not None and revision != self._music_dna_context_revision)):
             return
@@ -3614,7 +3619,8 @@ class DJConnectBackend(QObject):
             ]}))
             return True
         self._sync_config_from_disk()
-        if not self.paired or self.cfg.private_session or not self._backend_available or self._version_mismatch_visible:
+        if (not self.paired or self.cfg.private_session or not self._backend_available
+                or self._version_mismatch_visible or self.askDjHistoryDenied):
             return False
         def reference_current():
             if source_current is not None and not source_current():
@@ -3758,6 +3764,8 @@ class DJConnectBackend(QObject):
 
     @Property(str, notify=askDjChanged)
     def askDjDeliveryKey(self) -> str:
+        if self.askDjHistoryDenied:
+            return "ask_dj_history_access_denied"
         return "ask_dj_clear_unconfirmed" if self._ask_dj_clear_unconfirmed else self._ask_dj_delivery_key
 
     def _ask_dj_has_answer(self, message_id: str) -> bool:
@@ -3793,7 +3801,8 @@ class DJConnectBackend(QObject):
 
     def _ask_dj_can_dispatch_action(self) -> bool:
         return (self._application_foreground and not self._shutting_down and not self._demo_mode
-                and self.paired and self._backend_available and not self._version_mismatch_visible)
+                and self.paired and self._backend_available and not self._version_mismatch_visible
+                and not self.askDjHistoryDenied)
 
     @Slot(str, result=bool)
     def sendAskDjAction(self, action_payload: str) -> bool:
@@ -4931,7 +4940,7 @@ class DJConnectBackend(QObject):
                 raise BackendUnavailable("Ask DJ unavailable") from exc
             data = {"success": False, "_transport_unavailable": True}
         ready = self._askDjRefreshReady if show_toast else self._askDjReady
-        ready.emit(self._profile_read_result(data, ticket))
+        ready.emit(self._profile_read_result({**data, "_ask_dj_history_read": True}, ticket))
         owner = data.get("owner_profile_id")
         if data.get("history_scope") == "profile" and owner == self.cfg.active_profile_id and owner:
             self._session_executor.submit(self._read_ask_dj_context_rows, ticket, context_request, owner)
@@ -5007,7 +5016,8 @@ class DJConnectBackend(QObject):
         if (refreshed and self._ask_dj_delivery_key and (not self._ask_dj_delivery_message_id
                 or self._ask_dj_delivery_key == "session_question_uncertain")):
             self._apply_ask_dj_delivery(self._private_read_context(), "")
-        key = "ask_dj_history_updated" if refreshed else "ask_dj_history_refresh_failed"
+        key = ("ask_dj_history_updated" if refreshed else "ask_dj_history_access_denied"
+            if self.askDjHistoryDenied else "ask_dj_history_refresh_failed")
         self._show_toast(self.tr_key(key), 2500, "askdj")
 
     def _send_ask_dj_action_worker(self, action: dict[str, object], *, ticket=None) -> dict[str, object] | None:
@@ -5480,7 +5490,7 @@ class DJConnectBackend(QObject):
             return
         self._ask_dj_poll_error_count = 0
         self._ask_dj_unavailable_until = 0.0
-        self._askDjReady.emit(self._profile_read_result(data, ticket))
+        self._askDjReady.emit(self._profile_read_result({**data, "_ask_dj_history_read": True}, ticket))
         self._ask_dj_poll_in_flight = False
 
     def _cache_media_artwork_async(self, kind: str, items: list[dict[str, object]]) -> None:
@@ -5874,8 +5884,20 @@ class DJConnectBackend(QObject):
             return False
         if not self._profile_result_current(data):
             return False
-        if not isinstance(data, dict) or data.get("success") is False:
+        if not isinstance(data, dict):
             return False
+        if data.get("success") is False:
+            if data.get("error") == "history_not_allowed" and not self.askDjHistoryDenied:
+                self._ask_dj_history_denied_context = self._private_read_context()
+                self._clear_ask_dj_cache()
+            return False
+        if self.askDjHistoryDenied:
+            if (data.get("_ask_dj_history_read") is not True or data.get("success") is not True
+                    or data.get("history_scope") != "profile" or not self.cfg.active_profile_id
+                    or data.get("owner_profile_id") != self.cfg.active_profile_id
+                    or not isinstance(data.get("messages"), list)):
+                return False
+            self._ask_dj_history_denied_context = None
         self._apply_profile_context(data)
         clear_revision = _int_value(data.get("clear_revision"), self._ask_dj_clear_revision)
         history_revision = _int_value(data.get("history_revision"), self._ask_dj_history_revision)

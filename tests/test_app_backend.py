@@ -4799,6 +4799,46 @@ def test_backend_ask_dj_refresh_shows_toast(tmp_path: Path, failure: bool) -> No
     assert not backend.askDjHistoryLoading
 
 
+def test_ask_dj_history_denial_withdraws_history_without_forgetting_pairing(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture-token"
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.active_profile_id = "owner"
+    backend._sync_config_from_disk = Mock()
+    backend._session_executor.submit = Mock()
+    backend.client.ask_dj_message = Mock()
+    backend.client.ask_dj_action = Mock()
+    backend.client.ask_dj_history_clear = Mock()
+    backend._apply_ask_dj_data({"success": True, "messages": [{"id": "previous", "role": "assistant", "text": "Previous"}]})
+    assert backend.askDjMessages and backend.backendAvailable
+
+    response = Mock(status_code=403, content=b"fixture")
+    response.json.return_value = {"success": False, "error": "history_not_allowed"}
+    backend._executor.submit = lambda worker: worker()
+    with patch("djconnect_pi.ha.requests.get", return_value=response):
+        backend.refreshAskDjHistory()
+    assert backend.paired and backend.cfg.device_token == "fixture-token" and backend.backendAvailable
+    assert backend.askDjHistoryDenied and not backend.askDjMessages
+    assert backend.askDjDeliveryKey == "ask_dj_history_access_denied"
+    assert not backend.sendAskDjQuestion("Do not send")
+    assert not backend.sendAskDjAction('{"kind":"track"}')
+    backend.clearAskDjHistory()
+    backend.client.ask_dj_message.assert_not_called()
+    backend.client.ask_dj_action.assert_not_called()
+    backend.client.ask_dj_history_clear.assert_not_called()
+
+    reply = {"success": True, "history_scope": "profile", "owner_profile_id": "owner", "messages": []}
+    assert not backend._apply_ask_dj_data(reply) and backend.askDjHistoryDenied
+    response.status_code = 200
+    response.json.return_value = reply
+    with patch("djconnect_pi.ha.requests.get", return_value=response) as history:
+        backend.refreshAskDjHistory()
+        assert history.call_args.args[0].endswith("ask_dj/history?since_revision=0")
+    assert not backend.askDjHistoryDenied and not backend.askDjDeliveryKey
+
+
 def test_backend_music_dna_refresh_shows_toast(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

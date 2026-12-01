@@ -1017,6 +1017,7 @@ def _http_error_response(response: requests.Response, data: dict[str, Any]) -> d
     error = str(data.get("error") or data.get("message") or response.text or f"HTTP {response.status_code}")
     _LOGGER.warning("Home Assistant returned HTTP %s: %s", response.status_code, error)
     if (response.status_code, error) in {
+        (403, "history_not_allowed"),
         (404, "no_track_playing"),
         (429, "rate_limited"),
         (404, "current_track_unavailable"),

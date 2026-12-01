@@ -6471,9 +6471,9 @@ BrandWindow {
         onProfileContextRevisionChanged: clearQuestionUi(false)
         readonly property bool historyOffline: !djconnect.demoMode
             && (!djconnect.paired || !djconnect.backendAvailable || djconnect.versionMismatchVisible)
-        readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode
+        readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode && !djconnect.askDjHistoryDenied
             && !djconnect.askDjBusy && root.active && !root.screenBlanked
-        readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy
+        readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy && !djconnect.askDjHistoryDenied
             && !djconnect.askDjDestinationLoading && !djconnect.askDjDestinationUnavailable
 
         AskDjFeedbackPopup {
@@ -7062,6 +7062,7 @@ BrandWindow {
                             objectName: "askDjEmptyHistory"
                             text: root.tr("ask_dj_empty")
                             visible: djconnect.askDjMessages.length === 0 && !djconnect.askDjHistoryLoading
+                                && !djconnect.askDjHistoryDenied
                             color: BrandTheme.colors.muted
                             font.pixelSize: 24
                             font.bold: true
@@ -8212,10 +8213,10 @@ BrandWindow {
             GlassCard {
                 id: askDjDeliveryNotice
                 objectName: "askDjDeliveryNotice"
-                readonly property string statusKey: djconnect.askDjDestinationUnavailable
+                readonly property string statusKey: djconnect.askDjDestinationUnavailable && !djconnect.askDjHistoryDenied
                     ? "ask_dj_destination_unavailable" : djconnect.askDjDeliveryKey
                 visible: statusKey.length > 0 && !askDjPanel.searchOpen
-                    && (!askDjPanel.chatKeyboardOpen || djconnect.askDjDestinationUnavailable)
+                    && (!askDjPanel.chatKeyboardOpen || djconnect.askDjDestinationUnavailable || djconnect.askDjHistoryDenied)
                 Layout.fillWidth: true
                 padding: 12
                 spacing: 8
