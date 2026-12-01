@@ -3837,8 +3837,7 @@ BrandWindow {
         readonly property bool hasAnalysis: djconnect.trackInsightText.length > 0
             || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0
         readonly property bool canRequestAnalysis: visible && root.active && !root.screenBlanked && !root.splashVisible
-            && !djconnect.versionMismatchVisible && djconnect.paired && !djconnect.demoMode
-            && djconnect.hasTrackTitle && !djconnect.trackInsightLoading
+            && djconnect.trackInsightPlaybackAvailable && !djconnect.trackInsightLoading
         readonly property bool canChooseVisualMood: visible && root.active && !root.screenBlanked && !hasLiveSession
         readonly property bool canChooseSessionMood: visible && root.active && !root.screenBlanked
             && !root.splashVisible && !djconnect.logsVisible && !djconnect.versionMismatchVisible
@@ -3853,9 +3852,9 @@ BrandWindow {
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
         onCanShareInsightChanged: if (!canShareInsight && insightSharePopup) insightSharePopup.close()
         readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
-            && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing
-                && djconnect.backendAvailable && djconnect.musicBackendAvailable))
-        readonly property string autoInsightKey: djconnect.hasTrackTitle
+            && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing))
+        readonly property string autoInsightKey: (djconnect.demoMode ? djconnect.hasTrackTitle
+            : djconnect.trackInsightPlaybackAvailable && (djconnect.trackInsightPlaybackItemId || djconnect.hasTrackTitle))
             ? JSON.stringify([djconnect.activeProfileId, djconnect.demoMode ? "" : djconnect.language,
                 djconnect.trackInsightPlaybackItemId || [djconnect.title, djconnect.artist],
                 djconnect.demoMode ? null : (djconnect.outputDeviceId
@@ -4416,7 +4415,8 @@ BrandWindow {
                         objectName: "trackInsightSubjectHero"
                         readonly property bool hasInsightSubject: djconnect.trackInsightTitle.length > 0
                             || djconnect.trackInsightArtist.length > 0 || djconnect.trackInsightImageUrl.length > 0
-                        readonly property bool hasPlaybackSubject: djconnect.hasTrackTitle && (djconnect.paired || djconnect.demoMode)
+                        readonly property bool hasPlaybackSubject: djconnect.hasTrackTitle
+                            && (djconnect.trackInsightPlaybackAvailable || djconnect.demoMode)
                         readonly property string subjectTitle: hasInsightSubject ? djconnect.trackInsightTitle : djconnect.title
                         readonly property string subjectArtist: hasInsightSubject ? djconnect.trackInsightArtist : djconnect.artist
                         readonly property string subjectAlbum: hasInsightSubject && djconnect.trackInsightAlbum.length > 0

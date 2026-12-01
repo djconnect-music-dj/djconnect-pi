@@ -4288,6 +4288,7 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "token"
+    backend.playback = Playback(title="Fixture track")
     calls: list[tuple[str, object, object]] = []
 
     def fake_run(label: str, worker, done=None, *, interactive=True) -> None:
@@ -4374,6 +4375,84 @@ def test_backend_track_insight_auto_open_requires_playing_track(tmp_path: Path, 
     assert calls
     assert calls[0][0] == backend.t("track_insight")
     assert backend.trackInsightLoading and not backend.askDjBusy
+
+
+@pytest.mark.parametrize("connection", ["home_assistant", "music_provider"])
+def test_track_insight_blocks_offline_requests_and_restarts_after_reconnect(tmp_path, connection):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+    backend.client.track_insight = Mock(return_value={"analysis": {"summary": "Current analysis"}})
+    backend._persist_backend_summary = Mock()
+    backend.playback = Playback(title="Previously observed track", uri="fixture:old")
+
+    def set_connected(connected):
+        if connection == "home_assistant":
+            backend._set_backend_available(connected)
+        else:
+            backend.cfg.music_backend_available = connected
+            backend.settingsChanged.emit()
+
+    assert backend.trackInsightPlaybackAvailable
+    backend.refreshTrackInsight()
+    original = backend._run.call_args
+    assert backend.trackInsightLoading
+
+    before_outage = time.monotonic()
+    set_connected(False)
+    assert not backend.trackInsightPlaybackAvailable and not backend.trackInsightLoading
+    backend.refreshTrackInsight()
+    backend.openTrackInsight(True)
+    backend._run.assert_called_once()
+
+    set_connected(True)
+    assert not backend.trackInsightPlaybackAvailable
+    backend._apply_playback_status(backend.playback, backend._about_music_scope(), before_outage, {})
+    assert not backend.trackInsightPlaybackAvailable
+    backend.refreshTrackInsight()
+    backend._run.assert_called_once()
+
+    backend._apply_playback_status(backend.playback, backend._about_music_scope(), time.monotonic(), {})
+    assert backend.trackInsightPlaybackAvailable
+    backend.openTrackInsight()  # Paused playback does not request automatic analysis.
+    backend._run.assert_called_once()
+    backend.openTrackInsight(True)
+    current = backend._run.call_args
+    assert backend._run.call_count == 2
+    original.args[1]()
+    original.kwargs["done"]()
+    backend.client.track_insight.assert_not_called()
+    assert backend.trackInsightLoading
+
+    current.args[1]()
+    current.kwargs["done"]()
+    backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=False)
+    assert not backend.trackInsightLoading
+
+
+def test_track_insight_refresh_accepts_an_explicit_active_playback_status(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend._sync_config_from_disk = Mock()
+    backend._run = Mock()
+
+    backend._apply_playback(backend.client.playback_from_status({"playback": {"has_playback": False}}))
+    backend.refreshTrackInsight()
+    backend._run.assert_not_called()
+
+    backend._apply_playback(backend.client.playback_from_status({"playback": {"has_playback": True}}))
+    backend.refreshTrackInsight()
+    assert backend.trackInsightPlaybackAvailable and backend.trackInsightLoading
+    backend._run.assert_called_once()
+
+    backend._apply_playback_status(backend.playback, backend._about_music_scope(), time.monotonic(),
+                                   {"backend_available": False})
+    assert not backend.trackInsightPlaybackAvailable and not backend.trackInsightLoading
 
 
 def test_track_insight_reuses_current_analysis_after_artwork_update(tmp_path: Path) -> None:
@@ -4826,6 +4905,8 @@ def test_first_track_insight_only_uses_legacy_after_a_confirmed_absence(tmp_path
 def test_confirmed_session_style_changes_reject_a_late_track_insight_result(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
     owner = backend.djSession
     owner._caps = {"capabilities": {"current_track_insight_subject_v1": True},
                    "contract_versions": {"current_track_insight_subject": 1}}

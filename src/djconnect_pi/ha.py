@@ -127,6 +127,7 @@ class Playback:
     progress_ms: int | None = None
     duration_ms: int | None = None
     output_device_status_name: str | None = None
+    has_playback: bool = False
 
     @property
     def position_milliseconds(self) -> int:
@@ -723,6 +724,7 @@ class HAClient:
                 "current_track_is_liked",
             ),
             is_playing=bool(_first_truthy(playback.get("is_playing"), playback.get("playing"))),
+            has_playback=playback.get("has_playback") is True,
             volume=int(percent),
             shuffle=bool(playback.get("shuffle")),
             repeat=str(playback.get("repeat_state") or playback.get("repeat") or "off"),

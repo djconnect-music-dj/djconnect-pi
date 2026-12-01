@@ -282,6 +282,7 @@ class DJConnectBackend(QObject):
     musicDiscoveryFeedbackConfirmed = Signal(str, str)
     trackInsightChanged = Signal()
     trackInsightLoadingChanged = Signal()
+    trackInsightPlaybackAvailableChanged = Signal()
     trackInsightClipChanged = Signal()
     trackInsightClipFrameRequested = Signal(float)
     trackInsightExportFinished = Signal(str, bool)
@@ -451,6 +452,7 @@ class DJConnectBackend(QObject):
         self._track_insight_deadline = None
         self._track_insight_clip = None
         self._track_insight_retryable = False
+        self._track_insight_recovery_after = None
         self._ask_dj_unavailable_until = 0.0
         self._ask_dj_poll_error_count = 0
         self._ask_dj_poll_in_flight = False
@@ -546,6 +548,11 @@ class DJConnectBackend(QObject):
         self.backendAvailableChanged.connect(self._invalidate_playback_seek)
         self.backendAvailableChanged.connect(self._invalidate_output_choice)
         self.backendAvailableChanged.connect(self._invalidate_playback_mode)
+        for signal in (self.backendAvailableChanged, self.pairedChanged, self.settingsChanged,
+                       self.versionMismatchChanged, self.demoModeChanged):
+            signal.connect(self._track_insight_connection_changed)
+        self.titleChanged.connect(self.trackInsightPlaybackAvailableChanged.emit)
+        self.playingChanged.connect(self.trackInsightPlaybackAvailableChanged.emit)
         self.versionMismatchChanged.connect(self._invalidate_output_choice)
         self.versionMismatchChanged.connect(self._invalidate_playback_mode)
         self._statusReady.connect(self._set_status_text)
@@ -950,6 +957,28 @@ class DJConnectBackend(QObject):
     @Property(bool, notify=trackInsightLoadingChanged)
     def trackInsightLoading(self) -> bool:
         return self._track_insight_request is not None
+
+    @Property(bool, notify=trackInsightPlaybackAvailableChanged)
+    def trackInsightPlaybackAvailable(self) -> bool:
+        return (self._track_insight_connection_ready()
+                and self._track_insight_recovery_after is None
+                and (self.playback.has_playback or self.playback.is_playing or bool(self.playback.title.strip())))
+
+    def _track_insight_connection_ready(self) -> bool:
+        return (not self._demo_mode and self.paired and self._backend_available
+                and self.musicBackendAvailable and not self._version_mismatch_visible)
+
+    @Slot()
+    def _track_insight_connection_changed(self) -> None:
+        if not self._track_insight_connection_ready():
+            self._require_track_insight_playback_status()
+        self.trackInsightPlaybackAvailableChanged.emit()
+
+    def _require_track_insight_playback_status(self) -> None:
+        self._track_insight_recovery_after = time.monotonic()
+        if self._track_insight_request is not None or self._track_insight_result_scope is not None:
+            self._track_insight_revision += 1
+            self._clear_track_insight()
 
     @Property("QVariantList", notify=askDjHelpChanged)
     def askDjHelpSections(self) -> list:
@@ -2362,7 +2391,7 @@ class DJConnectBackend(QObject):
     @Slot()
     @Slot(bool)
     def openTrackInsight(self, explicit: bool = False) -> None:
-        if not self._demo_mode and not self.playback.is_playing and not (explicit and self.hasTrackTitle):
+        if not self._demo_mode and not self.playback.is_playing and not explicit:
             return
         self._request_track_insight(manual=False)
 
@@ -2380,7 +2409,7 @@ class DJConnectBackend(QObject):
                 self._show_demo_track_insight()
             return
         self._sync_config_from_disk()
-        if self._demo_mode or not self.paired or not self._application_foreground:
+        if self._shutting_down or not self.trackInsightPlaybackAvailable or not self._application_foreground:
             return
         if renewing and (not self.playback.is_playing or not self.trackInsightRenewalNeeded):
             return
@@ -4842,7 +4871,7 @@ class DJConnectBackend(QObject):
             self._show_toast(self.tr_key("ask_dj_cleared"), 2500, "askdj")
 
     def _track_insight_worker(self, playback: Playback, scope: tuple, *, force_refresh: bool, renewing: bool = False) -> None:
-        if not self._application_foreground or scope != self._track_insight_scope():
+        if not self._track_insight_can_read(scope):
             return
         proof = None
         temporary_failure = False
@@ -4852,7 +4881,7 @@ class DJConnectBackend(QObject):
                 owner = self._session_controller
                 transport = owner.transport
                 snapshot = transport.track_insight_capabilities(transport.binding())
-                if not self._application_foreground or scope != self._track_insight_scope():
+                if not self._track_insight_can_read(scope):
                     return
                 current_mode = owner.supports_current_track_insight(snapshot)
             if current_mode:
@@ -4874,12 +4903,12 @@ class DJConnectBackend(QObject):
                 return
             else:
                 data = self.client.track_insight(playback, force_refresh=force_refresh)
-            if scope != self._track_insight_scope():
+            if not self._track_insight_can_read(scope):
                 return
             self._apply_profile_context(data)
             self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch):
-            if self._application_foreground and scope == self._track_insight_scope():
+            if self._track_insight_can_read(scope):
                 raise
             return
         except (DJConnectError, SessionError, requests.RequestException) as exc:
@@ -4893,6 +4922,10 @@ class DJConnectBackend(QObject):
         self._trackInsightReady.emit(_TrackInsightResult(
             data, scope, proof, manual=force_refresh, temporary_failure=temporary_failure,
         ))
+
+    def _track_insight_can_read(self, scope) -> bool:
+        return (self._application_foreground and not self._shutting_down and self.trackInsightPlaybackAvailable
+                and scope == self._track_insight_scope())
 
     def _music_dna_profile_worker(self, *, ticket=None, manual: bool = False) -> None:
         current = self._private_read_context()
@@ -5441,7 +5474,17 @@ class DJConnectBackend(QObject):
                 or (self._playback_status_read and started <= self._playback_status_read[1])):
             return
         self._playback_status_read = (scope, started, playback, status)
+        usable = all(status.get(field) is not False
+                     for field in ("success", "backend_available", "music_backend_available"))
+        if not usable:
+            self._require_track_insight_playback_status()
         self._playbackReady.emit(playback)
+        if (usable and self._track_insight_recovery_after is not None
+                and started >= self._track_insight_recovery_after and self._track_insight_connection_ready()):
+            self._track_insight_recovery_after = None
+            self.trackInsightPlaybackAvailableChanged.emit()
+        elif not usable:
+            self.trackInsightPlaybackAvailableChanged.emit()
 
     @Slot(object)
     def _apply_playback(self, playback: Playback) -> None:
@@ -5456,6 +5499,8 @@ class DJConnectBackend(QObject):
         if self._playback_seek_context(old) != self._playback_seek_context(playback):
             self.cancelPlaybackSeek()
         self.playback = playback
+        if old.has_playback != playback.has_playback:
+            self.trackInsightPlaybackAvailableChanged.emit()
         if self._compact_progress_anchor:
             self._sync_compact_playback_progress()
         if old_volume_context != self._control_volume_context(playback):
@@ -5915,7 +5960,7 @@ class DJConnectBackend(QObject):
         if not self._application_foreground or not self._profile_result_current(data):
             return
         scope = self._track_insight_scope()
-        if isinstance(data, _TrackInsightResult) and data.scope != scope:
+        if isinstance(data, _TrackInsightResult) and not self._track_insight_can_read(data.scope):
             return
         if not isinstance(data, dict):
             return
