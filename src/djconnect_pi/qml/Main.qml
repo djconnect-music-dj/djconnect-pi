@@ -3077,7 +3077,9 @@ BrandWindow {
                     text: {
                         if (failureKey) return root.tr(failureKey)
                         if (djconnect.musicDnaImportSaved) return root.tr("music_dna_import_saved")
-                        return root.tr(djconnect.musicDnaImportUploading ? "music_dna_import_uploading" : "music_dna_import_confirm")
+                        if (djconnect.musicDnaImportUploading) return root.tr("music_dna_import_uploading")
+                        if (!djconnect.backendAvailable) return root.tr("music_dna_import_requires_connection")
+                        return root.tr("music_dna_import_confirm")
                     }
                     color: failureKey ? BrandTheme.colors.danger
                                       : (djconnect.musicDnaImportSaved ? BrandTheme.colors.success : BrandTheme.colors.muted)

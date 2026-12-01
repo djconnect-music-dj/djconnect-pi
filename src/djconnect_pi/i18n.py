@@ -1741,6 +1741,13 @@ _KEYBOARD_TRANSLATIONS = {
     "music_dna_import_generation": ("Generation", "Generatie", "Generation", "Génération", "Generación"),
     "music_dna_import_upload": ("Upload to Home Assistant", "Uploaden naar Home Assistant", "Zu Home Assistant hochladen", "Envoyer à Home Assistant", "Subir a Home Assistant"),
     "music_dna_import_uploading": ("Uploading to Home Assistant…", "Wordt geüpload naar Home Assistant…", "Wird zu Home Assistant hochgeladen…", "Envoi à Home Assistant…", "Subiendo a Home Assistant…"),
+    "music_dna_import_requires_connection": (
+        "Connect to Home Assistant to import Music DNA.",
+        "Maak verbinding met Home Assistant om Music DNA te importeren.",
+        "Stelle eine Verbindung zu Home Assistant her, um Music DNA zu importieren.",
+        "Connectez-vous à Home Assistant pour importer Music DNA.",
+        "Conéctate a Home Assistant para importar Music DNA.",
+    ),
     "music_dna_import_confirm": ("Importing this file replaces the Music DNA profile in Home Assistant.", "Bij importeren vervangt dit bestand het Music DNA-profiel in Home Assistant.", "Beim Import ersetzt diese Datei das Music-DNA-Profil in Home Assistant.", "L’importation de ce fichier remplace le profil Music DNA dans Home Assistant.", "Al importar este archivo se reemplaza el perfil de Music DNA en Home Assistant."),
     "done": ("Done", "Gereed", "Fertig", "Terminé", "Listo"),
     "music_dna_import_saved": ("Music DNA imported", "Music DNA geïmporteerd", "Music DNA importiert", "Music DNA importé", "Music DNA importado"),
