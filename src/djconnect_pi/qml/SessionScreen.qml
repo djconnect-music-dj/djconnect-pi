@@ -4647,7 +4647,7 @@ Item {
                         objectName: "requestedMomentNoChoices"
                         Layout.fillWidth: true
                         visible: momentsPanel.detail.state === "choices" && !momentsPanel.detail.choices.length
-                        text: screen.tr("ask_moments_unavailable")
+                        text: screen.tr("ask_moments_no_choices")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 19
                         wrapMode: Text.Wrap
@@ -4744,7 +4744,7 @@ Item {
                                 if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
                                 if (detail.outcome_unknown) return screen.tr("ask_moments_outcome_unknown")
                                 if (detail.state === "cancelling") return screen.tr("ask_moments_cancelling")
-                                return detail.message || screen.tr(detail.state === "loading" ? "loading"
+                                return detail.message || screen.tr(detail.state === "loading" ? "ask_moments_loading_choices"
                                     : detail.state === "pending" ? "ask_moments_pending"
                                     : detail.state === "cancelled" ? "ask_moments_cancelled"
                                     : detail.state === "choice_expired" ? "ask_moments_choice_expired"

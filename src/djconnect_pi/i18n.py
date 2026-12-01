@@ -2372,6 +2372,15 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "music_origin_discover": ("Explore the original", "Ontdek het origineel", "Original entdecken", "Découvrir l’original", "Descubrir el original"),
     "music_origin_discover_question": ("What can you tell me about {target}?", "Wat kun je vertellen over {target}?", "Was kannst du mir über {target} erzählen?", "Que pouvez-vous me dire sur {target} ?", "¿Qué puedes contarme sobre {target}?"),
     "ask_moments_title": ("Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments"),
+    "ask_moments_loading_choices": (
+        "Loading available Moments…", "Beschikbare Moments ophalen…", "Verfügbare Moments werden geladen…",
+        "Chargement des Moments disponibles…", "Cargando los Moments disponibles…",
+    ),
+    "ask_moments_no_choices": (
+        "Moments are not available here yet.", "Moments zijn hier nog niet beschikbaar.",
+        "Moments sind hier noch nicht verfügbar.", "Les Moments ne sont pas encore disponibles ici.",
+        "Los Moments aún no están disponibles aquí.",
+    ),
     "ask_moments_already_saved": (
         "This Moment is already saved in your session.", "Dit Moment is al opgeslagen in je sessie.",
         "Dieser Moment ist bereits in deiner Session gespeichert.",
