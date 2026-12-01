@@ -518,8 +518,10 @@ def main():
               patch.object(backend, "_load_queue_worker"),
               patch.object(backend, "_refresh_worker") as refresh,
               patch("djconnect_pi.app.subprocess.run")):
-            backend._play_media_item_worker("start_playlist", {"uri": "fixture:playlist"})
-            refresh.assert_called_once_with()
+            scope = backend._media_playback_scope()
+            assert backend._play_media_item_worker("start_playlist", {"uri": "fixture:playlist"}, scope=scope)
+            backend._read_started_media(scope)
+            refresh.assert_called_once_with(ticket=scope[0])
             assert backend.title == "Confirmed previous track"
             assert window.property("activeScreen") == "playlists"
             backend._apply_playback(Playback(title="Confirmed playlist track", uri="fixture:started", is_playing=True))
@@ -532,7 +534,10 @@ def main():
                   {"success": True}, {"queue": [{"title": "Next after selection", "uri": "fixture:next"}]},
               ]), patch.object(backend, "_persist_backend_summary"), patch.object(backend, "_refresh_worker"),
               patch.object(backend, "_cache_media_artwork_async")):
-            backend._play_media_item_worker("play_context_at", {"uri": "fixture:chosen"})
+            scope = backend._media_playback_scope()
+            assert backend._play_media_item_worker("play_context_at", {"uri": "fixture:chosen"}, scope=scope)
+            backend._read_started_media(scope)
+            backend._finish_media_playback()
             QTest.qWait(80)
             row = visual_item(window.contentItem(), "mediaItemRow-0")
             assert row.property("text") == "Next after selection" and window.property("activeScreen") == "queue"

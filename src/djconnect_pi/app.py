@@ -221,7 +221,7 @@ class _OutputChoiceRequest:
 
 
 COMPACT_PROGRESS_MAX_AGE_MS = 6000
-MEDIA_START_READBACK_DELAY_SECONDS = 1.1
+MEDIA_START_READBACK_DELAY_MS = 1100
 
 
 class DJConnectBackend(QObject):
@@ -268,6 +268,7 @@ class DJConnectBackend(QObject):
     _mediaListFinished = Signal(str, object, bool)
     _mediaPlaybackFinished = Signal()
     _mediaPlaybackObserved = Signal(object, object, bool)
+    _mediaPlaybackReadbackRequested = Signal(str, object)
     askDjChanged = Signal()
     askDjFavoriteConfirmed = Signal(str, str)
     askDjUnsentDraft = Signal(str)
@@ -453,7 +454,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_unavailable_until = 0.0
         self._ask_dj_poll_error_count = 0
         self._ask_dj_poll_in_flight = False
-        self._suppress_next_playback_navigation = False
+        self._media_playback_navigation_scope = None
         self._media_loads_in_flight: set[str] = set()
         self._media_list_load_failures: set[str] = set()
         self._media_playback_busy = False
@@ -557,6 +558,7 @@ class DJConnectBackend(QObject):
         self._mediaListFinished.connect(self._finish_media_list_load)
         self._mediaPlaybackFinished.connect(self._finish_media_playback)
         self._mediaPlaybackObserved.connect(self._apply_media_playback_observation)
+        self._mediaPlaybackReadbackRequested.connect(self._schedule_media_playback_readback)
         self._outputDeviceRejected.connect(self._apply_output_device_rejection)
         self._outputChoiceFinished.connect(self._finish_output_choice)
         self._controlOutputsFinished.connect(self._finish_control_outputs)
@@ -4122,8 +4124,19 @@ class DJConnectBackend(QObject):
         scope = self._media_playback_scope()
         self._media_playback_busy = True
         self.mediaActivityChanged.emit()
-        self._run(command, lambda: self._play_media_item_worker(command, payload, scope=scope),
-                  done=self._mediaPlaybackFinished.emit)
+        acknowledged = False
+
+        def start():
+            nonlocal acknowledged
+            acknowledged = self._play_media_item_worker(command, payload, scope=scope)
+
+        def finish_start():
+            if acknowledged:
+                self._mediaPlaybackReadbackRequested.emit(command, scope)
+            else:
+                self._mediaPlaybackFinished.emit()
+
+        self._run(command, start, done=finish_start)
 
     def _media_playback_scope(self):
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
@@ -4136,14 +4149,31 @@ class DJConnectBackend(QObject):
     @Slot(object, object, bool)
     def _apply_media_playback_observation(self, scope, playback, suppress_navigation):
         if self._media_playback_current(scope):
-            self._suppress_next_playback_navigation = suppress_navigation
+            self._media_playback_navigation_scope = scope if suppress_navigation else None
             if playback is not None:
                 self._apply_playback(playback)
 
     @Slot()
     def _finish_media_playback(self) -> None:
         self._media_playback_busy = False
+        self._media_playback_navigation_scope = None
         self.mediaActivityChanged.emit()
+
+    @Slot(str, object)
+    def _schedule_media_playback_readback(self, command, scope):
+        if not self._media_playback_current(scope):
+            self._finish_media_playback()
+            return
+
+        def read_back():
+            if not self._media_playback_current(scope):
+                self._finish_media_playback()
+                return
+            self._run(command, lambda: self._read_started_media(scope),
+                      done=self._mediaPlaybackFinished.emit, interactive=False)
+
+        # A provider may acknowledge the start before its playback and queue reflect it.
+        QTimer.singleShot(MEDIA_START_READBACK_DELAY_MS, self, read_back)
 
     @Slot()
     def showLogs(self) -> None:
@@ -4541,9 +4571,9 @@ class DJConnectBackend(QObject):
             self._playbackReady.emit(self.client.playback_from_status(data))
         _LOGGER.info("Save current track completed in %.0fms", _elapsed_ms(started))
 
-    def _play_media_item_worker(self, command: str, payload: dict[str, object], *, scope=None) -> None:
+    def _play_media_item_worker(self, command: str, payload: dict[str, object], *, scope=None) -> bool:
         if not self._media_playback_current(scope):
-            return
+            return False
         started = time.monotonic()
         _LOGGER.info("Sending media item command: %s", command)
         try:
@@ -4551,49 +4581,47 @@ class DJConnectBackend(QObject):
         except DJConnectError:
             if self._media_playback_current(scope):
                 raise
-            return
+            return False
         except requests.RequestException as exc:
             if not self._media_playback_current(scope):
-                return
+                return False
             _LOGGER.warning("Media item command %s was not confirmed: %s", command, type(exc).__name__)
             self._backendAvailableReady.emit(False)
             self._statusReady.emit(self.tr_key("backend_unavailable"))
             self._toastReady.emit(self.tr_key("session_uncertain"), 5000, "connectivity")
-            return
+            return False
         if not self._media_playback_current(scope):
-            return
+            return False
         success = data.get("success")
         if success is False:
             self._persist_backend_summary()
             failure_key = "media_playlist_start_failed" if command == "start_playlist" else "media_track_start_failed"
             self._toastReady.emit(self.tr_key(failure_key), 3500, "connectivity")
             _LOGGER.warning("Media item command %s was rejected", command)
-            return
+            return False
         has_playback = _contains_playback_payload(data)
         if success is not True and ("success" in data or not has_playback):
             self._toastReady.emit(self.tr_key("session_uncertain"), 5000, "connectivity")
             _LOGGER.warning("Media item command %s returned no confirmation", command)
-            return
+            return False
         self._persist_backend_summary()
         self._mediaPlaybackObserved.emit(scope, self.client.playback_from_status(data) if has_playback else None,
                                          command == "play_context_at")
-        # A provider may acknowledge the start before its playback and queue reflect it.
-        time.sleep(MEDIA_START_READBACK_DELAY_SECONDS)
+        _LOGGER.info("Media item command %s acknowledged in %.0fms", command, _elapsed_ms(started))
+        return True
+
+    def _read_started_media(self, scope) -> None:
         for read in (self._load_queue_worker, self._refresh_worker):
             if not self._media_playback_current(scope):
                 return
             try:
-                if scope is None:
-                    read()
-                else:
-                    read(ticket=scope[0])
+                read(ticket=scope[0])
             except (AuthenticationError, ProtocolVersionMismatch):
                 if self._media_playback_current(scope):
                     raise
                 return
             except (DJConnectError, requests.RequestException) as exc:
                 _LOGGER.debug("Media item readback failed: %s", type(exc).__name__)
-        _LOGGER.info("Media item command %s completed in %.0fms", command, _elapsed_ms(started))
 
     def _set_output_worker(self, value: str, previous: str) -> None:
         started = time.monotonic()
@@ -5494,8 +5522,8 @@ class DJConnectBackend(QObject):
                 or old.position_milliseconds != playback.position_milliseconds
                 or old.duration_milliseconds != playback.duration_milliseconds):
             self.progressChanged.emit()
-        suppress_navigation = self._suppress_next_playback_navigation
-        self._suppress_next_playback_navigation = False
+        navigation_scope = self._media_playback_navigation_scope
+        suppress_navigation = navigation_scope is not None and self._media_playback_current(navigation_scope)
         if (track_changed and (playback.title or playback.artist or playback.image_url)) or resumed_playback:
             navigate_now = not suppress_navigation
             self.temporaryWakeRequested.emit(10, navigate_now)

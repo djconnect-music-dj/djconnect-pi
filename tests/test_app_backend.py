@@ -13,7 +13,7 @@ from unittest.mock import Mock, call, patch
 
 import pytest
 import requests
-from PySide6.QtCore import QCoreApplication, QUrl
+from PySide6.QtCore import QCoreApplication, QTimer, QUrl
 from shiboken6 import delete, isValid
 
 from djconnect_pi import __version__
@@ -5431,7 +5431,6 @@ def test_backend_queue_item_worker_sends_direct_uri_without_required_context(tmp
                 "play": True,
             },
         ),
-        ("queue", {"limit": 100}),
     ]
 
 
@@ -5445,55 +5444,73 @@ def test_media_command_ack_waits_for_playback_status_without_clearing_current_tr
     backend._refresh_worker = Mock()
     backend._load_queue_worker = Mock()
 
-    backend._play_media_item_worker(command, {"value": "fixture:uri"})
+    assert backend._play_media_item_worker(command, {"value": "fixture:uri"})
 
     assert backend.title == "Current track"
     backend.client.playback_from_status.assert_not_called()
-    backend._refresh_worker.assert_called_once_with()
-    backend._load_queue_worker.assert_called_once_with()
+    backend._refresh_worker.assert_not_called()
+    backend._load_queue_worker.assert_not_called()
 
 
 @pytest.mark.parametrize("command", ["play_context_at", "start_playlist"])
-@pytest.mark.parametrize("switch_profile", [False, True])
-def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, command, switch_profile):
+@pytest.mark.parametrize("context_change", [None, "profile", "shutdown"])
+def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, command, context_change):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend._executor.submit = Mock()
     backend.playback = Playback(title="Previous track")
-    waited = 0.0
+    timer = Mock()
     reads = []
+    wakes = []
+    backend.temporaryWakeRequested.connect(lambda _seconds, navigate: wakes.append(navigate))
     backend.client.command = Mock(return_value={"success": True})
 
-    def wait(delay):
-        nonlocal waited
-        assert backend.mediaPlaybackBusy
-        waited += delay
-        if switch_profile:
-            backend._media_playback_scope = lambda: ("different profile",)
-
     def read_queue(*, ticket):
-        reads.append(("queue", waited))
+        reads.append(("queue", ticket))
 
     def read_status(*, ticket):
-        reads.append(("status", waited))
-        if waited >= 1.0:
-            backend._apply_playback(Playback(title="Selected track"))
+        reads.append(("status", ticket))
+        backend._apply_playback(Playback(title="Selected track", is_playing=True))
 
-    monkeypatch.setattr("djconnect_pi.app.time.sleep", wait)
+    monkeypatch.setattr(QTimer, "singleShot", timer)
     backend._load_queue_worker = read_queue
     backend._refresh_worker = read_status
+    ticket = backend._private_read_context()
 
     backend.playMediaItem(command, "spotify:track:fixture")
     backend._executor.submit.call_args.args[0]()
 
+    delay, owner, read_back = timer.call_args.args
+    assert delay == 1100 and owner is backend
     backend.client.command.assert_called_once()
-    assert not backend.mediaPlaybackBusy
-    if switch_profile:
+    assert backend.mediaPlaybackBusy and not backend.busy and reads == []
+    assert backend.title == "Previous track"
+    backend.playMediaItem(command, "spotify:track:duplicate")
+    backend._executor.submit.assert_called_once()
+
+    unrelated = Mock(side_effect=lambda: backend._apply_playback(Playback(title="Previous track")))
+    backend._run("unrelated", unrelated, interactive=False)
+    backend._executor.submit.call_args.args[0]()
+    unrelated.assert_called_once()
+    assert backend.mediaPlaybackBusy and reads == []
+
+    if context_change == "profile":
+        backend.cfg.active_profile_id = "another"
+    elif context_change == "shutdown":
+        backend.shutdown()
+    read_back()
+    if context_change:
+        assert backend._executor.submit.call_count == 2
         assert reads == []
         assert backend.title == "Previous track"
     else:
-        assert reads == [("queue", 1.1), ("status", 1.1)]
+        assert backend._executor.submit.call_count == 3 and backend.mediaPlaybackBusy
+        backend._executor.submit.call_args.args[0]()
+        assert reads == [("queue", ticket), ("status", ticket)]
         assert backend.title == "Selected track"
+        assert wakes == [command != "play_context_at"]
+    backend.client.command.assert_called_once()
+    assert not backend.mediaPlaybackBusy
 
 
 @pytest.mark.parametrize(("command", "notice_key"), [
@@ -5605,7 +5622,6 @@ def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) ->
                 "play": True,
             },
         ),
-        ("queue", {"limit": 100}),
     ]
 
 
@@ -5639,16 +5655,20 @@ def test_backend_media_item_play_does_not_navigate_to_now_playing(tmp_path: Path
     assert wakes == [(10, False)]
 
 
-def test_playlist_start_reads_back_playback_even_if_the_command_returns_a_track(tmp_path: Path) -> None:
+def test_playlist_start_reads_back_playback_even_if_the_command_returns_a_track(tmp_path: Path, monkeypatch) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.client.command = Mock(return_value={"success": True, "playback": {"title": "Old track"}})
     backend._executor.submit = Mock()
     backend._load_queue_worker = Mock(side_effect=DJConnectError("queue temporarily unavailable"))
     backend._refresh_worker = Mock()
+    timer = Mock()
+    monkeypatch.setattr(QTimer, "singleShot", timer)
 
     backend.playMediaItem("start_playlist", json.dumps({"uri": "spotify:playlist:fixture"}))
     ticket = backend._private_read_context()
+    backend._executor.submit.call_args.args[0]()
+    timer.call_args.args[2]()
     backend._executor.submit.call_args.args[0]()
 
     backend.client.command.assert_called_once()
