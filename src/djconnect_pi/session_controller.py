@@ -181,6 +181,7 @@ class SessionController(QObject):
         self._moment_insight = None
         self._conversation = []
         self._retained_flow = []
+        self._flow_read_failed = False
         self._flow_window = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
@@ -450,6 +451,7 @@ class SessionController(QObject):
             "started_at": text(session.get("started_at"), 64),
             "playback": playback,
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
+            "flow_read_failed": active_history and self._flow_read_failed,
             "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
             "current_reply_actions_available": not revoked and bool(self._current_reply) and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
@@ -1013,6 +1015,7 @@ class SessionController(QObject):
         self._moments = []
         self._conversation = []
         self._retained_flow = []
+        self._flow_read_failed = False
         self._flow_window = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
@@ -3135,6 +3138,7 @@ class SessionController(QObject):
                     return
                 self._conversation = []
                 self._retained_flow = []
+                self._flow_read_failed = False
                 self._flow_window = None
                 self._incomplete_flow_limit = 0
                 if result["error"] not in {"denied", "context_changed", "unpaired"}:
@@ -3301,6 +3305,7 @@ class SessionController(QObject):
             self._moments = []
             self._conversation = []
             self._retained_flow = []
+            self._flow_read_failed = False
             self._flow_window = None
             self._incomplete_flow_limit = 0
             self._selection = {}
@@ -3371,6 +3376,7 @@ class SessionController(QObject):
                     self._timeline_trail = []
                     self._conversation = []
                     self._retained_flow = []
+                    self._flow_read_failed = False
                     self._flow_window = None
                     self._incomplete_flow_limit = 0
                     self._sessions = []
@@ -3508,6 +3514,7 @@ class SessionController(QObject):
     def _apply_retained_flow(self, result):
         if result.get("flow_expanded"):
             self.flowExpansionAboutToChange.emit()
+        self._flow_read_failed = result.get("flow_read_failed") is True
         self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
         self._flow_window = result.get("flow_window")
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)

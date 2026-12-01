@@ -951,10 +951,12 @@ def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller)
     backend.jobs.pop()()
     completed.assert_called_once_with(False)
     assert owner.state["session_id"] == "session-a" and not owner.state["error"]
+    assert owner.screenState["flow_read_failed"]
 
     owner.refresh(True)
     backend.jobs.pop()()
     assert [call.args for call in completed.call_args_list] == [(False,), (True,)]
+    assert not owner.screenState["flow_read_failed"]
     assert owner.transport.timeline.call_count == 2
 
 

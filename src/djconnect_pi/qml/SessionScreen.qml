@@ -2387,6 +2387,26 @@ Item {
                     }
                 }
             }
+            GlassCard {
+                objectName: "sessionFlowReadError"
+                visible: screen.liveViewOpen && !screen.showForecast && !screen.state.error && screen.state.flow_read_failed
+                Layout.fillWidth: true
+                Text {
+                    text: screen.tr("session_flow_read_failed")
+                    color: BrandTheme.colors.warning
+                    font.pixelSize: 21
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                GlassButton {
+                    objectName: "sessionFlowRetry"
+                    visible: screen.backend.paired && !screen.backend.demoMode
+                    enabled: !screen.owner.busy && !screen.owner.refreshing
+                    iconName: screen.owner.refreshing ? "" : "refresh"
+                    text: screen.tr(screen.owner.refreshing ? "loading" : "session_archive_retry")
+                    onClicked: screen.owner.refresh(true)
+                }
+            }
             Text {
                 visible: !screen.historical && !!screen.state.owner_read_only
                 text: screen.tr("session_owner_read_only"); textFormat: Text.PlainText
