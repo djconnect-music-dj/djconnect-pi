@@ -1531,6 +1531,16 @@ class SessionController(QObject):
                 or self._active_conversation_scope(question_error=record["error"]) != record["scope"]):
             self._clear_question_recovery()
             return {}
+        retry = record.get("retry")
+        if retry:
+            selected = retry["selected"]
+            if ((selected.get("kind") == "selected_entry"
+                    and not self._entry_selection_valid(selected, retry["selection_source"]))
+                    or (selected.get("kind") == "selected_moment"
+                        and retry["live_reference"] != refresh_moment_reference(
+                            self._session, retry["live_reference"], now=self._clock.now()))):
+                self._clear_question_recovery()
+                return {}
         return {"action": record["action"], "request_id": record["request_id"]}
 
     @Slot(str, result=str)
@@ -1550,8 +1560,8 @@ class SessionController(QObject):
             return False
         if self._question_recovery() != {"action": "retry", "request_id": request_id}:
             return False
-        self._launch("question", {"text": self._unconfirmed_question["text"],
-            "session_id": self._session["session_id"], "client_message_id": request_id, "selected": {}})
+        retry = self._unconfirmed_question["retry"]
+        self._launch("question", {**retry, "preserve_selection": True, "retry_attempt": True})
         return bool(self._question_running)
 
     def _retained_conversation_scope(self):
@@ -3029,6 +3039,13 @@ class SessionController(QObject):
             except SessionError as exc:
                 result["error"] = exc.category
                 result["error_code"] = exc.code
+                if (exc.category == "conversation_busy" and result.get("question_attempt") and not result.get("question_accepted")
+                        and (not value.get("preserve_selection") or value.get("retry_attempt"))):
+                    # Core reports busy before reserving or executing this question.
+                    result["busy_retry"] = {key: deepcopy(value[key])
+                        for key in ("text", "session_id", "client_message_id", "selected")}
+                    result["busy_retry"]["selection_source"] = selection_source
+                    result["busy_retry"]["live_reference"] = deepcopy(value.get("live_reference", {}))
             except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
                 result["error"] = "invalid"
             self._ready.emit(result)
@@ -3123,7 +3140,8 @@ class SessionController(QObject):
                 self._selection = {}
             recovery = result.get("question_attempt")
             error = result.get("error")
-            can_retry = recovery == "review" and error == "conversation_busy"
+            retry = result.get("busy_retry")
+            can_retry = bool(retry)
             if (recovery and (can_retry or error in {"uncertain", "unavailable"}) and not result.get("question_accepted")
                     and result.get("question_review_generation") == self._question_review_generation
                     and (scope := self._active_conversation_scope(question_error=error))
@@ -3135,16 +3153,12 @@ class SessionController(QObject):
                     self.changed.emit()
                     return
                 if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
-                    # Core reports busy before reserving or executing this question.
-                    body = ""
-                    if can_retry:
-                        body = pending["text"]
-                    elif recovery == "review" and error == "uncertain":
-                        body = _conversation_draft_text(pending["text"], pending["text"])
+                    body = (_conversation_draft_text(pending["text"], pending["text"])
+                            if recovery == "review" and error == "uncertain" else "")
                     action = "retry" if can_retry else "review" if body else "refresh"
                     self._unconfirmed_question = {
                         "scope": scope, "epoch": self._question_epoch, "request_id": request_id,
-                        "action": action, "text": body, "error": error,
+                        "action": action, "text": body, "error": error, "retry": retry,
                     }
             # A concurrent current read owns Runtime/capability authority. Reconcile with a new
             # read after it, never overwrite it with the question worker's older snapshot.

@@ -185,14 +185,19 @@ def test_rejected_question_offers_read_only_recovery(controller):
     owner.transport.question.assert_called_once()
 
 
-@pytest.mark.parametrize("block_retry", ["selected", "profile-change", None])
-def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(controller, block_retry):
+@pytest.mark.parametrize("scenario", ["plain", "selected", "withdrawn", "flow-entry", "withdrawn-entry", "profile-change"])
+def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(controller, scenario):
     owner, backend = controller
     setup_composer(owner)
     owner._loaded = True
     owner.transport.question.side_effect = SessionError("conversation_busy")
-    if block_retry == "selected":
+    if scenario in {"selected", "withdrawn"}:
         assert owner.selectMoment("s1", "m1")
+    elif scenario in {"flow-entry", "withdrawn-entry"}:
+        owner._retained_flow = [{
+            "session_id": "s1", "entry_id": "original-entry", "retained_until": "9999-01-01T00:00:00Z",
+        }]
+        assert owner.selectFlowEntry("s1", "original-entry")
 
     assert owner.sendQuestion("The original question")
     client_id = owner.screenState["pending_question"]["client_message_id"]
@@ -200,9 +205,13 @@ def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(
 
     assert not backend.jobs
     assert not owner.retryBusyQuestion("different-request")
-    if block_retry == "profile-change":
+    if scenario == "profile-change":
         backend.cfg.active_profile_id = "different-profile"
-    if block_retry:
+    if scenario == "withdrawn":
+        owner._session["broadcast"]["dj_moments"] = []
+    if scenario == "withdrawn-entry":
+        owner._retained_flow[0]["state"] = "source_withdrawn"
+    if scenario in {"withdrawn", "withdrawn-entry", "profile-change"}:
         assert not owner.screenState["question_recovery"]
         assert not owner.retryBusyQuestion(client_id)
         assert not backend.jobs
@@ -213,7 +222,11 @@ def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(
     assert not owner.retryBusyQuestion(client_id)
     backend.jobs.pop()()
     assert len(owner.transport.question.call_args_list) == 2
-    assert owner.transport.question.call_args_list[0] == owner.transport.question.call_args_list[1]
+    original, repeated = (call.args for call in owner.transport.question.call_args_list)
+    assert original[0] == repeated[0]
+    for key in ("text", "session_id", "client_message_id", "selected"):
+        assert original[1][key] == repeated[1][key]
+    assert original[1].get("live_reference", {}) == repeated[1]["live_reference"]
 
 
 def test_uncertain_question_with_a_selection_has_readback_only(controller):
