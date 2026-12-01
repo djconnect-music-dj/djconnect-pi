@@ -4923,8 +4923,7 @@ class DJConnectBackend(QObject):
         if isinstance(data, dict) and data.get("success") is False and data.get("_transport_unavailable") is True:
             self._set_backend_available(False)
         refreshed = self._apply_ask_dj_data(data)
-        message_id = self._ask_dj_delivery_message_id
-        if refreshed and self._ask_dj_delivery_key and (not message_id or self._ask_dj_has_answer(message_id)):
+        if refreshed and self._ask_dj_delivery_key and not self._ask_dj_delivery_message_id:
             self._apply_ask_dj_delivery(self._private_read_context(), "")
         key = "ask_dj_history_updated" if refreshed else "ask_dj_history_refresh_failed"
         self._show_toast(self.tr_key(key), 2500, "askdj")
@@ -5844,6 +5843,9 @@ class DJConnectBackend(QObject):
             self.askDjChanged.emit()
         self._ask_dj_history_revision = max(self._ask_dj_history_revision, history_revision)
         self._set_backend_available(True)
+        message_id = self._ask_dj_delivery_message_id
+        if message_id and self._ask_dj_has_answer(message_id):
+            self._apply_ask_dj_delivery(self._private_read_context(), "")
         return True
 
     def _merge_ask_dj_messages(self, messages: list[dict[str, object]], limit: int = 100) -> None:
