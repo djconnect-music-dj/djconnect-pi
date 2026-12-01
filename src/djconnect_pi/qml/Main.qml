@@ -237,15 +237,17 @@ BrandWindow {
     property bool forceBrightnessFull: false
     property bool suppressNextNowPanelTap: false
     property bool trackArtworkOpen: false
+    property bool trackArtworkAutomatic: false
     property bool trackArtworkControlsOpen: false
     property bool trackArtworkControlsEngaged: false
     property Item trackArtworkOpeningControl: null
     property string trackArtworkOpeningScope: ""
+    readonly property bool sessionArtworkMatchesPlayer: !!djconnect.trackInsightPlaybackItemId
+        && djconnect.trackInsightPlaybackItemId === sharedSessionScreen.state.playback.item_id
     readonly property bool trackArtworkCanControl: trackArtworkOpen
         && trackArtworkViewOpen && !sharedSessionScreen.connectionOffline
         && !!sharedSessionScreen.state.playback_control.available
-        && (sessionTrackArtwork || (!!djconnect.trackInsightPlaybackItemId
-            && djconnect.trackInsightPlaybackItemId === sharedSessionScreen.state.playback.item_id))
+        && ((sessionTrackArtwork && !trackArtworkAutomatic) || sessionArtworkMatchesPlayer)
     onTrackArtworkCanControlChanged: if (!trackArtworkCanControl) dismissTrackArtworkControls()
     Connections {
         target: sharedSessionScreen
@@ -291,6 +293,7 @@ BrandWindow {
             return
         dismissTrackArtworkControls()
         sessionTrackArtwork = fromSession
+        trackArtworkAutomatic = !!automatic
         trackArtworkOpen = true
         if (automatic) trackArtworkDismissTimer.restart()
         else trackArtworkDismissTimer.stop()
@@ -1692,7 +1695,7 @@ BrandWindow {
                 return
             djconnect.wakeDisplay()
             root.temporaryWake(10)
-            root.showTrackArtwork(false, true)
+            root.showTrackArtwork(root.sessionArtworkMatchesPlayer && sharedSessionScreen.trackArtworkAvailable, true)
         }
         function onDjResponseChanged() {
             if (djconnect.djResponseVisible) {
