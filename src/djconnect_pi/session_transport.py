@@ -21,6 +21,7 @@ from .ask_dj_help import HELP_RESPONSE_BYTES, HELP_ROUTE, HelpObservation, HelpR
 from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
 from .paired_websocket import (
+    ASK_DJ_AGENT_UNAVAILABLE,
     READ_COMMANDS,
     PairedDenied,
     PairedWriteConfirmed,
@@ -232,6 +233,8 @@ class SessionTransport:
         if binding != self.binding():
             raise SessionError("context_changed")
         code = reply.body.get("error")
+        if route == "ask_dj/message" and reply.status == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
+            raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
         if reply.status in (401, 403):
             raise SessionError("denied")
         if route in {"transport/operation", "transport/read"} and (
@@ -467,6 +470,8 @@ class SessionTransport:
                         if admitted and admitted != "history_delete_outcome_unknown" else "uncertain")
                     raise SessionError(category, admitted)
                 if method == "POST" and route == "ask_dj/message" and data.get("success") is False:
+                    if response.status_code == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
+                        raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
                     if response.status_code == 409 and code == "conversation_busy":
                         raise SessionError("conversation_busy")
                     selected_context = body.get("conversation_context")

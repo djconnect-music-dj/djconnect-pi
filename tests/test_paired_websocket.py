@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, call
 
@@ -10,17 +11,20 @@ from djconnect_pi.ha import DJConnectError, HAClient
 from djconnect_pi.paired_websocket import (
     ACTION_PATH,
     ACTIONS,
+    ASK_DJ_AGENT_UNAVAILABLE,
     BROADCAST,
     BROADCAST_PATH,
     EXECUTE,
     READ,
     RECOVER,
+    SETTINGS_UPDATE,
     STATUS,
     SUBSCRIBE,
     PairedDenied,
     PairedWebSocket,
 )
 from djconnect_pi.session_transport import SessionError, SessionTransport
+from djconnect_pi.shared_settings import SharedSettingsClient
 
 POLICY = {
     "requires_authenticated_tls": True, "after_send_retry": "reconcile_original_operation_only",
@@ -188,6 +192,85 @@ def test_lost_ask_dj_result_accepts_only_original_confirmed_operation(connection
     assert recovery.sent[1]["type"] == STATUS
     assert mutation.sent[1]["operation_id"] == recovery.sent[1]["operation_id"]
     https.assert_not_called()
+
+
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_profile_settings_uses_dedicated_update_and_owner_receipt(connection, monkeypatch, lost_reply):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "commands", [*POLICY["commands"], SETTINGS_UPDATE])
+    monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "profile/settings", "profile/settings/operation"])
+    snapshot = json.loads((Path(__file__).parent / "fixtures/shared_settings/active.json").read_text())
+    read = Socket([result(snapshot)])
+    written = {}
+
+    def update(frame):
+        written.update(frame["payload"])
+        if lost_reply:
+            raise websocket.WebSocketConnectionClosedException()
+        return result({"success": True, "accepted": True, "operation_id": written["operation_id"]})
+
+    def receipt(frame):
+        assert frame["operation"] == "profile/settings/operation"
+        assert frame["payload"] == {"contract_version": 3, "client_type": "raspberry_pi", "device_id": cfg.device_id,
+            "binding": written["binding"], "operation_id": written["operation_id"]}
+        return result({"success": True, "contract_version": 3, "phase": "accepted",
+                       "receipt": {"accepted": True, "operation_id": written["operation_id"]}})
+
+    def refreshed(frame):
+        assert frame["operation"] == "profile/settings"
+        snapshot["snapshot"]["session"]["settings"]["mood"] = "energy"
+        return result(snapshot)
+
+    mutation = Socket([update])
+    sockets = [read, mutation]
+    if lost_reply:
+        sockets.append(Socket([receipt]))
+    sockets.append(Socket([refreshed]))
+    connect.side_effect = sockets
+    https_patch = Mock(side_effect=AssertionError("An attempted WSS settings update cannot replay over HTTPS"))
+    monkeypatch.setattr("djconnect_pi.shared_settings.requests.patch", https_patch)
+    adapter = PairedWebSocket(lambda: cfg)
+    settings = SharedSettingsClient(lambda: cfg, paired_websocket=adapter)
+    original = settings.read()
+    assert settings.update({"mood": "energy"}, original["edit_token"])["values"]["mood"] == "energy"
+    assert mutation.sent[1] == {"id": 1, "type": SETTINGS_UPDATE, "payload": written}
+    assert written["patch"] == {"mood": "energy"}
+    assert set(written["expected_session"]) == {"session_id", "generation", "revision"}
+    assert "profile_id" not in written
+    https_patch.assert_not_called()
+
+
+def test_agent_scope_error_is_preserved_without_replaying_question(connection, monkeypatch):
+    cfg, _, connect = connection
+    socket = Socket([lambda frame: result({"success": False, "error": ASK_DJ_AGENT_UNAVAILABLE,
+        "operation_receipt": {"contract_version": 1, "operation_id": frame["operation_id"],
+                              "operation_epoch": frame["operation_epoch"], "phase": "unknown"}}, 503)])
+    connect.return_value = socket
+    https = Mock(side_effect=AssertionError("Do not replay after a server response"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.request", https)
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter)
+
+    with pytest.raises(SessionError) as failure:
+        transport.standalone_question(transport.binding(), "Question", "test-message", "owner")
+
+    assert failure.value.category == "uncertain"
+    assert failure.value.code == ASK_DJ_AGENT_UNAVAILABLE
+    connect.assert_called_once()
+    https.assert_not_called()
+
+
+def test_profile_settings_falls_back_on_origins_without_wss_admission(connection, monkeypatch):
+    cfg, _, connect = connection
+    snapshot = json.loads((Path(__file__).parent / "fixtures/shared_settings/active.json").read_text())
+    https_get = Mock(return_value=http_response(snapshot))
+    monkeypatch.setattr("djconnect_pi.shared_settings.requests.get", https_get)
+    adapter = PairedWebSocket(lambda: cfg)
+    settings = SharedSettingsClient(lambda: cfg, paired_websocket=adapter)
+
+    assert settings.read()["active"]
+    connect.assert_not_called()
+    assert https_get.call_args.args == (ORIGIN + "/api/djconnect/v1/profile/settings",)
 
 
 def test_acknowledged_playback_keeps_exact_owner_and_receipt(connection):

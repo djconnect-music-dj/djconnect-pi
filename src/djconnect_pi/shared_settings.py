@@ -14,6 +14,8 @@ from uuid import UUID
 
 import requests
 
+from .paired_websocket import PairedDenied, PairedWriteUnconfirmed
+
 FIELDS = frozenset(
     {"persona", "voice", "gender", "mood", "presence", "announcement_output"}
 )
@@ -127,9 +129,10 @@ def snapshot_response(data: Any) -> dict[str, Any]:
 class SharedSettingsClient:
     """Serialized RAM-only owner state; no Profile preferences in local config."""
 
-    def __init__(self, config: Callable, timeout: float = 4.0) -> None:
+    def __init__(self, config: Callable, timeout: float = 4.0, *, paired_websocket=None) -> None:
         self.config = config
         self.timeout = timeout
+        self.paired_websocket = paired_websocket
         self.owner_context = None
         self._lock = RLock()
         self._context: tuple = ()
@@ -164,6 +167,19 @@ class SharedSettingsClient:
         ha_url, _, token, _ = context
         if not self.config().paired or not token or not ha_url:
             raise SettingsError("denied")
+        if self.paired_websocket is not None:
+            try:
+                reply = self.paired_websocket.request("profile/settings" + suffix, payload or self._identity(),
+                    write=method == "patch", timeout=self.timeout, current=lambda: context == self.context())
+            except PairedDenied:
+                raise SettingsError("denied") from None
+            except PairedWriteUnconfirmed:
+                raise SettingsError("uncertain") from None
+            if reply is not None:
+                if context != self.context():
+                    raise SettingsError("denied")
+                self._require_status(reply.status)
+                return self._require_success(reply.body, method)
         url = ha_url.rstrip("/") + "/api/djconnect/v1/profile/settings" + suffix
         headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
         kwargs = {"params" if method == "get" else "json": payload or self._identity()}
@@ -173,24 +189,29 @@ class SharedSettingsClient:
             )
         except requests.RequestException:
             raise SettingsError("offline") from None
-        if response.status_code in (401, 403):
-            raise SettingsError("denied")
-        if response.status_code in (404, 405, 426):
-            if response.status_code == 426:
-                self.managed = True
-            raise SettingsError("unsupported")
-        if response.status_code == 409:
-            raise SettingsError("conflict")
-        if response.status_code >= 500:
-            raise SettingsError("offline")
-        if response.status_code >= 400:
-            raise SettingsError("rejected")
+        self._require_status(response.status_code)
         try:
             data = response.json()
         except ValueError:
-            raise SettingsError(
-                "uncertain" if method == "patch" else "invalid"
-            ) from None
+            data = None
+        return self._require_success(data, method)
+
+    def _require_status(self, status: int) -> None:
+        if status in (401, 403):
+            raise SettingsError("denied")
+        if status in (404, 405, 426):
+            if status == 426:
+                self.managed = True
+            raise SettingsError("unsupported")
+        if status == 409:
+            raise SettingsError("conflict")
+        if status >= 500:
+            raise SettingsError("offline")
+        if status >= 400:
+            raise SettingsError("rejected")
+
+    @staticmethod
+    def _require_success(data, method):
         if not isinstance(data, dict) or data.get("success") is not True:
             raise SettingsError("uncertain" if method == "patch" else "invalid")
         return data

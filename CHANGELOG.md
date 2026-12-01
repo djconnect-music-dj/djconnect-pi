@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 4.1.11
+
+- Use paired WSS for Mood, Presence, Persona and Profile settings when Home Assistant advertises support. Check the original Settings receipt after an interrupted save.
+- Show a specific Ask DJ message if Home Assistant has no eligible conversation agent.
+
 ## 4.1.10
 
 - Use paired WSS over HTTPS for supported Session, playback, Ask DJ and requested DJ Moments operations. Subscribe separately to live Session updates.
