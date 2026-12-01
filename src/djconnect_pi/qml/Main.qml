@@ -8218,7 +8218,8 @@ BrandWindow {
                     objectName: "askDjDeliveryRefresh"
                     iconName: "refresh"
                     text: root.tr("refresh_ask_dj")
-                    enabled: askDjPanel.canRefreshHistory && !djconnect.askDjBusy
+                    busy: djconnect.askDjHistoryLoading
+                    enabled: askDjPanel.canRefreshHistory
                     Layout.fillWidth: true
                     onClicked: askDjPanel.refreshHistory()
                 }
