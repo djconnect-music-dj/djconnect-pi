@@ -221,6 +221,7 @@ class _OutputChoiceRequest:
 
 
 COMPACT_PROGRESS_MAX_AGE_MS = 6000
+MEDIA_START_READBACK_DELAY_SECONDS = 1.1
 
 
 class DJConnectBackend(QObject):
@@ -4576,6 +4577,8 @@ class DJConnectBackend(QObject):
         self._persist_backend_summary()
         self._mediaPlaybackObserved.emit(scope, self.client.playback_from_status(data) if has_playback else None,
                                          command == "play_context_at")
+        # A provider may acknowledge the start before its playback and queue reflect it.
+        time.sleep(MEDIA_START_READBACK_DELAY_SECONDS)
         for read in (self._load_queue_worker, self._refresh_worker):
             if not self._media_playback_current(scope):
                 return

@@ -5453,6 +5453,49 @@ def test_media_command_ack_waits_for_playback_status_without_clearing_current_tr
     backend._load_queue_worker.assert_called_once_with()
 
 
+@pytest.mark.parametrize("command", ["play_context_at", "start_playlist"])
+@pytest.mark.parametrize("switch_profile", [False, True])
+def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, command, switch_profile):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Previous track")
+    waited = 0.0
+    reads = []
+    backend.client.command = Mock(return_value={"success": True})
+
+    def wait(delay):
+        nonlocal waited
+        assert backend.mediaPlaybackBusy
+        waited += delay
+        if switch_profile:
+            backend._media_playback_scope = lambda: ("different profile",)
+
+    def read_queue(*, ticket):
+        reads.append(("queue", waited))
+
+    def read_status(*, ticket):
+        reads.append(("status", waited))
+        if waited >= 1.0:
+            backend._apply_playback(Playback(title="Selected track"))
+
+    monkeypatch.setattr("djconnect_pi.app.time.sleep", wait)
+    backend._load_queue_worker = read_queue
+    backend._refresh_worker = read_status
+
+    backend.playMediaItem(command, "spotify:track:fixture")
+    backend._executor.submit.call_args.args[0]()
+
+    backend.client.command.assert_called_once()
+    assert not backend.mediaPlaybackBusy
+    if switch_profile:
+        assert reads == []
+        assert backend.title == "Previous track"
+    else:
+        assert reads == [("queue", 1.1), ("status", 1.1)]
+        assert backend.title == "Selected track"
+
+
 @pytest.mark.parametrize(("command", "notice_key"), [
     ("play_context_at", "media_track_start_failed"),
     ("start_playlist", "media_playlist_start_failed"),
