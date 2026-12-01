@@ -8,11 +8,19 @@ import websocket
 from djconnect_pi.config import Config
 from djconnect_pi.ha import DJConnectError, HAClient
 from djconnect_pi.paired_websocket import (
-    ACTION_PATH, ACTIONS, BROADCAST, BROADCAST_PATH, EXECUTE, READ, RECOVER, STATUS, SUBSCRIBE,
-    PairedDenied, PairedWebSocket,
+    ACTION_PATH,
+    ACTIONS,
+    BROADCAST,
+    BROADCAST_PATH,
+    EXECUTE,
+    READ,
+    RECOVER,
+    STATUS,
+    SUBSCRIBE,
+    PairedDenied,
+    PairedWebSocket,
 )
 from djconnect_pi.session_transport import SessionError, SessionTransport
-
 
 POLICY = {
     "requires_authenticated_tls": True, "after_send_retry": "reconcile_original_operation_only",

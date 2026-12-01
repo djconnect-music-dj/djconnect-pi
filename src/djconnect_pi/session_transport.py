@@ -20,7 +20,12 @@ import requests
 from .ask_dj_help import HELP_RESPONSE_BYTES, HELP_ROUTE, HelpObservation, HelpRequest
 from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
-from .paired_websocket import PairedDenied, PairedWriteConfirmed, PairedWriteUnconfirmed, READ_COMMANDS
+from .paired_websocket import (
+    READ_COMMANDS,
+    PairedDenied,
+    PairedWriteConfirmed,
+    PairedWriteUnconfirmed,
+)
 from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"

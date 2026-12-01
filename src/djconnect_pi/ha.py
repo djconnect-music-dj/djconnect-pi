@@ -10,8 +10,15 @@ import requests
 
 from .config import CLIENT_TYPE, Config, normalize_dj_announcement_output
 from .ha_websocket import WebSocketFastPath, WebSocketWriteUnconfirmed
-from .paired_websocket import PairedDenied, PairedWebSocket, PairedWriteUnconfirmed, READ_COMMANDS, WRITE_COMMANDS, tls_origin
 from .i18n import locale_for_language, translate
+from .paired_websocket import (
+    READ_COMMANDS,
+    WRITE_COMMANDS,
+    PairedDenied,
+    PairedWebSocket,
+    PairedWriteUnconfirmed,
+    tls_origin,
+)
 from .session_projection import volume_observation
 from .session_transport import SessionError
 from .shared_settings import SharedSettingsClient

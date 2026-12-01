@@ -1,8 +1,8 @@
 """Pi v1 paired actions and owner Broadcast on the configured TLS origin."""
 
+import json
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-import json
 from threading import Lock
 from time import monotonic, sleep
 from urllib.parse import urlsplit, urlunsplit
