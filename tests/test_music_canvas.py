@@ -672,6 +672,52 @@ def test_canvas_keeps_each_artwork_request_across_navigation_and_reconnect(canva
     assert panel.state["target"]["can_request_artwork"]
 
 
+@pytest.mark.parametrize("change", ["none", "owner", "session", "canvas_binding"])
+def test_closed_canvas_only_keeps_pending_artwork_in_the_same_scope(canvas, monkeypatch, change):
+    panel, owner = canvas
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: QUrl("data:image/jpeg;base64,AAAA"))
+    owner.document["manual_artwork_refresh"] = True
+    target = owner.document["targets"][0]
+    target.update(state="displayed", can_request_artwork=True, preview_available=True, artwork_preview_revision="a" * 64)
+    assert panel.select("tv")
+    owner.flush()
+    original = QUrl(panel.previewSource)
+    panel.reportPreviewRendered(original, True)
+    panel.newArtwork()
+    owner.flush()
+    panel.close()
+    panel.reportPreviewRendered(original, True)
+    assert not panel.state["loaded"] and panel.previewSource.isEmpty()
+    if change == "owner":
+        owner._owner_epoch += 1
+        owner.changed.emit()
+    elif change == "session":
+        owner._session = {"session_id": "successor"}
+        owner.changed.emit()
+    elif change == "canvas_binding":
+        owner.document["binding"] = "b" * 64
+    assert panel.open()
+    assert not panel.state.get("can_edit")
+    owner.flush()
+    assert panel.select("tv")
+    owner.flush()
+    if change == "none":
+        assert panel.state["target"]["artwork_pending"] and panel.previewSource.isEmpty()
+        panel.newArtwork()
+        assert [kind for kind, _ in owner.calls].count("new_artwork") == 1
+        target["artwork_preview_revision"] = "c" * 64
+        panel.refresh()
+        owner.flush()
+    else:
+        assert not panel.requested_previews
+    replacement = QUrl(panel.previewSource)
+    assert replacement != original
+    panel.reportPreviewRendered(original, True)
+    assert not panel.state["target"]["can_request_artwork"]
+    panel.reportPreviewRendered(replacement, True)
+    assert panel.state["target"]["can_request_artwork"]
+
+
 def test_session_switch_withdraws_snapshot_and_cancels_queued_effect(canvas):
     panel, owner = canvas
     panel.toggleTarget("tv")
