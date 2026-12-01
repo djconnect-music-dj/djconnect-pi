@@ -4996,8 +4996,10 @@ def test_backend_sync_config_updates_device_name_when_it_is_the_only_change(tmp_
     settings_changed.assert_called_once()
 
 
-@pytest.mark.parametrize("profile_changes", [False, True])
-def test_export_ask_dj_history_only_saves_for_the_original_profile(tmp_path: Path, profile_changes: bool) -> None:
+@pytest.mark.parametrize(("profile_changes", "empty"), [(False, False), (True, False), (False, True)])
+def test_export_ask_dj_history_only_saves_nonempty_history_for_the_original_profile(
+    tmp_path: Path, profile_changes: bool, empty: bool,
+) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture-token", active_profile_id="original",
@@ -5006,7 +5008,9 @@ def test_export_ask_dj_history_only_saves_for_the_original_profile(tmp_path: Pat
     backend._set_backend_available(True)
     backend._executor.submit = Mock()
     destination = tmp_path / "history.json"
-    export = {"messages": [{"text": "Een testvraag"}]}
+    export = {"messages": [] if empty else [{"text": "Een testvraag"}]}
+    if empty:
+        destination.write_text("Existing export", encoding="utf-8")
 
     def read_export():
         if profile_changes:
@@ -5028,6 +5032,10 @@ def test_export_ask_dj_history_only_saves_for_the_original_profile(tmp_path: Pat
     if profile_changes:
         assert progress[-1] == (False, "")
         assert not destination.exists()
+    elif empty:
+        assert progress[-1] == (False, "empty")
+        assert destination.read_text(encoding="utf-8") == "Existing export"
+        assert backend.toastText == backend.t("ask_dj_export_empty")
     else:
         assert progress[-1] == (False, "saved")
         assert json.loads(destination.read_text()) == export

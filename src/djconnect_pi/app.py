@@ -3480,6 +3480,10 @@ class DJConnectBackend(QObject):
                 return
             if not current():
                 return
+            if not music_dna and not data["messages"]:
+                outcome = "empty"
+                self._toastReady.emit(self.tr_key("ask_dj_export_empty"), 3500, context)
+                return
             contents = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
             target = QSaveFile(destination.toLocalFile())
             if target.open(QIODevice.OpenModeFlag.WriteOnly):

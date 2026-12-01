@@ -1707,6 +1707,13 @@ _KEYBOARD_TRANSLATIONS = {
     "settings_profile": ("Profile", "Profiel", "Profil", "Profil", "Perfil"),
     "ask_dj_export": ("Export Ask DJ history", "Ask DJ-geschiedenis exporteren", "Ask-DJ-Verlauf exportieren", "Exporter l’historique Ask DJ", "Exportar el historial de Ask DJ"),
     "ask_dj_export_saved": ("Ask DJ history saved", "Ask DJ-geschiedenis opgeslagen", "Ask-DJ-Verlauf gespeichert", "Historique Ask DJ enregistré", "Historial de Ask DJ guardado"),
+    "ask_dj_export_empty": (
+        "There is no Ask DJ history to export.",
+        "Er is geen Ask DJ-geschiedenis om te exporteren.",
+        "Es gibt keinen Ask-DJ-Verlauf zum Exportieren.",
+        "Il n’y a aucun historique Ask DJ à exporter.",
+        "No hay historial de Ask DJ para exportar.",
+    ),
     "ask_dj_export_review": ("Save your personal Ask DJ conversation history as a JSON file.", "Sla je persoonlijke Ask DJ-gespreksgeschiedenis op als JSON-bestand.", "Speichere deinen persönlichen Ask-DJ-Verlauf als JSON-Datei.", "Enregistrez votre historique personnel Ask DJ dans un fichier JSON.", "Guarda tu historial personal de Ask DJ en un archivo JSON."),
     "music_dna_export_review": ("Save a JSON backup of your personal Music DNA profile.", "Sla een JSON-back-up van je persoonlijke Music DNA-profiel op.", "Speichere eine JSON-Sicherung deines persönlichen Music-DNA-Profils.", "Enregistrez une sauvegarde JSON de votre profil Music DNA personnel.", "Guarda una copia JSON de tu perfil personal de Music DNA."),
     "profile_export_choose_file": ("Choose where to save JSON", "Kies waar je het JSON-bestand opslaat", "Speicherort für JSON-Datei wählen", "Choisir où enregistrer le fichier JSON", "Elegir dónde guardar el archivo JSON"),
