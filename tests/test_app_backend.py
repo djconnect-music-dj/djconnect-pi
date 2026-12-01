@@ -773,18 +773,24 @@ def test_ask_dj_send_is_not_queued_offline_or_with_an_incompatible_backend(tmp_p
     assert not backend.askDjBusy and backend.askDjMessages == []
 
 
-@pytest.mark.parametrize("accepted", [False, True])
-def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, accepted):
+@pytest.mark.parametrize(("accepted", "stale_history"), [(False, False), (True, False), (True, True)])
+def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, accepted, stale_history):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
     backend = DJConnectBackend(config_path)
     backend._question_executor.submit = Mock()
     transport = backend.djSession.transport
-    transport.binding = Mock(return_value=object())
+    transport.binding = Mock(return_value=transport.binding())
     transport.private_scope_owner = Mock(return_value="owner")
     transport.standalone_question = Mock(side_effect=None if accepted else SessionError("uncertain"))
     transport.standalone_history = Mock(side_effect=SessionError("unavailable"))
+    if stale_history:
+        backend._ask_dj_history_revision = 3
+        transport.standalone_history = Mock(return_value={
+            "success": True, "history_revision": 2,
+            "messages": [{"id": "stale-answer", "role": "assistant", "text": "Stale answer"}],
+        })
     unsent = Mock()
     backend.askDjUnsentDraft.connect(unsent)
 

@@ -341,6 +341,7 @@ class DJConnectBackend(QObject):
     _toastReady = Signal(str, int, str)
     _updateCheckFinished = Signal(str)
     _askDjReady = Signal(object)
+    _askDjQuestionHistoryReady = Signal(object, object)
     _askDjActionFinished = Signal(object)
     _askDjFavoriteReady = Signal(object, object, str, str)
     _askDjContextReady = Signal(object, object, object)
@@ -596,6 +597,7 @@ class DJConnectBackend(QObject):
         self._toastReady.connect(self._show_toast)
         self._updateCheckFinished.connect(self._finish_update_check)
         self._askDjReady.connect(self._apply_ask_dj_data)
+        self._askDjQuestionHistoryReady.connect(self._apply_ask_dj_question_history)
         self._askDjActionFinished.connect(self._finish_ask_dj_action)
         self._askDjFavoriteReady.connect(self._apply_ask_dj_favorite_confirmation)
         self._askDjContextReady.connect(self._apply_ask_dj_context_rows)
@@ -3642,8 +3644,7 @@ class DJConnectBackend(QObject):
                     return
                 history = transport.standalone_history(binding, owner)
                 if current():
-                    self._askDjReady.emit(self._profile_read_result(history, ticket))
-                    self._askDjDeliveryReady.emit(ticket, "")
+                    self._askDjQuestionHistoryReady.emit(ticket, history)
             except SessionError as exc:
                 if ticket == self._private_read_context() and self._application_foreground:
                     if not accepted and selected is not None and exc.category == "reference_unavailable":
@@ -3684,6 +3685,13 @@ class DJConnectBackend(QObject):
     @Property(str, notify=askDjChanged)
     def askDjDeliveryKey(self) -> str:
         return self._ask_dj_delivery_key
+
+    @Slot(object, object)
+    def _apply_ask_dj_question_history(self, ticket, history) -> None:
+        if not self._application_foreground or ticket != self._private_read_context():
+            return
+        applied = self._apply_ask_dj_data(self._profile_read_result(history, ticket))
+        self._apply_ask_dj_delivery(ticket, "" if applied else "session_question_accepted_unavailable")
 
     @Slot(object, str)
     def _apply_ask_dj_delivery(self, ticket, key: str) -> None:
