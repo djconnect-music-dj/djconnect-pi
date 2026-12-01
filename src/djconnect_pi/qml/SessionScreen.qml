@@ -2289,8 +2289,11 @@ Item {
         PullToRefresh {
             objectName: "sessionFlowPullToRefresh"
             readonly property string savedSessionId: (screen.state.timeline.session || {}).session_id || ""
+            readonly property bool currentHistoryCanRecover: screen.currentHistory && !!screen.state.session_id
+                && ["offline", "unavailable", "conflict"].includes(screen.state.error)
             readonly property bool historyRefreshAllowed: screen.historyViewOpen
-                && (savedSessionId.length > 0 || !screen.currentHistory) && !screen.state.saved_open_retry
+                && (savedSessionId.length > 0 || !screen.currentHistory || currentHistoryCanRecover)
+                && !screen.state.saved_open_retry
                 && !screen.historyReadPending && !screen.archiveIntent && !screen.archiveReadActive
             onHistoryRefreshAllowedChanged: armed = false
             onSavedSessionIdChanged: armed = false
