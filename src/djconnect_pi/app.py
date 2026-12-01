@@ -4937,9 +4937,10 @@ class DJConnectBackend(QObject):
             data = self.client.music_dna_profile()
             if ticket != self._private_read_context():
                 return
-            self._apply_profile_context(data)
-            ticket = self._private_read_context()
-            self._persist_backend_summary()
+            if data.get("success") is not False:
+                self._apply_profile_context(data)
+                ticket = self._private_read_context()
+                self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch):
             raise
         except ProfileContextError as exc:
@@ -5769,15 +5770,25 @@ class DJConnectBackend(QObject):
         self._shared_settings_state = {}
         self.sharedSettingsChanged.emit()
         self._clear_ask_dj_cache()
+        self._clear_music_dna_projection()
+        self._music_dna_error = ""
+        self._music_dna_needs_recovery = False
+        self._clear_music_discovery_projection()
+        self._track_insight_revision += 1
+        self._clear_track_insight()
+        self.musicDnaChanged.emit()
+        self.musicDiscoveryChanged.emit()
+
+    def _clear_music_dna_projection(self) -> None:
         self._music_dna_enabled = False
         self._music_dna_loaded = False
         self._music_dna_context_revision += 1
         self._music_dna_updated_at = ""
         self._music_dna_summary = ""
-        self._music_dna_error = ""
-        self._music_dna_needs_recovery = False
         self._music_dna_import = None
         self._music_dna_sections = []
+
+    def _clear_music_discovery_projection(self) -> None:
         self._set_music_discovery_items([])
         self._music_discovery_empty_text = ""
         self._music_discovery_error = ""
@@ -5788,10 +5799,6 @@ class DJConnectBackend(QObject):
         self._music_discovery_playing = None
         self._music_discovery_feedback_supported = False
         self._music_discovery_consent_rejected = False
-        self._track_insight_revision += 1
-        self._clear_track_insight()
-        self.musicDnaChanged.emit()
-        self.musicDiscoveryChanged.emit()
 
     def _set_ask_dj_busy(self, value: bool) -> None:
         if self._ask_dj_busy == value:
@@ -5837,9 +5844,18 @@ class DJConnectBackend(QObject):
         if not isinstance(data, dict):
             return
         profile_read = isinstance(data, _MusicDnaProfileResult)
-        self._music_dna_needs_recovery = profile_read and data.retryable
-        if data.get("success") is False:
-            code = data.get("error")
+        failed = data.get("success") is False
+        code = data.get("error")
+        context_changed = failed and code == "music_dna_context_changed"
+        was_recovering = self._music_dna_needs_recovery
+        self._music_dna_needs_recovery = profile_read and (data.retryable or context_changed)
+        if failed:
+            if context_changed:
+                if not was_recovering or self._music_dna_loaded or self._music_dna_import or self._music_discovery_loaded:
+                    self._clear_music_dna_projection()
+                self._music_discovery_consent_epoch += 1
+                self._clear_music_discovery_projection()
+                self.musicDiscoveryChanged.emit()
             key = "session_profile_missing" if isinstance(code, str) and code in PROFILE_ERROR_CODES | {"music_dna_context_changed"} else "backend_unavailable"
             self._music_dna_error = self.tr_key("music_dna_recovering" if self._music_dna_needs_recovery else key)
             if not self._music_dna_needs_recovery:

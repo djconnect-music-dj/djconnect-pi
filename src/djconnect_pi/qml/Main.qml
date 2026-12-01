@@ -5932,7 +5932,7 @@ BrandWindow {
             surfaceVisible: musicDnaPanel.visible
             busy: djconnect.musicDnaBusy
             loaded: djconnect.musicDnaLoaded
-            onRequested: djconnect.loadMusicDna()
+            onRequested: if (!djconnect.musicDnaNeedsRecovery) djconnect.loadMusicDna()
             onProfileRevisionChanged: musicDnaRecovery.attempt = 0
             onProfileViewActiveChanged: if (!profileViewActive) musicDnaRecovery.attempt = 0
         }

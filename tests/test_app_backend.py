@@ -6135,11 +6135,63 @@ def test_music_dna_worker_errors_show_retry_without_content_or_replay(tmp_path, 
     setattr(backend.client, "music_dna_" + action, request)
     getattr(backend, "_music_dna_" + action + "_worker")()
     assert request.call_count == 1
-    assert backend.musicDnaError == backend.tr_key("session_profile_missing" if profile_error else "backend_unavailable")
+    key = "session_profile_missing" if profile_error else "backend_unavailable"
+    if action == "profile" and profile_error:
+        key = "music_dna_recovering"
+    assert backend.musicDnaError == backend.tr_key(key)
     assert "private" not in backend.musicDnaError
     assert backend.cfg.paired and backend.cfg.device_token == "original-token"
     assert backend.cfg.active_profile_id == backend.cfg.explicit_profile_id == "original-profile"
     assert not backend.musicDnaSummary and not backend.musicDnaSections
+
+
+def test_music_dna_context_fence_withdraws_discovery_until_a_fresh_read(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "fixture-profile"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._run = Mock()
+    backend.client.music_dna_settings = Mock()
+    backend.client.music_dna_clear = Mock()
+    backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {"summary": "Old summary"}})
+    feed = {"success": True, "enabled": True, "feedback_supported": True, "sections": [
+        {"id": "daily", "items": [{"id": "old", "kind": "track", "title": "Old track", "uri": "spotify:track:old"}]},
+    ]}
+    backend._apply_music_discovery_data(feed)
+    assert backend.musicDnaLoaded and backend.musicDnaEnabled and backend.musicDnaSummary == "Old summary"
+    assert backend.musicDiscoveryItems and backend.musicDiscoveryFeedbackSupported
+    old_revision = backend.musicDnaContextRevision
+    stale_feed = _DiscoveryReadResult(feed, backend._private_read_context(), backend._music_discovery_consent_epoch)
+    fence = ProfileContextError("music_dna_context_changed", "Private backend detail")
+    backend.client.music_dna_profile = Mock(side_effect=[
+        fence, fence, {"success": True, "enabled": True, "profile": {"summary": "Current summary"}},
+    ])
+
+    def run_read():
+        backend.loadMusicDna()
+        call = backend._run.call_args
+        call.args[1]()
+        call.kwargs["done"]()
+
+    run_read()
+    assert backend.musicDnaNeedsRecovery and not backend.musicDnaLoaded and not backend.musicDnaSummary
+    assert backend.musicDnaContextRevision != old_revision
+    assert not backend.musicDiscoveryItems and not backend.musicDiscoveryFeedbackSupported
+    backend._apply_music_discovery_data(stale_feed)
+    backend.setMusicDnaEnabled(False, old_revision)
+    assert not backend.musicDiscoveryItems and backend._run.call_count == 1
+
+    fenced_revision = backend.musicDnaContextRevision
+    run_read()
+    assert backend.musicDnaNeedsRecovery and backend.musicDnaContextRevision == fenced_revision
+    run_read()
+    assert backend.musicDnaLoaded and backend.musicDnaEnabled and backend.musicDnaSummary == "Current summary"
+    assert not backend.musicDnaNeedsRecovery
+    backend.client.music_dna_settings.assert_not_called()
+    backend.client.music_dna_clear.assert_not_called()
 
 
 @pytest.mark.parametrize("slot,signal", [
