@@ -1288,6 +1288,28 @@ def test_retry_saved_refresh_repeats_the_same_read(controller, window):
     assert refreshed == [False, True]
 
 
+def test_current_history_retry_reports_only_explicit_refresh_results(controller):
+    from test_session_history_view import timeline_fixture
+
+    owner, backend = controller
+    enable_search(owner)
+    page = timeline_fixture()
+    owner._session = {"session_id": page["session"]["session_id"], "runtime_state": "active"}
+    owner.transport.timeline = Mock(side_effect=[page, SessionError("offline"), page])
+    refreshed = []
+    owner.savedRefreshFinished.connect(refreshed.append)
+
+    owner.readCurrentHistory()
+    backend.jobs.pop()()
+    assert not refreshed
+    owner.refreshSaved("", True)
+    backend.jobs.pop()()
+    assert refreshed == [False] and not owner.state["timeline"]
+    owner.readCurrentHistory(True)
+    backend.jobs.pop()()
+    assert refreshed == [False, True] and owner.state["timeline"]["session"]
+
+
 def test_timeline_pages_replace_window_and_reject_changed_revision(controller):
     from copy import deepcopy
 

@@ -2252,13 +2252,14 @@ class SessionController(QObject):
             "trail": deepcopy(self._history_trail[:-1]), "window_change": True})
 
     @Slot()
-    def readCurrentHistory(self):
+    @Slot(bool)
+    def readCurrentHistory(self, manual=False):
         sid = self._session.get("session_id")
         if not sid or self._interactive_read_or_write:
             return
         self._view_epoch += 1
         self._search = {}
-        self._launch("timeline_page", {"session_id": sid, "cursor": ""})
+        self._launch("timeline_page", {"session_id": sid, "cursor": ""}, manual_refresh=manual)
 
     @Slot(str)
     def openSaved(self, session_id):
@@ -2773,8 +2774,9 @@ class SessionController(QObject):
                 result["playback_confirmation"] = True
             if seek_confirmation:
                 result["seek_confirmation"] = True
+            if manual_refresh and (saved_revalidation or action == "timeline_page"):
+                result["manual_saved_refresh"] = True
             if saved_revalidation:
-                result["manual_saved_refresh"] = manual_refresh
                 result["saved_read_deadline"] = saved_deadline
                 result["keep_saved_error"] = keep_saved_error
             if action in {"history", "history_refresh"} and value.get("manual_refresh"):

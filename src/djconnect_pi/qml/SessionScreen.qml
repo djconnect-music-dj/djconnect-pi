@@ -980,11 +980,12 @@ Item {
     property string historyReadKind: "archive"
     property string historyReadSession: ""
     property bool historyReadManual: false
-    function openCurrentHistory() {
+    function openCurrentHistory(manual) {
         if (!state.session_id) return
         if (!historical) rememberFlow()
         historyReadPending = true
         historyReadKind = "current"
+        historyReadManual = !!manual
         historyReadSession = state.session_id
         historyReadProfile = scopeProfileId
         navigate("session-history")
@@ -1007,7 +1008,7 @@ Item {
         onTriggered: {
             if (screen.historyReadPending && screen.visible && screen.historical && screen.historyReadProfile === screen.scopeProfileId && !screen.owner.busy) {
                 if (screen.historyReadKind === "archive" && !screen.currentHistory) screen.owner.loadHistory(screen.historyReadManual)
-                else if (screen.historyReadKind === "current" && screen.currentHistory && screen.historyReadSession === screen.state.session_id) screen.owner.readCurrentHistory()
+                else if (screen.historyReadKind === "current" && screen.currentHistory && screen.historyReadSession === screen.state.session_id) screen.owner.readCurrentHistory(screen.historyReadManual)
                 screen.historyReadPending = false
                 screen.historyReadManual = false
                 screen.historyReadSession = ""
@@ -1042,8 +1043,8 @@ Item {
     }
     function refreshHistory(manual) {
         if (!historical) return
-        if (state.timeline.session) owner.refreshSaved(readingAnchor(), !!manual && !currentHistory)
-        else if (currentHistory) openCurrentHistory()
+        if (state.timeline.session) owner.refreshSaved(readingAnchor(), !!manual)
+        else if (currentHistory) openCurrentHistory(manual)
         else if (state.history_loaded) refreshArchiveList(manual)
         else openArchive(manual)
     }
@@ -1620,8 +1621,12 @@ Item {
                 screen.backend.showToastForContext(screen.tr(succeeded ? "session_runtime_updated" : "session_runtime_refresh_failed"), "refresh")
         }
         function onSavedRefreshFinished(succeeded) {
-            if (screen.historyViewOpen && !screen.currentHistory)
-                screen.backend.showToastForContext(screen.tr(succeeded ? "session_saved_updated" : "session_saved_refresh_failed"), "refresh")
+            if (screen.historyViewOpen) {
+                const key = screen.currentHistory
+                    ? (succeeded ? "session_current_history_updated" : "session_current_history_refresh_failed")
+                    : (succeeded ? "session_saved_updated" : "session_saved_refresh_failed")
+                screen.backend.showToastForContext(screen.tr(key), "refresh")
+            }
         }
         function onArchiveInvalidated() {
             screen.cancelArchiveRead(); screen.archiveReturn = null; screen.archiveDetailReturn = null
