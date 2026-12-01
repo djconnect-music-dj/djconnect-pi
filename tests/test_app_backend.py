@@ -279,20 +279,58 @@ def test_discovery_request_shows_scoped_transport_error_and_recovers(tmp_path, a
     assert backend.musicDiscoveryError == "" and backend.musicDiscoveryItems == []
 
 
-def test_music_discovery_accept_enables_music_dna_and_loads_feed(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("reply", "context_change", "reads_feed"), [
+    ({"success": True, "enabled": True, "profile": {"summary": "Ready"}}, None, True),
+    ({"success": True, "enabled": False}, None, False),
+    ({"success": True}, None, False),
+    ({"success": True, "enabled": "true"}, None, False),
+    ({"success": False, "enabled": True}, None, False),
+    ({"enabled": True}, None, False),
+    ({"success": True, "enabled": True}, "profile", False),
+    ({"success": True, "enabled": True}, "consent", False),
+])
+def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_path, reply, context_change, reads_feed):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "token"
-    backend.client.music_dna_settings = Mock(return_value={"success": True, "enabled": True, "profile": {"summary": "Ready"}})  # type: ignore[method-assign]
-    backend.client.music_discovery_feed = Mock(return_value={"success": True, "sections": [{"id": "new_for_you", "items": [{"id": "t1", "kind": "track", "title": "Track"}]}]})  # type: ignore[method-assign]
+    backend.cfg.active_profile_id = "original-profile"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._supports_music_discovery_feedback = Mock(return_value=True)
+    backend._run = Mock()
+    backend._apply_music_dna_data({"success": True, "enabled": False})
+    backend._apply_music_discovery_data({"success": True, "enabled": False, "reason": "music_dna_disabled"})
 
-    backend._music_discovery_accept_worker()
+    def settings(**_kwargs):
+        if context_change == "profile":
+            backend.cfg.active_profile_id = "current-profile"
+        elif context_change == "consent":
+            backend._music_discovery_consent_epoch += 1
+        return reply
+
+    backend.client.music_dna_settings = Mock(side_effect=settings)
+    backend.client.music_discovery_feed = Mock(return_value={"success": True, "enabled": True, "sections": [
+        {"id": "new_for_you", "items": [{"id": "t1", "kind": "track", "title": "Track"}]},
+    ]})
+    backend.acceptMusicDiscoveryConsent(backend.musicDnaContextRevision)
+    assert backend.musicDiscoveryBusy
+    backend._run.call_args.args[1]()
 
     backend.client.music_dna_settings.assert_called_once_with(enabled=True)
-    backend.client.music_discovery_feed.assert_called_once()
-    assert backend.musicDnaEnabled is True
-    assert backend.musicDiscoveryItems[0]["title"] == "Track"
+    backend.client.music_discovery_feed.assert_not_called()
+    if reads_feed:
+        assert backend.musicDnaEnabled and backend.musicDiscoveryBusy and backend._run.call_count == 2
+        follow_up = backend._run.call_args
+        follow_up.args[1]()
+        follow_up.kwargs["done"]()
+        backend.client.music_discovery_feed.assert_called_once()
+        assert backend.musicDiscoveryItems[0]["title"] == "Track"
+    else:
+        assert backend._run.call_count == 1
+        assert not backend.musicDnaEnabled and not backend.musicDiscoveryItems
+    assert not backend.musicDiscoveryBusy
+    backend.client.music_dna_settings.assert_called_once()
 
 
 def test_music_discovery_reject_shows_gating_state(tmp_path: Path) -> None:

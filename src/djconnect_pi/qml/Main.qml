@@ -8999,8 +8999,9 @@ BrandWindow {
         function finishActivation() {
             if (!activationPending || requestBusy || !currentProfile) return
             activationPending = false
-            if (djconnect.musicDnaEnabled && !djconnect.musicDnaError) close()
-            else activationError = djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
+            const error = (discoveryConsent && djconnect.musicDiscoveryError) || djconnect.musicDnaError
+            if (djconnect.musicDnaEnabled && !error) close()
+            else activationError = error || root.tr("music_dna_profile_unavailable")
         }
 
         contentItem: ScrollView {
