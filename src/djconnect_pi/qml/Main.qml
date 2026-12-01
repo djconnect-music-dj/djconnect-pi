@@ -5575,14 +5575,32 @@ BrandWindow {
             }
             anchors.centerIn: Overlay.overlay
             width: Math.min(root.width - 40, 520)
-            height: Math.min(root.height - 56, detailContent.implicitHeight + 32)
+            height: Math.min(root.height - 56, detailContent.implicitHeight + topPadding + bottomPadding)
             modal: true
             focus: true
             padding: 16
+            topPadding: closeRecommendationButton.height + 16
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-            background: GlassSurface { popover: true; elevated: true }
+            background: GlassSurface {
+                popover: true
+                elevated: true
+                GlassButton {
+                    id: closeRecommendationButton
+                    objectName: "closeDiscoveryDetail"
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 8
+                    anchors.rightMargin: discoveryDetail.rightPadding
+                    iconName: "close"
+                    Accessible.name: root.tr("close")
+                    onClicked: discoveryDetail.close()
+                }
+            }
             onItemChanged: if (!item) Qt.callLater(closeUnavailableRecommendation)
             onOpened: {
+                const flick = detailScroll.contentItem
+                flick.cancelFlick()
+                flick.contentY = flick.originY
                 recommendationQualityStrip.resetLabelScroll()
                 recommendationSourceStrip.resetLabelScroll()
                 closeRecommendationButton.forceActiveFocus(Qt.PopupFocusReason)
@@ -5676,15 +5694,6 @@ BrandWindow {
                                 font.pixelSize: 16
                                 Layout.fillWidth: true
                             }
-                        }
-                        GlassButton {
-                            id: closeRecommendationButton
-                            objectName: "closeDiscoveryDetail"
-                            iconName: "close"
-                            Accessible.name: root.tr("close")
-                            Layout.alignment: Qt.AlignTop
-                            onActiveFocusChanged: discoveryDetail.revealFocusedControl(closeRecommendationButton)
-                            onClicked: discoveryDetail.close()
                         }
                     }
 
