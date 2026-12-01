@@ -830,7 +830,8 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     unsent.assert_not_called()
 
 
-def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch):
+@pytest.mark.parametrize("profile_error", [None, "offline", "denied"])
+def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch, profile_error):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
@@ -838,7 +839,9 @@ def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch):
     submit = Mock()
     monkeypatch.setattr(backend._question_executor, "submit", submit)
     transport = backend.djSession.transport
-    monkeypatch.setattr(transport, "private_scope_owner", Mock(return_value=None))
+    monkeypatch.setattr(transport, "private_scope_owner", Mock(
+        return_value=None, side_effect=SessionError(profile_error) if profile_error else None,
+    ))
     send = Mock()
     monkeypatch.setattr(transport, "standalone_question", send)
     unsent = Mock()
@@ -847,6 +850,8 @@ def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch):
     submit.call_args.args[0]()
     send.assert_not_called()
     unsent.assert_called_once_with("Keep this draft")
+    key = "ask_dj_profile_check_failed" if profile_error == "offline" else "session_profile_missing"
+    assert backend.toastText == backend.t(key)
 
 
 def test_ask_dj_does_not_send_without_a_confirmed_session_destination(tmp_path):

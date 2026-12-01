@@ -3625,7 +3625,15 @@ class DJConnectBackend(QObject):
             try:
                 if not current():
                     return
-                owner = transport.private_scope_owner(binding)
+                try:
+                    owner = transport.private_scope_owner(binding)
+                except SessionError as exc:
+                    if current():
+                        restore_unsent()
+                        key = ("session_profile_missing" if exc.category in {"denied", "unpaired", "profile_unavailable"}
+                               else "ask_dj_profile_check_failed")
+                        self._askDjDeliveryReady.emit(ticket, key, "")
+                    return
                 if not current():
                     return
                 if not owner:

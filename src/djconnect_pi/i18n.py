@@ -1847,6 +1847,13 @@ for _key, _values in _SESSION_LIFECYCLE_TRANSLATIONS.items():
 
 _SESSION_COMPOSER_TRANSLATIONS = {
     "ask_dj_tell_more": ("Tell me more", "Vertel meer", "Erzähl mir mehr", "Dis-m’en plus", "Cuéntame más"),
+    "ask_dj_profile_check_failed": (
+        "Couldn’t verify your profile. Refresh and try again.",
+        "Je profiel kon niet worden gecontroleerd. Vernieuw en probeer het opnieuw.",
+        "Dein Profil konnte nicht geprüft werden. Aktualisiere und versuche es erneut.",
+        "Impossible de vérifier votre profil. Actualisez et réessayez.",
+        "No se pudo verificar tu perfil. Actualiza y vuelve a intentarlo.",
+    ),
     "ask_dj_destination_unavailable": (
         "Couldn’t check the active session. Refresh to send your draft.",
         "De actieve sessie kon niet worden gecontroleerd. Vernieuw om je concept te versturen.",
