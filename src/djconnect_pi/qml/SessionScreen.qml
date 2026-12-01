@@ -2987,12 +2987,29 @@ Item {
                     }
                 }
             }
-            GlassButton {
-                objectName: "sessionContentDeleteStatus"
+            GlassCard {
+                objectName: "sessionContentDeleteNotice"
                 visible: !!screen.contentDeletion.status_available
-                text: screen.tr("session_delete_status_action")
-                enabled: !screen.owner.busy && !screen.owner.questionBusy
-                onClicked: { if (screen.owner.checkContentDeleteStatus()) contentDeletePanel.open() }
+                Layout.fillWidth: true
+                Text {
+                    objectName: "sessionContentDeleteNoticeText"
+                    text: screen.tr(screen.contentDeletion.status === "pending" ? "session_delete_status_pending"
+                        : screen.contentDeletion.status === "expired_unknown" ? "session_delete_status_expired"
+                        : "session_content_delete_uncertain")
+                    textFormat: Text.PlainText
+                    color: BrandTheme.colors.warning
+                    font.pixelSize: 18
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                GlassButton {
+                    objectName: "sessionContentDeleteStatus"
+                    iconName: "refresh"
+                    text: screen.tr("session_delete_status_action")
+                    busy: screen.contentDeletion.status === "loading"
+                    enabled: !screen.owner.busy && !screen.owner.questionBusy
+                    onClicked: { if (screen.owner.checkContentDeleteStatus()) contentDeletePanel.open() }
+                }
             }
             Repeater {
                 id: liveMomentRows
