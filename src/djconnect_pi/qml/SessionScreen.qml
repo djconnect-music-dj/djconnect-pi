@@ -2460,6 +2460,7 @@ Item {
                 Layout.fillWidth: true
                 backend: screen.backend
                 busy: screen.owner.busy
+                starting: screen.owner.startingSession
                 onStartRequested: function(mood) { screen.owner.start(mood) }
             }
             // Current music context precedes admitted native Moments, as in the Apple header.

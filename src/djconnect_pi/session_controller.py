@@ -976,6 +976,10 @@ class SessionController(QObject):
         return bool(self._running and self._running_action in {"start", "end"})
 
     @Property(bool, notify=changed)
+    def startingSession(self):
+        return bool(self._running and self._running_action == "start")
+
+    @Property(bool, notify=changed)
     def questionBusy(self):
         return bool(self._question_running)
 
