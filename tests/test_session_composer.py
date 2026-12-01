@@ -318,6 +318,35 @@ def test_confirmed_wss_flow_question_recovers_only_the_retained_answer(controlle
     owner.transport.question.assert_called_once()
 
 
+def test_unavailable_flow_question_source_is_hidden_without_clearing_other_entries(controller):
+    owner, backend = controller
+    page = setup_composer(owner)
+    owner._loaded = True
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.refresh()
+    backend.jobs.pop()()
+    source, other = (entry["entry_id"] for entry in page["entries"])
+    assert owner.selectFlowEntry("s1", source)
+    owner.transport.question.side_effect = SessionError("reference_unavailable")
+    assert owner.sendQuestion("Question about this entry")
+    client_id = owner.screenState["pending_question"]["client_message_id"]
+    backend.jobs.pop()()
+
+    assert owner.screenState["question_status"] == "reference_unavailable"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.screenState["selection"]
+    assert [row["entry_id"] for row in owner._retained_flow] == [other]
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    assert not backend.jobs
+
+    page["entries"] = page["entries"][1:]
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert not owner.screenState["question_recovery"]
+    assert [row["entry_id"] for row in owner._retained_flow] == [other]
+    owner.transport.question.assert_called_once()
+
+
 @pytest.mark.parametrize("scenario", ["plain", "selected", "withdrawn", "flow-entry", "withdrawn-entry", "profile-change"])
 def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(controller, scenario):
     owner, backend = controller

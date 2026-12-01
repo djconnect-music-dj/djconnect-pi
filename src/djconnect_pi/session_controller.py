@@ -1624,7 +1624,8 @@ class SessionController(QObject):
         record = self._unconfirmed_question
         if not record:
             return {}
-        expected_statuses = {"accepted_unavailable"} if record.get("delivery_confirmed") else {"uncertain", "failed", "busy"}
+        expected_statuses = ({"accepted_unavailable"} if record.get("delivery_confirmed")
+                             else {"uncertain", "failed", "busy", "reference_unavailable"})
         if (self._question_status not in expected_statuses or self._question_receipt
                 or record["epoch"] != self._question_epoch
                 or not self._composer_supported()
@@ -3165,6 +3166,9 @@ class SessionController(QObject):
             except SessionError as exc:
                 result["error"] = exc.category
                 result["error_code"] = exc.code
+                if (action == "question" and exc.category == "reference_unavailable"
+                        and not result.get("question_accepted") and value.get("selected", {}).get("kind") == "selected_entry"):
+                    result["unavailable_question_entry"] = (value["selected"]["session_id"], value["selected"]["entry_id"])
                 if (exc.category == "conversation_busy" and result.get("question_attempt") and not result.get("question_accepted")
                         and (not value.get("preserve_selection") or value.get("retry_attempt"))):
                     # Core reports busy before reserving or executing this question.
@@ -3298,6 +3302,24 @@ class SessionController(QObject):
             error = result.get("error")
             retry = result.get("busy_retry")
             can_retry = bool(retry)
+            unavailable_entry = result.get("unavailable_question_entry")
+            if (unavailable_entry and recovery
+                    and result.get("question_review_generation") == self._question_review_generation
+                    and (scope := self._active_conversation_scope())
+                    and scope == (pending_binding, pending.get("session_id"))):
+                def available(row):
+                    return (row.get("session_id"), row.get("entry_id")) != unavailable_entry
+
+                self._retained_flow = [row for row in self._retained_flow if available(row)]
+                self._conversation = [row for row in self._conversation if available(row)]
+                if "entries" in self._timeline:
+                    self._timeline = {**self._timeline, "entries": [row for row in self._timeline["entries"] if available(row)]}
+                self._selection = {}
+                self._question_status = "reference_unavailable"
+                self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
+                    "request_id": pending["client_message_id"], "action": "refresh", "error": "", "reference_unavailable": True}
+                self.changed.emit()
+                return
             if (recovery and result.get("error_code") == "operation_confirmed"
                     and result.get("question_review_generation") == self._question_review_generation
                     and (scope := self._active_conversation_scope())
@@ -3747,6 +3769,10 @@ class SessionController(QObject):
         self._flow_window = result.get("flow_window")
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)
         record = self._unconfirmed_question
+        if (record and record.get("reference_unavailable") and self._flow_window
+                and self._flow_window[:2] == record["scope"]):
+            self._clear_question_recovery()
+            return
         if (record and self._flow_window and self._flow_window[:2] == record["scope"]
                 and result.get("question_recovery_readback") == record["request_id"]):
             if _conversation_answer_observed(self._conversation, record["request_id"], self._clock.now()):
