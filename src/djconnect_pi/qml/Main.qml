@@ -6470,6 +6470,8 @@ BrandWindow {
         onProfileContextRevisionChanged: clearQuestionUi(false)
         readonly property bool historyOffline: !djconnect.demoMode
             && (!djconnect.paired || !djconnect.backendAvailable || djconnect.versionMismatchVisible)
+        readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode
+            && !djconnect.askDjBusy && root.active && !root.screenBlanked
         readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy
             && !djconnect.askDjDestinationLoading && !djconnect.askDjDestinationUnavailable
 
@@ -7684,7 +7686,7 @@ BrandWindow {
                                                 objectName: "askDjInlineMediaAction"
                                                 anchors.fill: parent
                                                 visible: askDjItemRow.playable
-                                                enabled: visible && !djconnect.askDjBusy
+                                                enabled: visible && askDjPanel.structuredActionsReady
                                                 background: null
                                                 contentItem: null
                                                 Accessible.name: root.tr("play_now") + " · " + askDjItemRow.modelData.title
@@ -7979,11 +7981,11 @@ BrandWindow {
                                                             : modelData.favoriteLabel || root.tr(modelData.favoriteRemoves ? "session_favorite_remove" : "favorite_action"))
                                                         : modelData.isFollowup ? modelData.followupLabel || root.tr("ask_dj_tell_more")
                                                         : modelData.title || root.tr("start")
-                                                    enabled: modelData.isMedia ? !djconnect.askDjBusy
-                                                        : modelData.isFavorite ? !djconnect.askDjBusy && !askDjActionRow.favoriteStatus
-                                                        : modelData.isFollowup ? askDjMessage.modelData.role === "assistant" && !!modelData.followupText
-                                                            && askDjPanel.questionActionsReady && root.active && !root.screenBlanked && !djconnect.demoMode
-                                                        : !modelData.isOutput || !modelData.outputActive
+                                                    enabled: askDjPanel.structuredActionsReady
+                                                        && (!modelData.isOutput || !modelData.outputActive)
+                                                        && (!modelData.isFavorite || !askDjActionRow.favoriteStatus)
+                                                        && (!modelData.isFollowup || (askDjMessage.modelData.role === "assistant"
+                                                            && !!modelData.followupText && askDjPanel.questionActionsReady))
                                                     Accessible.name: modelData.isOutput ? text + " · " + askDjActionRow.outputName
                                                         : modelData.isMedia && modelData.title ? text + " · " + modelData.title : text
                                                     Accessible.description: askDjActionRow.starting ? root.tr("loading") : ""

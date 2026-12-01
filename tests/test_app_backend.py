@@ -2726,6 +2726,39 @@ def test_ask_dj_action_ignores_completion_from_an_earlier_request(tmp_path: Path
     assert not backend.askDjBusy
 
 
+@pytest.mark.parametrize("change", ["connection", "profile"])
+def test_ask_dj_action_requires_current_connection_and_profile(tmp_path: Path, change: str) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._run = Mock()
+    backend.client.ask_dj_action = Mock(return_value={"success": True, "messages": []})
+    payload = '{"kind":"track","uri":"spotify:track:fixture"}'
+
+    backend._set_backend_available(False)
+    assert not backend.sendAskDjAction(payload)
+    backend._run.assert_not_called()
+    backend._set_backend_available(True)
+    assert backend.sendAskDjAction(payload)
+    if change == "connection":
+        backend._set_backend_available(False)
+    else:
+        backend.cfg.active_profile_id = "another-profile"
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    backend.client.ask_dj_action.assert_not_called()
+    assert not backend.askDjBusy
+
+    backend._set_backend_available(True)
+    assert backend.sendAskDjAction(payload)
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
+
+
 def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_payload(tmp_path):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

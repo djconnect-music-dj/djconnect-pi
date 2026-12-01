@@ -3735,10 +3735,14 @@ class DJConnectBackend(QObject):
         if key:
             self._show_toast(self.tr_key(key), 5000, "askdj")
 
+    def _ask_dj_can_dispatch_action(self) -> bool:
+        return (self._application_foreground and not self._shutting_down and not self._demo_mode
+                and self.paired and self._backend_available and not self._version_mismatch_visible)
+
     @Slot(str, result=bool)
     def sendAskDjAction(self, action_payload: str) -> bool:
         self._sync_config_from_disk()
-        if self._demo_mode or not self.paired or self._ask_dj_busy:
+        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action():
             return False
         try:
             action = json.loads(action_payload)
@@ -3754,12 +3758,15 @@ class DJConnectBackend(QObject):
             return False
         _LOGGER.info("User triggered Ask DJ structured action kind=%s", action.get("kind") or action.get("action_style") or action.get("type") or "")
         request = object()
+        ticket = self._private_read_context()
         favorite_context = self._ask_dj_favorite_context() if _is_ask_dj_favorite_action(action) else None
 
         def send_action() -> None:
+            if not self._ask_dj_can_dispatch_action():
+                return
             if favorite_context is not None and favorite_context != self._ask_dj_favorite_context():
                 return
-            data = self._send_ask_dj_action_worker(action)
+            data = self._send_ask_dj_action_worker(action, ticket=ticket)
             if favorite_context is not None:
                 key = _ask_dj_confirmed_favorite_key(action, data, favorite_context[1])
                 if key:
@@ -4930,8 +4937,8 @@ class DJConnectBackend(QObject):
         key = "ask_dj_history_updated" if refreshed else "ask_dj_history_refresh_failed"
         self._show_toast(self.tr_key(key), 2500, "askdj")
 
-    def _send_ask_dj_action_worker(self, action: dict[str, object]) -> dict[str, object] | None:
-        ticket = self._private_read_context()
+    def _send_ask_dj_action_worker(self, action: dict[str, object], *, ticket=None) -> dict[str, object] | None:
+        ticket = self._private_read_context() if ticket is None else ticket
         action = dict(action)
         if not self.sharedSettingsManaged:
             action["dj_announcement_output"] = normalize_dj_announcement_output(
@@ -4939,6 +4946,8 @@ class DJConnectBackend(QObject):
                 self.cfg.music_backend_capabilities,
             )
         try:
+            if ticket != self._private_read_context():
+                return None
             data = self.client.ask_dj_action(action)
             if ticket != self._private_read_context():
                 return None
