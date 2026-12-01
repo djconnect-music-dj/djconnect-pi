@@ -5206,6 +5206,30 @@ def test_backend_refresh_caches_now_playing_artwork_before_render(tmp_path: Path
     assert playback_updates[-1].image_url == "file:///cache/art.jpg"
 
 
+def test_scoped_artwork_skip_status_cannot_be_overwritten_by_an_older_poll(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.music_backend = "spotify_direct"
+    before = backend._about_music_scope()
+    backend.apply_artwork_skip_status(100, {"success": True, "backend_available": True, "music_backend_available": True,
+        "music_backend": "spotify_direct", "music_backend_revision": backend.cfg.music_backend_revision,
+        "playback": {"title": "New", "uri": "spotify:track:new", "is_playing": True, "has_playback": True,
+                     "device": {"id": "speaker", "name": "Speaker", "active": True}}})
+    item = backend.trackInsightPlaybackItemId
+    subject = (None, 0, ("session", item, "", "spotify_direct", backend.cfg.music_backend_revision, "Speaker"), "speaker")
+    assert backend.has_artwork_skip_status(99, subject)
+    backend._apply_playback_status(Playback(title="Old"), before, 99, {})
+    assert backend.playback.title == "New"
+    backend.cfg.active_profile_id = "another-profile"
+    backend._apply_playback_status(Playback(title="Old profile"), before, 101, {})
+    assert backend.playback.title == "New"
+    assert not backend.has_artwork_skip_status(99, subject)
+    backend._apply_playback_status(Playback(title="New profile"), backend._about_music_scope(), 102, {})
+    assert backend.playback.title == "New profile"
+
+
 def test_backend_refresh_loads_active_output_device_when_status_omits_it(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

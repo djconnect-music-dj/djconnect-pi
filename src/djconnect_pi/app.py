@@ -117,6 +117,7 @@ from .session_playback_control import (
     favorite_observation,
     output_display_name,
     output_id,
+    qualified_artwork_playing,
     sorted_output_choices,
 )
 from .session_playback_control import reference as session_playback_reference
@@ -309,6 +310,7 @@ class DJConnectBackend(QObject):
     debugScreenRequested = Signal(str)
 
     _playbackReady = Signal(object)
+    _playbackStatusReady = Signal(object, object, float, object)
     _compactProgressReady = Signal(object, object, float)
     _artworkStatusReady = Signal(object, float, float, object)
     _playbackModeFinished = Signal(object, object)
@@ -503,10 +505,12 @@ class DJConnectBackend(QObject):
         self._control_volume_pending = None
         self._compact_progress_visible = False
         self._compact_progress_anchor = None
+        self._playback_status_read = None
         self._compact_progress_timer = QTimer(self)
         self._compact_progress_timer.setInterval(250)
         self._compact_progress_timer.timeout.connect(self._sync_compact_playback_progress)
         self._compactProgressReady.connect(self._anchor_compact_playback_progress)
+        self._playbackStatusReady.connect(self._apply_playback_status)
         self._artworkStatusReady.connect(self._session_controller.record_artwork_status)
         self.progressChanged.connect(self.compactPlaybackProgressChanged.emit)
         for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged, self.settingsChanged,
@@ -4489,7 +4493,8 @@ class DJConnectBackend(QObject):
         if compatible_status:
             self._compatibleStatusReady.emit(version_context)
         if seek_scope is None:
-            self._playbackReady.emit(playback)
+            if about_binding is None or about_binding == about_scope[0]:
+                self._playbackStatusReady.emit(playback, about_scope, started, data)
         elif (data.get("success") is True and data.get("backend_available") is not False
               and data.get("music_backend_available") is not False and playback.progress_ms is not None):
             epoch, context = seek_scope
@@ -5386,6 +5391,27 @@ class DJConnectBackend(QObject):
                     self._busyReady.emit(False)
 
         self._executor.submit(execute)
+
+    def has_artwork_skip_status(self, observed_since, subject):
+        receipt = self._playback_status_read
+        return bool(receipt and receipt[0] == self._about_music_scope() and receipt[1] >= observed_since
+                    and receipt[2] is self.playback and qualified_artwork_playing(subject, receipt[3]) is not None)
+
+    def apply_artwork_skip_status(self, started, status):
+        playback = self.client.playback_from_status(status)
+        if not playback.output_devices:
+            playback.output_devices = self.playback.output_devices
+            playback.output_device_details = self.playback.output_device_details
+        self._apply_playback_status(playback, self._about_music_scope(), started, status)
+
+    @Slot(object, object, float, object)
+    def _apply_playback_status(self, playback, scope, started, status):
+        if (self._shutting_down or self._demo_mode or self._version_mismatch_visible
+                or scope != self._about_music_scope()
+                or (self._playback_status_read and started <= self._playback_status_read[1])):
+            return
+        self._playback_status_read = (scope, started, playback, status)
+        self._playbackReady.emit(playback)
 
     @Slot(object)
     def _apply_playback(self, playback: Playback) -> None:

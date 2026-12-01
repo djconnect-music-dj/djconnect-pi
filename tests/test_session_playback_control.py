@@ -403,6 +403,75 @@ def test_artwork_skip_holds_only_resume_until_its_scoped_completion(controller, 
     assert not owner.artworkResumeSuppressed
 
 
+@pytest.mark.parametrize("outcome", ["fast", "delayed", "late_runtime", "other_track", "other_output",
+                                    "already_observed", "offline", "new_owner"])
+def test_artwork_skip_reads_only_the_track_confirmed_by_runtime(controller, monkeypatch, outcome):
+    owner, backend = setup(controller)
+    owner.setViewActive(True)
+    backend.playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker",
+                                output_device_active=True, is_playing=True)
+    backend.has_artwork_skip_status = Mock(return_value=outcome == "already_observed")
+    backend.apply_artwork_skip_status = Mock()
+    owner.transport.timeline = Mock(side_effect=SessionError("unavailable"))
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    initial = deepcopy(owner._session)
+    next_uri = "spotify:track:0000000000000000000002"
+    next_item = sha256(next_uri.encode()).hexdigest()[:24]
+    next_session = deepcopy(initial)
+    next_session["broadcast"]["playback"]["item_id"] = next_item
+    runtime_reads = 0
+
+    def runtime(binding, *, isolated=False):
+        nonlocal runtime_reads
+        if isolated:
+            return {"success": True, "session": deepcopy(initial)}
+        runtime_reads += 1
+        session = initial if outcome == "late_runtime" and runtime_reads == 1 else next_session
+        return {"success": True, "session": deepcopy(session)}
+
+    status = owner.transport.playback_status.return_value
+    status["playback"]["device"] = {"id": "speaker-id", "active": True, "name": "Speaker"}
+    confirmations = []
+
+    def observe(binding, *, timeout=None):
+        if timeout is None:
+            return status
+        confirmations.append(binding)
+        if outcome == "new_owner":
+            backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "another-profile"
+        row = deepcopy(status)
+        row["playback"]["uri"] = (URI if outcome == "delayed" and len(confirmations) == 1
+                                   else "spotify:track:unrelated" if outcome == "other_track" else next_uri)
+        if outcome == "other_output":
+            row["playback"]["device"]["id"] = "different-id"
+        return row
+
+    monkeypatch.setattr("djconnect_pi.session_playback_control.sleep", lambda delay: None)
+    owner.transport.active.side_effect = runtime
+    owner.transport.playback_status.side_effect = observe
+    owner.changed.emit()
+    epoch = owner.screenState["playback_control"]["transport_epoch"]
+    assert owner.playbackArtworkCommand("synthetic-session", ITEM_ID, "next", epoch, "speaker-id")
+    backend.jobs.pop(0)()  # One write, then the existing independent Runtime read.
+    backend.jobs.pop(0)()
+    if outcome == "late_runtime":
+        assert not backend.jobs
+        owner._playback_control._artwork_skip_runtime_timer.timeout.emit()
+        backend.jobs.pop(0)()
+    if outcome == "offline":
+        owner._set_connection_offline(True)
+    if backend.jobs:
+        backend.jobs.pop(0)()
+    owner.transport.playback_command.assert_called_once()
+    assert len(confirmations) == (0 if outcome in {"already_observed", "offline"} else 2 if outcome == "delayed" else 1)
+    if outcome in {"fast", "delayed", "late_runtime"}:
+        applied = backend.apply_artwork_skip_status.call_args.args[1]
+        assert applied["playback"]["uri"] == next_uri
+        assert owner.screenState["playback"]["item_id"] == next_item
+    else:
+        backend.apply_artwork_skip_status.assert_not_called()
+
+
 @pytest.mark.parametrize("change", ["none", "offline", "closed", "changed_track", "active_speaker"])
 def test_speaker_question_admits_live_choices_and_only_explicitly_sets_output(controller, change):
     owner, backend = setup(controller)

@@ -167,6 +167,27 @@ def reference(owner):
             cfg.music_backend, getattr(cfg, "music_backend_revision", 0), playback["target_name"])
 
 
+def qualified_artwork_playing(scope, status):
+    if not isinstance(status, dict):
+        return None
+    _, _, (_, item, _, provider, revision, target), device_id = scope
+    playback = status.get("playback")
+    device = playback.get("device") if isinstance(playback, dict) else None
+    identity = playback.get("uri") if isinstance(playback, dict) else None
+    if (status.get("success") is not True or status.get("backend_available") is not True
+            or status.get("music_backend_available") is not True or status.get("music_backend") != provider
+            or type(status.get("music_backend_revision")) is not int or status["music_backend_revision"] != revision
+            or not isinstance(identity, str) or not 1 <= len(identity) <= 2048
+            or sha256(identity.strip().encode()).hexdigest()[:24] != item
+            or playback.get("has_playback") is not True or type(playback.get("is_playing")) is not bool
+            or not isinstance(device, dict) or device.get("id") != device_id
+            or device.get("active") is not True or device.get("cached", False) is not False
+            or device.get("is_restricted") is True
+            or not target or target not in (device_id, device.get("name"))):
+        return None
+    return playback["is_playing"]
+
+
 class _PlaybackOutput(NamedTuple):
     device_id: str
     name: str
@@ -183,6 +204,7 @@ class PlaybackControl(QObject):
     progressChanged = Signal()
     artworkPresentationChanged = Signal()
     artworkConfirmationReady = Signal(object)
+    artworkSkipStatusReady = Signal(object)
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -236,6 +258,11 @@ class PlaybackControl(QObject):
         self._artwork_status_timer.timeout.connect(self._clear_artwork_status)
         self._playback_write_serial = 0
         self._artwork_skip = None
+        self._artwork_skip_readback = None
+        self._artwork_skip_runtime_retried = False
+        self._artwork_skip_runtime_timer = QTimer(self)
+        self._artwork_skip_runtime_timer.setSingleShot(True)
+        self._artwork_skip_runtime_timer.timeout.connect(self._retry_artwork_skip_runtime)
         self._artwork_skip_serial = 0
         self._artwork_skip_timer = QTimer(self)
         self._artwork_skip_timer.setSingleShot(True)
@@ -245,6 +272,7 @@ class PlaybackControl(QObject):
         self._progress_timer.timeout.connect(self.sync_progress)
         self.ready.connect(self.finish)
         self.artworkConfirmationReady.connect(self._apply_artwork_confirmation)
+        self.artworkSkipStatusReady.connect(self._apply_artwork_skip_status)
 
     def valid(self):
         try:
@@ -681,6 +709,9 @@ class PlaybackControl(QObject):
             self.clear_artwork_feedback()
         if self._artwork_skip and not self.artwork_resume_suppressed():
             self._clear_artwork_skip()
+        if self._artwork_skip_readback and not self._artwork_skip_readback_current(self._artwork_skip_readback):
+            self._artwork_skip_readback = None
+            self._artwork_skip_runtime_timer.stop()
 
     @Slot()
     def clear_artwork_feedback(self):
@@ -766,34 +797,13 @@ class PlaybackControl(QObject):
         self._artwork_status_started = started
         now = monotonic()
         age = now - started
-        playing = self._qualified_artwork_playing(ticket, status)
+        playing = qualified_artwork_playing(ticket[0], status)
         if not 0 <= age < ARTWORK_STATUS_MAX_AGE_SECONDS or not started <= observed <= now or playing is None:
             self._clear_artwork_status()
             return
         self._artwork_status = (ticket, started, playing)
         self._artwork_status_timer.start(max(1, int((ARTWORK_STATUS_MAX_AGE_SECONDS - age) * 1000)))
         self.artworkPresentationChanged.emit()
-
-    @staticmethod
-    def _qualified_artwork_playing(ticket, status):
-        if not isinstance(status, dict):
-            return None
-        _, _, (_, item, _, provider, revision, target), device_id = ticket[0]
-        playback = status.get("playback")
-        device = playback.get("device") if isinstance(playback, dict) else None
-        identity = playback.get("uri") if isinstance(playback, dict) else None
-        if (status.get("success") is not True or status.get("backend_available") is not True
-                or status.get("music_backend_available") is not True or status.get("music_backend") != provider
-                or type(status.get("music_backend_revision")) is not int or status["music_backend_revision"] != revision
-                or not isinstance(identity, str) or not 1 <= len(identity) <= 2048
-                or sha256(identity.strip().encode()).hexdigest()[:24] != item
-                or playback.get("has_playback") is not True or type(playback.get("is_playing")) is not bool
-                or not isinstance(device, dict) or device.get("id") != device_id
-                or device.get("active") is not True or device.get("cached", False) is not False
-                or device.get("is_restricted") is True
-                or not target or target not in (device_id, device.get("name"))):
-            return None
-        return playback["is_playing"]
 
     def _confirm_artwork_toggle(self, ticket, serial, binding, expected, accepted_at):
         deadline = accepted_at + ARTWORK_CONFIRMATION_WINDOW
@@ -816,7 +826,7 @@ class PlaybackControl(QObject):
             if (observed >= deadline or serial != self._playback_write_serial
                     or ticket != self.artwork_status_ticket()):
                 return
-            playing = self._qualified_artwork_playing(ticket, status)
+            playing = qualified_artwork_playing(ticket[0], status)
             if playing is None:
                 return
             if playing is expected:
@@ -828,6 +838,79 @@ class PlaybackControl(QObject):
         serial, ticket, started, observed, status, deadline = result
         if serial == self._playback_write_serial and monotonic() < deadline:
             self.record_artwork_status(ticket, started, observed, status)
+
+    def _artwork_skip_readback_current(self, readback):
+        serial, scope, _, accepted_at = readback
+        return (serial == self._playback_write_serial and monotonic() < accepted_at + ARTWORK_CONFIRMATION_WINDOW
+                and scope is not None and scope == self._artwork_skip_scope())
+
+    def admit_artwork_skip_runtime(self, *, retry_if_unchanged=True):
+        readback = self._artwork_skip_readback
+        current = reference(self.owner)
+        if not readback or not current or not self._artwork_skip_readback_current(readback):
+            return
+        _, scope, old_item, accepted_at = readback
+        item = current[1]
+        if item == old_item:
+            if retry_if_unchanged and not self._artwork_skip_runtime_retried:
+                self._artwork_skip_runtime_retried = True
+                self._artwork_skip_runtime_timer.start(int(ARTWORK_CONFIRMATION_DELAY * 1000))
+            return
+        self._artwork_skip_readback = None
+        self._artwork_skip_runtime_timer.stop()
+        backend = self.owner.backend
+        has_status = getattr(backend, "has_artwork_skip_status", None)
+        binding, view_epoch, _, output, _, _ = scope
+        subject = (binding, view_epoch, (*current[:2], *current[3:]), output)
+        if has_status is None or has_status(accepted_at, subject):
+            return
+        self.executor.submit(lambda: self._read_artwork_skip_status(readback, subject))
+
+    @Slot()
+    def _retry_artwork_skip_runtime(self):
+        readback = self._artwork_skip_readback
+        if readback and self._artwork_skip_readback_current(readback):
+            self.owner.refresh()
+
+    def _artwork_skip_subject_current(self, readback, subject):
+        current = reference(self.owner)
+        return (self._artwork_skip_readback_current(readback) and current is not None
+                and (*current[:2], *current[3:]) == subject[2])
+
+    def _read_artwork_skip_status(self, readback, subject):
+        binding, view_epoch, session, output = subject
+        _, _, old_item, accepted_at = readback
+        old_subject = (binding, view_epoch, (session[0], old_item, *session[2:]), output)
+        deadline = accepted_at + ARTWORK_CONFIRMATION_WINDOW
+        for delay in (0, ARTWORK_CONFIRMATION_DELAY):
+            if delay:
+                sleep(delay)
+            started = monotonic()
+            if started >= deadline or not self._artwork_skip_subject_current(readback, subject):
+                return
+            if self.owner.backend.has_artwork_skip_status(accepted_at, subject):
+                return
+            timeout = min(1.5, (deadline - started) / 2)
+            try:
+                status = self.owner.transport.playback_status(binding, timeout=(min(1.0, timeout), timeout))
+            except SessionError:
+                return
+            if not self._artwork_skip_subject_current(readback, subject):
+                return
+            if qualified_artwork_playing(subject, status) is not None:
+                try:
+                    self.artworkSkipStatusReady.emit((readback, subject, started, status))
+                except RuntimeError:
+                    pass
+                return
+            if qualified_artwork_playing(old_subject, status) is None:
+                return
+
+    @Slot(object)
+    def _apply_artwork_skip_status(self, result):
+        readback, subject, started, status = result
+        if self._artwork_skip_subject_current(readback, subject):
+            self.owner.backend.apply_artwork_skip_status(started, status)
 
     @Slot()
     def _clear_artwork_status(self):
@@ -1012,10 +1095,12 @@ class PlaybackControl(QObject):
         confirmation = (self.artwork_status_ticket()
                         if artwork_scope is not None and command in {"play", "pause"} else None)
         artwork_skip_ticket = None
+        artwork_skip_scope = None
         if artwork_scope is not None:
             self._show_artwork_feedback(command)
             if command in {"next", "previous"}:
                 artwork_skip_ticket = self._begin_artwork_skip()
+                artwork_skip_scope = self._artwork_skip_scope()
             else:
                 self._clear_artwork_skip()
         self.owner.changed.emit()
@@ -1079,6 +1164,8 @@ class PlaybackControl(QObject):
                     reply = self.owner.transport.playback_command(binding, command)
                     if confirmation and isinstance(reply, dict) and reply.get("success") is True:
                         accepted_at = monotonic()
+                    if artwork_skip_scope and isinstance(reply, dict) and reply.get("success") is True:
+                        result["artwork_skip_readback"] = (write_serial, artwork_skip_scope, item_id, monotonic())
             except SessionError as exc:
                 result["error"] = exc.category
             except Exception:  # noqa: BLE001 - a failed write callback cannot be retried or report success.
@@ -1285,6 +1372,12 @@ class PlaybackControl(QObject):
             self.clear_artwork_feedback()
         if "artwork_skip_ticket" in result:
             self._finish_artwork_skip(result["artwork_skip_ticket"], result.get("error"))
+        skip_readback = result.get("artwork_skip_readback")
+        if skip_readback and self._artwork_skip_readback_current(skip_readback):
+            self._artwork_skip_readback = skip_readback
+            self._artwork_skip_runtime_retried = False
+            self._artwork_skip_runtime_timer.stop()
+            self.admit_artwork_skip_runtime(retry_if_unchanged=False)
         if command in PLAYBACK_MODE_COMMANDS and (not valid or result.get("error") or result.get("unchanged")):
             self._clear_mode_preview()
         elif command in PLAYBACK_MODE_COMMANDS and self._mode_preview:

@@ -3347,6 +3347,8 @@ class SessionController(QObject):
                 same_view = result["view_epoch"] == self._view_epoch
                 self._playback_control.record_progress(
                     result["binding"], result.get("playback_timing") if same_view else None)
+                if same_view:
+                    self._playback_control.admit_artwork_skip_runtime()
                 if result.get("playback_confirmation") and result["view_epoch"] == self._view_epoch:
                     self._playback_control.hide(reset=True)
                 self._moments = live_presentations(self._session, now=self._clock.now())
