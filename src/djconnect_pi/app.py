@@ -3675,7 +3675,8 @@ class DJConnectBackend(QObject):
                         self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "")
                         return
                     key = "session_question_accepted_unavailable" if accepted else "session_question_uncertain"
-                    self._askDjDeliveryReady.emit(ticket, key, message_id if accepted else "")
+                    track_answer = accepted or exc.category == "uncertain"
+                    self._askDjDeliveryReady.emit(ticket, key, message_id if track_answer else "")
 
         def execute():
             try:
@@ -4923,7 +4924,8 @@ class DJConnectBackend(QObject):
         if isinstance(data, dict) and data.get("success") is False and data.get("_transport_unavailable") is True:
             self._set_backend_available(False)
         refreshed = self._apply_ask_dj_data(data)
-        if refreshed and self._ask_dj_delivery_key and not self._ask_dj_delivery_message_id:
+        if (refreshed and self._ask_dj_delivery_key and (not self._ask_dj_delivery_message_id
+                or self._ask_dj_delivery_key == "session_question_uncertain")):
             self._apply_ask_dj_delivery(self._private_read_context(), "")
         key = "ask_dj_history_updated" if refreshed else "ask_dj_history_refresh_failed"
         self._show_toast(self.tr_key(key), 2500, "askdj")

@@ -838,6 +838,40 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     unsent.assert_not_called()
 
 
+def test_ask_dj_history_poll_reconciles_uncertain_delivery(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    backend._persist_backend_summary = Mock()
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_question = Mock(side_effect=SessionError("uncertain"))
+    transport.standalone_history = Mock()
+    assert backend.sendAskDjQuestion("Is there an answer?")
+    backend._question_executor.submit.call_args.args[0]()
+    message_id = transport.standalone_question.call_args.args[2]
+    key = "session_question_uncertain"
+    assert backend.askDjDeliveryKey == key
+
+    backend.client.ask_dj_history = Mock(side_effect=[
+        {"success": True, "messages": [
+            {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
+        ]},
+        {"success": True, "messages": [
+            {"id": "answer", "role": "assistant", "client_message_id": message_id, "text": "Answer"},
+        ]},
+    ])
+    backend._poll_ask_dj_history_worker()
+    assert backend.askDjDeliveryKey == key
+    backend._poll_ask_dj_history_worker()
+    assert not backend.askDjDeliveryKey
+    assert any(message["id"] == "answer" for message in backend.askDjMessages)
+    transport.standalone_history.assert_not_called()
+    transport.standalone_question.assert_called_once()
+
+
 @pytest.mark.parametrize("profile_error", [None, "offline", "denied"])
 def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch, profile_error):
     ensure_app()
