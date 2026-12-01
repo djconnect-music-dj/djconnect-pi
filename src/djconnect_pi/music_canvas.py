@@ -320,9 +320,10 @@ class MusicCanvas(QObject):
         return True
 
     @Slot()
-    def refresh(self):
+    @Slot(bool)
+    def refresh(self, acknowledge_notice=False):
         if self.scope is not None and not self.busy:
-            self.launch("read", {}, self.pending)
+            self.launch("read", {}, self.pending, acknowledge_notice=acknowledge_notice)
 
     @Slot(str)
     def toggleTarget(self, target_id):
@@ -452,7 +453,7 @@ class MusicCanvas(QObject):
             self.requested_preview = (self.target_id, self.current_target().get("artwork_preview_revision"))
         self.launch(action, payload, self.pending)
 
-    def launch(self, action, payload, pending):
+    def launch(self, action, payload, pending, *, acknowledge_notice=False):
         scope, generation = self.scope, self.generation
         write_connection = self.connection_generation
         binding = scope[0]
@@ -515,20 +516,23 @@ class MusicCanvas(QObject):
                 notice = notice or ("unavailable" if error.category in {"unavailable", "denied"} else "read_failed")
             if not self.closed:
                 self.completed.emit((generation, scope, pending, unresolved, notice, snapshot,
-                                     read_connection, keep_snapshot))
+                                     read_connection, keep_snapshot, acknowledge_notice))
 
         self.owner.backend._session_executor.submit(worker)
 
     def finish(self, result):
-        generation, scope, pending, unresolved, notice, snapshot, read_connection, keep_snapshot = result
+        generation, scope, pending, unresolved, notice, snapshot, read_connection, keep_snapshot, acknowledge_notice = result
         if self.closed or generation != self.generation or self.scope != scope or self.basis() != scope:
             return
         self._activity = None
         if pending and not unresolved:
             self.pending = None
+        confirmed_retry = (acknowledge_notice and snapshot is not None
+                           and read_connection == self.connection_generation and not self.owner._connection_offline)
         if notice:
             self.notice = notice
-        elif self.notice in {"read_failed", "unavailable", "uncertain"}:
+        elif (self.notice in {"read_failed", "unavailable", "uncertain"}
+              or confirmed_retry and self.notice in {"conflict", "change_failed"}):
             self.notice = ""
         if notice == "cleanup_failed" and pending:
             self.cleanup_failed = pending[1]

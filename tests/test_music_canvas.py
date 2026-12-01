@@ -361,6 +361,44 @@ def test_canvas_keeps_confirmed_settings_until_the_original_operation_is_read_af
     assert [action for action, _ in owner.calls].count("update") == 1
 
 
+@pytest.mark.parametrize("failure", ["conflict", "change_failed"])
+@pytest.mark.parametrize("retry_read_fails", [False, True])
+def test_canvas_explicit_retry_clears_a_resolved_change_warning_without_replaying(canvas, failure, retry_read_fails):
+    panel, owner = canvas
+    edits = []
+    fail_read = False
+
+    def transport(binding, action, payload):
+        if action == "update":
+            edits.append(deepcopy(payload))
+            if failure == "conflict":
+                raise SessionError("conflict")
+            return {"success": True, "contract_version": 1, "state": "rejected",
+                    "binding": payload["binding"], "operation_id": payload["operation_id"]}
+        assert action == "read"
+        if fail_read:
+            raise SessionError("offline")
+        return owner.call(binding, action, payload)
+
+    owner.transport.music_canvas = transport
+    panel.toggleTarget("tv")
+    owner.flush()
+    assert panel.state["notice"] == failure and panel.state["selected"] == ["tv", "frame"]
+    panel.refresh()
+    owner.flush()
+    assert panel.state["notice"] == failure
+    fail_read = retry_read_fails
+    panel.refresh(True)
+    owner.flush()
+    if retry_read_fails:
+        assert panel.state["notice"] == "read_failed" and not panel.state["can_edit"]
+        fail_read = False
+        panel.refresh(True)
+        owner.flush()
+    assert not panel.state["notice"] and panel.state["can_edit"]
+    assert panel.state["selected"] == ["tv", "frame"] and len(edits) == 1
+
+
 def test_canvas_requires_a_fresh_snapshot_after_connection_changes_during_a_read(canvas):
     panel, owner = canvas
     reads = 0

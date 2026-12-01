@@ -424,7 +424,7 @@ GlassSheet {
                     enabled: !panel.state.busy
                     Layout.fillWidth: true
                     text: panel.tr("retry")
-                    onClicked: panel.controller.refresh()
+                    onClicked: panel.controller.refresh(true)
                 }
             }
         }
