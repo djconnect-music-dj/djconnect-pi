@@ -3038,7 +3038,25 @@ Item {
                 Layout.alignment: Qt.AlignRight
                 Text { text: screen.tr("session_you"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; Layout.fillWidth: true }
                 Text { objectName: "sessionPendingQuestionText"; text: screen.state.pending_question.text || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                Text { text: screen.tr("session_question_sending"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    FeatureIcon {
+                        iconName: "chat"
+                        iconColor: BrandTheme.colors.muted
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 22
+                    }
+                    Text {
+                        objectName: "sessionPendingQuestionStatus"
+                        text: screen.tr("session_question_awaiting_reply")
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 16
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
             }
             ColumnLayout {
                 id: currentReplyCard
