@@ -3930,6 +3930,7 @@ BrandWindow {
             property bool renderingCard: false
             readonly property bool clipRunning: djconnect.trackInsightClipRunning
             readonly property bool exportBusy: renderingCard || clipRunning
+            readonly property bool canSave: trackInsightPanel.canShareInsight && !exportBusy && !shareCard.artworkLoading
             readonly property bool exportClip: clipSelected && djconnect.trackInsightClipSupported
             property real clipProgress: 0
             property int exportGeneration: 0
@@ -4017,7 +4018,7 @@ BrandWindow {
             }
 
             function saveCard(destination) {
-                if (!trackInsightPanel.canShareInsight || exportBusy) return
+                if (!canSave) return
                 exportNoticeKey = ""
                 savedFile = ""
                 exportFile = destination
@@ -4250,10 +4251,12 @@ BrandWindow {
                     }
                     GlassButton {
                         objectName: "trackInsightSaveCard"
-                        text: root.tr(insightSharePopup.exportClip ? "track_insight_save_clip" : "track_insight_save_card")
+                        text: root.tr(shareCard.artworkLoading ? "session_artwork_loading"
+                            : (insightSharePopup.exportClip ? "track_insight_save_clip" : "track_insight_save_card"))
                         iconName: "document"
+                        busy: shareCard.artworkLoading
                         Layout.fillWidth: true
-                        enabled: trackInsightPanel.canShareInsight && !insightSharePopup.exportBusy
+                        enabled: insightSharePopup.canSave
                         onClicked: {
                             insightSharePopup.exportNoticeKey = ""
                             insightSharePopup.saveIntent = insightSharePopup.exportSelection
