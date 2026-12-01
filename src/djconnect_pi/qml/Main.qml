@@ -7045,9 +7045,21 @@ BrandWindow {
                             message: root.tr("ask_dj_introduction")
                         }
 
+                        BusyIndicator {
+                            objectName: "askDjInitialHistoryProgress"
+                            running: askDjPanel.visible && !root.screenBlanked
+                                && djconnect.askDjMessages.length === 0 && djconnect.askDjHistoryLoading
+                            visible: running
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.topMargin: 36
+                            Layout.preferredWidth: 42
+                            Layout.preferredHeight: 42
+                            Accessible.name: root.tr("loading")
+                        }
                         Text {
+                            objectName: "askDjEmptyHistory"
                             text: root.tr("ask_dj_empty")
-                            visible: djconnect.askDjMessages.length === 0
+                            visible: djconnect.askDjMessages.length === 0 && !djconnect.askDjHistoryLoading
                             color: BrandTheme.colors.muted
                             font.pixelSize: 24
                             font.bold: true
