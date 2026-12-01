@@ -773,8 +773,8 @@ def test_ask_dj_send_is_not_queued_offline_or_with_an_incompatible_backend(tmp_p
     assert not backend.askDjBusy and backend.askDjMessages == []
 
 
-@pytest.mark.parametrize(("accepted", "stale_history"), [(False, False), (True, False), (True, True)])
-def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, accepted, stale_history):
+@pytest.mark.parametrize("history_mode", ["unconfirmed", "unavailable", "stale", "empty"])
+def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
@@ -783,14 +783,17 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     transport = backend.djSession.transport
     transport.binding = Mock(return_value=transport.binding())
     transport.private_scope_owner = Mock(return_value="owner")
+    accepted = history_mode != "unconfirmed"
     transport.standalone_question = Mock(side_effect=None if accepted else SessionError("uncertain"))
     transport.standalone_history = Mock(side_effect=SessionError("unavailable"))
-    if stale_history:
+    if history_mode == "stale":
         backend._ask_dj_history_revision = 3
         transport.standalone_history = Mock(return_value={
             "success": True, "history_revision": 2,
             "messages": [{"id": "stale-answer", "role": "assistant", "text": "Stale answer"}],
         })
+    if history_mode == "empty":
+        transport.standalone_history = Mock(return_value={"success": True, "messages": []})
     unsent = Mock()
     backend.askDjUnsentDraft.connect(unsent)
 
@@ -805,8 +808,25 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     backend._apply_ask_dj_refresh_result({"success": False})
     assert backend.askDjDeliveryKey == key
     backend._apply_ask_dj_refresh_result({"success": True, "messages": []})
-    assert not backend.askDjDeliveryKey
+    assert backend.askDjDeliveryKey == (key if accepted else "")
     assert not backend.askDjBusy and backend.askDjMessages == []
+    if accepted:
+        message_id = transport.standalone_question.call_args.args[2]
+        backend._apply_ask_dj_refresh_result({
+            "success": True,
+            "messages": [
+                {"id": "question", "role": "user", "client_message_id": message_id, "text": "Question"},
+                {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
+            ],
+        })
+        assert backend.askDjDeliveryKey == key
+        backend._apply_ask_dj_refresh_result({
+            "success": True,
+            "messages": [{"id": "answer", "role": "assistant", "client_message_id": message_id, "text": "Answer"}],
+        })
+        assert not backend.askDjDeliveryKey
+        assert any(message["id"] == "answer" for message in backend.askDjMessages)
+    transport.standalone_question.assert_called_once()
     unsent.assert_not_called()
 
 
