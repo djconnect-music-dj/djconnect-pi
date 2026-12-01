@@ -3707,7 +3707,11 @@ class DJConnectBackend(QObject):
                     restore_unsent()
                     self._toastReady.emit(self.tr_key("session_question_reference_unavailable"), 5000, "askdj")
                     return
-                transport.standalone_question(binding, text, message_id, owner, **question_context)
+                try:
+                    transport.standalone_question(binding, text, message_id, owner, **question_context)
+                except SessionError as exc:
+                    if exc.code != "operation_confirmed":
+                        raise
                 accepted = True
                 if not current():
                     return

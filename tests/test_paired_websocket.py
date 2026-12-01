@@ -11,7 +11,7 @@ from djconnect_pi.paired_websocket import (
     ACTION_PATH, ACTIONS, BROADCAST, BROADCAST_PATH, EXECUTE, READ, RECOVER, STATUS, SUBSCRIBE,
     PairedDenied, PairedWebSocket,
 )
-from djconnect_pi.session_transport import SessionTransport
+from djconnect_pi.session_transport import SessionError, SessionTransport
 
 
 POLICY = {
@@ -154,6 +154,31 @@ def test_after_send_loss_reconciles_original_without_https_fallback(connection, 
     assert status == {**{k: sent[k] for k in ("contract_version", "operation_id", "operation_epoch")},
                       "id": 1, "type": STATUS}
     assert recovery.sent[2] == {**status, "id": 2}
+    https.assert_not_called()
+
+
+@pytest.mark.parametrize("receipt_change", [{}, {"operation_id": "different"}, {"operation_epoch": "different"},
+                                             {"phase": "unknown"}])
+def test_lost_ask_dj_result_accepts_only_original_confirmed_operation(connection, monkeypatch, receipt_change):
+    cfg, _, connect = connection
+    mutation = Socket([websocket.WebSocketConnectionClosedException()])
+    recovery = Socket([lambda frame: result({"success": True, "result_available": False,
+        "operation_receipt": {"contract_version": 1, "operation_id": frame["operation_id"],
+                              "operation_epoch": frame["operation_epoch"], "phase": "confirmed", **receipt_change}})])
+    connect.side_effect = [mutation, recovery]
+    https = Mock(side_effect=AssertionError("HTTPS must not replay the question"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.request", https)
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter)
+
+    with pytest.raises(SessionError) as failure:
+        transport.standalone_question(transport.binding(), "Question", "test-message", "owner")
+
+    assert failure.value.category == "uncertain"
+    assert failure.value.code == ("" if receipt_change else "operation_confirmed")
+    assert mutation.sent[1]["type"] == EXECUTE
+    assert recovery.sent[1]["type"] == STATUS
+    assert mutation.sent[1]["operation_id"] == recovery.sent[1]["operation_id"]
     https.assert_not_called()
 
 

@@ -773,7 +773,7 @@ def test_ask_dj_send_is_not_queued_offline_or_with_an_incompatible_backend(tmp_p
     assert not backend.askDjBusy and backend.askDjMessages == []
 
 
-@pytest.mark.parametrize("history_mode", ["unconfirmed", "unavailable", "stale", "empty"])
+@pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
 def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -785,6 +785,8 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     transport.private_scope_owner = Mock(return_value="owner")
     accepted = history_mode != "unconfirmed"
     transport.standalone_question = Mock(side_effect=None if accepted else SessionError("uncertain"))
+    if history_mode == "confirmed_receipt":
+        transport.standalone_question.side_effect = SessionError("uncertain", "operation_confirmed")
     transport.standalone_history = Mock(side_effect=SessionError("unavailable"))
     if history_mode == "stale":
         backend._ask_dj_history_revision = 3

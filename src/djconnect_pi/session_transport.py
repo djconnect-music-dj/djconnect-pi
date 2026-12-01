@@ -20,7 +20,7 @@ import requests
 from .ask_dj_help import HELP_RESPONSE_BYTES, HELP_ROUTE, HelpObservation, HelpRequest
 from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
-from .paired_websocket import PairedDenied, PairedWriteUnconfirmed, READ_COMMANDS
+from .paired_websocket import PairedDenied, PairedWriteConfirmed, PairedWriteUnconfirmed, READ_COMMANDS
 from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"
@@ -218,6 +218,8 @@ class SessionTransport:
                 current=lambda: binding == self.binding() and (not session_id or session_id == self.active_session_id()))
         except PairedDenied:
             raise SessionError("denied") from None
+        except PairedWriteConfirmed:
+            raise SessionError("uncertain", "operation_confirmed") from None
         except PairedWriteUnconfirmed:
             raise SessionError("uncertain") from None
         if reply is None:

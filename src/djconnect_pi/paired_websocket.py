@@ -48,6 +48,10 @@ class PairedWriteUnconfirmed(PairedUnavailable):
     pass
 
 
+class PairedWriteConfirmed(PairedUnavailable):
+    pass
+
+
 @dataclass(frozen=True)
 class PairedReply:
     status: int
@@ -311,7 +315,11 @@ class PairedWebSocket:
             })
         except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError) as exc:
             if write and sent:
-                self._reconcile(ticket, install, policy, active_envelope, timeout)
+                confirmed = self._reconcile(ticket, install, policy, active_envelope, timeout)
+                if confirmed and operation == "ask_dj/message" and "choice_action" not in body:
+                    self._require_current(ticket)
+                    if current is None or current():
+                        raise PairedWriteConfirmed("operation_confirmed") from None
                 raise PairedWriteUnconfirmed("operation_result_unavailable") from None
             if isinstance(exc, PairedDenied):
                 raise
@@ -332,14 +340,19 @@ class PairedWebSocket:
                     for request_id in range(1, 4):
                         _send(socket, {"id": request_id, "type": STATUS, **envelope})
                         result = self._result(ticket, socket, auth, request_id)
-                        receipt = _object(_object(result.get("result")).get("operation_receipt"))
-                        if (not self._receipt_matches(receipt, envelope)
-                                or receipt.get("phase") not in ("accepted", "sent_unknown")):
-                            return result
+                        body = _object(result.get("result"))
+                        receipt = _object(body.get("operation_receipt"))
+                        if not self._receipt_matches(receipt, envelope):
+                            break
+                        phase = receipt.get("phase")
+                        if phase not in ("accepted", "sent_unknown"):
+                            return (phase == "confirmed" and result["status"] == 200
+                                    and result["success"] is True and body.get("success") is True)
                         if request_id < 3:
                             sleep(0.25)
         except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError):
-            return None
+            pass
+        return False
 
     def watch(self, ticket, session_id, stop, notify):
         cursor = ""
