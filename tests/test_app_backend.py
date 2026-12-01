@@ -48,6 +48,7 @@ from djconnect_pi.ask_dj_help import (
     select_suggestions,
 )
 from djconnect_pi.config import Config, load_config, save_config
+from djconnect_pi.expiry_clock import elapsed_time
 from djconnect_pi.ha import (
     AuthenticationError,
     BackendUnavailable,
@@ -190,7 +191,47 @@ def test_backend_connection_type_reports_websocket_fast_path(tmp_path: Path) -> 
     backend.cfg.device_token = "token"
     backend.client.diagnostics = Mock(return_value={"fastPathTransport": "websocket", "websocketConnected": True})  # type: ignore[method-assign]
 
-    assert backend.connectionType == "Local WebSocket fast path"
+    assert backend.connectionType == backend.t("ha_connection_unconfirmed")
+    backend._apply_about_connection_origin(backend._private_read_context(), "", elapsed_time(), True)
+    assert backend.connectionType == backend.t("websocket_fast_path")
+
+
+@pytest.mark.parametrize("source", ["touch", "portal"])
+def test_websocket_preference_change_withdraws_stale_about_transport(tmp_path, source):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend.client.diagnostics = Mock(return_value={"websocketConnected": True, "fastPathTransport": "websocket"})
+    started = elapsed_time()
+    owner = backend._private_read_context()
+    backend._apply_about_connection_origin(owner, "https://fixture.invalid", started, True)
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+
+    def set_preference(enabled):
+        if source == "touch":
+            backend.setWebSocketFastPathEnabled(enabled)
+        else:
+            config = load_config(config_path)
+            config.websocket_fast_path_enabled = enabled
+            save_config(config_path, config)
+            backend._sync_config_from_disk()
+
+    set_preference(False)
+    assert not backend.websocketFastPathEnabled and not backend.client.fast_path.cfg.websocket_fast_path_enabled
+    assert backend._private_read_context() == owner and not backend.aboutConnectionTransport
+    assert not backend.aboutConnectionOrigin and backend.connectionType == backend.t("local_http_fallback")
+
+    backend._apply_about_connection_origin(owner, "", elapsed_time(), True)
+    assert not backend.aboutConnectionTransport
+    backend._apply_about_connection_origin(owner, "https://fixture.invalid", elapsed_time())
+    assert backend.aboutConnectionTransport == "ha_transport_https"
+    set_preference(True)
+    backend._apply_about_connection_origin(owner, "https://fixture.invalid", started, True)
+    assert backend.websocketFastPathEnabled and not backend.aboutConnectionTransport
+    assert backend.connectionType == backend.t("ha_connection_unconfirmed")
+    backend._apply_about_connection_origin(owner, "", elapsed_time(), True)
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
 
 
 @pytest.mark.parametrize("disabled", [

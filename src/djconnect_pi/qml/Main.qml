@@ -3245,6 +3245,7 @@ BrandWindow {
 
                 BrandSwitch {
                     id: websocketFastPathSwitch
+                    objectName: "settingsWebSocketFastPath"
                     checked: djconnect.websocketFastPathEnabled
                     Layout.alignment: Qt.AlignVCenter
                     onToggled: djconnect.setWebSocketFastPathEnabled(checked)

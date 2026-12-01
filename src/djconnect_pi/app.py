@@ -231,6 +231,7 @@ class DJConnectBackend(QObject):
     backendAvailableChanged = Signal()
     aboutMusicAvailabilityChanged = Signal()
     aboutConnectionOriginChanged = Signal()
+    connectionTypeChanged = Signal()
     titleChanged = Signal()
     artistChanged = Signal()
     albumChanged = Signal()
@@ -585,6 +586,8 @@ class DJConnectBackend(QObject):
         for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged,
                        self.versionMismatchChanged, self.backendAvailableChanged, self.settingsChanged):
             signal.connect(self._reconcile_about_status)
+        for signal in (self.aboutConnectionOriginChanged, self.settingsChanged, self.pairedChanged):
+            signal.connect(self.connectionTypeChanged.emit)
         self._toastReady.connect(self._show_toast)
         self._updateCheckFinished.connect(self._finish_update_check)
         self._askDjReady.connect(self._apply_ask_dj_data)
@@ -1593,14 +1596,16 @@ class DJConnectBackend(QObject):
     def transportMode(self) -> str:
         return self.tr_key("local_only")
 
-    @Property(str, notify=settingsChanged)
+    @Property(str, notify=connectionTypeChanged)
     def connectionType(self) -> str:
         if not self.paired:
             return self.tr_key("not_connected_value")
-        diagnostics = self.client.diagnostics()
-        if diagnostics.get("websocketConnected") is True or diagnostics.get("fastPathTransport") == "websocket":
-            return self.tr_key("local_websocket_fast_path")
-        return self.tr_key("local_http_fallback")
+        if not self.cfg.websocket_fast_path_enabled:
+            return self.tr_key("local_http_fallback")
+        observation = self._current_about_connection()
+        if observation is None:
+            return self.tr_key("ha_connection_unconfirmed")
+        return self.tr_key("websocket_fast_path" if observation[2] else "local_http_fallback")
 
     @Property(str, notify=settingsChanged)
     def musicBackendName(self) -> str:
@@ -1645,7 +1650,8 @@ class DJConnectBackend(QObject):
     def _current_about_connection(self):
         observation = self._about_connection_origin
         if (self._demo_mode or not self.paired or not self._backend_available or self._version_mismatch_visible
-                or observation is None or observation[0] != self._private_read_context()):
+                or observation is None or observation[0] != self._private_read_context()
+                or (observation[2] and not self.cfg.websocket_fast_path_enabled)):
             return None
         return observation
 
@@ -1668,10 +1674,16 @@ class DJConnectBackend(QObject):
     def _apply_about_connection_origin(self, binding, origin: str, started: float, via_websocket: bool = False) -> None:
         if (self._shutting_down or started < self._about_connection_request_time
                 or binding != self._private_read_context() or self._demo_mode
-                or not self.paired or not self._backend_available or self._version_mismatch_visible):
+                or not self.paired or not self._backend_available or self._version_mismatch_visible
+                or (via_websocket and not self.cfg.websocket_fast_path_enabled)):
             return
         self._about_connection_request_time = started
         self._about_connection_origin = (binding, origin, via_websocket) if origin or via_websocket else None
+        self.aboutConnectionOriginChanged.emit()
+
+    def _invalidate_about_connection(self) -> None:
+        self._about_connection_request_time = elapsed_time()
+        self._about_connection_origin = None
         self.aboutConnectionOriginChanged.emit()
 
     @Property(str, notify=settingsChanged)
@@ -2097,6 +2109,7 @@ class DJConnectBackend(QObject):
         save_config(self.config_path, self.cfg)
         self.client.cfg = self.cfg
         self.client.fast_path.update_config(self.cfg)
+        self._invalidate_about_connection()
         self.settingsChanged.emit()
         _LOGGER.info("User changed WebSocket fast path setting to %s", value)
         self.showToastForContext(self.tr_key("settings_saved"), "connectivity")
@@ -2184,6 +2197,7 @@ class DJConnectBackend(QObject):
 
     def _sync_config_from_disk(self) -> None:
         latest = load_config(self.config_path)
+        websocket_changed = latest.websocket_fast_path_enabled != self.cfg.websocket_fast_path_enabled
         if (
             latest.device_token == self.cfg.device_token
             and latest.paired == self.cfg.paired
@@ -2204,8 +2218,14 @@ class DJConnectBackend(QObject):
             and latest.private_session == self.cfg.private_session
             and latest.dj_announcement_output == self.cfg.dj_announcement_output
         ):
-            if self.cfg.language_follows_system != latest.language_follows_system:
+            language_mode_changed = self.cfg.language_follows_system != latest.language_follows_system
+            if language_mode_changed:
                 self.cfg.language_follows_system = latest.language_follows_system
+            if websocket_changed:
+                self.cfg.websocket_fast_path_enabled = latest.websocket_fast_path_enabled
+                self.client.fast_path.update_config(self.cfg)
+                self._invalidate_about_connection()
+            if language_mode_changed or websocket_changed:
                 self.settingsChanged.emit()
             return
         language_changed = latest.language != self.cfg.language
@@ -2213,6 +2233,9 @@ class DJConnectBackend(QObject):
         log_level_changed = latest.log_level != self.cfg.log_level
         self.cfg = latest
         self.client.cfg = self.cfg
+        if websocket_changed:
+            self.client.fast_path.update_config(self.cfg)
+            self._invalidate_about_connection()
         if log_level_changed:
             self._apply_log_level()
         self._invalidate_shared_settings_if_context_changed()
