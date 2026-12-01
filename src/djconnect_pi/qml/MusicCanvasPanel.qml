@@ -262,17 +262,6 @@ GlassSheet {
                             }
                         }
                     }
-                    GlassButton {
-                        objectName: "musicCanvasNewArtwork"
-                        visible: !!panel.target.artwork_available
-                        Layout.fillWidth: true
-                        text: panel.tr("new_artwork")
-                        iconName: "image"
-                        busy: !!panel.target.artwork_pending
-                        enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
-                        onClicked: panel.controller.newArtwork()
-                    }
-
                     CanvasChoice {
                         visible: !!panel.target.presentation_available && !!panel.target.per_screen
                         setting: "composition"; selection: panel.style.composition || ""
@@ -427,6 +416,19 @@ GlassSheet {
                     onClicked: panel.controller.refresh(true)
                 }
             }
+        }
+        GlassButton {
+            objectName: "musicCanvasNewArtwork"
+            visible: !!panel.target.artwork_available
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: body.width
+            Layout.topMargin: 8
+            Layout.bottomMargin: 12
+            text: panel.tr("new_artwork")
+            iconName: "image"
+            busy: !!panel.target.artwork_pending
+            enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
+            onClicked: panel.controller.newArtwork()
         }
         GridLayout {
             id: keypad
