@@ -872,6 +872,52 @@ def test_ask_dj_history_poll_reconciles_uncertain_delivery(tmp_path):
     transport.standalone_question.assert_called_once()
 
 
+@pytest.mark.parametrize("changed", [None, "destination", "server-destination", "owner", "background"])
+def test_ask_dj_busy_question_retries_only_in_its_original_scope(tmp_path, changed):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    transport = backend.djSession.transport
+    transport.binding = Mock(return_value=transport.binding())
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_question = Mock(side_effect=SessionError("conversation_busy"))
+    transport.standalone_history = Mock()
+    backend.djSession.ask_dj_session_destination = Mock(return_value="first-session")
+    current = "next-session" if changed == "server-destination" else "first-session"
+    transport.active = Mock(return_value={"success": True, "session": {
+        "session_id": current, "runtime_state": "active", "broadcast": {"session": {"session_id": current}},
+    }})
+
+    assert backend.sendAskDjQuestion("Original question")
+    worker = backend._question_executor.submit
+    worker.call_args.args[0]()
+    assert backend.askDjDeliveryKey == "session_question_busy"
+    worker.assert_called_once()
+    transport.standalone_question.assert_called_once()
+    if changed == "destination":
+        backend.djSession.ask_dj_session_destination.return_value = "next-session"
+    elif changed == "owner":
+        transport.private_scope_owner.return_value = "next-owner"
+    elif changed == "background":
+        backend.setApplicationForeground(False)
+
+    if changed in {"destination", "background"}:
+        assert not backend.retryBusyAskDjQuestion()
+        worker.assert_called_once()
+    else:
+        assert backend.retryBusyAskDjQuestion() == "Original question"
+        assert not backend.retryBusyAskDjQuestion()
+        worker.call_args.args[0]()
+    if changed:
+        transport.standalone_question.assert_called_once()
+    else:
+        assert transport.standalone_question.call_count == 2
+        assert transport.standalone_question.call_args_list[0] == transport.standalone_question.call_args_list[1]
+    transport.standalone_history.assert_not_called()
+
+
 @pytest.mark.parametrize("profile_error", [None, "offline", "denied"])
 def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch, profile_error):
     ensure_app()

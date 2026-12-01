@@ -227,6 +227,15 @@ class _OutputChoiceRequest:
     backend_scope: tuple[str, int]
 
 
+@dataclass(frozen=True)
+class _AskDjBusyQuestion:
+    text: str
+    message_id: str
+    binding: SessionBinding
+    owner: str
+    destination: str
+
+
 COMPACT_PROGRESS_MAX_AGE_MS = 6000
 MEDIA_START_READBACK_DELAY_MS = 1100
 
@@ -281,6 +290,7 @@ class DJConnectBackend(QObject):
     askDjFavoriteConfirmed = Signal(str, str)
     askDjUnsentDraft = Signal(str)
     _askDjUnsentDraftReady = Signal(object, str)
+    _askDjBusyQuestionReady = Signal(object, object)
     _askDjDeliveryReady = Signal(object, str, str)
     musicDnaChanged = Signal()
     profileExportProgress = Signal(int, bool, str)
@@ -418,6 +428,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_history_revision = 0
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
+        self._ask_dj_busy_question: _AskDjBusyQuestion | None = None
         self._ask_dj_clear_revision = 0
         self._ask_dj_busy = False
         self._ask_dj_history_loading = False
@@ -605,6 +616,7 @@ class DJConnectBackend(QObject):
         self._askDjContextReady.connect(self._apply_ask_dj_context_rows)
         self._askDjContextWithdrawn.connect(self._apply_ask_dj_context_withdrawal)
         self._askDjUnsentDraftReady.connect(self._restore_unsent_ask_dj_draft)
+        self._askDjBusyQuestionReady.connect(self._apply_ask_dj_busy_question)
         self._askDjDeliveryReady.connect(self._apply_ask_dj_delivery)
         self._askDjRefreshReady.connect(self._apply_ask_dj_refresh_result)
         self._askDjClearReady.connect(self._apply_ask_dj_clear_result)
@@ -2432,6 +2444,11 @@ class DJConnectBackend(QObject):
             if not foreground:
                 self.cancelPlaybackSeek()
                 self.closeAskDjHelp()
+                if self._ask_dj_busy_question:
+                    self._ask_dj_busy_question = None
+                    self._ask_dj_delivery_key = ""
+                    self._ask_dj_delivery_message_id = ""
+                    self.askDjChanged.emit()
                 self._track_insight_revision += 1
                 self._clear_track_insight()
         self._session_controller.setForeground(foreground)
@@ -3565,17 +3582,24 @@ class DJConnectBackend(QObject):
     def sendAskDjQuestion(self, text: str, reply_id="", session_id="", entry_id="") -> bool:
         return self._send_ask_dj_question(text, reply_id, session_id, entry_id, restore_draft=True)
 
+    @Slot(result=str)
+    def retryBusyAskDjQuestion(self) -> str:
+        question = self._ask_dj_busy_question
+        if question and self._send_ask_dj_question(question.text, "", "", "", restore_draft=True, retry=question):
+            return question.text
+        return ""
+
     def _send_ask_dj_question(self, text, reply_id, session_id, entry_id, *, restore_draft, from_archive=False,
-                              source_current=None):
+                              source_current=None, retry=None):
         text = text.strip()
         if (not text or len(text) > 4000 or self._ask_dj_busy or self._ask_dj_destination_loading
                 or self.askDjDestinationUnavailable
                 or not self._application_foreground or self._shutting_down):
             return False
         selected = {"session_id": session_id, "entry_id": entry_id} if reply_id or from_archive else None
-        message_id = uuid4().hex
+        message_id = retry.message_id if retry else uuid4().hex
         if self._demo_mode:
-            if selected is not None:
+            if selected is not None or retry:
                 return False
             self._merge_ask_dj_messages(parse_ask_dj_messages({"messages": [
                 {"id": message_id, "role": "user", "text": text},
@@ -3606,6 +3630,12 @@ class DJConnectBackend(QObject):
         destination = page[1] if page and page[0] == ticket else None
         if destination is None:
             destination = self._session_controller.ask_dj_session_destination()
+        if retry and (retry is not self._ask_dj_busy_question or retry.binding != binding
+                      or retry.destination != destination):
+            self._apply_ask_dj_delivery(ticket, "ask_dj_destination_changed", "")
+            return False
+        if self._ask_dj_busy_question:
+            self._apply_ask_dj_delivery(ticket, "")
         question_context = {}
         if destination and not from_archive:
             question_context["active_session_id"] = destination
@@ -3617,7 +3647,7 @@ class DJConnectBackend(QObject):
                     and ticket == self._private_read_context() and binding == transport.binding())
 
         def restore_unsent():
-            if restore_draft:
+            if restore_draft and not retry:
                 self._askDjUnsentDraftReady.emit(ticket, text)
 
         def send():
@@ -3640,14 +3670,17 @@ class DJConnectBackend(QObject):
                     restore_unsent()
                     self._toastReady.emit(self.tr_key("session_profile_missing"), 5000, "askdj")
                     return
-                if from_archive:
+                if retry and owner != retry.owner:
+                    self._askDjDeliveryReady.emit(ticket, "session_profile_missing", "")
+                    return
+                if from_archive or retry:
                     try:
                         active = active_session(transport.active(binding, isolated=True))
                     except SessionError:
                         restore_unsent()
                         self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_unavailable", "")
                         return
-                    if active:
+                    if (from_archive and active) or (retry and active.get("session_id", "") != retry.destination):
                         restore_unsent()
                         self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "")
                         return
@@ -3674,6 +3707,10 @@ class DJConnectBackend(QObject):
                         restore_unsent()
                         self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "")
                         return
+                    if not accepted and exc.category == "conversation_busy" and selected is None and restore_draft:
+                        self._askDjBusyQuestionReady.emit(ticket, _AskDjBusyQuestion(
+                            text, message_id, binding, owner, destination))
+                        return
                     key = "session_question_accepted_unavailable" if accepted else "session_question_uncertain"
                     track_answer = accepted or exc.category == "uncertain"
                     self._askDjDeliveryReady.emit(ticket, key, message_id if track_answer else "")
@@ -3693,6 +3730,13 @@ class DJConnectBackend(QObject):
         if (self._application_foreground and not self._shutting_down and not self._demo_mode
                 and ticket == self._private_read_context()):
             self.askDjUnsentDraft.emit(text)
+
+    @Slot(object, object)
+    def _apply_ask_dj_busy_question(self, ticket, question):
+        if (self._application_foreground and not self._shutting_down and not self._demo_mode
+                and ticket == self._private_read_context()):
+            self._ask_dj_busy_question = question
+            self._apply_ask_dj_delivery(ticket, "session_question_busy", question.message_id)
 
     @Slot(object, object)
     def _apply_ask_dj_context_withdrawal(self, ticket, reference):
@@ -3731,6 +3775,8 @@ class DJConnectBackend(QObject):
             return
         self._ask_dj_delivery_key = key
         self._ask_dj_delivery_message_id = message_id
+        if key != "session_question_busy":
+            self._ask_dj_busy_question = None
         self.askDjChanged.emit()
         if key:
             self._show_toast(self.tr_key(key), 5000, "askdj")
@@ -5910,6 +5956,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_withdrawn_entries.clear()
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
+        self._ask_dj_busy_question = None
         self._ask_dj_poll_error_count = 0
         self._ask_dj_poll_in_flight = False
         self._ask_dj_unavailable_until = 0.0

@@ -8217,11 +8217,20 @@ BrandWindow {
                 GlassButton {
                     objectName: "askDjDeliveryRefresh"
                     iconName: "refresh"
-                    text: root.tr("refresh_ask_dj")
+                    readonly property bool retryQuestion: askDjDeliveryNotice.statusKey === "session_question_busy"
+                    text: root.tr(retryQuestion ? "track_insight_retry_action" : "refresh_ask_dj")
                     busy: djconnect.askDjHistoryLoading
-                    enabled: askDjPanel.canRefreshHistory
+                    enabled: askDjPanel.canRefreshHistory && (!retryQuestion || !djconnect.askDjDestinationUnavailable)
                     Layout.fillWidth: true
-                    onClicked: askDjPanel.refreshHistory()
+                    onClicked: {
+                        if (!retryQuestion) {
+                            askDjPanel.refreshHistory()
+                            return
+                        }
+                        const text = djconnect.retryBusyAskDjQuestion()
+                        if (text && djconnect.askDjBusy)
+                            root.askDjPendingQuestion = text
+                    }
                 }
             }
 
