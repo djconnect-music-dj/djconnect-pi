@@ -118,6 +118,24 @@ GlassSheet {
             }
         }
 
+        RowLayout {
+            visible: !!panel.state.notice
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: body.width
+            Layout.bottomMargin: 8
+            spacing: 12
+            CanvasText {
+                text: panel.state.notice ? panel.tr(panel.state.notice) : ""
+                color: BrandTheme.colors.warning
+            }
+            GlassButton {
+                objectName: "musicCanvasRetry"
+                enabled: !panel.state.busy
+                text: panel.tr("retry")
+                onClicked: panel.controller.refresh(true)
+            }
+        }
+
         Flickable {
             id: scroller
             Layout.fillWidth: true
@@ -403,19 +421,6 @@ GlassSheet {
                     visible: !!panel.state.needs_provider
                     text: panel.tr("provider_required")
                     color: BrandTheme.colors.muted
-                }
-                CanvasText {
-                    visible: !!panel.state.notice
-                    text: panel.state.notice ? panel.tr(panel.state.notice) : ""
-                    color: BrandTheme.colors.warning
-                }
-                GlassButton {
-                    objectName: "musicCanvasRetry"
-                    visible: !!panel.state.notice
-                    enabled: !panel.state.busy
-                    Layout.fillWidth: true
-                    text: panel.tr("retry")
-                    onClicked: panel.controller.refresh(true)
                 }
             }
         }
