@@ -689,6 +689,22 @@ def test_discovery_context_change_does_not_replace_resolved_profile(operation, v
     assert cfg.active_profile_id == "original-profile"
 
 
+@pytest.mark.parametrize("operation", ["play", "feedback"])
+@pytest.mark.parametrize("via_websocket", [False, True])
+def test_disabled_discovery_action_does_not_adopt_profile_metadata(operation, via_websocket):
+    cfg = Config(ha_url="http://ha", device_token="fixture-token", active_profile_id="original-profile",
+                 websocket_fast_path_enabled=False)
+    client = HAClient(cfg)
+    payload = {"success": True, "enabled": False, "reason": "music_dna_disabled",
+               "profile_id": "different-profile", "sections": []}
+    item = {"discovery_item_id": "recommendation", "section_id": "daily"}
+    args = (item,) if operation == "play" else (item, "not_for_me")
+    with (patch.object(client, "_try_websocket", return_value=payload if via_websocket else None),
+          patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(200, payload))):
+        assert getattr(client, f"music_discovery_{operation}")(*args) == payload
+    assert cfg.active_profile_id == "original-profile"
+
+
 def test_music_discovery_refresh_and_play_use_contract_endpoints() -> None:
     cfg = Config(ha_url="http://ha", device_id="djconnect-raspberry-pi-ABCDEF123456", device_token="token-1", websocket_fast_path_enabled=False)
     client = HAClient(cfg)

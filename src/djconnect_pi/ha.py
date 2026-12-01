@@ -536,8 +536,9 @@ class HAClient:
         data = self._try_websocket(message_type, body, command=message_type, timeout=max(self.timeout, 10.0))
         if data is not None:
             self.update_backend_summary(data)
-            if (path != "music_discovery/refresh" or (data.get("success") is not False
-                    and music_discovery_feed_issue(data) in {"", "music_dna_disabled"})):
+            issue = music_discovery_feed_issue(data)
+            if not issue or (path == "music_discovery/refresh" and data.get("success") is not False
+                             and issue == "music_dna_disabled"):
                 self.apply_profile_context(data)
             self._validate_ha_version(data)
             return data
@@ -548,8 +549,9 @@ class HAClient:
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
         data = (self._discovery_refresh_http_response(response)
                 if path == "music_discovery/refresh" else self._json(response))
-        if (path != "music_discovery/refresh" or (data.get("success") is not False
-                and music_discovery_feed_issue(data) in {"", "music_dna_disabled"})):
+        issue = music_discovery_feed_issue(data)
+        if not issue or (path == "music_discovery/refresh" and data.get("success") is not False
+                         and issue == "music_dna_disabled"):
             self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)

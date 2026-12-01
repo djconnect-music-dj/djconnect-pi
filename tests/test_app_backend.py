@@ -354,6 +354,11 @@ def test_music_discovery_play_ignores_items_without_backend_id(tmp_path: Path) -
     ({"success": True, "playback": {"title": "Confirmed track"}}, ""),
     ({"success": True, "played": True, "item": {"id": "recommendation"}}, ""),
     ({"success": True, "played": True, "item": {"id": "recommendation"},
+      "action_outcome": {"state": "dispatched", "readback_confirmed": False}}, ""),
+    ({"success": True, "played": True, "item": {"id": "recommendation"},
+      "action_outcome": {"state": "not_dispatched"}}, "music_discovery_play_failed"),
+    ({"success": True, "action_outcome": {"state": "unknown"}}, "music_discovery_play_unconfirmed"),
+    ({"success": True, "played": True, "item": {"id": "recommendation"},
       "playback": {"device": {"id": "output-only"}}}, ""),
     ({"success": True, "played": False}, "music_discovery_play_unconfirmed"),
     ({"success": True, "played": True, "item": {"id": "another-item"}}, "music_discovery_play_unconfirmed"),
@@ -458,6 +463,10 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
 @pytest.mark.parametrize(("receipt", "accepted"), [
     ({"success": True}, True),
     ({"success": True, "feedback": "not_for_me", "item": {"id": "fixture-id"}}, True),
+    ({"success": True, "feedback": "not_for_me", "item": {"id": "fixture-id"},
+      "music_dna_feedback_recorded": False}, True),
+    ({"success": True, "action_outcome": {"state": "not_dispatched"}}, False),
+    ({"success": True, "music_dna_feedback_recorded": False}, False),
     ({"success": True, "feedback": "not_for_me", "item": {
         "id": "fixture-id", "uri": "spotify:track:" + "a" * 22}}, True),
     ({"success": True, "feedback": "hide_artist", "item": {"id": "fixture-id"}}, False),
@@ -507,6 +516,70 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
             "sectionId": "daily", "itemId": "fixture-id", "key": "music_discovery_feedback_failed",
         }
         backend.client.music_discovery_feed.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["play", "feedback"])
+@pytest.mark.parametrize("issue", ["music_dna_disabled", "music_dna_context_changed"])
+@pytest.mark.parametrize("stale", [False, True])
+def test_discovery_action_disabled_response_withdraws_only_the_original_context(tmp_path, action, issue, stale):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "original-profile"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+    backend._music_discovery_feed_worker = Mock()
+    backend._run = Mock()
+    confirmed = Mock()
+    backend.musicDiscoveryPlayed.connect(confirmed)
+    backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
+    backend._apply_playback(Playback(title="Earlier track"))
+    old_feed = {"success": True, "enabled": True, "feedback_supported": True, "sections": [
+        {"id": "daily", "items": [{"id": "one", "title": "Recommendation", "uri": "spotify:track:one"}]},
+    ]}
+    backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {"summary": "Old summary"}})
+    backend._apply_music_discovery_data(old_feed)
+    revision = backend.musicDnaContextRevision
+    payload = backend.musicDiscoveryItems[0]["payload"]
+
+    def acknowledge(*args):
+        if stale:
+            backend.cfg.active_profile_id = "current-profile"
+            backend.cfg.explicit_profile_id = "current-profile"
+            backend._clear_profile_scoped_caches(preserve_session=True)
+            backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {"summary": "New summary"}})
+            backend._apply_music_discovery_data(old_feed)
+        return {"success": True, "enabled": False, "reason": issue, "sections": []}
+
+    send = Mock(side_effect=acknowledge)
+    setattr(backend.client, f"music_discovery_{action}", send)
+    if action == "play":
+        backend.playMusicDiscoveryItem(payload)
+    else:
+        backend.sendMusicDiscoveryFeedback(payload, "not_for_me")
+    command = backend._run.call_args
+    command.args[1]()
+    command.kwargs["done"]()
+
+    send.assert_called_once()
+    confirmed.assert_not_called()
+    backend._load_queue_worker.assert_not_called()
+    backend._refresh_worker.assert_not_called()
+    backend._music_discovery_feed_worker.assert_not_called()
+    assert backend.playback.title == "Earlier track" and not backend.toastVisible
+    assert backend.musicDnaContextRevision == revision + 1
+    if stale:
+        assert backend.musicDnaEnabled and backend.musicDnaSummary == "New summary"
+        assert backend.musicDiscoveryItems and backend.musicDiscoveryFeedbackSupported
+        assert not backend.musicDiscoveryDnaDisabled and not backend.musicDiscoveryNeedsRecovery
+    else:
+        assert not backend.musicDnaLoaded and not backend.musicDnaSummary
+        assert not backend.musicDiscoveryItems and not backend.musicDiscoveryFeedbackSupported
+        assert backend.musicDiscoveryDnaDisabled == (issue == "music_dna_disabled")
+        assert backend.musicDiscoveryNeedsRecovery == (issue == "music_dna_context_changed")
 
 
 @pytest.mark.parametrize("version_mismatch", [False, True])

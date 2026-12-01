@@ -348,6 +348,7 @@ class DJConnectBackend(QObject):
     _musicDnaImportPrepared = Signal(object, object, object)
     _musicDnaImportFinished = Signal(object, object, str)
     _musicDiscoveryReady = Signal(object)
+    _musicDiscoveryActionContextWithdrawn = Signal(object, str)
     _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
     _musicDiscoveryActionFailed = Signal(object, str, str, str)
@@ -601,6 +602,7 @@ class DJConnectBackend(QObject):
         self._musicDnaImportPrepared.connect(self._apply_music_dna_import)
         self._musicDnaImportFinished.connect(self._finish_music_dna_import)
         self._musicDiscoveryReady.connect(self._apply_music_discovery_data)
+        self._musicDiscoveryActionContextWithdrawn.connect(self._withdraw_music_discovery_action_context)
         self._musicDiscoveryPlayConfirmed.connect(self._apply_music_discovery_play)
         self._musicDiscoveryFeedbackAccepted.connect(self._remove_music_discovery_item)
         self._musicDiscoveryActionFailed.connect(self._apply_music_discovery_action_error)
@@ -5075,6 +5077,25 @@ class DJConnectBackend(QObject):
         return (ticket == self._private_read_context() and consent_epoch == self._music_discovery_consent_epoch
                 and not self._shutting_down and not self._demo_mode and not self._music_dna_blocks_discover())
 
+    def _report_discovery_action_withdrawal(self, data, ticket, consent_epoch) -> bool:
+        issue = music_discovery_feed_issue(data)
+        if issue not in {"music_dna_disabled", "music_dna_context_changed"}:
+            return False
+        self._musicDiscoveryActionContextWithdrawn.emit((ticket, consent_epoch), issue)
+        return True
+
+    @Slot(object, str)
+    def _withdraw_music_discovery_action_context(self, action_context, issue) -> None:
+        if not self._discovery_action_current(*action_context):
+            return
+        self._clear_music_dna_projection()
+        self._music_dna_needs_recovery = False
+        self._music_dna_error = ""
+        self._apply_music_discovery_data(_DiscoveryReadResult(
+            {"success": False, "error": issue}, *action_context,
+        ))
+        self.musicDnaChanged.emit()
+
     def _music_discovery_play_worker(self, item: dict[str, object], *, ticket, consent_epoch) -> None:
         if not self._discovery_action_current(ticket, consent_epoch):
             return
@@ -5084,19 +5105,25 @@ class DJConnectBackend(QObject):
             if ticket == self._private_read_context():
                 raise
             return
+        except ProfileContextError as exc:
+            data = {"success": False, "error": exc.code}
         except (DJConnectError, requests.RequestException):
             data = {}
         if not self._discovery_action_current(ticket, consent_epoch):
             return
+        if self._report_discovery_action_withdrawal(data, ticket, consent_epoch):
+            return
         item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
         section_id = str(item.get("section_id") or "").strip()
         receipt_item = data.get("item")
-        legacy_receipt = "played" not in data and "item" not in data
+        legacy_receipt = not {"played", "item", "action_outcome", "music_dna_feedback_recorded"}.intersection(data)
         acknowledged = (legacy_receipt or (data.get("played") is True and isinstance(receipt_item, dict)
                                            and receipt_item.get("id") == item_id))
-        if data.get("success") is not True or not acknowledged:
-            outcome = data.get("action_outcome")
-            if data.get("success") is True or (isinstance(outcome, dict) and outcome.get("state") in ("unknown", "dispatched")):
+        outcome = data.get("action_outcome")
+        state = outcome.get("state") if isinstance(outcome, dict) else None
+        if (data.get("success") is not True or data.get("enabled") is False or data.get("error")
+                or not acknowledged or state in ("unknown", "not_dispatched")):
+            if state != "not_dispatched" and (data.get("success") is True or state in ("unknown", "dispatched")):
                 error_key = "music_discovery_play_unconfirmed"
             else:
                 error_key = "music_discovery_play_failed"
@@ -5143,17 +5170,23 @@ class DJConnectBackend(QObject):
             if ticket == self._private_read_context():
                 raise
             return
+        except ProfileContextError as exc:
+            result = {"success": False, "error": exc.code}
         except (DJConnectError, requests.RequestException):
             result = {}
         if not self._discovery_action_current(ticket, consent_epoch):
             return
+        if self._report_discovery_action_withdrawal(result, ticket, consent_epoch):
+            return
         item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
         section_id = str(item.get("section_id") or "").strip()
         receipt_item = result.get("item")
-        legacy_receipt = "feedback" not in result and "item" not in result
+        legacy_receipt = not {"feedback", "item", "action_outcome", "music_dna_feedback_recorded"}.intersection(result)
         acknowledged = (legacy_receipt or (result.get("feedback") == feedback and isinstance(receipt_item, dict)
                                            and receipt_item.get("id") == item_id))
-        if result.get("success") is not True or not acknowledged:
+        outcome = result.get("action_outcome")
+        if (result.get("success") is not True or result.get("enabled") is False or result.get("error")
+                or not acknowledged or (isinstance(outcome, dict) and outcome.get("state") in ("unknown", "not_dispatched"))):
             self._musicDiscoveryActionFailed.emit(
                 (ticket, consent_epoch), section_id, item_id, "music_discovery_feedback_failed",
             )
