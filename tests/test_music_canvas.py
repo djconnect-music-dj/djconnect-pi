@@ -1,3 +1,4 @@
+from concurrent.futures import Future
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -53,8 +54,18 @@ class Owner(QObject):
         self.failed_write = False
         self.transport = SimpleNamespace(binding=lambda: BINDING, music_canvas=self.call)
         self.backend = SimpleNamespace(
-            demoMode=False, _session_executor=SimpleNamespace(submit=self.tasks.append),
+            demoMode=False, _session_executor=SimpleNamespace(submit=self.submit),
         )
+
+    def submit(self, worker):
+        future = Future()
+
+        def run():
+            if future.set_running_or_notify_cancel():
+                future.set_result(worker())
+
+        self.tasks.append(run)
+        return future
 
     def call(self, binding, action, payload):
         assert binding == BINDING
@@ -716,6 +727,48 @@ def test_closed_canvas_only_keeps_pending_artwork_in_the_same_scope(canvas, monk
     assert not panel.state["target"]["can_request_artwork"]
     panel.reportPreviewRendered(replacement, True)
     assert panel.state["target"]["can_request_artwork"]
+
+
+@pytest.mark.parametrize("already_sent", [False, True])
+def test_closing_canvas_cancels_only_queued_artwork(canvas, monkeypatch, already_sent):
+    panel, owner = canvas
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: QUrl("data:image/jpeg;base64,AAAA"))
+    owner.document["manual_artwork_refresh"] = True
+    target = owner.document["targets"][0]
+    target.update(state="displayed", can_request_artwork=True, preview_available=True, artwork_preview_revision="a" * 64)
+    assert panel.select("tv")
+    owner.flush()
+    panel.reportPreviewRendered(panel.previewSource, True)
+
+    def transport(binding, action, payload):
+        if action == "new_artwork":
+            panel.close()
+            assert panel.open()
+        if action == "operation":
+            owner.calls.append((action, deepcopy(payload)))
+            raise SessionError("unavailable")
+        return owner.call(binding, action, payload)
+
+    owner.transport.music_canvas = transport
+    panel.newArtwork()
+    if not already_sent:
+        panel.close()
+        assert panel.open()
+    owner.flush()
+    assert panel.select("tv")
+    owner.flush()
+    if not already_sent:
+        assert not [kind for kind, _ in owner.calls if kind in {"new_artwork", "operation"}]
+        assert not panel.previewSource.isEmpty()
+        panel.reportPreviewRendered(panel.previewSource, True)
+        assert panel.state["target"]["can_request_artwork"]
+    else:
+        assert panel.previewSource.isEmpty()
+        assert panel.state["target"]["artwork_pending"]
+        panel.newArtwork()
+        write, lookup = [(kind, payload) for kind, payload in owner.calls if kind in {"new_artwork", "operation"}]
+        assert write[0] == "new_artwork"
+        assert lookup == ("operation", {key: write[1][key] for key in ("binding", "operation_id")})
 
 
 def test_session_switch_withdraws_snapshot_and_cancels_queued_effect(canvas):

@@ -127,6 +127,7 @@ class MusicCanvas(QObject):
         self.scope = None
         self.snapshot = None
         self.pending = None
+        self.artwork_job = None
         self._activity = None
         self.notice = ""
         self.target_id = ""
@@ -281,6 +282,12 @@ class MusicCanvas(QObject):
     def close(self):
         self.poll.stop()
         self.generation += 1
+        if self.artwork_job is not None and self.artwork_job.cancel():
+            self.requested_previews.pop(self.pending[1], None)
+            if not self.requested_previews:
+                self.requested_previews_scope = None
+            self.pending = None
+        self.artwork_job = None
         self.scope = self.snapshot = None
         self.snapshot_connection = None
         self.target_id = self.notice = self.cleanup_failed = ""
@@ -467,7 +474,6 @@ class MusicCanvas(QObject):
         write_connection = self.connection_generation
         binding = scope[0]
         self._activity = "read" if action == "read" and pending is None else "change"
-        self.changed.emit()
 
         def call(kind, body):
             if self.generation != generation or self.basis() != scope:
@@ -527,13 +533,17 @@ class MusicCanvas(QObject):
                 self.completed.emit((generation, scope, pending, unresolved, notice, snapshot,
                                      read_connection, keep_snapshot, acknowledge_notice))
 
-        self.owner.backend._session_executor.submit(worker)
+        job = self.owner.backend._session_executor.submit(worker)
+        if action == "new_artwork":
+            self.artwork_job = job
+        self.changed.emit()
 
     def finish(self, result):
         generation, scope, pending, unresolved, notice, snapshot, read_connection, keep_snapshot, acknowledge_notice = result
         if self.closed or generation != self.generation or self.scope != scope or self.basis() != scope:
             return
         self._activity = None
+        self.artwork_job = None
         if pending and not unresolved:
             self.pending = None
         confirmed_retry = (acknowledge_notice and snapshot is not None
