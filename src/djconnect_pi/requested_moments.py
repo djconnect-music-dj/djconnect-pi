@@ -32,6 +32,7 @@ HIDDEN_CHOICE_REASONS = ("subject_evidence_unavailable", "capability_unavailable
 STATUS_INTERVAL = 2
 AUTHORITY_LOSS = {"denied", "unpaired", "context_changed", "profile_unavailable", "https_required"}
 _WRITE_NOT_SENT = object()
+_STATUS_NOT_SENT = object()
 
 
 def supports_moments(capability):
@@ -209,6 +210,7 @@ class RequestedMoments(QObject):
                 "can_reload_choices": self._state in RELOADABLE_STATES,
                 "dialogue_available": bool(self._card and self.dialogue_reference(self._scope[1], self._card["moment_id"])),
                 "outcome_unknown": self._state == "pending" and self._outcome_unknown,
+                "can_check_status": self._state == "pending" and (self._outcome_unknown or self._connection_offline()),
                 "checking_status": self._state == "pending" and self._polling,
                 "choices": [
                     {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
@@ -222,12 +224,15 @@ class RequestedMoments(QObject):
 
     def scope_changed(self):
         offline = self._connection_offline()
+        connection_changed = offline != self._was_offline
         if offline and not self._was_offline:
             self._connection_revision += 1
         self._was_offline = offline
         if self._scope is not None and (self._scope != self._current_scope() or self._card_withdrawn()):
             self.close()
         else:
+            if connection_changed and self._state == "pending":
+                self._schedule_pending_status()
             self.changed.emit()
 
     def _connection_offline(self):
@@ -263,7 +268,7 @@ class RequestedMoments(QObject):
             self._flow_reference = reference
             self.flowVisibilityChanged.emit()
 
-    def _submit(self, job, work):
+    def _submit(self, job, work, *, passive_status=False):
         scope = self._scope
         generation = self._generation
         connection_revision = self._connection_revision
@@ -274,6 +279,9 @@ class RequestedMoments(QObject):
             if (job in {"request", "cancel"}
                     and (self._connection_offline() or connection_revision != self._connection_revision)):
                 self._ready.emit(scope, generation, job, _WRITE_NOT_SENT)
+                return
+            if passive_status and (self._connection_offline() or connection_revision != self._connection_revision):
+                self._ready.emit(scope, generation, job, _STATUS_NOT_SENT)
                 return
             try:
                 value = work()
@@ -366,7 +374,7 @@ class RequestedMoments(QObject):
 
     @Slot()
     def checkStatus(self):
-        if self._state == "pending" and self._outcome_unknown and self._operation:
+        if self._state == "pending" and self._operation and (self._outcome_unknown or self._connection_offline()):
             self._tick(manual_status=True)
 
     @Slot()
@@ -408,7 +416,7 @@ class RequestedMoments(QObject):
 
     def _schedule_pending_status(self):
         remaining = self._deadline - monotonic()
-        delay = remaining if self._manual_status_required else min(STATUS_INTERVAL, remaining)
+        delay = remaining if self._manual_status_required or self._connection_offline() else min(STATUS_INTERVAL, remaining)
         self._timer.start(max(1, ceil(delay * 1000)))
 
     def _tick(self, manual_status=False):
@@ -424,8 +432,12 @@ class RequestedMoments(QObject):
             self._held_remaining = None
             self.changed.emit()
         elif self._state == "pending":
-            if manual_status or not self._manual_status_required:
+            if manual_status:
                 self._read_status()
+            elif self._connection_offline():
+                self._schedule_pending_status()
+            elif not self._manual_status_required:
+                self._read_status(passive=True)
         elif self._card:
             if now >= self._next_status_read and not self._polling:
                 self._next_status_read = now + STATUS_INTERVAL
@@ -434,14 +446,15 @@ class RequestedMoments(QObject):
             remaining = min(next_check, self._deadline - now, self._card_expires_at - time())
             self._timer.start(max(1, ceil(remaining * 1000)))
 
-    def _read_status(self):
+    def _read_status(self, *, passive=False):
         if self._polling:
             return
         binding, session, _ = self._scope
         operation = self._operation
         self._polling = True
-        self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation))
-        if self._state == "pending" and self._outcome_unknown:
+        self._submit("status", lambda: self.owner.transport.moments_read(binding, session, operation),
+                     passive_status=passive)
+        if self._state == "pending" and (self._outcome_unknown or self._connection_offline()):
             self.changed.emit()
 
     def _observe_accepted_response(self, session_id, value):
@@ -479,6 +492,12 @@ class RequestedMoments(QObject):
                 self._return_to_catalogue("choices")
             elif job == "cancel" and self._state == "cancelling":
                 self._state = "pending"
+                self._schedule_pending_status()
+                self.changed.emit()
+            return
+        if value is _STATUS_NOT_SENT:
+            self._polling = False
+            if self._state == "pending":
                 self._schedule_pending_status()
                 self.changed.emit()
             return

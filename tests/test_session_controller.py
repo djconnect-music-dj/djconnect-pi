@@ -435,6 +435,16 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert control._timer.interval() == 2000
     owner.transport.moments_action.assert_called_once()
     deadline = control._deadline
+    reads = owner.transport.moments_read.call_count
+    control._tick()
+    owner._connection_offline = True
+    owner.changed.emit()
+    backend.jobs.pop(0)()
+    QCoreApplication.processEvents()
+    assert owner.transport.moments_read.call_count == reads
+    assert not control.presentation["checking_status"] and control._deadline == deadline
+    owner._connection_offline = False
+    owner.changed.emit()
     control.cancel()
     owner._connection_offline = True
     owner.changed.emit()
@@ -445,11 +455,14 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert not backend.jobs
     owner.transport.moments_action.assert_called_once()
     control._tick()
+    assert not backend.jobs and control.presentation["can_check_status"]
+    control.checkStatus()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
     assert owner.transport.moments_read.call_args.args[1:] == ("session-a", submit.args[3])
     owner._connection_offline = False
     owner.changed.emit()
+    assert control._timer.interval() == 2000
     control.cancel()
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()

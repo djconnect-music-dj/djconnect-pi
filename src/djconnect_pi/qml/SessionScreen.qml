@@ -4805,7 +4805,7 @@ Item {
             }
             GlassButton {
                 objectName: "checkRequestedMomentStatus"
-                visible: !!momentsPanel.detail.outcome_unknown
+                visible: !!momentsPanel.detail.can_check_status
                 enabled: !momentsPanel.detail.checking_status
                 busy: !!momentsPanel.detail.checking_status
                 text: screen.tr("ask_moments_check_status")
