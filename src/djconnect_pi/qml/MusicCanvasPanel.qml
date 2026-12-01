@@ -68,7 +68,9 @@ GlassSheet {
             model: field.choices.map(function(value) { return panel.tr(field.setting + "_" + value) })
             currentIndex: field.choices.indexOf(field.selection)
             onActivated: function(index) {
-                panel.controller.setChoice(field.setting, field.choices[index])
+                const choice = field.choices[index]
+                if (choice !== field.selection)
+                    panel.controller.setChoice(field.setting, choice)
                 currentIndex = Qt.binding(() => field.choices.indexOf(field.selection))
             }
         }
