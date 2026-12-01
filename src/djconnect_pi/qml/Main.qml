@@ -9749,19 +9749,17 @@ BrandWindow {
                         font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
                     }
                     Text { text: root.tr("connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text {
+                    AboutCopyValue {
                         objectName: "aboutHaConnectionType"
                         text: root.tr(aboutConnectionCard.connectionFallback
                             || (aboutConnectionCard.hasActiveAddress ? "local_only" : "ha_connection_unconfirmed"))
-                        textFormat: Text.PlainText
-                        color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        labelKey: "copy_connection_type"
                     }
                     Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text {
+                    AboutCopyValue {
                         objectName: "aboutHaConnectionTransport"
                         text: root.tr(aboutConnectionCard.connectionFallback || djconnect.aboutConnectionTransport)
-                        textFormat: Text.PlainText
-                        color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        labelKey: "copy_connection_transport"
                     }
                     Text { text: root.tr("music_backend"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
                     Text {
