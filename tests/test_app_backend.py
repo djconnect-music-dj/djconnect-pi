@@ -2788,6 +2788,35 @@ def test_ask_dj_action_requires_current_connection_and_profile(tmp_path: Path, c
     backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
 
 
+@pytest.mark.parametrize(("observed", "output", "key"), [
+    (False, "selected", "session_output_switch_unconfirmed"),
+    (True, "selected", ""),
+    (False, "other", ""),
+    ("false", "selected", ""),
+])
+def test_ask_dj_speaker_notice_requires_matching_typed_readback(tmp_path: Path, observed, output: str, key: str):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "synthetic"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._run = Mock()
+    backend.client.ask_dj_action = Mock(return_value={
+        "success": True, "action_outcome": {
+            "state": "dispatched", "selected_output_id": output, "readback_confirmed": observed,
+            "retry_automatically": False,
+        },
+    })
+    action = {"kind": "output", "command": "set_output", "value": "selected"}
+
+    assert backend.sendAskDjAction(json.dumps(action))
+    backend._run.call_args.args[1]()
+    backend._run.call_args.kwargs["done"]()
+    assert backend.toastText == (backend.t(key) if key else "")
+    backend.client.ask_dj_action.assert_called_once_with(action)
+
+
 def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_payload(tmp_path):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
