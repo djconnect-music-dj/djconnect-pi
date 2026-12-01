@@ -4467,7 +4467,8 @@ Item {
                         : screen.state.playback_control.outputs_status === "unavailable" ? screen.tr("session_output_unavailable")
                         : screen.state.playback_control.status === "accepted" ? screen.tr("session_playback_sent")
                         : outputsPanel.observation.lease !== undefined
-                            && !outputsPanel.choices.some(row => !row.active) ? screen.tr("session_output_empty") : ""
+                            && !outputsPanel.choices.some(row => !row.active)
+                            ? screen.tr(outputsPanel.choices.length ? "session_output_empty" : "playback_outputs_none_found") : ""
                 }
             }
             RowLayout {
