@@ -281,6 +281,7 @@ def test_discovery_request_shows_scoped_transport_error_and_recovers(tmp_path, a
 
 @pytest.mark.parametrize(("reply", "context_change", "reads_feed"), [
     ({"success": True, "enabled": True, "profile": {"summary": "Ready"}}, None, True),
+    ({"success": True, "enabled": True, "generation": 4}, None, True),
     ({"success": True, "enabled": False}, None, False),
     ({"success": True}, None, False),
     ({"success": True, "enabled": "true"}, None, False),
@@ -310,6 +311,9 @@ def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_pa
         return reply
 
     backend.client.music_dna_settings = Mock(side_effect=settings)
+    backend.client.music_dna_profile = Mock(return_value={
+        "success": True, "enabled": reply.get("enabled"), "profile": {},
+    })
     backend.client.music_discovery_feed = Mock(return_value={"success": True, "enabled": True, "sections": [
         {"id": "new_for_you", "items": [{"id": "t1", "kind": "track", "title": "Track"}]},
     ]})
@@ -319,18 +323,110 @@ def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_pa
 
     backend.client.music_dna_settings.assert_called_once_with(enabled=True)
     backend.client.music_discovery_feed.assert_not_called()
+    compact = context_change is None and reply.get("success") is True and type(reply.get("enabled")) is bool and "profile" not in reply
+    reads = backend._run.call_args_list[1:]
+    if compact:
+        assert not backend.musicDnaLoaded and backend.musicDnaConsentKnown and backend.musicDnaBusy
+        readback, *reads = reads
+        assert readback.args[0] == backend.t("music_dna")
+        readback.args[1]()
+        readback.kwargs["done"]()
+        backend.client.music_dna_profile.assert_called_once_with()
+        assert backend.musicDnaLoaded
     if reads_feed:
-        assert backend.musicDnaEnabled and backend.musicDiscoveryBusy and backend._run.call_count == 2
-        follow_up = backend._run.call_args
+        assert backend.musicDnaEnabled and backend.musicDiscoveryBusy
+        follow_up, = reads
         follow_up.args[1]()
         follow_up.kwargs["done"]()
         backend.client.music_discovery_feed.assert_called_once()
         assert backend.musicDiscoveryItems[0]["title"] == "Track"
     else:
-        assert backend._run.call_count == 1
+        assert not reads
         assert not backend.musicDnaEnabled and not backend.musicDiscoveryItems
     assert not backend.musicDiscoveryBusy
     backend.client.music_dna_settings.assert_called_once()
+
+
+@pytest.mark.parametrize(("action", "interruption"), [
+    ("enable", None), ("disable", None), ("clear", None),
+    ("enable", "offline"), ("enable", "malformed"), ("enable", "owner"), ("enable", "background"),
+    ("enable", "consent"), ("disable", "older"), ("enable", "contradiction"), ("clear", "older"),
+])
+def test_music_dna_writes_read_back_one_current_profile(tmp_path, action, interruption):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend.cfg.active_profile_id = "original-profile"
+    backend._sync_config_from_disk = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._run = Mock()
+    backend._apply_music_dna_data({"success": True, "enabled": action != "enable",
+                                   "profile": {"summary": "Previous summary"}})
+    enabled = action != "disable"
+    acknowledgement = {"success": True, "enabled": enabled, "generation": 4}
+    if action == "clear":
+        acknowledgement["profile"] = {}
+    backend.client.music_dna_settings = Mock(return_value=acknowledgement)
+    backend.client.music_dna_clear = Mock(return_value=acknowledgement)
+
+    def profile():
+        if interruption == "offline":
+            raise BackendUnavailable("fixture offline")
+        if interruption == "malformed":
+            return acknowledgement
+        if interruption in {"older", "contradiction"}:
+            return {"success": True, "enabled": not enabled if action != "clear" else enabled,
+                    "generation": 3 if interruption == "older" else 4, "profile": {"summary": "Stale profile"}}
+        if interruption == "owner":
+            backend.cfg.active_profile_id = "successor"
+        elif interruption == "background":
+            backend.setApplicationForeground(False)
+            backend.setApplicationForeground(True)
+        elif interruption == "consent":
+            backend._apply_music_dna_data({"success": True, "enabled": False, "profile": {}})
+        return {"success": True, "enabled": enabled, "profile": {"summary": "Read-back summary"}}
+
+    backend.client.music_dna_profile = Mock(side_effect=profile)
+    if action == "clear":
+        backend.clearMusicDna()
+    else:
+        backend.setMusicDnaEnabled(enabled)
+    backend._run.call_args.args[1]()
+    assert backend.musicDnaBusy and backend.musicDnaConsentKnown and backend.musicDnaEnabled is enabled
+    assert backend.musicDnaLoaded == (action == "clear")
+    assert not backend.musicDnaSummary
+    backend.client.music_dna_profile.assert_not_called()
+
+    readback = backend._run.call_args
+    readback.args[1]()
+    readback.kwargs["done"]()
+
+    backend.client.music_dna_profile.assert_called_once_with()
+    assert not backend.musicDnaBusy and backend._run.call_count == 2
+    if action == "clear":
+        backend.client.music_dna_clear.assert_called_once_with()
+        backend.client.music_dna_settings.assert_not_called()
+    else:
+        backend.client.music_dna_settings.assert_called_once_with(enabled=enabled)
+        backend.client.music_dna_clear.assert_not_called()
+    if interruption is None:
+        assert backend.musicDnaLoaded and backend.musicDnaEnabled is enabled
+        assert backend.musicDnaSummary == ("Read-back summary" if enabled else "")
+    elif interruption in {"offline", "malformed"}:
+        assert not backend.musicDnaLoaded and backend.musicDnaEnabled and backend.musicDnaError
+        assert backend.musicDnaNeedsRecovery == (interruption == "offline")
+    elif interruption in {"older", "contradiction"}:
+        assert backend.musicDnaEnabled is enabled and backend.musicDnaConsentKnown
+        assert backend.musicDnaNeedsRecovery and not backend.musicDnaSummary
+        backend.client.music_dna_profile.side_effect = None
+        backend.client.music_dna_profile.return_value = {
+            "success": True, "enabled": enabled, "generation": 4, "profile": {"summary": "Fresh read"},
+        }
+        backend._music_dna_profile_worker()
+        assert backend.musicDnaLoaded and not backend.musicDnaNeedsRecovery
+    else:
+        assert not backend.musicDnaSummary
 
 
 def test_music_discovery_reject_shows_gating_state(tmp_path: Path) -> None:

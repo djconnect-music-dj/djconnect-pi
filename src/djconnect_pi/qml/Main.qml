@@ -5061,7 +5061,7 @@ BrandWindow {
         function closeDetail() { discoveryDetail.close() }
         color: "transparent"
 
-        readonly property bool requiresMusicDna: djconnect.musicDnaLoaded ? !djconnect.musicDnaEnabled
+        readonly property bool requiresMusicDna: djconnect.musicDnaConsentKnown ? !djconnect.musicDnaEnabled
             : djconnect.musicDiscoveryDnaDisabled
         readonly property bool showEmptyFeed: sections.length === 0 && !djconnect.musicDiscoveryBusy
         readonly property int profileRevision: djconnect.musicDnaContextRevision
@@ -5131,7 +5131,7 @@ BrandWindow {
 
         ProfileReadOnOpen {
             id: discoveryProfileRead
-            surfaceVisible: musicDiscoveryPanel.visible && !(djconnect.musicDnaLoaded && !djconnect.musicDnaEnabled)
+            surfaceVisible: musicDiscoveryPanel.visible && !(djconnect.musicDnaConsentKnown && !djconnect.musicDnaEnabled)
             busy: djconnect.musicDiscoveryBusy
             loaded: djconnect.musicDiscoveryLoaded
             onRequested: if (!djconnect.musicDiscoveryNeedsRecovery) djconnect.openMusicDiscovery()
@@ -9000,7 +9000,8 @@ BrandWindow {
             if (!activationPending || requestBusy || !currentProfile) return
             activationPending = false
             const error = (discoveryConsent && djconnect.musicDiscoveryError) || djconnect.musicDnaError
-            if (djconnect.musicDnaEnabled && !error) close()
+            if (djconnect.musicDnaConsentKnown && djconnect.musicDnaEnabled
+                    && (!discoveryConsent || !djconnect.musicDiscoveryError)) close()
             else activationError = error || root.tr("music_dna_profile_unavailable")
         }
 

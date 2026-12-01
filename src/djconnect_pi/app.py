@@ -184,10 +184,11 @@ class _ProfileReadResult(dict):
 class _MusicDnaProfileResult(_ProfileReadResult):
     """Profile read outcome and local refresh behavior, outside the wire payload."""
 
-    def __init__(self, data, context, *, manual: bool, retryable: bool):
+    def __init__(self, data, context, *, manual: bool, retryable: bool, readback_scope=None):
         super().__init__(data, context)
         self.manual = manual
         self.retryable = retryable
+        self.readback_scope = readback_scope
 
 
 class _DiscoveryReadResult(_ProfileReadResult):
@@ -349,6 +350,8 @@ class DJConnectBackend(QObject):
     _musicDnaImportFinished = Signal(object, object, str)
     _musicDiscoveryReady = Signal(object)
     _musicDiscoveryConsentFinished = Signal(object, object)
+    _musicDnaMutationFinished = Signal(object, object)
+    _musicDnaReadbackFinished = Signal()
     _musicDiscoveryActionContextWithdrawn = Signal(object, str)
     _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
@@ -416,6 +419,9 @@ class DJConnectBackend(QObject):
         self._ask_dj_suggestions = []
         self._music_dna_enabled = False
         self._music_dna_loaded = False
+        self._music_dna_consent_known = False
+        self._music_dna_pending_consent = None
+        self._music_dna_foreground_epoch = 0
         self._music_dna_context_revision = 0
         self._music_dna_updated_at = ""
         self._music_dna_summary = ""
@@ -604,6 +610,8 @@ class DJConnectBackend(QObject):
         self._musicDnaImportFinished.connect(self._finish_music_dna_import)
         self._musicDiscoveryReady.connect(self._apply_music_discovery_data)
         self._musicDiscoveryConsentFinished.connect(self._finish_music_discovery_consent)
+        self._musicDnaMutationFinished.connect(self._finish_music_dna_mutation)
+        self._musicDnaReadbackFinished.connect(self._finish_music_dna_readback)
         self._musicDiscoveryActionContextWithdrawn.connect(self._withdraw_music_discovery_action_context)
         self._musicDiscoveryPlayConfirmed.connect(self._apply_music_discovery_play)
         self._musicDiscoveryFeedbackAccepted.connect(self._remove_music_discovery_item)
@@ -1009,6 +1017,10 @@ class DJConnectBackend(QObject):
     @Property(bool, notify=musicDnaChanged)
     def musicDnaLoaded(self) -> bool:
         return self._music_dna_loaded
+
+    @Property(bool, notify=musicDnaChanged)
+    def musicDnaConsentKnown(self) -> bool:
+        return self._music_dna_consent_known
 
     @Property(int, notify=musicDnaChanged)
     def musicDnaContextRevision(self) -> int:
@@ -2375,6 +2387,7 @@ class DJConnectBackend(QObject):
     def setApplicationForeground(self, foreground: bool) -> None:
         if foreground != self._application_foreground:
             self._application_foreground = foreground
+            self._music_dna_foreground_epoch += 1
             if not foreground:
                 self.cancelPlaybackSeek()
                 self.closeAskDjHelp()
@@ -3859,16 +3872,21 @@ class DJConnectBackend(QObject):
         if show_toast:
             self.showToastForContext(self.tr_key("refreshing"), "musicdna")
         if action == "settings":
+            scope = self._music_dna_readback_scope()
+
             def worker() -> None:
-                self._music_dna_settings_worker(ticket=ticket, **payload)
+                self._music_dna_settings_worker(scope=scope, **payload)
         elif action == "clear":
+            scope = self._music_dna_readback_scope()
+
             def worker() -> None:
-                self._music_dna_clear_worker(ticket=ticket)
+                self._music_dna_clear_worker(scope=scope)
         else:
             def worker() -> None:
                 self._music_dna_profile_worker(ticket=ticket, manual=show_toast)
         _LOGGER.info("User requested Music DNA %s", action)
-        self._run(self.tr_key("music_dna"), worker, done=lambda: self._set_music_dna_busy(False))
+        done = self._musicDnaReadbackFinished.emit if action == "profile" else None
+        self._run(self.tr_key("music_dna"), worker, done=done)
 
     @Slot()
     def loadMusicDiscovery(self) -> None:
@@ -3974,6 +3992,7 @@ class DJConnectBackend(QObject):
         confirmation_context = self._private_read_context() if revision is not None else None
         self._sync_config_from_disk()
         if (self._demo_mode or not self.paired or self._music_discovery_busy
+                or (action == "accept" and self._music_dna_busy)
                 or (action != "accept" and self._music_dna_blocks_discover())):
             return
         if action == "open" and self._music_discovery_feed_deadline is not None:
@@ -3995,8 +4014,10 @@ class DJConnectBackend(QObject):
         if action == "refresh":
             self.showToastForContext(self.tr_key("refreshing"), "discover")
         if action == "accept":
+            scope = self._music_dna_readback_scope()
+
             def worker() -> None:
-                self._music_discovery_accept_worker(ticket=ticket, consent_epoch=consent_epoch)
+                self._music_discovery_accept_worker(scope=scope)
             done = None
         else:
             manual = action == "refresh"
@@ -4940,16 +4961,21 @@ class DJConnectBackend(QObject):
         return (self._application_foreground and not self._shutting_down and self.trackInsightPlaybackAvailable
                 and scope == self._track_insight_scope())
 
-    def _music_dna_profile_worker(self, *, ticket=None, manual: bool = False) -> None:
+    def _music_dna_profile_worker(self, *, ticket=None, manual: bool = False, readback_scope=None) -> None:
         current = self._private_read_context()
-        if ticket is not None and ticket != current:
+        if ((ticket is not None and ticket != current)
+                or (readback_scope is not None and not self._music_dna_readback_current(readback_scope))):
             return
         ticket = current
         retryable = False
         try:
             data = self.client.music_dna_profile()
-            if ticket != self._private_read_context():
+            if (ticket != self._private_read_context()
+                    or (readback_scope is not None and not self._music_dna_readback_current(readback_scope))):
                 return
+            if (readback_scope is not None and data.get("success") is not False
+                    and (type(data.get("enabled")) is not bool or not isinstance(data.get("profile"), dict))):
+                data = {"success": False, "error": "music_dna_unavailable"}
             if data.get("success") is not False:
                 self._apply_profile_context(data)
                 ticket = self._private_read_context()
@@ -4963,51 +4989,66 @@ class DJConnectBackend(QObject):
             retryable = True
         except DJConnectError:
             data = {"success": False, "error": "music_dna_unavailable"}
-        self._musicDnaReady.emit(_MusicDnaProfileResult(data, ticket, manual=manual, retryable=retryable))
+        self._musicDnaReady.emit(_MusicDnaProfileResult(
+            data, ticket, manual=manual, retryable=retryable, readback_scope=readback_scope,
+        ))
 
-    def _music_dna_settings_worker(self, *, ticket=None, **settings: object) -> None:
-        current = self._private_read_context()
-        if ticket is not None and ticket != current:
-            return
-        ticket = current
-        try:
-            data = self.client.music_dna_settings(**settings)
-            if ticket != self._private_read_context():
-                return
-            self._apply_profile_context(data)
-            ticket = self._private_read_context()
-            self._persist_backend_summary()
-        except (AuthenticationError, ProtocolVersionMismatch):
-            raise
-        except ProfileContextError as exc:
-            self._musicDnaReady.emit(self._profile_read_result({"success": False, "error": exc.code}, ticket))
-            return
-        except (DJConnectError, requests.RequestException):
-            self._musicDnaReady.emit(self._profile_read_result({"success": False, "error": "music_dna_unavailable"}, ticket))
-            return
-        self._musicDnaReady.emit(self._profile_read_result(data, ticket))
+    def _music_dna_settings_worker(self, *, scope=None, **settings: object) -> None:
+        self._music_dna_mutation_worker(lambda: self.client.music_dna_settings(**settings), scope)
 
-    def _music_dna_clear_worker(self, *, ticket=None) -> None:
-        current = self._private_read_context()
-        if ticket is not None and ticket != current:
-            return
-        ticket = current
+    def _music_dna_clear_worker(self, *, scope=None) -> None:
+        self._music_dna_mutation_worker(self.client.music_dna_clear, scope)
+
+    def _music_dna_mutation_worker(self, send, scope) -> None:
+        if scope is None:
+            scope = self._music_dna_readback_scope()
+        data = None
         try:
-            data = self.client.music_dna_clear()
-            if ticket != self._private_read_context():
-                return
-            self._apply_profile_context(data)
-            ticket = self._private_read_context()
-            self._persist_backend_summary()
+            if self._music_dna_readback_current(scope):
+                data = send()
         except (AuthenticationError, ProtocolVersionMismatch):
-            raise
+            if self._music_dna_readback_current(scope):
+                raise
         except ProfileContextError as exc:
-            self._musicDnaReady.emit(self._profile_read_result({"success": False, "error": exc.code}, ticket))
-            return
+            data = {"success": False, "error": exc.code}
         except (DJConnectError, requests.RequestException):
-            self._musicDnaReady.emit(self._profile_read_result({"success": False, "error": "music_dna_unavailable"}, ticket))
-            return
-        self._musicDnaReady.emit(self._profile_read_result(data, ticket))
+            data = {"success": False, "error": "music_dna_unavailable"}
+        finally:
+            self._musicDnaMutationFinished.emit(scope, data)
+
+    @Slot(object, object)
+    def _finish_music_dna_mutation(self, scope, data) -> None:
+        if self._music_dna_readback_current(scope) and isinstance(data, dict):
+            if data.get("success") is True:
+                self._apply_music_dna_mutation_receipt(data)
+                if scope[0] == self._private_read_context():
+                    self._start_music_dna_readback()
+                    return
+            else:
+                self._apply_music_dna_data(self._profile_read_result({
+                    "success": False, "error": data.get("error") or "music_dna_unavailable",
+                }, scope[0]))
+        self._finish_music_dna_readback()
+
+    def _start_music_dna_readback(self) -> None:
+        scope = self._music_dna_readback_scope()
+        self._set_music_dna_busy(True)
+        self._run(
+            self.tr_key("music_dna"), lambda: self._music_dna_profile_worker(ticket=scope[0], readback_scope=scope),
+            done=self._musicDnaReadbackFinished.emit, interactive=False,
+        )
+
+    @Slot()
+    def _finish_music_dna_readback(self) -> None:
+        self._set_music_dna_busy(False)
+
+    def _music_dna_readback_scope(self):
+        return (self._private_read_context(), self._music_dna_context_revision,
+                self._music_discovery_consent_epoch, self._music_dna_foreground_epoch)
+
+    def _music_dna_readback_current(self, scope):
+        return (self._application_foreground and not self._shutting_down and not self._demo_mode
+                and scope == self._music_dna_readback_scope())
 
     def _music_discovery_feed_worker(self, *, ticket=None, manual: bool = False, consent_epoch=None) -> None:
         current = self._private_read_context()
@@ -5051,42 +5092,43 @@ class DJConnectBackend(QObject):
         result = _DiscoveryReadResult(data, ticket, consent_epoch, manual=manual, used_existing_feed=used_existing_feed)
         self._musicDiscoveryReady.emit(result)
 
-    def _music_discovery_accept_worker(self, *, ticket=None, consent_epoch=None) -> None:
-        if ticket is None:
-            ticket = self._private_read_context()
-        if consent_epoch is None:
-            consent_epoch = self._music_discovery_consent_epoch
+    def _music_discovery_accept_worker(self, *, scope=None) -> None:
+        if scope is None:
+            scope = self._music_dna_readback_scope()
         profile = None
         try:
-            if self._discovery_context_current(ticket, consent_epoch):
+            if self._music_dna_readback_current(scope):
                 profile = self.client.music_dna_settings(enabled=True)
         except (AuthenticationError, ProtocolVersionMismatch):
-            if self._discovery_context_current(ticket, consent_epoch):
+            if self._music_dna_readback_current(scope):
                 raise
         except ProfileContextError as exc:
             profile = {"success": False, "error": exc.code}
         except (DJConnectError, requests.RequestException):
             profile = {"success": False, "error": "music_dna_unavailable"}
         finally:
-            self._musicDiscoveryConsentFinished.emit((ticket, consent_epoch), profile)
+            self._musicDiscoveryConsentFinished.emit(scope, profile)
 
     @Slot(object, object)
-    def _finish_music_discovery_consent(self, context, profile) -> None:
-        if not self._discovery_context_current(*context) or not isinstance(profile, dict):
+    def _finish_music_discovery_consent(self, scope, profile) -> None:
+        if not self._music_dna_readback_current(scope) or not isinstance(profile, dict):
             self._set_music_discovery_busy(False)
             return
         confirmed = profile.get("success") is True and type(profile.get("enabled")) is bool
         if confirmed:
             self._music_discovery_error = ""
-            self._apply_music_dna_data(self._profile_read_result(profile, context[0]))
-            self._persist_backend_summary()
+            self._apply_music_dna_mutation_receipt(profile)
         else:
             if profile.get("success") is False:
-                self._apply_music_dna_data(self._profile_read_result(profile, context[0]))
+                self._apply_music_dna_data(self._profile_read_result(profile, scope[0]))
             self._music_discovery_error = self.tr_key("session_uncertain")
         self.musicDiscoveryChanged.emit()
         self._set_music_discovery_busy(False)
-        if confirmed and profile["enabled"] and self._discovery_action_current(*context):
+        if (confirmed and not isinstance(profile.get("profile"), dict)
+                and scope[0] == self._private_read_context() and self._application_foreground
+                and not self._music_dna_busy):
+            self._start_music_dna_readback()
+        if confirmed and profile["enabled"] and self._discovery_action_current(scope[0], scope[2]):
             self._music_discovery_request("feed")
 
     def _discovery_context_current(self, ticket, consent_epoch):
@@ -5433,6 +5475,7 @@ class DJConnectBackend(QObject):
     def _set_demo_music_dna(self, enabled: bool) -> None:
         self._music_dna_enabled = enabled
         self._music_dna_loaded = True
+        self._music_dna_consent_known = True
         self._music_dna_updated_at = ""
         self._music_discovery_consent_rejected = False
         self._music_dna_summary = self.tr_key("demo_dna_summary") if enabled else ""
@@ -5844,6 +5887,8 @@ class DJConnectBackend(QObject):
     def _clear_music_dna_projection(self) -> None:
         self._music_dna_enabled = False
         self._music_dna_loaded = False
+        self._music_dna_consent_known = False
+        self._music_dna_pending_consent = None
         self._music_dna_context_revision += 1
         self._music_dna_updated_at = ""
         self._music_dna_summary = ""
@@ -5907,7 +5952,14 @@ class DJConnectBackend(QObject):
         if not isinstance(data, dict):
             return
         profile_read = isinstance(data, _MusicDnaProfileResult)
+        if profile_read and data.readback_scope is not None and not self._music_dna_readback_current(data.readback_scope):
+            return
         failed = data.get("success") is False
+        if profile_read and not failed and not self._music_dna_profile_matches_receipt(data):
+            self._music_dna_needs_recovery = True
+            self._music_dna_error = self.tr_key("music_dna_recovering")
+            self.musicDnaChanged.emit()
+            return
         code = data.get("error")
         context_changed = failed and code == "music_dna_context_changed"
         was_recovering = self._music_dna_needs_recovery
@@ -5936,6 +5988,7 @@ class DJConnectBackend(QObject):
         parsed = parse_music_dna_profile(data, ha_url=self.cfg.ha_url)
         self._music_dna_enabled = bool(parsed["enabled"])
         self._music_dna_loaded = isinstance(data.get("enabled"), bool)
+        self._music_dna_consent_known = self._music_dna_loaded
         profile = data.get("profile")
         updated_at = profile.get("updated_at") if isinstance(profile, dict) else None
         if timestamp(updated_at) is None:
@@ -5944,6 +5997,56 @@ class DJConnectBackend(QObject):
             and isinstance(updated_at, str) and timestamp(updated_at) is not None) else ""
         self._music_dna_summary = str(parsed["summary"])
         self._music_dna_sections = list(parsed["sections"])
+        self._withdraw_discover_after_music_dna_opt_out(was_disabled)
+        self._set_backend_available(True)
+        self.musicDnaChanged.emit()
+        if profile_read and data.manual:
+            notice_key = "music_dna_updated" if self._music_dna_loaded else "music_dna_profile_unavailable"
+            self._show_toast(self.tr_key(notice_key), 2200, "musicdna")
+
+    def _apply_music_dna_mutation_receipt(self, data) -> None:
+        if isinstance(data.get("profile"), dict) and type(data.get("enabled")) is bool:
+            self._apply_music_dna_data(data)
+        else:
+            self._apply_profile_context(data)
+            was_disabled = self._music_dna_blocks_discover()
+            if type(data.get("enabled")) is bool:
+                self._music_dna_consent_known = True
+                self._music_dna_enabled = data["enabled"]
+            self._music_dna_loaded = False
+            self._music_dna_error = ""
+            self._music_dna_needs_recovery = False
+            self._music_dna_summary = self._music_dna_updated_at = ""
+            self._music_dna_sections = []
+            self._music_dna_import = None
+            self._withdraw_discover_after_music_dna_opt_out(was_disabled)
+            self._set_backend_available(True)
+            self.musicDnaChanged.emit()
+        if type(data.get("enabled")) is bool:
+            self._music_dna_pending_consent = (
+                self._private_read_context(), data["enabled"], data.get("generation"), time.monotonic() + 60,
+            )
+        self._persist_backend_summary()
+
+    def _music_dna_profile_matches_receipt(self, data) -> bool:
+        pending = self._music_dna_pending_consent
+        if pending is None:
+            return True
+        context, enabled, generation, deadline = pending
+        if context == self._private_read_context() and time.monotonic() < deadline:
+            observed = data.get("generation")
+            if type(generation) is int and type(observed) is int:
+                if observed < generation:
+                    return False
+                if observed > generation:
+                    self._music_dna_pending_consent = None
+                    return True
+            if data.get("enabled") is not enabled:
+                return False
+        self._music_dna_pending_consent = None
+        return True
+
+    def _withdraw_discover_after_music_dna_opt_out(self, was_disabled: bool) -> None:
         if not was_disabled and self._music_dna_blocks_discover():
             self._music_discovery_consent_epoch += 1
             self._set_music_discovery_items([])
@@ -5955,11 +6058,6 @@ class DJConnectBackend(QObject):
             self._music_discovery_action_error = {}
             self._music_discovery_empty_text = ""
             self.musicDiscoveryChanged.emit()
-        self._set_backend_available(True)
-        self.musicDnaChanged.emit()
-        if profile_read and data.manual:
-            notice_key = "music_dna_updated" if self._music_dna_loaded else "music_dna_profile_unavailable"
-            self._show_toast(self.tr_key(notice_key), 2200, "musicdna")
 
     @Slot(object)
     def _apply_music_discovery_data(self, data: object) -> None:
@@ -6032,7 +6130,7 @@ class DJConnectBackend(QObject):
             self._show_toast(self.tr_key(notice_key), 2200, "discover")
 
     def _music_dna_blocks_discover(self):
-        return self._music_dna_loaded and not self._music_dna_enabled
+        return self._music_dna_consent_known and not self._music_dna_enabled
 
     @Slot(object)
     def _apply_track_insight_data(self, data: object) -> None:
