@@ -2104,6 +2104,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "music_discovery_source_explicit_positives": ("Positive feedback", "Positieve feedback", "Positives Feedback", "Avis positifs", "Opiniones positivas"),
     "music_discovery_source_accepted_recommendations": ("Accepted recommendations", "Geaccepteerde aanbevelingen", "Angenommene Empfehlungen", "Recommandations acceptées", "Recomendaciones aceptadas"),
     "session_question_sending": ("Sending…", "Wordt verstuurd…", "Wird gesendet…", "Envoi…", "Enviando…"),
+    "session_end_saved_in_profile": (
+        "You can find saved sessions in your profile under Previous sessions.",
+        "Je vindt opgeslagen sessies in je profiel bij Eerdere sessies.",
+        "Gespeicherte Sessions findest du in deinem Profil unter Frühere Sessions.",
+        "Retrouvez les sessions enregistrées dans votre profil, sous Sessions précédentes.",
+        "Puedes encontrar las sesiones guardadas en tu perfil, en Sesiones anteriores.",
+    ),
     "session_question_busy": ("The DJ is busy. Try again in a moment.", "De DJ is bezig. Probeer het zo opnieuw.", "Der DJ ist beschäftigt. Versuche es gleich erneut.", "Le DJ est occupé. Réessayez dans un instant.", "El DJ está ocupado. Vuelve a intentarlo en un momento."),
     "session_question_awaiting_reply": ("Waiting for the DJ response", "Wachten op het DJ-antwoord", "Warten auf die DJ-Antwort", "En attente de la réponse du DJ", "Esperando la respuesta del DJ"),
     "session_question_accepted": ("Question sent", "Vraag verstuurd", "Frage gesendet", "Question envoyée", "Pregunta enviada"),

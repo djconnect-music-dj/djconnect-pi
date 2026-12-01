@@ -711,6 +711,8 @@ Item {
     onStateChanged: {
         if (submittedQuestion && ["", "uncertain", "failed", "busy", "reference_unavailable"].includes(state.question_status))
             stopSubmittedQuestionFollowing()
+        if (endConfirmation && endConfirmation.visible && !endConfirmation.currentSession)
+            endConfirmation.close()
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
                 && (!state.content_delete.status
                     || (!state.content_delete.available && !state.content_delete.status_available)))
@@ -6358,14 +6360,35 @@ Item {
     }
     GlassPopup {
         id: endConfirmation
+        objectName: "sessionEndConfirmation"
         property string expectedSessionId: ""
+        readonly property bool currentSession: !!expectedSessionId && expectedSessionId === screen.state.session_id
         anchors.centerIn: parent
         width: Math.min(screen.width - 40, 520); padding: 24; modal: true
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: 20
             Text { text: screen.tr("session_end_confirm"); color: BrandTheme.colors.text; font.pixelSize: 26; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            GlassButton { text: screen.tr("session_end"); onClicked: { screen.owner.end(endConfirmation.expectedSessionId); endConfirmation.close() } }
+            Text {
+                objectName: "sessionEndHistoryNotice"
+                visible: screen.state.history_available && !screen.backend.demoMode
+                text: screen.tr("session_end_saved_in_profile")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 18
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            GlassButton {
+                objectName: "sessionEndConfirmAction"
+                text: screen.tr("session_end")
+                enabled: endConfirmation.currentSession && !screen.owner.lifecycleBusy
+                onClicked: {
+                    if (!enabled) return
+                    screen.owner.end(endConfirmation.expectedSessionId)
+                    endConfirmation.close()
+                }
+            }
             GlassButton { text: screen.tr("cancel"); onClicked: endConfirmation.close() }
         }
     }
