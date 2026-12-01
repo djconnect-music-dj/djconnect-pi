@@ -6842,6 +6842,11 @@ BrandWindow {
             Qt.callLater(centerSelectedMatch)
         }
 
+        function submitSearch() {
+            searchKeyboardOpen = false
+            moveMatch(1)
+        }
+
         readonly property bool canRefreshHistory: djconnect.paired && !djconnect.demoMode
             && !djconnect.versionMismatchVisible && !djconnect.askDjBusy
 
@@ -6954,12 +6959,7 @@ BrandWindow {
                         selectByMouse: true
                         TapHandler { onTapped: askDjPanel.searchKeyboardOpen = true }
                         onTextEdited: askDjPanel.startSearchAtFirstMatch()
-                        onAccepted: {
-                            if (askDjPanel.searchKeyboardOpen)
-                                askDjPanel.dismissSearchKeyboard()
-                            else
-                                askDjPanel.moveMatch(1)
-                        }
+                        onAccepted: askDjPanel.submitSearch()
                         Keys.onUpPressed: function(event) { event.accepted = askDjPanel.moveMatch(-1) }
                         Keys.onDownPressed: function(event) { event.accepted = askDjPanel.moveMatch(1) }
                         Keys.onEscapePressed: {
@@ -8364,7 +8364,7 @@ BrandWindow {
                 target: askDjSearchInput
                 keyboardName: "askDjHistorySearchKeyboard"
                 onEdited: askDjPanel.startSearchAtFirstMatch()
-                onSubmitted: askDjPanel.dismissSearchKeyboard()
+                onSubmitted: askDjPanel.submitSearch()
                 onDismissed: askDjPanel.dismissSearchKeyboard()
             }
         }

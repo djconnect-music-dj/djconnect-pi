@@ -388,6 +388,8 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "id: askDjRefreshButton" in ask_dj_block
     assert "loading: djconnect.askDjHistoryLoading" in ask_dj_block
     assert "RefreshIconButton" in ask_dj_block
+    assert "onAccepted: askDjPanel.submitSearch()" in ask_dj_block
+    assert "onSubmitted: askDjPanel.submitSearch()" in ask_dj_block
     assert "id: askDjClearButton" in ask_dj_block
     assert 'ToolTip.text: root.tr("ask_dj_clear_chat")' in ask_dj_block
     assert 'iconName: "trash"' in ask_dj_block
