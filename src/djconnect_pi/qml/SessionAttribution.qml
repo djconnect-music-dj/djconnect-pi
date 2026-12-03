@@ -79,7 +79,9 @@ ColumnLayout {
             id: sourceRow
             required property var modelData
             readonly property string providerName: modelData.provider || ""
-            readonly property var sourceUrls: modelData.links || []
+            readonly property var sourceUrls: (modelData.links || []).filter(url => !spotifyBrandCoversSource || url !== attribution.spotifyURL)
+            readonly property bool spotifyBrandCoversSource: attribution.requiresSpotify && attribution.ready
+                && providerName.toLowerCase() === "spotify" && (modelData.links || []).includes(attribution.spotifyURL)
             readonly property string displayLicense: {
                 const license = modelData.license || ""
                 return license === "Spotify metadata display" || license === "public_page_short_reference" ? "" : license
@@ -139,6 +141,7 @@ ColumnLayout {
             }
             Text {
                 visible: !sourceRow.sourceUrls.length && text.length > 0
+                    && (!sourceRow.spotifyBrandCoversSource || !!sourceRow.displayLicense)
                 text: sourceRow.providerName
                 width: Math.min(implicitWidth, sourceRow.width)
                 textFormat: Text.PlainText
