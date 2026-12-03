@@ -98,8 +98,13 @@ Rectangle {
         forceActiveFocus()
     }
     function inControlArea(x, y) {
-        return modeStrip.contains(modeStrip.mapFromItem(scene, x, y))
-            || (renderable && dynamicsCard.contains(dynamicsCard.mapFromItem(scene, x, y)))
+        return nearControl(modeStrip, x, y) || (renderable && nearControl(dynamicsCard, x, y))
+    }
+    function nearControl(control, x, y) {
+        const point = control.mapFromItem(scene, x, y)
+        const margin = 12
+        return point.x >= -margin && point.x <= control.width + margin
+            && point.y >= -margin && point.y <= control.height + margin
     }
     function impulse(x, y, strength) {
         if (!admitted || reduceMotion) return
