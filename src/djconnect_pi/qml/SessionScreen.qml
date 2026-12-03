@@ -6231,6 +6231,16 @@ Item {
                     return screen.tr("vibecast_" + (status || "ready"))
                 }
             }
+            Text {
+                objectName: "sessionVibeCastShareRemaining"
+                visible: text.length > 0
+                text: vibeCastPanel.sender.share_remaining
+                    ? screen.tr("vibecast_share_remaining").replace("%1", vibeCastPanel.sender.share_remaining) : ""
+                color: BrandTheme.colors.muted
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"

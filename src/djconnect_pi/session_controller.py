@@ -23,7 +23,7 @@ from PySide6.QtCore import (
 
 from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
-from .i18n import locale_for_language, translate
+from .i18n import format_duration_minutes, locale_for_language, translate
 from .music_canvas import MusicCanvas
 from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
@@ -544,15 +544,7 @@ class SessionController(QObject):
         end = _saved_end_timestamp(session)
         if start is None or end is None or end < start:
             return ""
-        hours, minutes = divmod(int((end - start) // 60), 60)
-        language = self.backend.cfg.language
-        if hours and minutes:
-            return translate(language, "session_duration_hours_minutes").replace("%1", str(hours)).replace("%2", str(minutes))
-        if hours:
-            return translate(language, "session_duration_hours").replace("%1", str(hours))
-        if minutes:
-            return translate(language, "session_duration_minutes").replace("%1", str(minutes))
-        return translate(language, "session_duration_subminute")
+        return format_duration_minutes(self.backend.cfg.language, int((end - start) // 60))
 
     @Slot("QVariantMap", result=str)
     def formatArchiveTiming(self, session):

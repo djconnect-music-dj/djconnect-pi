@@ -1463,6 +1463,17 @@ def translate(language: str, key: str, **values: object) -> str:
     return text.format(**values)
 
 
+def format_duration_minutes(language: str, total_minutes: int) -> str:
+    hours, minutes = divmod(total_minutes, 60)
+    if hours and minutes:
+        return translate(language, "session_duration_hours_minutes").replace("%1", str(hours)).replace("%2", str(minutes))
+    if hours:
+        return translate(language, "session_duration_hours").replace("%1", str(hours))
+    if minutes:
+        return translate(language, "session_duration_minutes").replace("%1", str(minutes))
+    return translate(language, "session_duration_subminute")
+
+
 _HISTORY_SEARCH_TRANSLATIONS = {
     "session_history_title": ("Session history", "Sessiegeschiedenis", "Session-Verlauf", "Historique de session", "Historial de sesión"),
     "session_history_view_readonly": ("Session history · read only", "Sessiegeschiedenis · alleen-lezen", "Session-Verlauf · schreibgeschützt", "Historique de session · lecture seule", "Historial de sesión · solo lectura"),
@@ -2717,6 +2728,10 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Esta sesión se está compartiendo. Introduce un código para añadir una pantalla.",
     ),
     "vibecast_display_active": ("VibeCast is active", "VibeCast is actief", "VibeCast ist aktiv", "VibeCast est actif", "VibeCast está activo"),
+    "vibecast_share_remaining": (
+        "%1 of sharing time left", "%1 resterend", "%1 verbleibende Freigabezeit",
+        "%1 de partage restant", "%1 de uso compartido restante",
+    ),
     "vibecast_screen_unavailable": (
         "A screen can’t be selected right now.",
         "Je kunt nu geen scherm kiezen.",

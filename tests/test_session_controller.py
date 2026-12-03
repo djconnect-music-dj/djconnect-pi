@@ -3557,6 +3557,36 @@ def test_vibecast_approval_does_not_extend_original_share_deadline(vibecast_send
     assert owner.state["vibecast"]["status"] == "failed"
 
 
+def test_vibecast_sharing_countdown_updates_locally_without_extending_the_share(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    backend.cfg.language = "nl"
+    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=3661)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    sender = owner._vibecast
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["share_remaining"] == "1 u 1 min"
+    assert sender._share_timer.isActive() and sender._share_timer.interval() == 1001
+
+    clock[0] += 2
+    calls = owner.transport.display_owner.call_count
+    sender.refresh_share_countdown()
+    assert owner.state["vibecast"]["share_remaining"] == "1 u"
+    assert owner.transport.display_owner.call_count == calls and not backend.jobs
+
+    responses["context"]["expires_in"] = 7200
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["share_remaining"] == "1 u"
+    clock[0] += 3600
+    sender.refresh_share_countdown()
+    assert owner.state["vibecast"]["share_remaining"] == "Minder dan 1 min"
+    clock[0] += 59
+    sender.refresh_share_countdown()
+    assert owner.state["vibecast"]["share_remaining"] == "" and not sender._share_timer.isActive()
+
+
 def test_vibecast_uncertain_approval_uses_status_read_instead_of_replay(vibecast_sender):
     owner, backend, responses = vibecast_sender
     assert owner.openVibeCast()

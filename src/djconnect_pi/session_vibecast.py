@@ -9,6 +9,7 @@ from threading import Lock
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from .config import CLIENT_TYPE
+from .i18n import format_duration_minutes
 from .session_transport import SessionError
 
 CODE = re.compile(r"[0-9]{6}")
@@ -198,6 +199,9 @@ class VibeCastSender(QObject):
         self._dialog_status_timer = QTimer(self, singleShot=True)
         self._dialog_status_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._dialog_status_timer.timeout.connect(self.refresh_dialog_status)
+        self._share_timer = QTimer(self, singleShot=True)
+        self._share_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._share_timer.timeout.connect(self.refresh_share_countdown)
 
     def basis(self):
         owner = self.owner
@@ -245,6 +249,7 @@ class VibeCastSender(QObject):
         can_select = bool(current and self.context and self.context.can_select_screen()
                           and (observation.revision == revision if observation else revision is None)
                           and (self.status != "sharing" or self.context.advertises_live_status))
+        remaining = self.share_seconds_left() if current else 0
         return {
             "available": basis is not None,
             "open": current,
@@ -252,6 +257,8 @@ class VibeCastSender(QObject):
             "status": self.status if current else "",
             "has_display": current and self.context is not None and self.context.can_disconnect(),
             "has_share": current and self.context is not None and self.context.share is not None,
+            "share_remaining": (format_duration_minutes(self.owner.backend.cfg.language, int(remaining // 60))
+                                if remaining > 0 else ""),
             "display_active": display_active,
             "can_select_screen": can_select,
             "can_stop_screen": can_stop_screen,
@@ -263,6 +270,23 @@ class VibeCastSender(QObject):
     def observed_revision(self, context):
         previous = self._display_status_revision
         return previous[1] if context and previous and previous[0] == context.issuer_epoch else None
+
+    def share_seconds_left(self):
+        if self.context is None or self.context.share is None:
+            return 0
+        return max(0, self.context.share_deadline - time.monotonic())
+
+    def schedule_share_countdown(self):
+        self._share_timer.stop()
+        remaining = self.share_seconds_left()
+        if remaining > 0:
+            # Wake just beyond the next displayed minute boundary or the expiry.
+            self._share_timer.start(math.ceil(remaining % 60 * 1000) + 1)
+
+    def refresh_share_countdown(self):
+        self.sync()
+        self.schedule_share_countdown()
+        self.owner.changed.emit()
 
     def open(self):
         scope = self.basis()
@@ -282,6 +306,7 @@ class VibeCastSender(QObject):
         self._claim_timer.stop()
         self._receipt_timer.stop()
         self._dialog_status_timer.stop()
+        self._share_timer.stop()
         self.clear_toolbar()
         self.epoch += 1
         self.visible = False
@@ -372,9 +397,11 @@ class VibeCastSender(QObject):
                 else:
                     live = context.live_observation
                     live = replace(live, deadline=min(live.deadline, self.context.share_deadline))
-                    context = replace(self.context, live_observation=live)
+                    context = replace(self.context, live_observation=live,
+                                      share_deadline=min(context.share_deadline, self.context.share_deadline))
             if self._apply_display_status(context, show_active=True) and dialog:
                 self.context = context
+                self.schedule_share_countdown()
             self.owner.changed.emit()
 
     def shutdown(self):
@@ -566,8 +593,14 @@ class VibeCastSender(QObject):
             accepted = self._apply_display_status(self.context, show_active=status not in (
                 "failed", "lookup_failed", "uncertain", "stopped", "display_stopped", "sharing"))
             if not accepted and self.context is not None and self.context.live_observation is not None:
-                observed = previous.live_observation if previous == self.context else None
-                self.context = replace(self.context, live_observation=observed)
+                if previous == self.context:
+                    self.context = replace(self.context, live_observation=previous.live_observation,
+                                           share_deadline=previous.share_deadline)
+                else:
+                    self.context = replace(self.context, live_observation=None)
+            if previous is not None and previous == self.context and previous.share is not None:
+                self.context = replace(self.context, share_deadline=min(previous.share_deadline, self.context.share_deadline))
+            self.schedule_share_countdown()
             if self.context is None or not self.context.advertises_live_status:
                 self._dialog_status_timer.stop()
             elif not self._dialog_status_timer.isActive():
