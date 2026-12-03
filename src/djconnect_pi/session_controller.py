@@ -1589,7 +1589,8 @@ class SessionController(QObject):
         if not entry_id:
             return {}
         entry = self._entry_selection_row({"session_id": scope[1], "entry_id": entry_id}, "flow")
-        if not entry or entry.get("origin_message_id") != offer["origin"] or entry.get("text") != offer["text"]:
+        if (not entry or entry.get("origin_message_id") != offer["origin"]
+                or entry.get("text") not in (offer["text"], offer["caption"])):
             return {}
         return {"entry_id": entry_id, "choices": [
             {"id": action_id, "title": title} for action_id, title in offer["choices"].items()

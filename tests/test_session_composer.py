@@ -93,7 +93,7 @@ def test_explicit_send_reads_confirmed_conversation_not_transient_response_and_n
     assert owner.state['session_id'] == 's1'
 
 
-def offer_reply_playback(owner, backend):
+def offer_reply_playback(owner, backend, *, catalogue=False):
     page = setup_composer(owner)
     owner._loaded = True
     owner.transport.play_reply_choice = Mock()
@@ -103,11 +103,17 @@ def offer_reply_playback(owner, backend):
     entry = page["entries"][1]
     entry["origin_message_id"] = "direct-reply"
     choice = {"kind": "track", "title": "Offered track", "result_set_id": "set-1", "action_id": "track-1"}
+    if catalogue:
+        entry["text"] = "1 nummer gevonden."
+        choice["artist"] = "Pearl Jam"
 
     def answer(binding, request):
         response = original_answer(binding, request)
         response["assistant_message"] = {"id": "direct-reply", "role": "assistant", "text": entry["text"],
             "client_message_id": request["client_message_id"], "playback_actions": [choice]}
+        if catalogue:
+            response["assistant_message"].update(text=f"{entry['text']}\n1. Offered track — Pearl Jam",
+                text_source="qualified_catalog_result", items=[choice])
         response["result_set"] = {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]}
         return response
 
@@ -115,6 +121,21 @@ def offer_reply_playback(owner, backend):
     assert owner.sendQuestion("What should I play?")
     backend.jobs.pop()()
     return entry
+
+
+@pytest.mark.parametrize("replacement", [None, {"text": "Andere zoekopdracht"}, {"origin_message_id": "other-reply"}])
+def test_flow_keeps_catalogue_playback_choices_with_the_archived_caption(controller, replacement):
+    owner, backend = controller
+    entry = offer_reply_playback(owner, backend, catalogue=True)
+    assert owner.screenState["reply_playback"]["choices"] == [{"id": "track-1", "title": "Offered track"}]
+    assert owner.playReplyChoice(entry["entry_id"], "track-1")
+    if replacement:
+        owner._retained_flow = [{**row, **replacement} if row["entry_id"] == entry["entry_id"] else row
+                                for row in owner._retained_flow]
+    owner.transport.play_reply_choice.side_effect = SessionError("uncertain")
+    backend.jobs.pop()()
+    assert owner.transport.play_reply_choice.call_count == (0 if replacement else 1)
+    assert not owner.screenState["reply_playback"]
 
 
 def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(controller):

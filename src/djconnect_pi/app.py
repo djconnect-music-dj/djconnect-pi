@@ -107,6 +107,7 @@ from .queue_projection import (
     queue_track_uri,
 )
 from .session_controller import SessionController
+from .session_current_reply import catalogue_caption
 from .session_history_view import (
     ask_dj_history_matches,
     contribution_question,
@@ -8282,23 +8283,21 @@ def _ask_dj_display_text(text: str, actions: list[dict[str, object]]) -> str:
 def _ask_dj_catalogue_text(
     text: str, items: list[dict[str, object]], text_source: object, intent: object,
 ) -> str:
+    if not items:
+        return text
     recent = (isinstance(intent, dict) and intent.get("intent") == "recently_played_history"
               and intent.get("action") == "recently_played")
-    if not items or (text_source != "qualified_catalog_result" and not recent):
-        return text
+    if not recent:
+        return catalogue_caption(text, items) if text_source == "qualified_catalog_result" else text
     duplicate_lines = set()
-    for index, item in enumerate(items, start=1):
+    for item in items:
         kind = str(item.get("kind") or "").lower()
         title = " ".join(str(item.get("title") or "").split())
         if not title or kind not in {"track", "album", "artist", "playlist"}:
             return text
         subtitle = " ".join(str(item.get("subtitle") or "").split())
-        if recent:
-            detail = (f"{subtitle} - {title}" if kind == "track" else f"{title} - {subtitle}") if subtitle else title
-            duplicate_lines.update((f"- {detail}", f"• {detail}"))
-        else:
-            detail = f"{title} — {subtitle}" if subtitle and subtitle != title else title
-            duplicate_lines.add(f"{index}. {detail}")
+        detail = (f"{subtitle} - {title}" if kind == "track" else f"{title} - {subtitle}") if subtitle else title
+        duplicate_lines.update((f"- {detail}", f"• {detail}"))
     return "\n".join(line for line in text.splitlines() if " ".join(line.split()) not in duplicate_lines).strip()
 
 

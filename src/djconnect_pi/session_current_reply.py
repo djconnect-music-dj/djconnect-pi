@@ -7,6 +7,23 @@ from .session_projection import timestamp
 from .session_transport import SessionError
 
 
+def catalogue_caption(text, items):
+    if not isinstance(items, list) or not 1 <= len(items) <= 50:
+        return text
+    rows = set()
+    for index, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            return text
+        kind = str(item.get("kind") or "").lower()
+        title = " ".join(str(item.get("title") or item.get("name") or "").split())
+        if not title or kind not in {"track", "album", "artist", "playlist"}:
+            return text
+        subtitle = " ".join(str(item.get("subtitle") or item.get("artist") or item.get("artist_name") or "").split())
+        detail = f"{title} — {subtitle}" if subtitle and subtitle != title else title
+        rows.add(f"{index}. {detail}")
+    return "\n".join(line for line in text.splitlines() if " ".join(line.split()) not in rows).strip()
+
+
 def reply_playback_offer(response, receipt, request, *, now):
     assistant = response.get("assistant_message")
     if (response.get("error") is not None or len(receipt["entry_ids"]) != 2
@@ -20,7 +37,11 @@ def reply_playback_offer(response, receipt, request, *, now):
             or not isinstance(body, str) or not 1 <= len(body) <= 32768 or not body.strip()):
         return {}
     offer = frozen_playback_offer(response, assistant.get("playback_actions"), now=now)
-    return {**offer, "origin": origin, "text": body} if offer else {}
+    if not offer:
+        return {}
+    caption = (catalogue_caption(body, assistant.get("items"))
+               if assistant.get("text_source") == "qualified_catalog_result" else "")
+    return {**offer, "origin": origin, "text": body, "caption": caption}
 
 
 def frozen_playback_offer(response, actions, *, now, output=False):
