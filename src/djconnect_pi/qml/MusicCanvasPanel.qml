@@ -456,14 +456,14 @@ GlassSheet {
                                 choices: panel.target.frame_available ? ["off", "matching", "contrast", "frame"] : ["off", "matching", "contrast"]
                             }
                             CanvasChoice {
-                                visible: panel.matteSizeAvailable
-                                setting: "matte_size"; selection: panel.style.matte_size || ""
-                                choices: ["small", "medium", "large"]
-                            }
-                            CanvasChoice {
                                 visible: panel.frameFinishAvailable
                                 setting: "frame_finish"; selection: panel.style.frame_finish || ""
                                 choices: ["white", "teak", "walnut", "sand_gold", "terracotta"]
+                            }
+                            CanvasChoice {
+                                visible: panel.matteSizeAvailable
+                                setting: "matte_size"; selection: panel.style.matte_size || ""
+                                choices: ["small", "medium", "large"]
                             }
                             BrandSwitch {
                                 objectName: "musicCanvasTrackTitle"

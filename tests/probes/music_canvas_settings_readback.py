@@ -149,7 +149,8 @@ assert done.isVisible() and done.property("primary")
 assert done.mapToScene(QPointF()).y() > item_named("musicCanvasNewArtwork").mapToScene(QPointF()).y()
 click(settings, settings.width() - 12)
 assert fields.property("active")
-for setting in ("composition", "cadence", "matte", "matte_size", "frame_finish"):
+choice_positions = []
+for setting in ("composition", "cadence", "matte", "frame_finish", "matte_size"):
     label = item_named(f"musicCanvasChoiceLabel-{setting}")
     choice_button = item_named(f"musicCanvasChoice-{setting}")
     assert label.isVisible() and choice_button.isVisible()
@@ -157,6 +158,8 @@ for setting in ("composition", "cadence", "matte", "matte_size", "frame_finish")
     choice_center = choice_button.mapToScene(choice_button.boundingRect().center())
     assert label_center.x() + label.width() / 2 <= choice_center.x() - choice_button.width() / 2
     assert abs(label_center.y() - choice_center.y()) <= 1
+    choice_positions.append(choice_center.y())
+assert choice_positions == sorted(choice_positions)
 assert item_named("musicCanvasTrackTitle").property("checked")
 click(settings, 12)
 assert not fields.property("active") and item_named("musicCanvasTrackTitle") is None
