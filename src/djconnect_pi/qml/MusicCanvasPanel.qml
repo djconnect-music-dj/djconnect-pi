@@ -15,9 +15,14 @@ GlassSheet {
     ].includes(target.status)
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})
+    readonly property string targetId: target.id || ""
+    readonly property bool matteSizeAvailable: !!target.matte_size_available && !!style.matte && style.matte !== "off"
+    readonly property bool frameFinishAvailable: !!target.frame_available && style.matte === "frame"
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
     property bool confirmForget: false
+    property bool presentationSettingsOpen: false
     property var input: null
+    onTargetIdChanged: presentationSettingsOpen = false
 
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
     function showCanvas() { if (controller && controller.open()) open() }
@@ -33,6 +38,7 @@ GlassSheet {
 
     onClosed: {
         input = null
+        presentationSettingsOpen = false
         if (controller && controller.opened) controller.close()
     }
     onForgettableTargetIdChanged: {
@@ -60,6 +66,7 @@ GlassSheet {
         Layout.fillWidth: true
         CanvasText { text: panel.tr(field.setting) }
         BrandComboBox {
+            objectName: "musicCanvasChoice-" + field.setting
             Layout.fillWidth: true
             implicitHeight: panel.compact ? 54 : 62
             font.pixelSize: panel.compact ? 18 : 23
@@ -282,39 +289,70 @@ GlassSheet {
                             }
                         }
                     }
-                    CanvasChoice {
-                        visible: !!panel.target.presentation_available && !!panel.target.per_screen
-                        setting: "composition"; selection: panel.style.composition || ""
-                        choices: ["central", "free", "full"]
+                    GlassButton {
+                        id: presentationSettings
+                        objectName: "musicCanvasPresentationSettings"
+                        visible: !!panel.target.presentation_available || panel.matteSizeAvailable || panel.frameFinishAvailable
+                        Layout.fillWidth: true
+                        tertiary: true
+                        textAlignment: Text.AlignLeft
+                        text: panel.translate ? panel.translate("settings") : ""
+                        rightPadding: 48
+                        onClicked: panel.presentationSettingsOpen = !panel.presentationSettingsOpen
+
+                        FeatureIcon {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 24; height: 24
+                            iconName: "chevron_right"
+                            rotation: panel.presentationSettingsOpen ? 90 : 0
+                        }
                     }
-                    CanvasChoice {
-                        visible: !!panel.target.presentation_available && !!panel.target.per_screen
-                        setting: "cadence"; selection: panel.style.cadence || ""
-                        choices: ["track", "900", "1800", "3600"]
-                    }
-                    CanvasChoice {
-                        visible: !!panel.target.presentation_available
-                        setting: "matte"; selection: panel.style.matte || ""
-                        choices: panel.target.frame_available ? ["off", "matching", "contrast", "frame"] : ["off", "matching", "contrast"]
-                    }
-                    CanvasChoice {
-                        visible: !!panel.target.matte_size_available && !!panel.style.matte && panel.style.matte !== "off"
-                        setting: "matte_size"; selection: panel.style.matte_size || ""
-                        choices: ["small", "medium", "large"]
-                    }
-                    CanvasChoice {
-                        visible: !!panel.target.frame_available && panel.style.matte === "frame"
-                        setting: "frame_finish"; selection: panel.style.frame_finish || ""
-                        choices: ["white", "teak", "walnut", "sand_gold", "terracotta"]
-                    }
-                    BrandSwitch {
-                        visible: !!panel.target.presentation_available
-                        enabled: !!panel.state.can_edit
-                        text: panel.tr("show_track_title")
-                        checked: !!panel.style.show_track_title
-                        onClicked: {
-                            panel.controller.setTrackTitle(checked)
-                            checked = Qt.binding(() => !!panel.style.show_track_title)
+                    Loader {
+                        objectName: "musicCanvasPresentationFields"
+                        active: presentationSettings.visible && panel.presentationSettingsOpen
+                        visible: active
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: item ? item.implicitHeight : 0
+                        sourceComponent: ColumnLayout {
+                            spacing: 12
+                            CanvasChoice {
+                                visible: !!panel.target.presentation_available && !!panel.target.per_screen
+                                setting: "composition"; selection: panel.style.composition || ""
+                                choices: ["central", "free", "full"]
+                            }
+                            CanvasChoice {
+                                visible: !!panel.target.presentation_available && !!panel.target.per_screen
+                                setting: "cadence"; selection: panel.style.cadence || ""
+                                choices: ["track", "900", "1800", "3600"]
+                            }
+                            CanvasChoice {
+                                visible: !!panel.target.presentation_available
+                                setting: "matte"; selection: panel.style.matte || ""
+                                choices: panel.target.frame_available ? ["off", "matching", "contrast", "frame"] : ["off", "matching", "contrast"]
+                            }
+                            CanvasChoice {
+                                visible: panel.matteSizeAvailable
+                                setting: "matte_size"; selection: panel.style.matte_size || ""
+                                choices: ["small", "medium", "large"]
+                            }
+                            CanvasChoice {
+                                visible: panel.frameFinishAvailable
+                                setting: "frame_finish"; selection: panel.style.frame_finish || ""
+                                choices: ["white", "teak", "walnut", "sand_gold", "terracotta"]
+                            }
+                            BrandSwitch {
+                                objectName: "musicCanvasTrackTitle"
+                                visible: !!panel.target.presentation_available
+                                enabled: !!panel.state.can_edit
+                                text: panel.tr("show_track_title")
+                                checked: !!panel.style.show_track_title
+                                onClicked: {
+                                    panel.controller.setTrackTitle(checked)
+                                    checked = Qt.binding(() => !!panel.style.show_track_title)
+                                }
+                            }
                         }
                     }
 

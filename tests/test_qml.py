@@ -907,6 +907,20 @@ def test_qml_ask_dj_recovers_history_only_on_the_open_page(tmp_path: Path) -> No
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_qml_music_canvas_opens_each_screen_with_presentation_settings_collapsed() -> None:
+    probe = Path(__file__).parent / "probes/music_canvas_settings_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width)],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
     probe = Path(__file__).parent / "probes/flow_delete_swipe_readback.py"
     for width in (720, 1200):
