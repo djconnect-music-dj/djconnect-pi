@@ -9842,8 +9842,7 @@ BrandWindow {
                     Text { text: root.tr("connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
                     AboutCopyValue {
                         objectName: "aboutHaConnectionType"
-                        text: root.tr(aboutConnectionCard.connectionFallback
-                            || (aboutConnectionCard.hasActiveAddress ? "local_only" : "ha_connection_unconfirmed"))
+                        text: root.tr(aboutConnectionCard.connectionFallback || djconnect.aboutConnectionMode)
                         labelKey: "copy_connection_type"
                     }
                     Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }

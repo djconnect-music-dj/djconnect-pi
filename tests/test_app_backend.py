@@ -4709,6 +4709,7 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
 
     assert backend.aboutConnectionOrigin == ""
     assert backend.aboutConnectionTransport == "websocket_fast_path"
+    assert backend.aboutConnectionMode == "ha_connection_unconfirmed"
     backend.settingsChanged.emit()
     assert backend.aboutConnectionTransport == "websocket_fast_path"
     clipboard = Mock()
@@ -4728,6 +4729,12 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     backend._refresh_worker()
     assert backend.aboutConnectionOrigin == "https://fixture.invalid"
     assert backend.aboutConnectionTransport == "ha_transport_https"
+    assert backend.aboutConnectionMode == "ha_remote_address"
+
+    for origin in ("http://homeassistant.local:8123", "http://192.168.1.15:8123", "https://[fd00::f1]"):
+        backend.client.status.return_value = StatusObservation({"success": True}, origin)
+        backend._refresh_worker()
+        assert backend.aboutConnectionMode == "ha_local_address"
 
 
 def test_ai_backend_status_uses_current_authenticated_device_status(tmp_path):

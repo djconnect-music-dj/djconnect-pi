@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import logging
 import math
@@ -1859,6 +1860,19 @@ class DJConnectBackend(QObject):
     def aboutConnectionOrigin(self) -> str:
         observation = self._current_about_connection()
         return observation[1] if observation is not None else ""
+
+    @Property(str, notify=aboutConnectionOriginChanged)
+    def aboutConnectionMode(self) -> str:
+        host = (urlsplit(self.aboutConnectionOrigin).hostname or "").rstrip(".")
+        if not host:
+            return "ha_connection_unconfirmed"
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            local = "." not in host or host.endswith((".local", ".lan", ".home.arpa"))
+        else:
+            local = not address.is_global
+        return "ha_local_address" if local else "ha_remote_address"
 
     @Property(str, notify=aboutConnectionOriginChanged)
     def aboutConnectionTransport(self) -> str:

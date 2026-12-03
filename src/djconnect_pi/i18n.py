@@ -1943,6 +1943,8 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "copy_connection_transport": ("Copy connection transport", "Kopieer verbindingstransport", "Verbindungstransport kopieren", "Copier le transport de connexion", "Copiar el transporte de conexión"),
     "ha_address_inactive": ("Inactive", "Niet actief", "Nicht aktiv", "Inactive", "Inactiva"),
     "ha_address_unconfirmed": ("Address unconfirmed", "Adres niet bevestigd", "Adresse unbestätigt", "Adresse non confirmée", "Dirección sin confirmar"),
+    "ha_local_address": ("Local Home Assistant address", "Lokaal Home Assistant-adres", "Lokale Home-Assistant-Adresse", "Adresse Home Assistant locale", "Dirección local de Home Assistant"),
+    "ha_remote_address": ("Remote Home Assistant address", "Extern Home Assistant-adres", "Externe Home-Assistant-Adresse", "Adresse Home Assistant distante", "Dirección remota de Home Assistant"),
     "ha_connection_unconfirmed": ("Unconfirmed", "Niet bevestigd", "Unbestätigt", "Non confirmée", "Sin confirmar"),
     "ha_connection_status": ("Connection status", "Verbindingsstatus", "Verbindungsstatus", "État de la connexion", "Estado de la conexión"),
     "ha_connection_unavailable": ("Connection unavailable", "Verbinding niet beschikbaar", "Verbindung nicht verfügbar", "Connexion indisponible", "Conexión no disponible"),
