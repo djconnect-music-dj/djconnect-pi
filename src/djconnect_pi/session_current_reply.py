@@ -144,6 +144,26 @@ def current_reply(response, binding, request, session, *, now):
         "requires_spotify_attribution": reference["requires_spotify_attribution"], "spotify_source_url": reference["spotify_source_url"]}
 
 
+def _catalogue_result_items(result):
+    if not isinstance(result, dict) or not isinstance(items := result.get("items"), list):
+        return []
+    if len(items) <= 50:
+        return items
+    presentation = result.get("presentation")
+    if len(items) != 51 or not isinstance(presentation, dict) or presentation.get("kind") != "album_tracks":
+        return []
+    album, *tracks = items
+    if (not isinstance(album, dict) or album.get("kind") != "album"
+            or album.get("action_id") != presentation.get("primary_action_id")
+            or not isinstance(uri := album.get("uri"), str) or not uri.startswith("spotify:album:")
+            or album.get("context_uri") != uri):
+        return []
+    if not all(isinstance(track, dict) and track.get("kind") == "track"
+               and isinstance(track.get("uri"), str) and track["uri"].startswith("spotify:track:") for track in tracks):
+        return []
+    return items if [track.get("action_id") for track in tracks] == presentation.get("track_action_ids") else []
+
+
 def current_catalogue_reply(response, receipt, request, *, now):
     """Project a temporary, typed catalogue offer with no history entry."""
     intent, body, question = response.get("intent"), response.get("text"), request.get("text")
@@ -151,12 +171,16 @@ def current_catalogue_reply(response, receipt, request, *, now):
             or response.get("history_persisted") is not False or response.get("error") is not None
             or response.get("text_source") != "qualified_catalog_result"
             or response.get("is_generated_text") is not False or response.get("action") != "none"
-            or not isinstance(intent, dict) or intent.get("intent") != "shown_result_list"
+            or not isinstance(intent, dict) or intent.get("intent") not in ("shown_result_list", "clarification_needed")
             or not isinstance(body, str) or not body.strip() or len(body) > 32768
             or not isinstance(question, str) or not question.strip() or len(question) > 4000):
         return {}, {}
-    offer = frozen_playback_offer(response, response.get("playback_actions"), now=now)
-    if not offer:
+    actions = response.get("playback_actions")
+    repeated = actions == []
+    if repeated:
+        actions = _catalogue_result_items(response.get("result_set"))
+    offer = frozen_playback_offer(response, actions, now=now)
+    if not offer or (repeated and len(offer["choices"]) != len(actions)):
         return {}, {}
     reply_id = receipt["turn_id"]
     reply = {

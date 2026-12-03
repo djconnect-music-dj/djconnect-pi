@@ -34,7 +34,7 @@ def send(owner, backend):
     backend.jobs.pop()()
 
 
-def present_temporary_catalogue_offer(owner, backend):
+def present_temporary_catalogue_offer(owner, backend, *, relisted=False):
     setup_composer(owner)
     owner._loaded = True
     choice = {"kind": "album", "title": "Offered album", "subtitle": "Fixture Artist",
@@ -45,7 +45,8 @@ def present_temporary_catalogue_offer(owner, backend):
             "success": True, "owner_profile_id": binding.resolved_profile_id,
             "client_message_id": request["client_message_id"], "history_persisted": False,
             "text": "Filtered albums", "text_source": "qualified_catalog_result", "is_generated_text": False,
-            "action": "none", "intent": {"intent": "shown_result_list"}, "playback_actions": [choice],
+            "action": "none", "intent": {"intent": "shown_result_list"},
+            "playback_actions": [] if relisted else [choice],
             "result_set": {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]},
             "conversation": {"schema_version": 1, "turn_id": "catalogue-reply", "input_type": "text",
                              "context": {"session_id": request["session_id"]}, "entry_ids": [],
@@ -57,9 +58,10 @@ def present_temporary_catalogue_offer(owner, backend):
     return answer
 
 
-def test_temporary_catalogue_offer_plays_by_exact_result_and_action(controller):
+@pytest.mark.parametrize("relisted", [False, True])
+def test_temporary_catalogue_offer_plays_by_exact_result_and_action(controller, relisted):
     owner, backend = controller
-    answer = present_temporary_catalogue_offer(owner, backend)
+    answer = present_temporary_catalogue_offer(owner, backend, relisted=relisted)
     state = owner.screenState
     assert state["current_reply"]["text"] == "Filtered albums"
     assert not state["current_reply_actions_available"]
