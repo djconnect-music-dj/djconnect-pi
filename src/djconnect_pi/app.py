@@ -2754,6 +2754,8 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if not renewing:
                 self._show_demo_track_insight()
+            if manual:
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "trackinsight")
             return
         self._sync_config_from_disk()
         if self._shutting_down or not self.trackInsightPlaybackAvailable or not self._application_foreground:
@@ -4494,6 +4496,8 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if action == "settings":
                 self._set_demo_music_dna(bool(payload["enabled"]))
+            elif show_toast and action == "profile":
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "musicdna")
             return
         confirmation_context = self._private_read_context() if revision is not None else None
         self._sync_config_from_disk()
@@ -4624,6 +4628,8 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if action == "accept":
                 self._set_demo_music_dna(True)
+            elif action == "refresh":
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "discover")
             return
         confirmation_context = self._private_read_context() if revision is not None else None
         self._sync_config_from_disk()

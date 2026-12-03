@@ -3910,7 +3910,8 @@ BrandWindow {
         readonly property bool hasAnalysis: djconnect.trackInsightText.length > 0
             || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0
         readonly property bool canRequestAnalysis: visible && root.active && !root.screenBlanked && !root.splashVisible
-            && djconnect.trackInsightPlaybackAvailable && !djconnect.trackInsightLoading
+            && (djconnect.trackInsightPlaybackAvailable || (djconnect.demoMode && hasAnalysis))
+            && !djconnect.trackInsightLoading
         readonly property bool canChooseVisualMood: visible && root.active && !root.screenBlanked && !hasLiveSession
         readonly property bool canChooseSessionMood: visible && root.active && !root.screenBlanked
             && !root.splashVisible && !djconnect.logsVisible && !djconnect.versionMismatchVisible
@@ -5370,7 +5371,7 @@ BrandWindow {
                         objectName: "discoveryPullToRefresh"
                         flickable: discoveryFlick
                         canRefresh: musicDiscoveryPanel.visible && root.active && !root.screenBlanked
-                            && !musicDiscoveryPanel.detailVisible && djconnect.paired && !djconnect.demoMode
+                            && !musicDiscoveryPanel.detailVisible && (djconnect.paired || djconnect.demoMode)
                             && !musicDiscoveryPanel.requiresMusicDna
                             && !djconnect.musicDiscoveryBusy && musicDiscoveryPanel.sections.length > 0
                         onRefreshRequested: djconnect.refreshMusicDiscovery()
@@ -6075,7 +6076,7 @@ BrandWindow {
                     objectName: "musicDnaRefreshButton"
                     text: root.tr("refresh_music_dna")
                     loading: djconnect.musicDnaBusy
-                    enabled: !loading && djconnect.paired && !djconnect.demoMode && !djconnect.versionMismatchVisible
+                    enabled: !loading && (djconnect.demoMode || (djconnect.paired && !djconnect.versionMismatchVisible))
                     onClicked: musicDnaPanel.refreshProfile()
                 }
             }
@@ -6165,7 +6166,7 @@ BrandWindow {
                     objectName: "musicDnaPullToRefresh"
                     flickable: musicDnaScroll.contentItem
                     canRefresh: musicDnaScroll.visible && root.active && !root.screenBlanked
-                        && djconnect.paired && !djconnect.demoMode && !djconnect.musicDnaBusy
+                        && musicDnaRefreshButton.enabled
                         && musicDnaPanel.hasProfileContent
                     onRefreshRequested: musicDnaPanel.refreshProfile()
                 }
