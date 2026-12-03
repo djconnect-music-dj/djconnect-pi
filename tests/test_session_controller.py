@@ -922,6 +922,29 @@ def test_flow_notification_ignores_unchanged_rows_and_withdraws_on_profile_chang
     assert not owner.flowRows and owner._flow_notification is None
 
 
+def test_closing_requested_moment_defers_the_second_state_notification(controller):
+    owner, _ = controller
+    requested = owner.requestedMoments
+    session_id = "session-a"
+    owner._session = {"session_id": session_id, "runtime_state": "active"}
+    owner._caps = {"ask_dj_moments": {"available": True, "owner_only": True, "contract_version": 1,
+                                     "client_types": ["raspberry_pi"]}}
+    requested._scope = requested._current_scope()
+    assert requested._scope is not None
+    requested._set_flow_reference(("moment-a", "entry-a", ("operation-a", "album_story", "album-a")))
+    QCoreApplication.processEvents()
+    notified = Mock()
+    owner.changed.connect(notified)
+
+    owner.setForeground(False)
+
+    assert requested._scope is None
+    assert not requested.presentation and not owner.flowRows
+    notified.assert_called_once()
+    QCoreApplication.processEvents()
+    assert notified.call_count == 2
+
+
 def test_screen_state_omits_archive_and_conversation_but_keeps_separate_scoped_reads(controller, monkeypatch):
     owner, backend = controller
     owner._bootstrap_binding = owner.transport.binding()
