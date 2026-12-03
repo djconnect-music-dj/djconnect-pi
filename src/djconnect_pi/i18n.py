@@ -2395,6 +2395,8 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "live_impression_read_less": ("Read less", "Minder tonen", "Weniger anzeigen", "Afficher moins", "Mostrar menos"),
     "live_impression_view_photo": ("View photo", "Bekijk foto", "Foto ansehen", "Voir la photo", "Ver foto"),
     "live_impression_photo_choice": ("Photo %1", "Foto %1", "Foto %1", "Photo %1", "Foto %1"),
+    "live_impression_photo_zoom_in": ("Zoom in", "Inzoomen", "Vergrößern", "Agrandir", "Acercar"),
+    "live_impression_photo_zoom_out": ("Zoom out", "Uitzoomen", "Verkleinern", "Réduire", "Alejar"),
     "live_impression_photo_source": ("Photo source", "Fotobron", "Fotoquelle", "Source de la photo", "Fuente de la foto"),
     "live_impression_photo_license": ("Photo licence", "Fotolicentie", "Fotolizenz", "Licence de la photo", "Licencia de la foto"),
     "live_impression_photo_unavailable": (
