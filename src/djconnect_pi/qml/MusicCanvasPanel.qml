@@ -584,6 +584,7 @@ GlassSheet {
             iconName: "image"
             busy: !!panel.target.artwork_pending
             enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
+            opacity: enabled || busy ? 1 : 0.4
             onClicked: panel.controller.newArtwork()
         }
         GlassButton {

@@ -31,6 +31,7 @@ Window {{
     property string submittedWidth: ""
     property string submittedHeight: ""
     property string targetStatus: "ready"
+    property bool artworkPending: false
     property string composition: "central"
     property int writes: 0
     property int forgets: 0
@@ -51,7 +52,8 @@ Window {{
             notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
             id: fixture.screenId, name: screenName, status: fixture.targetStatus, adapter: "samsung",
             screen: fixture.setupRequired ? {{}} : {{width: 1920, height: 540}}, needs_setup: fixture.setupRequired,
-            preview_available: true, artwork_available: true, can_request_artwork: true,
+            preview_available: true, artwork_available: true, artwork_pending: fixture.artworkPending,
+            can_request_artwork: !fixture.artworkPending,
             remote_cleanup: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
@@ -156,10 +158,18 @@ assert not help_text.isVisible()
 settings = item_named("musicCanvasPresentationSettings")
 fields = item_named("musicCanvasPresentationFields")
 assert settings.isVisible() and not fields.property("active")
-assert item_named("musicCanvasPreviewArea").isVisible() and item_named("musicCanvasNewArtwork").isVisible()
+new_artwork = item_named("musicCanvasNewArtwork")
+assert item_named("musicCanvasPreviewArea").isVisible() and new_artwork.isVisible()
+window.setProperty("artworkPending", True)
+QTest.qWait(120)
+assert not new_artwork.isEnabled() and new_artwork.opacity() == 1
+assert item_named("buttonBusyIndicator", new_artwork).isVisible()
+window.setProperty("artworkPending", False)
+QTest.qWait(120)
+assert new_artwork.isEnabled() and item_named("buttonBusyIndicator", new_artwork) is None
 done = item_named("musicCanvasDone")
 assert done.isVisible() and done.property("primary")
-assert done.mapToScene(QPointF()).y() > item_named("musicCanvasNewArtwork").mapToScene(QPointF()).y()
+assert done.mapToScene(QPointF()).y() > new_artwork.mapToScene(QPointF()).y()
 click(settings, settings.width() - 12)
 assert fields.property("active")
 choice_positions = []
