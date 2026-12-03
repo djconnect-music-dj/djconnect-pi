@@ -6243,24 +6243,36 @@ Item {
                 font.pixelSize: 23; font.bold: true
                 Layout.alignment: Qt.AlignHCenter
             }
-            Text {
-                objectName: "sessionVibeCastStatus"
+            RowLayout {
                 Layout.fillWidth: true
-                color: BrandTheme.colors.text
-                wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                text: {
-                    const sender = vibeCastPanel.sender
-                    const staleLookup = sender.status === "lookup_failed" && (!vibeCastPanel.submittedLookup || !sender.can_select_screen)
-                    const status = staleLookup ? (sender.has_share ? "active" : "ready") : sender.status
-                    if (status === "loading") return screen.tr("loading")
-                    if (screen.connectionOffline) return screen.tr("session_connection_offline")
-                    if (!vibeCastPanel.sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status))
-                        return screen.tr(vibeCastPanel.sender.display_active ? "vibecast_display_active" : "vibecast_screen_unavailable")
-                    if (status === "screen_unavailable")
-                        return screen.tr(vibeCastPanel.sender.has_share ? "vibecast_active" : "vibecast_ready")
-                    if (status === "confirm" && vibeCastPanel.sender.has_share)
-                        return screen.tr("vibecast_confirm_existing")
-                    return screen.tr("vibecast_" + (status || "ready"))
+                spacing: 10
+                BusyIndicator {
+                    objectName: "sessionVibeCastProgress"
+                    visible: !!vibeCastPanel.sender.busy
+                    running: visible
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    Accessible.ignored: true
+                }
+                Text {
+                    objectName: "sessionVibeCastStatus"
+                    Layout.fillWidth: true
+                    color: BrandTheme.colors.text
+                    wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    text: {
+                        const sender = vibeCastPanel.sender
+                        const staleLookup = sender.status === "lookup_failed" && (!vibeCastPanel.submittedLookup || !sender.can_select_screen)
+                        const status = staleLookup ? (sender.has_share ? "active" : "ready") : sender.status
+                        if (status === "loading") return screen.tr("loading")
+                        if (screen.connectionOffline) return screen.tr("session_connection_offline")
+                        if (!vibeCastPanel.sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status))
+                            return screen.tr(vibeCastPanel.sender.display_active ? "vibecast_display_active" : "vibecast_screen_unavailable")
+                        if (status === "screen_unavailable")
+                            return screen.tr(vibeCastPanel.sender.has_share ? "vibecast_active" : "vibecast_ready")
+                        if (status === "confirm" && vibeCastPanel.sender.has_share)
+                            return screen.tr("vibecast_confirm_existing")
+                        return screen.tr("vibecast_" + (status || "ready"))
+                    }
                 }
             }
             Text {
