@@ -184,6 +184,41 @@ def test_after_send_loss_reconciles_original_without_https_fallback(connection, 
     https.assert_not_called()
 
 
+@pytest.mark.parametrize("command", ["ask_dj_play_recommendation_on_output", "ask_dj_play_request_on_output"])
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_ask_dj_speaker_choice_uses_same_paired_session_and_never_replays(connection, monkeypatch, command, lost_reply):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], command])
+    https = Mock(side_effect=AssertionError("HTTPS must not replay a dispatched speaker choice"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    action = {"kind": "output", "command": command, "title": "Keuken",
+              "value": {"output": "fixture-output", "original_request": {"kind": "track", "uri": "spotify:track:fixture"}}}
+
+    def confirmed(frame):
+        return result({"success": True, "operation_receipt": {"contract_version": 1,
+            "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    mutation = Socket([websocket.WebSocketConnectionClosedException() if lost_reply else confirmed])
+    recovery = Socket([confirmed])
+    connect.side_effect = [mutation, recovery] if lost_reply else [mutation]
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    if lost_reply:
+        with pytest.raises(DJConnectError):
+            client.ask_dj_action(action)
+    else:
+        assert client.ask_dj_action(action)["success"] is True
+
+    sent = mutation.sent[1]
+    assert sent["type"] == EXECUTE and sent["operation"] == "command"
+    assert sent["payload"]["session_id"] == "active"
+    assert sent["payload"]["command"] == command and sent["payload"]["value"] == action
+    if lost_reply:
+        status = recovery.sent[1]
+        assert status["type"] == STATUS and status["operation_id"] == sent["operation_id"]
+    https.assert_not_called()
+
+
 @pytest.mark.parametrize("receipt_change", [{}, {"operation_id": "different"}, {"operation_epoch": "different"},
                                              {"phase": "unknown"}])
 def test_lost_ask_dj_result_accepts_only_original_confirmed_operation(connection, monkeypatch, receipt_change):
