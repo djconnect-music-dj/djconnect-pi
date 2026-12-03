@@ -217,8 +217,8 @@ def index_html(version: str) -> bytes:
         <button class="control-button" onclick="toggleRepeat()" id="repeatButton">↻</button>
       </div>
       <div class="grid" style="margin-top:14px">
-        <div class="volume-head"><span data-i18n="volume">Volume</span><span id="volumePercent">0%</span></div>
-        <div class="volume-controls"><button onclick="adjustVolume(-10)">-10</button><input id="volume" type="range" min="0" max="60" value="30"><button onclick="adjustVolume(10)">+10</button></div>
+        <div class="volume-head"><span data-i18n="volume">Volume</span><span id="volumePercent">—</span></div>
+        <div class="volume-controls"><button onclick="adjustVolume(-10)" disabled>-10</button><input id="volume" type="range" min="0" max="60" value="0" disabled><button onclick="adjustVolume(10)" disabled>+10</button></div>
         <label><span data-i18n="output_device">Uitvoerapparaat</span> <select id="outputs" onchange="selectOutput(this.value)"></select></label>
         <button id="refreshButton" onclick="refreshAll(true)" data-i18n="refresh">Verversen</button>
       </div>
@@ -527,14 +527,24 @@ gameSurface.addEventListener('pointerdown', event => {{
   else gameMove(0, y < game.pacY ? -1 : 1);
 }});
 const volumeSlider = document.getElementById('volume');
+const volumeButtons = volumeSlider.parentElement.querySelectorAll('button');
 let volumeDrag;
 function showVolume(percent) {{
   document.getElementById('volumePercent').textContent = `${{percent}}%`;
 }}
+function reportedVolume() {{
+  const volume = state.playback?.volume;
+  return state.paired && Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
+}}
 function syncVolume() {{
-  const volume = state.playback?.volume ?? 30;
-  volumeSlider.value = Math.min(60, volume);
-  showVolume(volume);
+  const volume = reportedVolume();
+  const available = volume !== null;
+  volumeSlider.disabled = !available;
+  for (const button of volumeButtons) button.disabled = !available;
+  if (!available && volumeDrag) volumeDrag.cancelled = true;
+  volumeSlider.value = available ? Math.min(60, volume) : 0;
+  if (available) showVolume(volume);
+  else document.getElementById('volumePercent').textContent = '—';
 }}
 function volumeOutputKey(playback) {{
   if (playback?.output_device_id) return `id:${{playback.output_device_id}}`;
@@ -562,7 +572,7 @@ volumeSlider.addEventListener('input', () => {{
   else showVolume(volumeSlider.value);
 }});
 volumeSlider.addEventListener('change', () => {{
-  if (volumeDrag?.cancelled) syncVolume();
+  if (volumeSlider.disabled || volumeDrag?.cancelled) syncVolume();
   else cmd('set_volume', {{value:Number(volumeSlider.value)}});
 }});
 function adjustVolume(delta) {{
@@ -585,7 +595,9 @@ function render(data) {{
   document.getElementById('title').textContent = playback.title || t('nothing_playing');
   document.getElementById('artist').textContent = playback.artist || '';
   document.getElementById('art').src = playback.image_url || '';
-  if (volumeDrag && volumeDrag.output !== volumeOutputKey(playback)) volumeDrag.cancelled = true;
+  if (volumeDrag && (reportedVolume() === null || volumeDrag.output !== volumeOutputKey(playback))) {{
+    volumeDrag.cancelled = true;
+  }}
   if (!volumeDrag || volumeDrag.cancelled) syncVolume();
   document.getElementById('playButton').textContent = playback.is_playing ? '⏸' : '▶';
   document.getElementById('shuffleButton').classList.toggle('active', !!playback.shuffle);

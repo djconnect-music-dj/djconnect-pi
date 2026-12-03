@@ -240,6 +240,7 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
     assert state["backend_available"] is True
     assert state["playback"]["output_devices"] == ["Woonkamer", "Keuken"]
     assert state["playback"]["output_device"] == ""
+    assert state["playback"]["volume"] is None
 
 
 def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path, monkeypatch) -> None:
@@ -248,7 +249,7 @@ def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path
 
     def command(_client, command: str) -> dict[str, object]:
         assert command == "status"
-        return {"playback": {"device": {"id": "speaker-1", "name": "Woonkamer", "active": True}}}
+        return {"playback": {"device": {"id": "speaker-1", "name": "Woonkamer", "active": True}, "volume": 0}}
 
     monkeypatch.setattr(HAClient, "command", command)
     monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda label, unit: {})
@@ -257,6 +258,7 @@ def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path
 
     assert playback["output_device"] == "Woonkamer"
     assert playback["output_device_id"] == "speaker-1"
+    assert playback["volume"] == 0
 
 
 def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path: Path, monkeypatch) -> None:

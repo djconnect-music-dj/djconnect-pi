@@ -100,6 +100,7 @@ class ClientAPIDaemon:
     def _portal_state(self, include: set[str]) -> dict[str, object]:
         self.cfg = load_config(self.config_path)
         playback = Playback()
+        portal_volume: int | None = None
         queue: list[dict[str, object]] = []
         playlists: list[dict[str, object]] = []
         logs = ""
@@ -109,7 +110,20 @@ class ClientAPIDaemon:
         if self.cfg.paired and self.cfg.device_token and self.cfg.ha_url:
             client = HAClient(self.cfg)
             try:
-                playback = client.playback_from_status(client.command("status"))
+                status = client.command("status")
+                playback = client.playback_from_status(status)
+                raw_playback = status.get("playback")
+                if not isinstance(raw_playback, dict):
+                    raw_playback = status
+                if (
+                    status.get("success") is not False and status.get("backend_available") is not False
+                    and 0 <= playback.volume <= 100
+                    and (playback.volume_output_id or any(
+                        raw_playback.get(key) or raw_playback.get(key) == 0
+                        for key in ("volume", "volume_percent")
+                    ))
+                ):
+                    portal_volume = playback.volume
                 if not playback.output_devices:
                     try:
                         devices_playback = client.playback_from_status(client.command("devices"))
@@ -145,7 +159,11 @@ class ClientAPIDaemon:
             "paired": self.cfg.paired,
             "backend_available": backend_available,
             "status_text": status_text,
-            "playback": {**_playback_payload(playback), "output_device_id": playback.output_device_id},
+            "playback": {
+                **_playback_payload(playback),
+                "volume": portal_volume,
+                "output_device_id": playback.output_device_id,
+            },
             "queue": queue,
             "playlists": playlists,
             "logs": logs,
