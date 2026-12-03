@@ -211,6 +211,13 @@ with (
             QTest.qWait(50)
             assert not visit.property("controlsVisible")
             strength = QQmlExpression(QQmlEngine.contextForObject(visit), visit, "touches[0]?.strength || 0")
+            assert strength.evaluate() == (0, False)
+            assert visit.property("persona") == ""
+            owner._session.update(dj_persona="home_dj", persona_revision=0)
+            owner._session["broadcast"]["session"].update(dj_persona="home_dj", persona_revision=0)
+            owner.changed.emit()
+            assert visit.property("persona") == "home_dj"
+            QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
             assert strength.evaluate() == (2.4, False)
             visit.setProperty("touches", [])
             QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
@@ -269,7 +276,7 @@ with (
             QTest.qWait(30)
             assert find(w.contentItem(), "vibeScapeVisit") is not None
             broadcast = owner._session["broadcast"]
-            assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            assert visit.property("persona") == "home_dj" and visit.property("baselineMotion") == 0.30
             owner._session.update(dj_persona="radio_dj", persona_revision=2)
             broadcast["session"].update(dj_persona="club_dj", persona_revision=1)
             owner.changed.emit()
@@ -277,6 +284,8 @@ with (
             broadcast["session"]["persona_revision"] = 2
             owner.changed.emit()
             assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            visit.impulse(80, 180, 2.4)
+            assert strength.evaluate() == (0, False)
             broadcast["session"].update(dj_persona="radio_dj", persona_revision=2)
             owner.changed.emit()
             assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12

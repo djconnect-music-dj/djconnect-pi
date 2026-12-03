@@ -108,7 +108,7 @@ Rectangle {
             && point.y >= -margin && point.y <= control.height + margin
     }
     function impulse(x, y, strength) {
-        if (!admitted || reduceMotion) return
+        if (!admitted || reduceMotion || !motionProfile) return
         var fresh = touches.filter(function(t) { return touchClock-t.at < 2.6 })
         if (fresh.length && touchClock-fresh[fresh.length-1].at < 0.08) return
         fresh.push({x: (x / width * 2 - 1) * width / height, y: 1 - y / height * 2,
