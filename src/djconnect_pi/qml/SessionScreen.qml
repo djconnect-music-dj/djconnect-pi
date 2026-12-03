@@ -1960,33 +1960,42 @@ Item {
         Accessible.name: screen.tr("loading")
         background: GlassSurface { elevated: true; radius: width / 2 }
     }
-    component ForecastText: TextEdit {
-        id: forecastText
+    component SessionCopyableText: TextEdit {
+        id: copyableText
+        property bool copyAllowed: forecastScroll.liveForecastVisible
+        property string copyScope: screen.composerContext
         readOnly: true
-        // Keep drags on the text available to the Forecast scroll view.
+        // Keep drags on the text available to the surrounding scroll view.
         selectByMouse: false
-        selectByKeyboard: true
+        selectByKeyboard: copyAllowed
         textFormat: TextEdit.PlainText
         wrapMode: TextEdit.Wrap
         color: BrandTheme.colors.text
         font.pixelSize: 23
         Layout.fillWidth: true
+        onCopyAllowedChanged: if (!copyAllowed) clearCopySelection()
+        onCopyScopeChanged: clearCopySelection()
+        function clearCopySelection() {
+            deselect()
+            if (sessionCopyMenu.sourceText === copyableText) sessionCopyMenu.close()
+        }
 
         TapHandler {
             onLongPressed: {
-                if (!forecastScroll.liveForecastVisible || !forecastText.text.length) return
-                forecastCopyMenu.sourceText = forecastText
-                forecastCopyMenu.originalText = forecastText.text
-                forecastCopyMenu.scope = forecastScroll.forecastReadScope
-                forecastCopyMenu.popup(forecastText, point.position)
+                if (!copyAllowed || !text.length) return
+                sessionCopyMenu.sourceText = copyableText
+                sessionCopyMenu.originalText = text
+                sessionCopyMenu.scope = copyScope
+                sessionCopyMenu.popup(screen, copyableText.mapToItem(screen, point.position))
             }
         }
     }
 
     Menu {
-        id: forecastCopyMenu
-        objectName: "sessionForecastCopyMenu"
-        property TextEdit sourceText: null
+        id: sessionCopyMenu
+        objectName: "sessionCopyMenu"
+        modal: true
+        property var sourceText: null
         property string originalText: ""
         property string scope: ""
         onClosed: {
@@ -1995,13 +2004,13 @@ Item {
             scope = ""
         }
         MenuItem {
-            objectName: "sessionForecastCopyText"
+            objectName: "sessionCopyText"
             text: screen.tr("copy_notice")
             onTriggered: {
-                const source = forecastCopyMenu.sourceText
-                if (!forecastScroll.liveForecastVisible || !source || !source.visible
-                        || forecastCopyMenu.scope !== forecastScroll.forecastReadScope
-                        || source.text !== forecastCopyMenu.originalText) return
+                const source = sessionCopyMenu.sourceText
+                if (!source || !source.visible || !source.copyAllowed
+                        || sessionCopyMenu.scope !== source.copyScope
+                        || source.text !== sessionCopyMenu.originalText) return
                 source.selectAll()
                 source.copy()
                 source.deselect()
@@ -2014,15 +2023,11 @@ Item {
         objectName: "sessionForecastScroll"
         visible: screen.showForecast
         readonly property bool liveForecastVisible: visible && screen.liveViewOpen
-        onLiveForecastVisibleChanged: {
-            if (!liveForecastVisible) forecastCopyMenu.close()
-            if (screen.owner) screen.owner.setForecastVisible(liveForecastVisible)
-        }
+        onLiveForecastVisibleChanged: if (screen.owner) screen.owner.setForecastVisible(liveForecastVisible)
         property bool openingReadPending: false
         property string initialReadScope: ""
         property string completedReadScope: ""
         readonly property string forecastReadScope: screen.composerContext
-        onForecastReadScopeChanged: if (forecastCopyMenu.opened) forecastCopyMenu.close()
         readonly property bool readingForecast: screen.owner.refreshing
         readonly property bool initialForecastLoading: completedReadScope !== forecastReadScope
             && (openingReadPending || initialReadScope === forecastReadScope)
@@ -2164,7 +2169,7 @@ Item {
                     }
                     Text { text: screen.tr("session_forecast_" + modelData.claim_type); visible: text !== sectionTitle && !nowPlaying.title; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     readonly property var guidance: ForecastGuidance.split(modelData.id, sectionBody)
-                    ForecastText {
+                    SessionCopyableText {
                         objectName: "sessionForecastSectionBody"
                         visible: !nowPlaying.title
                         text: guidance ? guidance.intro : sectionBody
@@ -2238,13 +2243,13 @@ Item {
                                     text: "•"; color: BrandTheme.colors.text; font.pixelSize: 23
                                     Layout.alignment: Qt.AlignTop; Accessible.ignored: true
                                 }
-                                ForecastText {
+                                SessionCopyableText {
                                     objectName: "sessionForecastQueueTrack"; text: modelData
                                 }
                             }
                         }
                     }
-                    ForecastText {
+                    SessionCopyableText {
                         objectName: "sessionForecastQueueNote"; visible: !!guidance
                         text: guidance ? guidance.note : ""
                     }
@@ -3292,7 +3297,15 @@ Item {
                             }
                         }
                     }
-                    Text { visible: currentReplySources.ready; text: screen.state.current_reply.text || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    SessionCopyableText {
+                        objectName: "sessionCurrentReplyText"
+                        visible: currentReplySources.ready
+                        copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
+                            && !screen.vibeScapeActive && !!screen.state.current_reply_actions_available
+                        copyScope: screen.composerContext + "|" + (screen.state.current_reply.reply_id || "")
+                        text: screen.state.current_reply.text || ""
+                        font.pixelSize: 22
+                    }
                     SessionAttribution { id: currentReplySources; sources: screen.state.current_reply.display_sources || []; requiresSpotify: screen.state.current_reply.requires_spotify_attribution || false; spotifyURL: screen.state.current_reply.spotify_source_url || ""; Layout.fillWidth: true }
                 }
             }
