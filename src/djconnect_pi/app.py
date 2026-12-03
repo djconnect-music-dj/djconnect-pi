@@ -115,6 +115,7 @@ from .session_current_reply import (
     current_queue_reply,
     forecast_queue_notice,
     frozen_playback_offer,
+    is_direct_queue_answer,
     is_forecast_observation,
     observed_queue_offer,
 )
@@ -902,7 +903,8 @@ class DJConnectBackend(QObject):
             return [{key: value for key, value in live.items() if key not in {"privateObservation", "choiceDeadline"}},
                     *self._ask_dj_messages]
         return [
-            {**message, "items": live["items"], "actions": live["actions"], "liveCatalogue": True}
+            {**message, "items": live["items"], "actions": live["actions"], "liveCatalogue": True,
+             "queueSourceUrl": live.get("queueSourceUrl", "")}
             if _matches_ask_dj_catalogue_reply(message, live) else message
             for message in self._ask_dj_messages
         ]
@@ -914,7 +916,8 @@ class DJConnectBackend(QObject):
             session = live.get("catalogueSession")
             now = self._session_controller._clock.now()
             if (ticket == self._private_read_context() and (deadline is None or deadline > now)
-                    and (not live.get("privateCatalogue") or session == self._session_controller.ask_dj_session_destination())
+                    and (not (live.get("privateCatalogue") or live.get("boundQueue"))
+                         or session == self._session_controller.ask_dj_session_destination())
                     and ("privateObservation" not in live
                          or self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"]))):
                 choice_deadline = live.get("choiceDeadline")
@@ -952,7 +955,8 @@ class DJConnectBackend(QObject):
     @Slot()
     def _withdraw_stale_ask_dj_observation(self):
         receipt = self._ask_dj_catalogue_reply
-        if receipt and "privateObservation" in receipt[2] and self._current_ask_dj_catalogue_reply() is None:
+        if (receipt and ("privateObservation" in receipt[2] or receipt[2].get("boundQueue"))
+                and self._current_ask_dj_catalogue_reply() is None):
             self._clear_ask_dj_catalogue_reply()
 
     def _clear_ask_dj_catalogue_reply(self, *, notify=True):
@@ -4034,6 +4038,9 @@ class DJConnectBackend(QObject):
                             ticket, None, message_id, (catalogue_generation, presentation))
                     return
                 offer = _ask_dj_catalogue_offer(response, message_id, now=self._session_controller._clock.now())
+                if not offer and not from_archive:
+                    offer = _ask_dj_retained_queue_offer(response, message_id, binding, owner, destination or "",
+                                                         now=self._session_controller._clock.now())
                 history = transport.standalone_history(binding, owner)
                 if current():
                     self._askDjQuestionHistoryReady.emit(ticket, history, message_id, (catalogue_generation, offer))
@@ -4183,11 +4190,11 @@ class DJConnectBackend(QObject):
                     and (live.get("privateCatalogue")
                          or any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages)))
 
-        if live.get("privateCatalogue"):
-            return self._play_private_ask_dj_catalogue_choice(live, payload, current)
+        if live.get("privateCatalogue") or live.get("boundQueue"):
+            return self._play_bound_ask_dj_catalogue_choice(live, payload, current)
         return current() and self._send_ask_dj_action(payload, source_current=current)
 
-    def _play_private_ask_dj_catalogue_choice(self, live, payload, current):
+    def _play_bound_ask_dj_catalogue_choice(self, live, payload, current):
         session_id = live["catalogueSession"] or None
         if self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or not current():
             return False
@@ -4235,6 +4242,8 @@ class DJConnectBackend(QObject):
                 notice = "session_uncertain" if exc.category == "uncertain" else "ask_dj_action_rejected"
             if current():
                 updated = {**live, "actions": next_actions, "catalogueResultId": next_result}
+                if live.get("boundQueue"):
+                    updated["queueSourceUrl"] = ""
                 if "choiceDeadline" in live:
                     updated = ({**updated, "choiceDeadline": next_deadline, "queueSourceUrl": ""} if next_actions
                                else self._without_ask_dj_queue_choices(updated))
@@ -7644,16 +7653,19 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     if _ask_dj_message_is_empty(item, text, user_text, track_insight):
         return None
     role, text = _ask_dj_message_role_and_text(role, kind, text, user_text)
-    actions = _ask_dj_message_actions(item, track_insight)
+    intent = item.get("intent") or assistant_payload.get("intent")
+    queue_answer = (role == "assistant" and isinstance(intent, dict)
+                    and intent.get("intent") == "next_track_info")
+    actions = [] if queue_answer else _ask_dj_message_actions(item, track_insight)
     text = _ask_dj_display_text(text, actions)
     track_insight_data = _track_insight_data(item) if track_insight else {}
-    items = _ask_dj_message_items(
+    items = [] if queue_answer else _ask_dj_message_items(
         item, assistant_payload, track_insight_data, track_insight, recent_history,
         actions if role == "assistant" else [],
     )
     display_text = _ask_dj_catalogue_text(
         text, items, item.get("text_source") or assistant_payload.get("text_source"),
-        item.get("intent") or assistant_payload.get("intent"),
+        intent,
     ) if role == "assistant" and not track_insight else text
     announcement = _ask_dj_announcement(item)
     message = _ask_dj_message_metadata(item)
@@ -7740,6 +7752,30 @@ def _ask_dj_catalogue_offer(response, message_id, *, now):
         return None
     return offer["deadline"], {**message, "actions": presentation["actions"], "items": presentation["items"],
                                 "catalogueResultId": offer["result_id"]}
+
+
+def _ask_dj_retained_queue_offer(response, message_id, binding, owner, session_id, *, now):
+    if not isinstance(response, dict) or response.get("success") is not True or not is_direct_queue_answer(response):
+        return None
+    try:
+        receipt = accepted_question(response, binding, {"session_id": session_id or None, "client_message_id": message_id})
+    except SessionError:
+        return None
+    assistant = response.get("assistant_message")
+    if (response.get("owner_profile_id") != owner or response.get("history_persisted") is False
+            or receipt.get("history_scope") != "profile" or len(receipt["entry_ids"]) != (2 if session_id else 0)
+            or not isinstance(assistant, dict) or assistant.get("role") != "assistant"
+            or assistant.get("message_kind", "assistant") != "assistant"
+            or assistant.get("client_message_id") != message_id
+            or assistant.get("text") != response.get("text") or assistant.get("playback_actions") != response.get("playback_actions")):
+        return None
+    offer = observed_queue_offer(response, {"queue_reference": True, "reply_id": receipt.get("turn_id")}, owner, now=now)
+    message = _ask_dj_message(assistant) if offer else None
+    if not message or not message["id"] or not message["text"]:
+        return None
+    return offer["deadline"], {**message, "actions": _private_catalogue_actions(offer), "items": [],
+                               "catalogueResultId": offer["result_id"], "catalogueSession": session_id,
+                               "boundQueue": True, "queueSourceUrl": offer["queue_source_url"]}
 
 
 def _matches_ask_dj_catalogue_reply(archived, live):

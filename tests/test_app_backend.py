@@ -2665,6 +2665,17 @@ def test_ask_dj_track_insight_metadata_mode_does_not_reuse_old_artwork(monkeypat
     assert messages[1]["images"] == []
     assert messages[1]["actions"] == []
 
+def test_ask_dj_history_does_not_restore_queue_choices_from_a_saved_answer():
+    body = "The reported queue is a snapshot."
+    choice = {"kind": "track", "title": "Old queued track", "uri": "spotify:track:0000000000000000000001"}
+    [message] = parse_ask_dj_messages({"messages": [
+        {"role": "assistant", "id": "saved-queue", "text": body,
+         "intent": {"intent": "next_track_info", "action": "queue"},
+         "playback_actions": [choice], "items": [choice]},
+    ]})
+    assert message["text"] == body and not message["actions"] and not message["items"]
+
+
 def test_ask_dj_parser_prefers_canonical_response_messages() -> None:
     messages = parse_ask_dj_messages(
         {

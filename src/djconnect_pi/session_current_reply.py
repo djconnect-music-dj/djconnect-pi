@@ -286,15 +286,18 @@ def observed_queue_offer(response, reply, owner_id, *, now):
             "show_queue_heading": "forecast_reference" in reply}
 
 
-def current_queue_reply(response, receipt, request, owner_id, *, now):
+def is_direct_queue_answer(response):
     intent = response.get("intent")
-    question, body = bounded_text(request.get("text"), 4000), bounded_text(response.get("text"))
     generated = response.get("is_generated_text")
+    return (response.get("error") is None and response.get("text_source") in (None, "core")
+            and (generated is None or generated is False) and response.get("action") == "none"
+            and isinstance(intent, dict) and intent.get("intent") == "next_track_info" and intent.get("action") == "queue")
+
+
+def current_queue_reply(response, receipt, request, owner_id, *, now):
+    question, body = bounded_text(request.get("text"), 4000), bounded_text(response.get("text"))
     if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
-            or response.get("history_persisted") is not False or response.get("error") is not None
-            or response.get("text_source") not in (None, "core") or (generated is not None and generated is not False)
-            or response.get("action") != "none" or not isinstance(intent, dict)
-            or intent.get("intent") != "next_track_info" or intent.get("action") != "queue"
+            or response.get("history_persisted") is not False or not is_direct_queue_answer(response)
             or not question.strip() or not body.strip()):
         return {}
     state, deadline = _queue_observation(response, owner_id, now)
