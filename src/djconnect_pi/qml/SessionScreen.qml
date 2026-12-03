@@ -5169,13 +5169,17 @@ Item {
                                 if (!detail.state || detail.state === "choices" || (detail.card && detail.card.moment_id)) return ""
                                 if (detail.outcome_unknown) return screen.tr("ask_moments_outcome_unknown")
                                 if (detail.state === "cancelling") return screen.tr("ask_moments_cancelling")
-                                return detail.message || screen.tr(detail.state === "loading" ? "ask_moments_loading_choices"
-                                    : detail.state === "pending" ? "ask_moments_pending"
-                                    : detail.state === "cancelled" ? "ask_moments_cancelled"
-                                    : detail.state === "choice_expired" ? "ask_moments_choice_expired"
-                                    : detail.state === "accepted_result_unavailable" ? "ask_moments_card_unavailable"
-                                    : detail.state === "https_required" ? "ask_moments_secure_connection"
-                                    : "ask_moments_unavailable")
+                                const fallbackKeys = {
+                                    loading: "ask_moments_loading_choices",
+                                    pending: "ask_moments_pending",
+                                    cancelled: "ask_moments_cancelled",
+                                    choice_expired: "ask_moments_choice_expired",
+                                    not_found: "ask_moments_no_result",
+                                    temporarily_unavailable: "ask_moments_temporarily_unavailable",
+                                    denied: "ask_moments_denied",
+                                    https_required: "ask_moments_secure_connection"
+                                }
+                                return detail.message || screen.tr(fallbackKeys[detail.state] || "ask_moments_unavailable")
                             }
                             color: BrandTheme.colors.text
                             font.pixelSize: 21
