@@ -408,6 +408,10 @@ class SessionController(QObject):
     def artworkToggleCommand(self):
         return self._playback_control.artwork_toggle_command()
 
+    @Property(int, notify=artworkPlaybackPresentationChanged)
+    def observedSessionVolume(self):
+        return self._playback_control.observed_session_volume()
+
     def artwork_status_ticket(self):
         return self._playback_control.artwork_status_ticket()
 

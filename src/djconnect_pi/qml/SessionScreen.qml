@@ -39,6 +39,12 @@ Item {
         return backend.sessionOutputDisplayName(playback.target_name || "", playback.item_id || "",
             outputId, outputs.choices || [])
     }
+    readonly property var playbackVolumeDisplay: {
+        const volume = (state.playback_control || {}).display_volume_percent
+        if (typeof volume === "number") return volume
+        const observed = owner ? owner.observedSessionVolume : -1
+        return observed >= 0 ? observed : null
+    }
     function outputDisplayName(name, reported) {
         backend.translationVersion
         return backend.outputDisplayName(name || "", reported, false)
@@ -3138,7 +3144,7 @@ Item {
                             readonly property var pendingPercent: screen.state.playback_control.pending_volume_percent
                             readonly property var percent: typeof pendingPercent === "number" ? pendingPercent
                                 : typeof observation.percent === "number" ? observation.percent
-                                : screen.state.playback_control.display_volume_percent
+                                : screen.playbackVolumeDisplay
                             readonly property bool known: typeof percent === "number"
                             visible: !!screen.state.playback_control.available && !!screen.state.playback_control.volume_supported
                             enabled: !!screen.state.playback_control.enabled
@@ -4544,7 +4550,7 @@ Item {
                     observation.output_name || screen.state.playback.target_name, !!observation.output_id)
                 readonly property var displayPercent: sending ? pendingPercent
                     : volumePointer.intentLease >= 0 ? volumePointer.draft
-                    : known ? observation.percent : screen.state.playback_control.display_volume_percent
+                    : known ? observation.percent : screen.playbackVolumeDisplay
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8

@@ -221,6 +221,7 @@ class PlaybackControl(QObject):
         self.volume_status = ""
         self._volume_rejection = None
         self._volume_display = None
+        self._volume_write_started = float("-inf")
         self._volume_display_timer = QTimer(self)
         self._volume_display_timer.setSingleShot(True)
         self._volume_display_timer.setInterval(10000)
@@ -803,7 +804,11 @@ class PlaybackControl(QObject):
         if not 0 <= age < ARTWORK_STATUS_MAX_AGE_SECONDS or not started <= observed <= now or playing is None:
             self._clear_artwork_status()
             return
-        self._artwork_status = (ticket, started, playing)
+        try:
+            percent = volume_observation(status, status["music_backend"])["percent"]
+        except SessionError:
+            percent = -1
+        self._artwork_status = (ticket, started, playing, percent)
         self._artwork_status_timer.start(max(1, int((ARTWORK_STATUS_MAX_AGE_SECONDS - age) * 1000)))
         self.artworkPresentationChanged.emit()
 
@@ -922,12 +927,23 @@ class PlaybackControl(QObject):
         self._artwork_status_timer.stop()
         self.artworkPresentationChanged.emit()
 
-    def _artwork_observed_playing(self):
+    def _current_artwork_status(self):
         status = self._artwork_status
         if (status and status[0] == self.artwork_status_ticket()
                 and 0 <= monotonic() - status[1] < ARTWORK_STATUS_MAX_AGE_SECONDS):
-            return status[2]
+            return status
         return None
+
+    def _artwork_observed_playing(self):
+        status = self._current_artwork_status()
+        return status[2] if status else None
+
+    def observed_session_volume(self):
+        # This is a label value. A volume edit still requires the separate observation lease.
+        status = self._current_artwork_status()
+        if status and status[1] > self._volume_write_started and self.volume_supported():
+            return status[3]
+        return -1
 
     def artwork_toggle_command(self):
         playing = self._artwork_observed_playing()
@@ -1068,6 +1084,7 @@ class PlaybackControl(QObject):
             self.request["rejected_output"] = self._volume_rejection
         if command == "set_volume":
             self.request.update(value=value, volume=deepcopy(self.volume["observation"]))
+            self._volume_write_started = monotonic()
         if command == "set_favorite":
             self.request.update(value=value, liked=self.favorite_state["liked"])
         if command == "set_output":

@@ -260,12 +260,18 @@ def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controlle
     playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker", output_device_active=True)
     backend.playback = playback
     owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    backend.cfg.music_backend_capabilities["supports_volume"] = True
     owner.changed.emit()
     original = owner.artwork_status_ticket()
     status = owner.transport.playback_status.return_value
-    status["playback"].update(is_playing=False, device={"id": "speaker-id", "active": True, "name": "Speaker"})
+    status["music_backend_capabilities"]["supports_volume"] = True
+    status["playback"].update(is_playing=False, volume_percent=0,
+                              device={"id": "speaker-id", "active": True, "name": "Speaker",
+                                      "supports_volume": True, "is_restricted": False})
     owner.record_artwork_status(original, 101, 102, status)
     assert owner.artworkToggleCommand == "play"
+    assert owner.observedSessionVolume == 0
+    assert not owner.state["playback_control"]["volume"]
     older = deepcopy(status)
     older["playback"]["is_playing"] = True
     owner.record_artwork_status(original, 100, 103, older)
@@ -283,6 +289,7 @@ def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controlle
         owner._playback_control._artwork_status_timer.timeout.emit()
     owner.changed.emit()
     assert not owner.artworkToggleCommand
+    assert owner.observedSessionVolume == -1
     owner.record_artwork_status(original, 101.5, 102, status)
     assert not owner.artworkToggleCommand
 
