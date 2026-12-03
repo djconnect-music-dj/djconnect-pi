@@ -617,6 +617,10 @@ class SessionController(QObject):
     def flowImpressionPhoto(self):
         return self._flow_impression_images.snapshot()
 
+    @Slot(str, str, str)
+    def selectFlowImpressionPhoto(self, session_id, moment_id, photo_id):
+        self._flow_impression_images.select(session_id, moment_id, photo_id)
+
     @Property("QVariantMap", notify=savedImpressionPhotoChanged)
     def savedImpressionPhoto(self):
         return self._saved_impression_images.state()

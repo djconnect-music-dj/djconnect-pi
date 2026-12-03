@@ -660,6 +660,35 @@ def test_requested_impression_switches_only_between_current_prepared_photos(cont
     show.assert_called_once()
 
 
+def test_flow_impression_retains_the_selected_photo_only_while_admitted(controller, monkeypatch):
+    owner, _ = controller
+    images = owner._flow_impression_images
+    owner._clock.now = Mock(return_value=100)
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    first = {"session_id": "session-a", "moment_id": "moment-a", "photo_id": "first", "deadline": 130}
+    second = {**first, "photo_id": "second", "deadline": 120}
+    options = Mock(return_value=(first, second))
+    monkeypatch.setattr("djconnect_pi.session_live_impression_photo.flow_photo_leases", options)
+    monkeypatch.setattr("djconnect_pi.session_live_impression_photo.private_scope_allowed", lambda _owner: True)
+    monkeypatch.setattr(images, "_start", Mock())
+    images.set_visible(True)
+    assert owner.flowImpressionPhoto["photo_ids"] == ["first", "second"]
+    owner.selectFlowImpressionPhoto("other-session", "moment-a", "second")
+    owner.selectFlowImpressionPhoto("session-a", "other-moment", "second")
+    assert owner.flowImpressionPhoto["photo_id"] == "first"
+    owner.selectFlowImpressionPhoto("session-a", "moment-a", "second")
+    images.sync()
+    assert owner.flowImpressionPhoto["photo_id"] == "second"
+
+    owner._clock.now.return_value = 120
+    options.return_value = (first,)
+    images._deadline_tick()
+    assert owner.flowImpressionPhoto["photo_id"] == "first"
+    assert owner.flowImpressionPhoto["photo_ids"] == ["first"]
+    images.set_visible(False)
+    assert owner.flowImpressionPhoto == {}
+
+
 @pytest.mark.parametrize(("grant_seconds", "expires_while_reading"), [(65, False), (30, True), (3_000_000, False)])
 def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_grant(
         controller, monkeypatch, grant_seconds, expires_while_reading):

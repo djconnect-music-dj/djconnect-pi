@@ -1,6 +1,7 @@
 """Owner-only image leases for original Live Impression photos."""
 
 import re
+from math import ceil
 
 from PySide6.QtCore import Slot
 
@@ -125,17 +126,17 @@ def photo_was_withdrawn(row, session_id, entry_id, photo_id):
                 "current_display_allowed", "active_flow_display_allowed", "historical_display_allowed")))
 
 
-def flow_photo_lease(session, language, now):
+def flow_photo_leases(session, language, now):
     if session.get("runtime_state") != "active":
-        return None
+        return ()
     broadcast = session.get("broadcast", {})
     rows = broadcast.get("session_media")
     if (not isinstance(rows, list) or not 1 <= len(rows) <= 64
             or not any(isinstance(row, dict) and row.get("schema_version") == 3 for row in rows)):
-        return None
+        return ()
     sid = session["session_id"]
     if not isinstance(broadcast.get("session"), dict) or broadcast["session"].get("session_id") != sid:
-        return None
+        return ()
     moments = broadcast.get("dj_moments", [])
     for card in live_presentations(session, now=now):
         if not card.get("live_impression_display") or card["requires_spotify_attribution"]:
@@ -146,11 +147,13 @@ def flow_photo_lease(session, language, now):
         if card["current"]:
             ends.append(timestamp(card["display_expires_at"]))
         deadline = min((value for value in ends if value is not None), default=float("inf"))
-        lease = next(bundled_photo_leases(raw["live_impression"], language, rows, sid, ("moment_id", mid),
-                                         "current" if card["current"] else "active_flow", now, deadline), None)
-        if lease:
-            return {**lease, "moment_id": mid}
-    return None
+        leases = tuple({**lease, "moment_id": mid} for lease in bundled_photo_leases(
+            raw["live_impression"], language, rows, sid, ("moment_id", mid),
+            "current" if card["current"] else "active_flow", now, deadline,
+        ))
+        if leases:
+            return leases
+    return ()
 
 
 class ImpressionImages(ForecastImages):
@@ -169,19 +172,63 @@ class ImpressionImages(ForecastImages):
 
 
 class FlowImpressionImages(ImpressionImages):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.options = ()
+
     def sync(self):
         if self.closed:
             return
-        binding = lease = None
+        binding = None
+        options = ()
         if (self.visible and self.owner._foreground and self.owner._running_action not in {"start", "end"}
                 and private_scope_allowed(self.owner)):
             try:
                 binding = self.owner.transport.binding()
                 if private_binding_allowed(binding):
-                    lease = flow_photo_lease(self.owner._session, binding.language, self.owner._clock.now())
+                    options = flow_photo_leases(self.owner._session, binding.language, self.owner._clock.now())
             except (SessionError, KeyError, TypeError, AttributeError, ValueError):
                 binding = None
+        lease = options[0] if options else None
+        current = self.desired
+        if lease and current and binding == self.binding:
+            lease = next((option for option in options if option["session_id"] == current["session_id"]
+                          and option["moment_id"] == current["moment_id"]
+                          and option["photo_id"] == current["photo_id"]), lease)
+        options_changed = options != self.options
+        selected_changed = (binding if lease else None, lease) != (self.binding, current)
+        self.options = options
         self._set_lease(binding if lease else None, lease)
+        if options_changed and not selected_changed:
+            self.changed.emit()
+
+    def _set_lease(self, binding, lease):
+        super()._set_lease(binding, lease)
+        if self.options and lease:
+            deadline = min(option["deadline"] for option in self.options)
+            self.deadline_timer.start(max(1, ceil((deadline - self.owner._clock.now()) * 1000)))
+
+    def _deadline_tick(self):
+        self.sync()
+
+    def snapshot(self):
+        pixels = super().snapshot()
+        if not self._valid(self.generation):
+            return pixels
+        now = self.owner._clock.now()
+        return {**pixels, "moment_id": self.desired["moment_id"], "photo_id": self.desired["photo_id"],
+                "photo_ids": [lease["photo_id"] for lease in self.options if now < lease["deadline"]]}
+
+    def select(self, session_id, moment_id, photo_id):
+        self.sync()
+        if (not self._valid(self.generation) or self.desired["session_id"] != session_id
+                or self.desired["moment_id"] != moment_id):
+            return
+        now = self.owner._clock.now()
+        for lease in self.options:
+            if lease["photo_id"] == photo_id and now < lease["deadline"]:
+                self._set_lease(self.binding, lease)
+                return
 
     def public_pixels(self, pixels):
         return {**super().public_pixels(pixels), "moment_id": self.desired["moment_id"]}

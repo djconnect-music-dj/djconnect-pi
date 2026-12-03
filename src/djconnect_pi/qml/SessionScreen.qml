@@ -432,25 +432,29 @@ Item {
             onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
         }
         RowLayout {
-            id: requestedPhotoChoices
-            objectName: "requestedLiveImpressionPhotos"
-            readonly property var photoIds: liveCard.requestedResult && liveSources.ready
-                ? momentsPanel.detail.photo_ids || [] : []
+            id: impressionPhotoChoices
+            objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotos" : "flowLiveImpressionPhotos"
+            readonly property var selection: liveCard.requestedResult ? momentsPanel.detail : liveCard.impressionPhoto
+            readonly property var photoIds: liveSources.ready ? selection.photo_ids || [] : []
             visible: photoIds.length > 1
             Layout.fillWidth: true
             spacing: 6
             Repeater {
-                model: requestedPhotoChoices.photoIds.length > 1 ? requestedPhotoChoices.photoIds : []
+                model: impressionPhotoChoices.photoIds.length > 1 ? impressionPhotoChoices.photoIds : []
                 GlassButton {
                     required property string modelData
                     required property int index
-                    objectName: "requestedLiveImpressionPhoto-" + index
+                    objectName: (liveCard.requestedResult ? "requestedLiveImpressionPhoto-" : "flowLiveImpressionPhoto-") + index
                     Layout.fillWidth: true
                     wrapText: true
-                    primary: modelData === momentsPanel.detail.photo_id
+                    primary: modelData === impressionPhotoChoices.selection.photo_id
                     text: screen.tr("live_impression_photo_choice").replace("%1", index + 1)
-                    onClicked: screen.requestedMoments.selectPhoto(liveCard.modelData.moment_id,
-                                                                  momentsPanel.detail.generation, modelData)
+                    onClicked: {
+                        if (liveCard.requestedResult)
+                            screen.requestedMoments.selectPhoto(liveCard.modelData.moment_id,
+                                                               momentsPanel.detail.generation, modelData)
+                        else screen.owner.selectFlowImpressionPhoto(screen.state.session_id, liveCard.modelData.moment_id, modelData)
+                    }
                 }
             }
         }

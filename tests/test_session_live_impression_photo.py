@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from djconnect_pi.session_live_impression_photo import (
-    flow_photo_lease,
+    flow_photo_leases,
     original_photo,
     photo_was_withdrawn,
     prepared_photo_lease,
@@ -118,19 +118,19 @@ def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepar
         "session_flow": {"items": [{"item_type": "dj_moment", "moment_id": mid}]},
         "session_media": prepared_photo["session_media"],
     }}
-    assert flow_photo_lease(session, "nl", now) is None
+    assert not flow_photo_leases(session, "nl", now)
     artwork = prepared_photo["session_media"][0]["artwork"]
     artwork["current_display_allowed"] = True
-    assert flow_photo_lease(session, "nl", now)["deadline"] == timestamp(deadline)
+    assert flow_photo_leases(session, "nl", now)[0]["deadline"] == timestamp(deadline)
     artwork["active_flow_display_allowed"] = False
-    assert flow_photo_lease(session, "nl", timestamp(deadline)) is None
+    assert not flow_photo_leases(session, "nl", timestamp(deadline))
     artwork["active_flow_display_allowed"] = True
     artwork["current_display_allowed"] = False
-    assert flow_photo_lease(session, "nl", timestamp(deadline))["deadline"] == timestamp(artwork["expires_at"])
+    assert flow_photo_leases(session, "nl", timestamp(deadline))[0]["deadline"] == timestamp(artwork["expires_at"])
     native["current_moment_id"] = None
-    assert flow_photo_lease(session, "nl", now)["moment_id"] == mid
+    assert flow_photo_leases(session, "nl", now)[0]["moment_id"] == mid
     grant["active_flow_display_allowed"] = False
-    assert flow_photo_lease(session, "nl", now) is None
+    assert not flow_photo_leases(session, "nl", now)
 
 
 def test_retained_photo_accepts_only_the_exact_entry_and_audience(prepared_photo):
