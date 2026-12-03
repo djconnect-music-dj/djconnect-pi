@@ -447,6 +447,30 @@ def test_profile_question_requires_its_confirmed_active_session_and_saved_entrie
     assert request.call_args.kwargs["json"]["conversation_context"] == {"session_id": "session-at-send"}
 
 
+@pytest.mark.parametrize("changes", [
+    None, {"history_revision": 1}, {"history_persisted": True},
+    {"context": {"session_id": "successor-session"}}, {"entry_ids": ["unexpected"]},
+])
+def test_standalone_question_validates_private_current_receipt(transport, changes):
+    client, _, request, response = transport
+    result = {
+        "success": True, "owner_profile_id": "owner", "client_message_id": "turn", "history_persisted": False,
+        "conversation": {"schema_version": 1, "input_type": "text", "history_scope": "private_ephemeral",
+                         "context": {"session_id": "session-at-send"}, "turn_id": "confirmed-turn", "entry_ids": []},
+    }
+    if changes:
+        target = result["conversation"] if any(key in result["conversation"] for key in changes) else result
+        target.update(changes)
+    response.json.return_value = result
+    if changes is None:
+        assert client.standalone_question(client.binding(), "Question", "turn", "owner",
+                                          active_session_id="session-at-send") == result
+    else:
+        with pytest.raises(SessionError, match="^uncertain$"):
+            client.standalone_question(client.binding(), "Question", "turn", "owner", active_session_id="session-at-send")
+    request.assert_called_once()
+
+
 @pytest.mark.parametrize(("status", "code", "active_session_id", "category"), [
     (404, "history_unavailable", None, "reference_unavailable"),
     (409, "source_withdrawn", None, "reference_unavailable"),

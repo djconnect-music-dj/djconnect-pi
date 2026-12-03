@@ -951,16 +951,23 @@ class SessionTransport:
         }, timeout=(8, 120), isolated=True)
         if result.get("owner_profile_id") != owner or result.get("client_message_id") != message_id:
             raise SessionError("uncertain")
-        if contextual:
-            conversation = result.get("conversation")
+        conversation = result.get("conversation")
+        private = isinstance(conversation, dict) and conversation.get("history_scope") == "private_ephemeral"
+        if contextual or private:
             # Core can detach a selected entry when the question names an independent topic.
+            expected_contexts = (context, {"session_id": active_session_id}) if contextual else (context,)
             if (result.get("success") is not True or not isinstance(conversation, dict)
                     or type(conversation.get("schema_version")) is not int or conversation["schema_version"] != 1
-                    or conversation.get("input_type") != "text" or conversation.get("history_scope") != "profile"
-                    or conversation.get("context") not in (context, {"session_id": active_session_id})):
+                    or conversation.get("input_type") != "text"
+                    or (not private and conversation.get("history_scope") != "profile")
+                    or conversation.get("context") not in expected_contexts):
                 raise SessionError("uncertain")
             entries = conversation.get("entry_ids")
-            if not isinstance(entries, list) or len(entries) != (2 if active_session_id is not None else 0):
+            if private and (result.get("history_persisted") is not False
+                            or "history_revision" in result or "clear_revision" in result):
+                raise SessionError("uncertain")
+            expected_entries = 2 if active_session_id is not None and not private else 0
+            if not isinstance(entries, list) or len(entries) != expected_entries:
                 raise SessionError("uncertain")
             try:
                 identifier(conversation.get("turn_id"))
