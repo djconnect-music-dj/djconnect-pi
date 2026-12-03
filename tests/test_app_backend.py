@@ -895,6 +895,41 @@ def test_ask_dj_catalogue_choices_require_matching_profile_history_and_a_live_of
     backend.shutdown()
 
 
+def test_standalone_private_catalogue_text_does_not_depend_on_history(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner", explicit_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_history = Mock()
+    track = {"kind": "track", "title": "Alive", "result_set_id": "catalogue", "action_id": "choice"}
+
+    def answer(_binding, _question, request_id, _owner, **_context):
+        return {
+            "success": True, "owner_profile_id": "owner", "client_message_id": request_id,
+            "text": "Filtered recordings", "text_source": "qualified_catalog_result", "is_generated_text": False,
+            "action": "none", "intent": {"intent": "shown_result_list"}, "history_persisted": False,
+            "playback_actions": [track], "result_set": {
+                "schema_version": 1, "result_set_id": "catalogue", "expires_in": 60, "items": [track]},
+            "conversation": {"history_scope": "private_ephemeral", "schema_version": 1, "input_type": "text",
+                             "turn_id": "catalogue-turn", "context": {}, "entry_ids": []},
+        }
+
+    transport.standalone_question = Mock(side_effect=answer)
+    assert backend.sendAskDjQuestion("Which tracks?")
+    backend._question_executor.submit.call_args.args[0]()
+    transport.standalone_history.assert_not_called()
+    [visible] = backend.askDjMessages
+    assert visible["text"] == "Filtered recordings" and visible["privateCatalogue"]
+    assert not visible["contextEligible"] and not backend._ask_dj_messages
+    backend.cancelAskDjHistoryOpen()
+    assert not backend.askDjMessages
+    backend.shutdown()
+
+
 @pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
 def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()

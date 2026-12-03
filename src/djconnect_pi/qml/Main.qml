@@ -7218,7 +7218,7 @@ BrandWindow {
                                     readonly property string highlighted: askDjPanel.searchQuery
                                         ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
                                     text: highlighted || body
-                                    visible: body.length > 0
+                                    visible: body.length > 0 && (!modelData.privateCatalogue || catalogueAttribution.ready)
                                     textFormat: highlighted ? Text.StyledText : Text.PlainText
                                     color: BrandTheme.colors.text
                                     font.pixelSize: bubble.systemBubble ? 19 : 22
@@ -7231,8 +7231,18 @@ BrandWindow {
                                     }
                                 }
 
+                                SessionAttribution {
+                                    id: catalogueAttribution
+                                    visible: !!modelData.privateCatalogue
+                                    sources: modelData.catalogueSources || []
+                                    requiresSpotify: modelData.requiresSpotifyAttribution === true
+                                    spotifyURL: modelData.spotifySourceUrl || ""
+                                    Layout.fillWidth: true
+                                }
+
                                 RowLayout {
-                                    visible: !askDjPanel.historyOffline && !bubble.systemBubble && !!(modelData.text || "").trim()
+                                    visible: !askDjPanel.historyOffline && !bubble.systemBubble
+                                        && !modelData.privateCatalogue && !!(modelData.text || "").trim()
                                     Layout.alignment: Qt.AlignRight
                                     GlassButton {
                                         objectName: "askDjOpenCurrentTrackInsight"
