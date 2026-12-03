@@ -1875,6 +1875,11 @@ class SessionController(QObject):
     def discoverMusicOrigin(self, session_id, contribution_id, source):
         if session_id != self._session.get("session_id"):
             return False
+        question = translate(self.backend.cfg.language, "music_origin_discover_question")
+        if source == "requested":
+            reference = self._requested_moments.dialogue_reference(session_id, contribution_id, discover_original=True)
+            return bool(reference and self._explore_contribution(reference["selected"], question=question,
+                                                                 live_reference=reference))
         if source == "moment":
             selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": contribution_id}
             row = next((card for card in live_presentations(self._session, now=self._clock.now())
@@ -1889,7 +1894,6 @@ class SessionController(QObject):
         origin = (row or {}).get("music_origin_display", {})
         if not origin.get("can_discover_original"):
             return False
-        question = translate(self.backend.cfg.language, "music_origin_discover_question")
         return self._explore_contribution(selected, selection_source=selection_source, question=question)
 
     def _explore_entry(self, session_id, entry_id, source):

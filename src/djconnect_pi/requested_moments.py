@@ -256,8 +256,10 @@ class RequestedMoments(QObject):
             return self._scope, self._generation, self._operation
         return None
 
-    def dialogue_reference(self, session_id, moment_id):
+    def dialogue_reference(self, session_id, moment_id, *, discover_original=False):
         if not self.current_card_target(session_id, moment_id) or not self._flow_reference:
+            return {}
+        if discover_original and not self._card.get("music_origin_display", {}).get("can_discover_original"):
             return {}
         selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id}
         return moment_reference(self.owner._session, selected, now=self.owner._clock.now(),

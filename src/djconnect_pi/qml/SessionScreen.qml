@@ -512,14 +512,14 @@ Item {
                 }
                 GlassButton {
                     objectName: "sessionMusicOriginDiscover"
-                    visible: !liveCard.requestedResult && liveCard.dialogueAvailable
-                        && !!liveCard.musicOrigin.can_discover_original
+                    visible: liveCard.dialogueAvailable && !!liveCard.musicOrigin.can_discover_original
                     enabled: liveCard.canAsk
                     text: screen.tr("music_origin_discover")
                     wrapText: true
                     Layout.fillWidth: true
                     tertiary: true
-                    onClicked: screen.discoverMusicOrigin(screen.state.session_id, modelData.moment_id, "moment")
+                    onClicked: screen.discoverMusicOrigin(screen.state.session_id, modelData.moment_id,
+                                                          liveCard.requestedResult ? "requested" : "moment")
                 }
                 GlassButton {
                     objectName: "sessionMomentTellMore"
@@ -756,6 +756,7 @@ Item {
             followQuestionReply = false
             return
         }
+        if (source === "requested") momentsPanel.close()
         if (historical) navigate("session")
     }
     function submitQuestion() {

@@ -586,6 +586,40 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
     launch.assert_not_called()
 
 
+def test_requested_music_origin_discovery_uses_the_admitted_card_reference(controller, monkeypatch):
+    owner, _ = controller
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    launch = Mock()
+    monkeypatch.setattr(owner, "_launch", launch)
+    monkeypatch.setattr(owner, "_composer_supported", lambda: True)
+    card = owner.requestedMoments
+    card._scope = ("fixture-binding", "session-a", 1)
+    monkeypatch.setattr(card, "_current_scope", lambda: card._scope)
+    card._state = "accepted"
+    card._deadline = card._card_expires_at = float("inf")
+    card._flow_reference = ("session-a", "entry-a", {"fixture": "original-request"})
+    card._card = {"moment_id": "moment-a", "music_origin_display": {"can_discover_original": False}}
+    selected = {"kind": "selected_moment", "session_id": "session-a", "moment_id": "moment-a"}
+    reference = {"selected": selected, "signature": "moment-a-fingerprint"}
+    resolve = Mock(return_value=reference)
+    monkeypatch.setattr("djconnect_pi.requested_moments.moment_reference", resolve)
+
+    assert not owner.discoverMusicOrigin("session-a", "moment-a", "requested")
+    card._card["music_origin_display"]["can_discover_original"] = True
+    assert not owner.discoverMusicOrigin("session-a", "other-moment", "requested")
+    launch.assert_not_called()
+    resolve.assert_not_called()
+
+    owner.discoverMusicOrigin("session-a", "moment-a", "requested")
+    action, request = launch.call_args.args
+    assert action == "question"
+    assert request["text"] == "Vertel me over de originele opname"
+    assert request["selected"] == selected and request["live_reference"] == reference
+    card._card_expires_at = 0
+    assert not owner.discoverMusicOrigin("session-a", "moment-a", "requested")
+    launch.assert_called_once()
+
+
 @pytest.mark.parametrize(("grant_seconds", "expires_while_reading"), [(65, False), (30, True), (3_000_000, False)])
 def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_grant(
         controller, monkeypatch, grant_seconds, expires_while_reading):
