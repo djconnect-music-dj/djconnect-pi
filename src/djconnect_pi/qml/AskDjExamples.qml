@@ -101,8 +101,9 @@ GlassSurface {
                             delegate: GlassButton {
                                 required property var modelData
                                 objectName: "askDjHelpExample"
-                                text: modelData.text
-                                iconName: modelData.placeholder ? "" : "send"
+                                text: modelData.available ? modelData.text
+                                    : modelData.text + "\n" + panel.tr("ask_dj_example_unavailable")
+                                iconName: modelData.available && !modelData.placeholder ? "send" : ""
                                 tertiary: true
                                 wrapText: true
                                 textAlignment: Text.AlignLeft
@@ -110,7 +111,7 @@ GlassSurface {
                                 font.pixelSize: 16
                                 cornerRadius: 14
                                 Layout.fillWidth: true
-                                enabled: !panel.backend.askDjHelpBusy && panel.canChoose
+                                enabled: !!modelData.available && !panel.backend.askDjHelpBusy && panel.canChoose
                                 onClicked: panel.exampleChosen(modelData.id)
                             }
                         }

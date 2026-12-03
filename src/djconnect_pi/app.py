@@ -3528,7 +3528,7 @@ class DJConnectBackend(QObject):
             return
         for section in self.askDjHelpSections:
             for entry in section["examples"]:
-                if entry["id"] == entry_id:
+                if entry["id"] == entry_id and entry["available"]:
                     context, _, surface = self._ask_dj_help_request
                     self._read_ask_dj_help(surface, (edit_revision, entry, ()), context)
                     return
@@ -3611,7 +3611,7 @@ class DJConnectBackend(QObject):
             edit_revision, entry, original = selection
             if original and all(suggestion in candidates for suggestion in original):
                 self.askDjSuggestionSelected.emit(entry["text"], edit_revision)
-            elif not original and any(entry in section["examples"] for section in sections):
+            elif not original and entry["available"] and any(entry in section["examples"] for section in sections):
                 self.askDjHelpSelected.emit(entry["text"], entry["placeholder"], edit_revision)
 
     @Slot()

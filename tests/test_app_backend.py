@@ -1168,6 +1168,12 @@ def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, availabl
 
     backend.openAskDjHelp()
     backend._executor.submit.call_args.args[0]()
+    published = {entry["id"]: entry for section in backend.askDjHelpSections for entry in section["examples"]}
+    assert published["play.artist"]["available"]
+    assert not published["discover.artist_tracks"]["available"]
+    reads = backend._executor.submit.call_count
+    backend.selectAskDjHelp("discover.artist_tracks", 6)
+    assert backend._executor.submit.call_count == reads
     backend.selectAskDjHelp("play.artist", 7)
     backend.selectAskDjHelp("play.artist", 8)
     backend._executor.submit.call_args.args[0]()

@@ -1630,6 +1630,10 @@ _KEYBOARD_TRANSLATIONS = {
         "Aucun exemple de question n’est disponible pour le moment.",
         "Por ahora no hay preguntas de ejemplo disponibles.",
     ),
+    "ask_dj_example_unavailable": (
+        "Currently unavailable", "Momenteel niet beschikbaar", "Derzeit nicht verfügbar",
+        "Indisponible pour le moment", "No disponible por ahora",
+    ),
     "ask_dj_history_updated": ("Ask DJ history updated", "Ask DJ-geschiedenis vernieuwd", "Ask-DJ-Verlauf aktualisiert", "Historique Ask DJ actualisé", "Historial de Ask DJ actualizado"),
     "ask_dj_history_refresh_failed": ("Could not refresh Ask DJ history", "Ask DJ-geschiedenis kon niet worden vernieuwd", "Ask-DJ-Verlauf konnte nicht aktualisiert werden", "Impossible d’actualiser l’historique Ask DJ", "No se pudo actualizar el historial de Ask DJ"),
     "ask_dj_history_access_denied": (
