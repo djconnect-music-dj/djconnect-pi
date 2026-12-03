@@ -428,7 +428,15 @@ GlassCard {
         tertiary: true
         onClicked: historyCard.tellMore(entry.session_id, entry.entry_id)
     }
-    SessionAttribution { id: historySources; sources: entry.display_sources || []; requiresSpotify: entry.requires_spotify_attribution || false; spotifyURL: entry.spotify_source_url || ""; Layout.fillWidth: true }
+    SessionAttribution {
+        id: historySources
+        sources: entry.display_sources || []
+        sourceHeading: !historyCard.sourceWithdrawn && entry.moment_type === "live_impression"
+            ? historyCard.translate("sources") : ""
+        requiresSpotify: entry.requires_spotify_attribution || false
+        spotifyURL: entry.spotify_source_url || ""
+        Layout.fillWidth: true
+    }
     SessionFlowDelete {
         id: deleteAction
         objectName: "sessionDeleteRetainedEntry"
