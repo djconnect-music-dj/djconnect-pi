@@ -136,6 +136,13 @@ def observe_control_timeout():
     assert overlay()
 
 
+def assert_transport_help(name, label):
+    button = wait_until(lambda: item(name))
+    QTest.mouseMove(window, button.mapToScene(button.boundingRect().center()).toPoint())
+    tooltip = QQmlExpression(QQmlEngine.contextForObject(button), button, "ToolTip.visible ? ToolTip.text : ''")
+    wait_until(lambda: tooltip.evaluate() == (label, False), 1_000)
+
+
 try:
     wait_until(lambda: window.isActive() and not item("launchSplash"))
     cover = wait_until(lambda: item("sessionArtworkPlayback"))
@@ -149,7 +156,7 @@ try:
     )
     wait_until(overlay)
     assert not controls()
-    backend.cfg.music_backend_capabilities.update(supports_repeat=True, supports_shuffle=True)
+    backend.cfg.music_backend_capabilities.update(supports_repeat=True, supports_shuffle=True, supports_seek=True)
     backend.playback.output_device_id = "fixture-speaker"
     owner._session["broadcast"]["playback"]["target_name"] = "Fixture speaker"
     owner._playback_control.overlay_state = {
@@ -160,16 +167,10 @@ try:
     }
     owner.changed.emit()
     reveal_controls()
-    repeat = wait_until(lambda: item("sessionPlaybackRepeat"))
-    QTest.mouseMove(window, repeat.mapToScene(repeat.boundingRect().center()).toPoint())
-    QTest.qWait(550)
-    tooltip = QQmlExpression(QQmlEngine.contextForObject(repeat), repeat, "ToolTip.visible ? ToolTip.text : ''")
-    assert tooltip.evaluate() == ("Herhaal uit. Tik voor Herhaal 1.", False)
-    shuffle = wait_until(lambda: item("sessionPlaybackShuffle"))
-    QTest.mouseMove(window, shuffle.mapToScene(shuffle.boundingRect().center()).toPoint())
-    QTest.qWait(550)
-    tooltip = QQmlExpression(QQmlEngine.contextForObject(shuffle), shuffle, "ToolTip.visible ? ToolTip.text : ''")
-    assert tooltip.evaluate() == ("Shuffle uit", False)
+    assert_transport_help("sessionPlaybackRepeat", "Herhaal uit. Tik voor Herhaal 1.")
+    assert_transport_help("sessionPlaybackShuffle", "Shuffle uit")
+    assert_transport_help("sessionPlaybackNext", "Volgend nummer")
+    assert_transport_help("sessionPlaybackSeekBack", "15 seconden terug")
     toggle = item("trackArtworkControlsToggle")
     edge = toggle.mapToScene(QPointF(4, toggle.height() / 2)).toPoint()
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, edge)

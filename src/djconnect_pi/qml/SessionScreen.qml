@@ -4406,7 +4406,7 @@ Item {
         required property string commandName
         required property real buttonSize
         property string accessibleLabelKey: commandName
-        property string helpText: ""
+        property string helpText: screen.tr(accessibleLabelKey)
         property int pressedEpoch: 0
         property bool waiting: false
         readonly property bool basicTransport: ["previous", "play", "pause", "next"].includes(commandName)
