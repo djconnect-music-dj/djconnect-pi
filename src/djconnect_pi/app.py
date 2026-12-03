@@ -3949,13 +3949,13 @@ class DJConnectBackend(QObject):
                     reply, offer = current_catalogue_reply(response, conversation, request, now=controller._clock.now())
                     if not reply and question_context.get("active_session_id"):
                         reply = controller.ask_dj_forecast_reply(response, conversation, request)
-                        if not reply and playback_at_submission:
-                            entry = controller.read_previous_track_entry(binding, response, conversation, destination)
-                            if entry and current():
-                                fresh = active_session(transport.active(binding, isolated=True))
-                                if playback_at_submission == session_playback(fresh).get("item_id"):
-                                    reply = current_previous_track_reply(response, conversation, request, fresh, entry,
-                                                                         now=controller._clock.now())
+                    if not reply and not from_archive and (playback_at_submission or not destination):
+                        entry = controller.read_previous_track_entry(binding, response, conversation, request["session_id"])
+                        if entry and current():
+                            fresh = active_session(transport.active(binding, isolated=True))
+                            if playback_at_submission == session_playback(fresh).get("item_id"):
+                                reply = current_previous_track_reply(response, conversation, request, fresh, entry,
+                                                                     now=controller._clock.now())
                     presentation = None
                     if reply:
                         live = _ask_dj_message({"role": "assistant", "id": "current-" + message_id,

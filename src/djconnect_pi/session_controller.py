@@ -36,7 +36,7 @@ from .session_current_reply import (
     current_reply,
     frozen_playback_offer,
     moment_reference,
-    previous_track_entry_id,
+    previous_track_reference,
     refresh_moment_reference,
     reply_playback_offer,
     reply_valid,
@@ -1555,13 +1555,14 @@ class SessionController(QObject):
         return session_playback(self._session).get("item_id")
 
     def read_previous_track_entry(self, binding, response, receipt, session_id):
-        entry_id = previous_track_entry_id(response, receipt, session_id)
-        if not entry_id:
+        reference = previous_track_reference(response, receipt, session_id)
+        if not reference:
             return {}
+        source_session_id, entry_id = reference
         try:
-            opened = self.transport.open_entry(binding, session_id, entry_id)
-            opened_entry(opened, session_id, entry_id, now=self._clock.now())
-            return opened["entry"]
+            opened = self.transport.open_entry(binding, source_session_id, entry_id)
+            opened_entry(opened, source_session_id, entry_id, now=self._clock.now())
+            return opened["entry"] if opened["read_only"] == (not session_id) else {}
         except SessionError as exc:
             if exc.category in {"denied", "unpaired", "context_changed"}:
                 raise
