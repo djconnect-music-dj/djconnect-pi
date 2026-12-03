@@ -19,7 +19,7 @@ GlassSheet {
     readonly property bool matteSizeAvailable: !!target.matte_size_available && !!style.matte && style.matte !== "off"
     readonly property bool frameFinishAvailable: !!target.frame_available && style.matte === "frame"
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
-    property bool confirmForget: false
+    readonly property string forgetActionText: tr(target.allow_remaining || target.forgetting ? "forget_anyway" : "forget")
     property bool presentationSettingsOpen: false
     property string expandedChoice: ""
     property string screenOrientation: "portrait"
@@ -43,13 +43,14 @@ GlassSheet {
     }
 
     onClosed: {
+        forgetConfirmation.close()
         input = null
         presentationSettingsOpen = false
         expandedChoice = ""
         if (controller && controller.opened) controller.close()
     }
     onForgettableTargetIdChanged: {
-        confirmForget = false
+        forgetConfirmation.close()
         if (cleanup) cleanup.checked = false
     }
     Connections {
@@ -556,36 +557,13 @@ GlassSheet {
                             text: panel.tr("cleanup_remote")
                             Layout.fillWidth: true
                         }
-                        CanvasText {
-                            objectName: "musicCanvasForgetTitle"
-                            visible: panel.confirmForget
-                            text: panel.tr("forget") + " — " + (panel.target.name || "")
-                            font.bold: true
-                        }
-                        CanvasText {
-                            objectName: "musicCanvasForgetDetail"
-                            visible: panel.confirmForget
-                            text: panel.tr("forget_detail")
-                        }
                         GlassButton {
                             objectName: "musicCanvasForget"
                             Layout.fillWidth: true
-                            text: panel.tr(panel.target.allow_remaining || panel.target.forgetting ? "forget_anyway" : "forget")
+                            text: panel.forgetActionText
                             wrapText: true
                             tint: BrandTheme.colors.danger
-                            onClicked: {
-                                if (panel.confirmForget) {
-                                    panel.controller.forget(cleanup.checked)
-                                    panel.confirmForget = false
-                                } else panel.confirmForget = true
-                            }
-                        }
-                        GlassButton {
-                            objectName: "musicCanvasCancelForget"
-                            visible: panel.confirmForget
-                            Layout.fillWidth: true
-                            text: panel.tr("cancel")
-                            onClicked: panel.confirmForget = false
+                            onClicked: forgetConfirmation.open()
                         }
                     }
                 }
@@ -649,6 +627,44 @@ GlassSheet {
                         entry.cursorPosition = start
                     }
                 }
+            }
+        }
+    }
+
+    GlassPopup {
+        id: forgetConfirmation
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(panel.width - 36, 500)
+        padding: 20
+        modal: true
+        focus: true
+        background: GlassSurface { elevated: true }
+        contentItem: ColumnLayout {
+            spacing: 12
+            CanvasText {
+                objectName: "musicCanvasForgetTitle"
+                text: panel.tr("forget") + " — " + (panel.target.name || "")
+                font.bold: true
+            }
+            CanvasText { text: panel.tr("forget_detail") }
+            GlassButton {
+                objectName: "musicCanvasConfirmForget"
+                Layout.fillWidth: true
+                enabled: !!panel.forgettableTargetId && !!panel.state.can_edit
+                text: panel.forgetActionText
+                wrapText: true
+                tint: BrandTheme.colors.danger
+                onClicked: {
+                    forgetConfirmation.close()
+                    panel.controller.forget(cleanup.visible && cleanup.checked)
+                }
+            }
+            GlassButton {
+                objectName: "musicCanvasCancelForget"
+                Layout.fillWidth: true
+                text: panel.tr("cancel")
+                onClicked: forgetConfirmation.close()
             }
         }
     }

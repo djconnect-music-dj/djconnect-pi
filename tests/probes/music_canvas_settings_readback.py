@@ -33,6 +33,8 @@ Window {{
     property string targetStatus: "ready"
     property string composition: "central"
     property int writes: 0
+    property int forgets: 0
+    property bool forgotWithCleanup: false
     property int closes: 0
     QtObject {{
         id: canvas
@@ -49,6 +51,7 @@ Window {{
             id: fixture.screenId, name: screenName, status: fixture.targetStatus, adapter: "samsung",
             screen: fixture.setupRequired ? {{}} : {{width: 1920, height: 540}}, needs_setup: fixture.setupRequired,
             preview_available: true, artwork_available: true, can_request_artwork: true,
+            remote_cleanup: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
                                           matte_size: "medium", frame_finish: "teak", show_track_title: true}}
@@ -68,6 +71,7 @@ Window {{
             fixture.submittedHeight = height
             fixture.submittedOrientation = orientation
         }}
+        function forget(cleanup) {{ fixture.forgets++; fixture.forgotWithCleanup = cleanup }}
         function close() {{ opened = false; fixture.closes++ }}
     }}
     MusicCanvasPanel {{
@@ -230,6 +234,18 @@ connect = item_named("musicCanvasConnect")
 click(connect, connect.width() / 2)
 assert window.property("submittedOrientation") == "landscape"
 assert (window.property("submittedWidth"), window.property("submittedHeight")) == ("1920", "1080")
+cleanup = item_named("musicCanvasCleanupRemote")
+click(cleanup, cleanup.width() / 2)
+forget = item_named("musicCanvasForget")
+click(forget, forget.width() / 2)
+confirm = item_named("musicCanvasConfirmForget")
+assert confirm.isVisible() and window.property("forgets") == 0
+cancel = item_named("musicCanvasCancelForget")
+click(cancel, cancel.width() / 2)
+assert not confirm.isVisible() and window.property("forgets") == 0
+click(forget, forget.width() / 2)
+click(confirm, confirm.width() / 2)
+assert window.property("forgets") == 1 and window.property("forgotWithCleanup")
 back = item_named("musicCanvasBack")
 click(back, back.width() / 2)
 assert not window.property("screenId") and item_named("musicCanvasScreenToggle").property("checked")
