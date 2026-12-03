@@ -642,6 +642,7 @@ def test_qml_demo_changes_return_to_session_or_show_unpaired_setup() -> None:
     assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")' in demo_button
     assert 'if (djconnect.enterDemoMode()) {\n                            root.activeScreen = "session"' in demo_button
     assert "visible: !root.splashVisible && !djconnect.paired && !djconnect.demoMode" in main_qml
+    assert "onStopDemoRequested: root.leaveDemoMode()" in main_qml.split("id: sharedSessionScreen", 1)[1]
 
 
 def test_qml_screen_blanking_wakes_on_tap() -> None:

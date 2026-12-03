@@ -1494,6 +1494,7 @@ Item {
     signal navigate(string destination)
     signal askAboutSavedInChat(string sessionId, string entryId)
     signal pairingRecoveryRequested()
+    signal stopDemoRequested()
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function displayDate(value) { backend.translationVersion; return owner.formatTimestamp(value || "") }
     function savedDurationSuffix(header) {
@@ -6229,10 +6230,14 @@ Item {
         id: connectionInfo
         objectName: "sessionConnectionInfo"
         property bool recoveryRequested: false
+        property bool stopDemoOnClose: false
         onClosed: {
             const recover = recoveryRequested
+            const stopDemo = stopDemoOnClose
             recoveryRequested = false
+            stopDemoOnClose = false
             if (recover && screen.visible && screen.pairingRecoveryNeeded) screen.pairingRecoveryRequested()
+            if (stopDemo && screen.visible && screen.backend.demoMode) screen.stopDemoRequested()
         }
         x: screen.width - width - 20; y: toolbar.y + toolbar.height + 8
         width: Math.min(screen.width - 40, 420); padding: 22
@@ -6325,9 +6330,8 @@ Item {
                 tint: BrandTheme.colors.danger
                 Layout.fillWidth: true
                 onClicked: {
+                    connectionInfo.stopDemoOnClose = true
                     connectionInfo.close()
-                    screen.backend.exitDemoMode()
-                    screen.navigate("now")
                 }
             }
         }

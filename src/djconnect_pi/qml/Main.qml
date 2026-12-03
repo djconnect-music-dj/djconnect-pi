@@ -8616,6 +8616,7 @@ BrandWindow {
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
             onOpenVibeScape: function(pickerTop) { root.openVibeScape(pickerTop) }
             onPairingRecoveryRequested: root.resetPairingConfirmOpen = true
+            onStopDemoRequested: root.leaveDemoMode()
             onAskAboutSavedInChat: function(sessionId, entryId) {
                 if (!djconnect.canAskAboutSavedEntry(sessionId, entryId)) return
                 root.pendingAskDjSavedContext = {session_id: sessionId, entry_id: entryId}
