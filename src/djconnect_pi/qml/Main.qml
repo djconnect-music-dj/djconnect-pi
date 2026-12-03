@@ -369,6 +369,14 @@ BrandWindow {
         musicDnaOptIn.open()
     }
 
+    function offerMusicDnaOptIn(screen) {
+        if (screen !== activeScreen || !active || screenBlanked || splashVisible
+                || musicDnaOptIn.visible || djconnect.musicDiscoveryBusy
+                || (!djconnect.demoMode && djconnect.versionMismatchVisible)) return
+        if (djconnect.offerMusicDnaOptIn(djconnect.musicDnaContextRevision))
+            root.openMusicDnaPrompt(false)
+    }
+
     function closeMusicDnaConfirmation() {
         root.musicDnaDisableConfirmOpen = false
         root.musicDnaClearConfirmOpen = false
@@ -527,6 +535,8 @@ BrandWindow {
         if (root.activeScreen === "askdj") {
             root.scrollAskDjToTop()
         }
+        if (root.activeScreen === "askdj" || root.activeScreen === "discover")
+            Qt.callLater(root.offerMusicDnaOptIn, root.activeScreen)
     }
 
     function scrollAskDjToTop() {
@@ -5142,6 +5152,9 @@ BrandWindow {
 
         readonly property bool requiresMusicDna: djconnect.musicDnaConsentKnown ? !djconnect.musicDnaEnabled
             : djconnect.musicDiscoveryDnaDisabled
+        readonly property bool canOfferOptIn: visible && djconnect.musicDnaConsentKnown && requiresMusicDna
+            && !djconnect.musicDnaBusy && !djconnect.musicDiscoveryBusy
+        onCanOfferOptInChanged: if (canOfferOptIn) Qt.callLater(root.offerMusicDnaOptIn, "discover")
         readonly property bool showEmptyFeed: sections.length === 0 && !djconnect.musicDiscoveryBusy
         readonly property int profileRevision: djconnect.musicDnaContextRevision
         property var shelfReading: new Map()
@@ -6030,14 +6043,8 @@ BrandWindow {
             && (djconnect.demoMode || (djconnect.paired && !djconnect.versionMismatchVisible))
             && djconnect.musicDnaLoaded && djconnect.musicDnaConsentKnown
             && !djconnect.musicDnaBusy && !djconnect.musicDiscoveryBusy && !djconnect.musicDnaError
-        onCanOfferOptInChanged: if (canOfferOptIn) Qt.callLater(offerOptIn)
-        Component.onCompleted: if (canOfferOptIn) Qt.callLater(offerOptIn)
-
-        function offerOptIn() {
-            if (canOfferOptIn && !musicDnaOptIn.visible
-                    && djconnect.offerMusicDnaOptIn(djconnect.musicDnaContextRevision))
-                root.openMusicDnaPrompt(false)
-        }
+        onCanOfferOptInChanged: if (canOfferOptIn) Qt.callLater(root.offerMusicDnaOptIn, "musicdna")
+        Component.onCompleted: if (canOfferOptIn) Qt.callLater(root.offerMusicDnaOptIn, "musicdna")
 
         function refreshProfile() {
             musicDnaRecovery.attempt = 0
