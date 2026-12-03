@@ -145,7 +145,7 @@ class ClientAPIDaemon:
             "paired": self.cfg.paired,
             "backend_available": backend_available,
             "status_text": status_text,
-            "playback": _playback_payload(playback),
+            "playback": {**_playback_payload(playback), "output_device_id": playback.output_device_id},
             "queue": queue,
             "playlists": playlists,
             "logs": logs,

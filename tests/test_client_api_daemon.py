@@ -242,6 +242,23 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
     assert state["playback"]["output_device"] == ""
 
 
+def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(ha_url="http://ha:8123", paired=True, device_token="token"))
+
+    def command(_client, command: str) -> dict[str, object]:
+        assert command == "status"
+        return {"playback": {"device": {"id": "speaker-1", "name": "Woonkamer", "active": True}}}
+
+    monkeypatch.setattr(HAClient, "command", command)
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda label, unit: {})
+
+    playback = ClientAPIDaemon(config_path)._portal_state(set())["playback"]
+
+    assert playback["output_device"] == "Woonkamer"
+    assert playback["output_device_id"] == "speaker-1"
+
+
 def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path: Path, monkeypatch) -> None:
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(ha_url="http://ha:8123", paired=True, device_token="token"))

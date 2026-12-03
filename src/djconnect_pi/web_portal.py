@@ -536,9 +536,13 @@ function syncVolume() {{
   volumeSlider.value = Math.min(60, volume);
   showVolume(volume);
 }}
+function volumeOutputKey(playback) {{
+  if (playback?.output_device_id) return `id:${{playback.output_device_id}}`;
+  return `name:${{playback?.output_device || ''}}`;
+}}
 volumeSlider.addEventListener('pointerdown', event => {{
   if (!event.isPrimary || event.button !== 0) return;
-  volumeDrag = {{pointerId:event.pointerId, output:state.playback?.output_device, cancelled:false}};
+  volumeDrag = {{pointerId:event.pointerId, output:volumeOutputKey(state.playback), cancelled:false}};
 }});
 function finishVolumeDrag(event) {{
   const drag = volumeDrag;
@@ -581,7 +585,7 @@ function render(data) {{
   document.getElementById('title').textContent = playback.title || t('nothing_playing');
   document.getElementById('artist').textContent = playback.artist || '';
   document.getElementById('art').src = playback.image_url || '';
-  if (volumeDrag && volumeDrag.output !== playback.output_device) volumeDrag.cancelled = true;
+  if (volumeDrag && volumeDrag.output !== volumeOutputKey(playback)) volumeDrag.cancelled = true;
   if (!volumeDrag || volumeDrag.cancelled) syncVolume();
   document.getElementById('playButton').textContent = playback.is_playing ? '⏸' : '▶';
   document.getElementById('shuffleButton').classList.toggle('active', !!playback.shuffle);
