@@ -10,6 +10,7 @@ GlassSurface {
     property bool expanded: false
     property string refreshContext: ""
     property real suggestionsOffset: 0
+    readonly property bool canUseCurrentExamples: !!refreshContext && !backend.askDjHelpBusy
     signal refreshRequested()
     signal closeRequested()
     signal exampleChosen(string entryId)
@@ -64,9 +65,12 @@ GlassSurface {
                 Layout.fillWidth: true
             }
             GlassButton {
+                objectName: "askDjHelpRefresh"
                 iconName: "refresh"; tertiary: true
                 Accessible.name: panel.tr("refresh")
-                enabled: !panel.backend.askDjHelpBusy
+                enabled: panel.canUseCurrentExamples
+                busy: panel.backend.askDjHelpBusy
+                opacity: enabled || busy ? 1 : 0.4
                 onClicked: panel.refreshRequested()
             }
             GlassButton {
@@ -107,7 +111,7 @@ GlassSurface {
                         font.pixelSize: 16
                         cornerRadius: 14
                         Layout.fillWidth: true
-                        enabled: !panel.backend.askDjHelpBusy && panel.canChoose
+                        enabled: panel.canUseCurrentExamples && panel.canChoose
                         onClicked: panel.suggestionChosen(modelData.id)
                     }
                 }
@@ -138,7 +142,7 @@ GlassSurface {
                                 font.pixelSize: 16
                                 cornerRadius: 14
                                 Layout.fillWidth: true
-                                enabled: !!modelData.available && !panel.backend.askDjHelpBusy && panel.canChoose
+                                enabled: !!modelData.available && panel.canUseCurrentExamples && panel.canChoose
                                 onClicked: panel.exampleChosen(modelData.id)
                             }
                         }
