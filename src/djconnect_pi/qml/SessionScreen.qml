@@ -6312,7 +6312,7 @@ Item {
             }
             Text {
                 objectName: "sessionVibeCastTitle"
-                text: vibeCastPanel.sender.display_active ? screen.tr("vibecast_display_active") : "VibeCast"
+                text: "VibeCast"
                 color: BrandTheme.colors.text
                 font.pixelSize: 23; font.bold: true
                 Layout.alignment: Qt.AlignHCenter
@@ -6492,6 +6492,8 @@ Item {
                 visible: vibeCastPanel.sender.status === "confirm"
                 enabled: !screen.connectionOffline && !!vibeCastPanel.sender.can_select_screen
                 text: screen.tr("vibecast_approve"); primary: true
+                iconName: "vibecast"
+                wrapText: true
                 Layout.fillWidth: true
                 onClicked: screen.owner.approveVibeCast()
             }

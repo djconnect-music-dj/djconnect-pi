@@ -117,9 +117,13 @@ try:
     assert status.property("text") == backend.t("vibecast_lookup_failed")
     publish(can_select_screen=False, display_active=True, has_share=True)
     assert status.property("text") == backend.t("vibecast_display_active")
+    assert item("sessionVibeCastTitle").property("text") == "VibeCast"
     assert not code.isVisible() and code.property("text") == ""
     publish(can_select_screen=True, display_active=False, has_share=False, status="ready")
     assert code.isVisible() and not item("sessionVibeCastResolve").isEnabled()
+    publish(status="confirm", has_share=True)
+    assert status.property("text") == backend.t("vibecast_confirm_existing")
+    assert item("sessionVibeCastApprove").property("text") == "Dit scherm toestaan"
 finally:
     delete(window)
     delete(engine)

@@ -2741,7 +2741,7 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Ajoutez cet écran au partage actuel. L’heure de fin existante s’applique aussi à cet écran.",
         "Añade esta pantalla al uso compartido actual. Se mantiene la hora de finalización.",
     ),
-    "vibecast_approve": ("Share DJ Session", "DJ-sessie delen", "DJ-Session teilen", "Partager la session DJ", "Compartir sesión DJ"),
+    "vibecast_approve": ("Allow this screen", "Dit scherm toestaan", "Diesen Bildschirm erlauben", "Autoriser cet écran", "Permitir esta pantalla"),
     "vibecast_sharing": (
         "Sharing is approved. Check the external display.",
         "Delen is bevestigd. Controleer het externe scherm.",
