@@ -122,6 +122,8 @@ def test_requested_moment_retention_requires_matching_confirmation(retention, hi
 
 
 def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(controller, monkeypatch):
+    from time import monotonic
+
     owner, _ = controller
     sid, mid, eid = "session-a", "moment-a", "entry-a"
     control = owner.requestedMoments
@@ -172,14 +174,18 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
         control._scope = scope
         control._operation = "operation-a"
         control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+        control._deadline = monotonic() + 300
         invalid = {**response, "message": "Content for another request", "result": {
             **response["result"], "moment": {**moment, "user_requested": different_provenance},
         }}
         control._apply_request(sid, "request", invalid)
-        assert control.presentation["state"] == "accepted_result_unavailable"
+        assert control.presentation["state"] == "pending"
+        assert control.presentation["can_check_status"] and not control.presentation["can_reload_choices"]
         assert not control.presentation["card"] and not control.presentation["message"]
         assert not control.flow_reference(sid) and not control.photo
         assert retained in [item["contribution"] for item in owner.flowRows]
+        control._apply_request(sid, "status", response)
+        assert control.presentation["card"]["moment_id"] == mid
         control.close()
 
 

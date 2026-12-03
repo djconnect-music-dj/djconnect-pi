@@ -602,8 +602,12 @@ class RequestedMoments(QObject):
             except SessionError:
                 if racing_cancel:
                     return
-                state = "accepted_result_unavailable"
-                message = ""
+                # The receipt may have committed even if its presentation cannot be admitted.
+                self._state, self._message = "pending", ""
+                self._outcome_unknown = self._manual_status_required = True
+                self._schedule_pending_status()
+                self.changed.emit()
+                return
         self._outcome_unknown = False
         self._timer.stop()
         self._state, self._message = state, message
