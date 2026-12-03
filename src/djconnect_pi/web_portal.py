@@ -20,6 +20,7 @@ PORTAL_I18N_KEYS = (
     "repeat_one",
     "repeat_context",
     "output_device",
+    "session_output_switch_unconfirmed",
     "none",
     "refresh",
     "refreshing",
@@ -311,6 +312,9 @@ async function api(path, options={{}}) {{
   if (!res.ok || data.success === false) throw new Error(data.message || data.error || `HTTP ${{res.status}}`);
   return data;
 }}
+function postCommand(command, payload) {{
+  return api('/api/portal/command', {{method:'POST', body:JSON.stringify({{command, ...payload}})}});
+}}
 function playCommand() {{ return state.playback && state.playback.is_playing ? 'pause' : 'play'; }}
 function toggleShuffle() {{
   cmd('set_shuffle', {{value: !state.playback?.shuffle}}, document.getElementById('shuffleButton'));
@@ -324,7 +328,7 @@ async function cmd(command, payload={{}}, pendingControl=null) {{
   if (pendingControl?.disabled) return;
   if (pendingControl) pendingControl.disabled = true;
   try {{
-    await api('/api/portal/command', {{method:'POST', body:JSON.stringify(Object.assign({{command}}, payload))}});
+    await postCommand(command, payload);
     toast(t('command_sent'));
     if (pendingControl) {{
       await new Promise(resolve => setTimeout(resolve, 450));
@@ -338,11 +342,27 @@ async function cmd(command, payload={{}}, pendingControl=null) {{
 }}
 async function selectOutput(value) {{
   if (outputSelector.disabled) return;
-  const command = cmd('set_output', {{value}}, outputSelector);
+  outputSelector.disabled = true;
   syncVolume();
-  await command;
-  renderOutputs(state.playback || {{}});
-  syncVolume();
+  try {{
+    await postCommand('set_output', {{value}});
+    for (const delay of [450, 350, 700]) {{
+      await new Promise(resolve => setTimeout(resolve, delay));
+      const observed = await api('/api/portal/state?include=settings');
+      render({{...state, ...observed, queue:state.queue, playlists:state.playlists, logs:state.logs}});
+      if (observed.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
+        toast(t('command_sent'));
+        return;
+      }}
+    }}
+    toast(t('session_output_switch_unconfirmed'));
+  }} catch (err) {{
+    toast(`${{t('command_failed')}}: ${{err.message}}`);
+  }} finally {{
+    outputSelector.disabled = false;
+    renderOutputs(state.playback || {{}});
+    syncVolume();
+  }}
 }}
 function setBusy(id, busy, label) {{
   const el = document.getElementById(id);
@@ -673,6 +693,7 @@ function renderOutputs(playback) {{
   const matchingId = choices.find(choice => choice.value === playback.output_device_id);
   const confirmedOutput = matchingId?.value || (matchingNames.length === 1
     && (!playback.output_device_id || matchingNames[0].value === selectedOutput) ? matchingNames[0].value : '');
+  outputs.dataset.confirmedOutput = confirmedOutput;
   const inventory = JSON.stringify([t('none'), choices]);
   if (outputs.dataset.inventory !== inventory) {{
     outputs.replaceChildren();
