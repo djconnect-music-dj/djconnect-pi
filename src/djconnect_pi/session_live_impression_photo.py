@@ -19,9 +19,9 @@ PHOTO_FRAME_FIELDS = ("width", "height", "alt", "credit", "caption", "source_url
                       "photo_id", "revision", "session_id", "target_id")
 
 
-def requested_photo_lease(result, session_id, moment_id, language, now, card_expiry):
-    return bundled_photo_lease(result["moment"]["live_impression"], language, result.get("session_media"),
-                               session_id, ("moment_id", moment_id), "active_flow", now, card_expiry)
+def requested_photo_leases(result, session_id, moment_id, language, now, card_expiry):
+    return tuple(bundled_photo_leases(result["moment"]["live_impression"], language, result.get("session_media"),
+                                     session_id, ("moment_id", moment_id), "active_flow", now, card_expiry))
 
 
 def impression_photos(impression):
@@ -55,7 +55,7 @@ def photo_projection(photo, language):
             "license_url": license_url}
 
 
-def bundled_photo_lease(impression, language, rows, session_id, target, audience, now, card_expiry):
+def bundled_photo_leases(impression, language, rows, session_id, target, audience, now, card_expiry):
     photos = impression_photos(impression)
     identities = [photo.get("photo_id") for photo in photos if isinstance(photo, dict)]
     for candidate in photos:
@@ -63,8 +63,7 @@ def bundled_photo_lease(impression, language, rows, session_id, target, audience
         if photo and identities.count(photo["photo_id"]) == 1:
             lease = prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry)
             if lease:
-                return lease
-    return None
+                yield lease
 
 
 def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry):
@@ -147,8 +146,8 @@ def flow_photo_lease(session, language, now):
         if card["current"]:
             ends.append(timestamp(card["display_expires_at"]))
         deadline = min((value for value in ends if value is not None), default=float("inf"))
-        lease = bundled_photo_lease(raw["live_impression"], language, rows, sid, ("moment_id", mid),
-                                   "current" if card["current"] else "active_flow", now, deadline)
+        lease = next(bundled_photo_leases(raw["live_impression"], language, rows, sid, ("moment_id", mid),
+                                         "current" if card["current"] else "active_flow", now, deadline), None)
         if lease:
             return {**lease, "moment_id": mid}
     return None

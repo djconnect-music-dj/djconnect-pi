@@ -13,7 +13,7 @@ from .session_current_reply import moment_reference
 from .session_history_view import bulletin_display, sources, spotify_source
 from .session_live_impression_photo import (
     ImpressionImages,
-    requested_photo_lease,
+    requested_photo_leases,
 )
 from .session_projection import (
     requested_moment_fingerprint,
@@ -167,6 +167,7 @@ class RequestedMoments(QObject):
         self._outcome_unknown = False
         self._manual_status_required = False
         self._card = {}
+        self._photo_leases = ()
         self._accepted_entry_id = ""
         self._flow_reference = None
         self._deadline = 0.0
@@ -216,7 +217,24 @@ class RequestedMoments(QObject):
                     {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
                     for row in self._choices.values() if row["visible"]
                 ],
-                "card": self._card, "generation": self._generation}
+                "card": self._card, "generation": self._generation,
+                "photo_ids": self._available_photo_ids(),
+                "photo_id": self._photos.desired["photo_id"] if self._photos.desired else ""}
+
+    def _available_photo_ids(self):
+        if not self._scope or not self._card or not self.current_card_target(self._scope[1], self._card["moment_id"]):
+            return []
+        now = self.owner._clock.now()
+        return [lease["photo_id"] for lease in self._photo_leases if now < lease["deadline"]]
+
+    @Slot(str, int, str)
+    def selectPhoto(self, moment_id, generation, photo_id):
+        if (generation != self._generation or self._card.get("moment_id") != moment_id
+                or photo_id not in self._available_photo_ids()):
+            return
+        lease = next(lease for lease in self._photo_leases if lease["photo_id"] == photo_id)
+        self._photos.show(self._scope[0], lease)
+        self.changed.emit()
 
     @Property("QVariantMap", notify=photoChanged)
     def photo(self):
@@ -390,6 +408,7 @@ class RequestedMoments(QObject):
         self._selection = None
         self._choices, self._subject_context, self._card = {}, {}, {}
         self._accepted_entry_id = ""
+        self._photo_leases = ()
         self._photos.show()
         self._set_flow_reference(None)
         self._held_remaining = None
@@ -429,6 +448,7 @@ class RequestedMoments(QObject):
             self._timer.stop()
             self._state = "expired" if self._card else "unavailable"
             self._message, self._card = "", {}
+            self._photo_leases = ()
             self._photos.show()
             self._set_flow_reference(None)
             self._held_remaining = None
@@ -586,10 +606,10 @@ class RequestedMoments(QObject):
                 card["retention"] = retention
             if card.get("live_impression_display"):
                 binding = self._scope[0]
-                lease = requested_photo_lease(result, session, card["moment_id"],
-                                              normalize_language(binding.language), now, expiry)
-                if lease:
-                    self._photos.show(binding, lease)
+                self._photo_leases = requested_photo_leases(result, session, card["moment_id"],
+                                                           normalize_language(binding.language), now, expiry)
+                if self._photo_leases:
+                    self._photos.show(binding, self._photo_leases[0])
             self._set_flow_reference((card["moment_id"], self._accepted_entry_id, expected))
         if state in {"accepted", "accepted_result_unavailable"}:
             self.owner.refresh()

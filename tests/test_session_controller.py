@@ -631,6 +631,35 @@ def test_requested_music_origin_discovery_uses_the_admitted_card_reference(contr
     launch.assert_called_once()
 
 
+def test_requested_impression_switches_only_between_current_prepared_photos(controller, monkeypatch):
+    owner, _ = controller
+    card = owner.requestedMoments
+    binding = owner.transport.binding()
+    card._scope = (binding, "session-a", 1)
+    monkeypatch.setattr(card, "_current_scope", lambda: card._scope)
+    card._state = "accepted"
+    card._deadline = card._card_expires_at = float("inf")
+    card._card = {"moment_id": "moment-a"}
+    first = {"photo_id": "first", "deadline": float("inf")}
+    second = {"photo_id": "second", "deadline": float("inf")}
+    card._photo_leases = (first, second)
+    show = Mock()
+    monkeypatch.setattr(card._photos, "show", show)
+    generation = card._generation
+
+    assert card.presentation["photo_ids"] == ["first", "second"]
+    card.selectPhoto("moment-a", generation - 1, "second")
+    card.selectPhoto("another-moment", generation, "second")
+    card.selectPhoto("moment-a", generation, "foreign-photo")
+    show.assert_not_called()
+    card.selectPhoto("moment-a", generation, "second")
+    show.assert_called_once_with(binding, second)
+    second["deadline"] = 0
+    assert card.presentation["photo_ids"] == ["first"]
+    card.selectPhoto("moment-a", generation, "second")
+    show.assert_called_once()
+
+
 @pytest.mark.parametrize(("grant_seconds", "expires_while_reading"), [(65, False), (30, True), (3_000_000, False)])
 def test_requested_moment_reading_pauses_the_visible_budget_but_respects_the_grant(
         controller, monkeypatch, grant_seconds, expires_while_reading):

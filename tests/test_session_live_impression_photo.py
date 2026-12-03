@@ -9,7 +9,7 @@ from djconnect_pi.session_live_impression_photo import (
     photo_was_withdrawn,
     prepared_photo_lease,
     public_photo,
-    requested_photo_lease,
+    requested_photo_leases,
 )
 from djconnect_pi.session_projection import timestamp
 from djconnect_pi.session_transport import (
@@ -40,8 +40,9 @@ def prepared_photo():
 
 
 def lease(result, *, card_expiry="2026-11-30T10:02:00Z"):
-    return requested_photo_lease(result, "session-a", "moment-a", "nl",
-                                 timestamp("2026-11-30T10:01:00Z"), timestamp(card_expiry))
+    leases = requested_photo_leases(result, "session-a", "moment-a", "nl",
+                                    timestamp("2026-11-30T10:01:00Z"), timestamp(card_expiry))
+    return next(iter(leases), None)
 
 
 def test_original_photo_lease_never_outlives_the_requested_card(prepared_photo):

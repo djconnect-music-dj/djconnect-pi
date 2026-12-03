@@ -431,6 +431,29 @@ Item {
             lowMemory: screen.lowMemoryProfile
             onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
         }
+        RowLayout {
+            id: requestedPhotoChoices
+            objectName: "requestedLiveImpressionPhotos"
+            readonly property var photoIds: liveCard.requestedResult && liveSources.ready
+                ? momentsPanel.detail.photo_ids || [] : []
+            visible: photoIds.length > 1
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: requestedPhotoChoices.photoIds.length > 1 ? requestedPhotoChoices.photoIds : []
+                GlassButton {
+                    required property string modelData
+                    required property int index
+                    objectName: "requestedLiveImpressionPhoto-" + index
+                    Layout.fillWidth: true
+                    wrapText: true
+                    primary: modelData === momentsPanel.detail.photo_id
+                    text: screen.tr("live_impression_photo_choice").replace("%1", index + 1)
+                    onClicked: screen.requestedMoments.selectPhoto(liveCard.modelData.moment_id,
+                                                                  momentsPanel.detail.generation, modelData)
+                }
+            }
+        }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"
             visible: liveSources.ready && !!screen.owner.momentArtwork.source && modelData.current && screen.owner.momentArtwork.moment_id === modelData.moment_id && artworkSource.ready
