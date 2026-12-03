@@ -129,6 +129,7 @@ Rectangle {
     readonly property real pacmanPelletSpacingY: (compact ? 140 : 128) / (pacmanPelletRows - 1)
     readonly property int pelletCount: pacmanPelletColumns * pacmanPelletRows
     readonly property var powerPellets: [0, pacmanPelletColumns - 1, pelletCount - pacmanPelletColumns, pelletCount - 1]
+    readonly property int pacmanPowerTicks: 300
     onCompactChanged: if (gameCanvas && gameId === "pacman") resetGame()
     property int ghostVulnerableTicks: 0
     property var pellets: []
@@ -448,10 +449,7 @@ Rectangle {
         } else {
             if (deathTicks > 0) {
                 deathTicks -= 1
-                if (deathTicks === 0) {
-                    setScore(0)
-                    resetPacman()
-                }
+                if (deathTicks === 0) resetPacman()
                 gameCanvas.requestPaint()
                 return
             }
@@ -467,27 +465,26 @@ Rectangle {
                 var py = pacmanPelletY(pellet)
                 if (Math.abs(px - pacmanX) < 10 && Math.abs(py - pacmanY) < Math.min(10, pacmanPelletSpacingY / 2)) {
                     pellets.splice(p, 1)
+                    setScore(score + 1)
                     if (powerPellets.indexOf(pellet) >= 0) {
-                        ghostVulnerableTicks = 210
+                        ghostVulnerableTicks = pacmanPowerTicks
                         playSfx("power")
-                        setScore(score + 3)
                     } else {
                         playSfx("pellet")
-                        setScore(score + 1)
                     }
                     break
                 }
             }
             if (pellets.length === 0) refillPacmanBoard()
             if (Math.abs(ghostX - pacmanX) < 14 && Math.abs(ghostY - pacmanY) < 14) {
+                showFlash()
                 if (ghostVulnerableTicks > 0) {
                     setScore(score + 5)
                     playSfx("ghost")
                     ghostX = 250
                     ghostY = 86
-                    ghostVulnerableTicks = 0
                 } else {
-                    showFlash()
+                    setScore(0)
                     playSfx("death")
                     deathTicks = 34
                 }

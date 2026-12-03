@@ -210,6 +210,26 @@ try:
     assert game.property("ghostX") == 250 and game.property("ghostVulnerableTicks") == 0
     assert game.property("playing") and not start.isVisible()
 
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
+    power_x = game.property("pacmanPelletOriginX")
+    power_y = game.property("pacmanPelletOriginY")
+    assert game.setProperty("pellets", engine.evaluate("[0, 1]"))
+    game.setProperty("pacmanX", power_x)
+    game.setProperty("pacmanY", power_y + 4)
+    game.setProperty("pacmanDX", 0)
+    game.setProperty("pacmanDY", -1)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 1 and game.property("ghostVulnerableTicks") == 300
+    game.setProperty("ghostX", power_x)
+    game.setProperty("ghostY", power_y)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 6 and game.property("ghostVulnerableTicks") == 299
+    game.setProperty("ghostVulnerableTicks", 0)
+    game.setProperty("ghostX", power_x)
+    game.setProperty("ghostY", power_y)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 0 and game.property("deathTicks") > 0
+
     backend.setScreenTimeoutSeconds(1)
     for index in range(6):
         direction = -1 if index % 2 == 0 else 1
