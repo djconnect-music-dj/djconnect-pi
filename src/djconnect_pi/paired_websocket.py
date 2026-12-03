@@ -24,6 +24,7 @@ READ = "djconnect/read"
 EXECUTE = "djconnect/operation/execute"
 STATUS = "djconnect/operation/status"
 SETTINGS_UPDATE = "djconnect/profile/settings/update"
+FORECAST_READ = "session/forecast"
 ASK_DJ_AGENT_UNAVAILABLE = "conversation_agent_scope_unqualified"
 READ_COMMANDS = frozenset({"status", "devices", "queue", "playlists", "search_tracks",
                            "search_albums", "search_playlists", "search_media"})
@@ -31,6 +32,7 @@ WRITE_COMMANDS = frozenset({"play", "play_uris", "pause", "next", "previous", "s
                             "set_volume", "volume_delta", "set_shuffle", "set_repeat", "seek_relative",
                             "ask_dj_play_recommendation", "ask_dj_followup_response"})
 READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "session/broadcast/recover",
+                             FORECAST_READ,
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
 WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command",
@@ -278,9 +280,10 @@ class PairedWebSocket:
                     or (not settings_write and not _supports(policy, operation_field, operation))
                     or (command and not _supports(policy, command_field, command))):
                 return None
-            # Moments and Settings accept closed payloads plus socket identity.
+            # These reads accept only their typed payload plus socket identity.
             body = dict(payload)
-            if ticket[3] and not operation.startswith(("ask_dj/moments", "profile/settings")):
+            if (ticket[3] and operation != FORECAST_READ
+                    and not operation.startswith(("ask_dj/moments", "profile/settings"))):
                 body.setdefault("profile_id", ticket[3])
             with self._actions(ticket, install, policy, timeout) as (socket, auth):
                 if (not _supports(auth, "commands", frame_type)

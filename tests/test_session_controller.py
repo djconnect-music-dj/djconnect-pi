@@ -1849,6 +1849,45 @@ def test_forecast_uses_captured_active_read_and_expires_before_gui_state(control
     assert not owner.state['forecast_supported'] and not owner.state['forecast']['sections']
 
 
+@pytest.mark.parametrize("mode", ["missing", "manual", "embedded", "hidden", "closed-during-read", "wrong-track"])
+def test_visible_horizon_uses_a_qualified_separate_forecast_read(controller, mode):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    frame = FRAMES[0]
+    current = session(frame)
+    refreshed = current["broadcast"]["session_forecast"].copy()
+    refreshed["revision"] += 1
+    if mode in {"missing", "hidden", "closed-during-read", "wrong-track"}:
+        del current["broadcast"]["session_forecast"]
+    if mode == "wrong-track":
+        refreshed["current_anchor"] = {**refreshed["current_anchor"], "item_id": "some-other-track"}
+    owner._clock = SimpleNamespace(now=lambda: frame["now"])
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": current})
+    owner.setForecastVisible(mode != "hidden")
+
+    def forecast(_binding, _session_id):
+        if mode == "closed-during-read":
+            owner.setForecastVisible(False)
+        return refreshed
+
+    owner.transport.forecast = Mock(side_effect=forecast)
+    owner.refresh(mode == "manual")
+    backend.jobs.pop()()
+    if mode in {"hidden", "embedded"}:
+        owner.transport.forecast.assert_not_called()
+    else:
+        owner.transport.forecast.assert_called_once_with(owner.transport.binding(), current["session_id"])
+    actual = owner.state["forecast"]
+    if mode in {"missing", "manual"}:
+        assert actual["revision"] == refreshed["revision"] and actual["sections"]
+    elif mode == "embedded":
+        assert actual["revision"] == refreshed["revision"] - 1 and actual["sections"]
+    else:
+        assert not actual["sections"]
+
+
 @pytest.mark.parametrize("interval", [5, 60])
 def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(controller, interval):
     from test_session_forecast import CAPS, FRAMES, session

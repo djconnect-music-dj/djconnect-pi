@@ -22,6 +22,7 @@ from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
 from .paired_websocket import (
     ASK_DJ_AGENT_UNAVAILABLE,
+    FORECAST_READ,
     READ_COMMANDS,
     PairedDenied,
     PairedWriteConfirmed,
@@ -210,6 +211,8 @@ class SessionTransport:
             if write:
                 session_id = self.active_session_id() if self.active_session_id else ""
                 body["session_id"] = session_id
+        elif method == "GET" and route.startswith(FORECAST_READ + "/"):
+            operation = FORECAST_READ
         elif route in {"transport/operation", "transport/read"}:
             operation, body = body["operation"], body["payload"]
             write = route == "transport/operation"
@@ -220,7 +223,7 @@ class SessionTransport:
             return None
         if route == "session/active":
             body["language"] = locale_for_language(binding.language)
-        if binding.profile_id and not operation.startswith("ask_dj/moments"):
+        if binding.profile_id and operation != FORECAST_READ and not operation.startswith("ask_dj/moments"):
             body.setdefault("profile_id", binding.profile_id)
         try:
             reply = self.paired_websocket.request(operation, body, write=write,
@@ -367,6 +370,8 @@ class SessionTransport:
         identity = ({"device_id": binding.device_id, "client_type": CLIENT_TYPE}
                     if archive_delete or content_delete or canvas else binding.identity())
         body = {**identity, **(payload or {})}
+        if method == "GET" and route.startswith(FORECAST_READ + "/"):
+            body = {"device_id": binding.device_id, "client_type": CLIENT_TYPE, "contract_version": 1}
         if canvas_preview:
             headers["Accept"] = "image/jpeg"
         if ai_costs:
@@ -667,6 +672,21 @@ class SessionTransport:
 
     def active(self, binding, *, isolated=False):
         return self._request(binding, "GET", "session/active", isolated=isolated)
+
+    def forecast(self, binding, session_id):
+        sid = identifier(session_id)
+        if binding.private_session or not binding.profile_id or binding.profile_id != binding.resolved_profile_id:
+            raise SessionError("denied")
+        if len(sid) > 128 or sid != sid.strip() or "\x7f" in sid:
+            raise SessionError("invalid")
+        result = self._request(binding, "GET", FORECAST_READ + "/" + quote(sid, safe=""),
+                               {"contract_version": 1, "session_id": sid}, isolated=True)
+        forecast = result.get("forecast")
+        if (result.get("success") is not True or type(result.get("contract_version")) is not int
+                or result["contract_version"] != 1 or result.get("session_id") != sid
+                or not isinstance(forecast, dict) or forecast.get("session_id") != sid):
+            raise SessionError("invalid")
+        return forecast
 
     def start(self, binding, mood: str):
         if not isinstance(mood, str) or mood not in MOODS:

@@ -142,6 +142,21 @@ def test_existing_device_pairing_can_read_active_session_without_a_local_profile
     assert socket.sent[1]["payload"] == {"language": "nl-NL"}
 
 
+def test_horizon_prefers_the_paired_socket_with_an_exact_read_payload(connection, monkeypatch):
+    cfg, http, connect = connection
+    monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "session/forecast"])
+    forecast = {"session_id": "active", "revision": 42}
+    socket = Socket([result({"success": True, "contract_version": 1, "session_id": "active", "forecast": forecast})])
+    connect.return_value = socket
+    transport = SessionTransport(lambda: cfg, paired_websocket=PairedWebSocket(lambda: cfg))
+
+    assert transport.forecast(transport.binding(), "active") == forecast
+    assert connect.call_args.args == ("wss://ha-dev.example.test" + ACTION_PATH,)
+    assert socket.sent[1] == {"id": 1, "type": READ, "operation": "session/forecast",
+                             "payload": {"contract_version": 1, "session_id": "active"}}
+    http.request.assert_not_called()
+
+
 def test_after_send_loss_reconciles_original_without_https_fallback(connection, monkeypatch):
     cfg, _, connect = connection
     mutation = Socket([websocket.WebSocketConnectionClosedException()])

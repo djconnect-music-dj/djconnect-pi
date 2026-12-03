@@ -74,6 +74,25 @@ def test_ai_costs_are_read_only_and_require_the_same_profile(transport):
         client.ai_costs(binding)
 
 
+def test_horizon_http_fallback_keeps_the_closed_forecast_query_and_session(transport):
+    client, cfg, request, response = transport
+    cfg.explicit_profile_id = cfg.active_profile_id
+    cfg.ha_url = "https://fixture.invalid"
+    client.paired_websocket = Mock()
+    client.paired_websocket.request.return_value = None
+    binding = client.binding()
+    forecast = {"session_id": "one", "revision": 1}
+    response.json.return_value = {"success": True, "contract_version": 1, "session_id": "one", "forecast": forecast}
+    assert client.forecast(binding, "one") == forecast
+    assert request.call_args.args == ("GET", "https://fixture.invalid/api/djconnect/v1/session/forecast/one")
+    assert request.call_args.kwargs["params"] == {"device_id": cfg.device_id, "client_type": "raspberry_pi",
+                                                  "contract_version": 1}
+    assert request.call_args.kwargs["allow_redirects"] is False
+    response.json.return_value["forecast"] = {**forecast, "session_id": "two"}
+    with pytest.raises(SessionError, match="invalid"):
+        client.forecast(binding, "one")
+
+
 def test_track_insight_capability_probe_distinguishes_missing_route_from_failure(transport):
     client, _, request, response = transport
     binding = client.binding()

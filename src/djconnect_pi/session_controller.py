@@ -38,6 +38,7 @@ from .session_current_reply import (
     reply_valid,
 )
 from .session_forecast import ForecastReceiver, forecast_supported
+from .session_forecast import projection as forecast_projection
 from .session_forecast_image import ForecastImages
 from .session_history_delete_control import HistoryDeleteControl
 from .session_history_summary import archive_session_summary, saved_session_summary
@@ -3162,6 +3163,28 @@ class SessionController(QObject):
                         result["capabilities"] = {}
                     caps = result["capabilities"]
                     sid = result["session"].get("session_id")
+                    session = result["session"]
+                    broadcast = session.get("broadcast")
+                    if (action == "refresh" and self._forecast_visible and not binding.private_session
+                            and binding.profile_id and binding.profile_id == binding.resolved_profile_id
+                            and view_epoch == self._view_epoch and sid and isinstance(broadcast, dict)
+                            and forecast_supported(session, caps)
+                            and (manual_refresh or "session_forecast" not in broadcast)):
+                        check_conversation_read()
+                        try:
+                            forecast = self.transport.forecast(binding, sid)
+                        except SessionError as exc:
+                            if exc.category in {"denied", "unpaired", "context_changed"}:
+                                raise
+                        else:
+                            check_conversation_read()
+                            if self._forecast_visible and view_epoch == self._view_epoch:
+                                candidate = {**session, "broadcast": {**broadcast, "session_forecast": forecast}}
+                                now = self._clock.now()
+                                active = forecast_projection(session, caps, now)
+                                fresh = forecast_projection(candidate, caps, now)
+                                if fresh and (active is None or fresh["revision"] > active["revision"]):
+                                    result["session"] = candidate
                     if sid and caps.get("capabilities", {}).get("session_conversation_history") is True and caps.get("contract_versions", {}).get("session_history_entries") == 2:
                         result["receipt_update"] = receipt_snapshot
                         result.update(read_flow(sid, receipt_snapshot, optional=True))
