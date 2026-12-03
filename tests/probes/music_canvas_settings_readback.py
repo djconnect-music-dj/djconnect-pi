@@ -22,6 +22,7 @@ Window {{
     width: {width}; height: {1920 if width == 1200 else 720}
     property string screenId: "first"
     property bool refreshing: false
+    property bool detailsAvailable: true
     property string composition: "central"
     property int writes: 0
     QtObject {{
@@ -29,14 +30,16 @@ Window {{
         signal changed()
         property bool opened: true
         property string previewSource: ""
-        property var state: ({{loaded: true, detail_open: true, can_edit: !fixture.refreshing, busy: fixture.refreshing, target: {{
+        property var state: ({{loaded: true, detail_open: true, detail_target_id: fixture.screenId, can_navigate: true,
+            can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
+            notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable ? {{
             id: fixture.screenId, name: "Fixture TV", status: "ready", adapter: "samsung",
             screen: {{width: 1920, height: 540}},
             preview_available: true, artwork_available: true, can_request_artwork: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
                                           matte_size: "medium", frame_finish: "teak", show_track_title: true}}
-        }}}})
+        }} : {{}}}})
         function setChoice(setting, value) {{
             if (setting === "composition") fixture.composition = value
             fixture.writes++
@@ -94,6 +97,17 @@ assert selected.isVisible() and not selected.isEnabled()
 assert not item_named("musicCanvasListProgress").isVisible()
 window.setProperty("refreshing", False)
 QTest.qWait(120)
+window.setProperty("detailsAvailable", False)
+QTest.qWait(120)
+assert not fields.property("active") and not settings.isVisible()
+assert item_named("musicCanvasBack").isVisible() and item_named("musicCanvasRetry").isVisible()
+assert not item_named("musicCanvasPreviewArea").isVisible() and not item_named("musicCanvasNewArtwork").isVisible()
+window.setProperty("detailsAvailable", True)
+QTest.qWait(120)
+assert settings.isVisible() and fields.property("active")
+composition = item_named("musicCanvasChoice-composition")
+selected = item_named("musicCanvasOption-composition-central")
+assert selected is not None and selected.isVisible()
 click(selected, selected.width() / 2)
 assert window.property("writes") == 0 and item_named("musicCanvasOption-composition-central") is None
 cadence = item_named("musicCanvasChoice-cadence")

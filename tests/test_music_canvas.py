@@ -470,6 +470,7 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     transient = status in {429, 503}
     assert panel.state["loaded"] == transient
     assert bool(panel.state.get("detail_open")) == transient
+    assert panel.state.get("detail_target_id", "") == ("frame" if transient else "")
     assert panel.state["notice"] == ("read_failed" if transient else "unavailable")
     assert not panel.state.get("can_manage") and not panel.state.get("can_edit")
     assert not panel.state.get("target") and panel.previewSource.isEmpty()
@@ -478,8 +479,6 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     panel.forget(False)
     assert not owner.tasks
     if transient:
-        assert panel.select("")
-        owner.flush()
         assert [row["id"] for row in panel.state["targets"]] == ["tv", "frame"]
         assert panel.state["selected"] == ["tv", "frame"]
 
@@ -489,6 +488,8 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.flush()
     assert not panel.state["notice"] and not panel.state["can_manage"]
     assert panel.state["can_open_screen"] and panel.state["can_edit"]
+    assert panel.state["detail_target_id"] == ("frame" if transient else "")
+    assert panel.state.get("target", {}).get("id", "") == ("frame" if transient else "")
 
 
 def test_new_artwork_requires_an_offered_provider_available_screen_without_a_pending_request(canvas):

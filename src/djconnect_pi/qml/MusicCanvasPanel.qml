@@ -15,7 +15,7 @@ GlassSheet {
     ].includes(target.status)
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})
-    readonly property string targetId: target.id || ""
+    readonly property string targetId: state.detail_target_id || ""
     readonly property bool matteSizeAvailable: !!target.matte_size_available && !!style.matte && style.matte !== "off"
     readonly property bool frameFinishAvailable: !!target.frame_available && style.matte === "frame"
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
@@ -67,7 +67,6 @@ GlassSheet {
         readonly property bool expanded: panel.expandedPresentationChoice === setting
         spacing: 4
         Layout.fillWidth: true
-        onVisibleChanged: if (!visible && expanded) panel.expandedPresentationChoice = ""
         function choose(value) {
             panel.expandedPresentationChoice = ""
             if (value !== selection) panel.controller.setChoice(setting, value)

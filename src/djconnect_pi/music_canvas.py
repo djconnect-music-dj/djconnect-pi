@@ -198,6 +198,7 @@ class MusicCanvas(QObject):
             "selected": prefs["selected_targets"], "enabled": prefs["enabled"],
             "targets": targets,
             "detail_open": bool(self.target_id),
+            "detail_target_id": self.target_id,
             "can_open_screen": confirmed and result["can_navigate"],
             "can_manage": confirmed and can_manage,
             "needs_provider": confirmed and snapshot.get("image_generation_available") is not True,
@@ -569,7 +570,7 @@ class MusicCanvas(QObject):
         if snapshot is not None or not keep_snapshot:
             self.snapshot = snapshot
         target = self.current_target() if self.snapshot else None
-        if snapshot and target is None:
+        if (snapshot is not None and target is None) or (snapshot is None and not keep_snapshot):
             self.target_id = ""
         if snapshot is not None and read_connection == self.connection_generation and not self.owner._connection_offline:
             self.requested_previews = {
