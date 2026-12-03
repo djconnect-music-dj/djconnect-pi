@@ -5639,6 +5639,9 @@ Item {
                             id: searchMatch
                             required property var modelData
                             readonly property bool selectedMatch: modelData.entry_id === searchPanel.selectedMatchId
+                            readonly property var playbackFields: modelData.highlighted_playback || ({})
+                            readonly property bool structuredPlayback: !screen.compact && modelData.kind === "playback_observed"
+                                && !!(playbackFields.title || playbackFields.artist || playbackFields.album)
                             Layout.fillWidth: true
                             Accessible.selected: selectedMatch
                             background: GlassSurface { selected: searchMatch.selectedMatch }
@@ -5648,8 +5651,22 @@ Item {
                                 label: screen.tr("session_music_announcement")
                                 iconName: "megaphone"
                             }
-                            Text { visible: searchSources.ready; text: modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            Text { objectName: "sessionSearchHighlightedBody"; visible: searchSources.ready; text: modelData.highlighted_text || ""; textFormat: Text.StyledText; color: BrandTheme.colors.text; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Text { visible: searchSources.ready; text: searchMatch.structuredPlayback ? screen.tr("session_history_playback") : modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Text { objectName: "sessionSearchHighlightedBody"; visible: searchSources.ready && !searchMatch.structuredPlayback; text: modelData.highlighted_text || ""; textFormat: Text.StyledText; color: BrandTheme.colors.text; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Repeater {
+                                model: searchMatch.structuredPlayback && searchSources.ready ? ["title", "artist", "album"] : []
+                                Text {
+                                    required property string modelData
+                                    objectName: "sessionSearchPlaybackField-" + modelData
+                                    text: searchMatch.playbackFields[modelData] || ""
+                                    visible: text.length > 0
+                                    textFormat: Text.StyledText
+                                    color: modelData === "album" ? BrandTheme.colors.muted : BrandTheme.colors.text
+                                    font.pixelSize: modelData === "title" ? 22 : 18
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                            }
                             Text {
                                 objectName: "sessionSearchResultTime"
                                 visible: searchSources.ready && text.length > 0

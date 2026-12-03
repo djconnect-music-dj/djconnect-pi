@@ -269,15 +269,29 @@ def flow_contributions(entries, admitted_moments, session_id):
     return sorted(rows, key=lambda row: _flow_time(row["contribution"]), reverse=True)
 
 
-def _highlighted_text(body, marks):
+def _highlight_spans(body, marks):
     # The caller supplies validated or locally computed UTF-16 ranges.
     indices = {0: 0}
     offset = 0
     for index, char in enumerate(body):
         offset += len(char.encode("utf-16-le")) // 2
         indices[offset] = index + 1
-    spans = ((indices[mark["start_utf16"]], indices[mark["start_utf16"] + mark["length_utf16"]]) for mark in marks)
-    return _render_highlighted_spans(body, spans)
+    return [(indices[mark["start_utf16"]], indices[mark["start_utf16"] + mark["length_utf16"]]) for mark in marks]
+
+
+def _highlighted_playback(body, playback, spans):
+    fields = {}
+    matched = False
+    for key, value in playback.items():
+        if not value.strip():
+            continue
+        start = body.find(value)
+        end = start + len(value)
+        marks = [(max(left, start) - start, min(right, end) - start)
+                 for left, right in spans if start >= 0 and left < end and start < right]
+        matched = matched or bool(marks)
+        fields[key] = _render_highlighted_spans(value, marks)
+    return fields if matched else {}
 
 
 def _render_highlighted_spans(body, spans):
@@ -328,7 +342,8 @@ def demo_search_matches(entries, query):
         body = demo_search_body(row)
         spans = [match.span() for match in pattern.finditer(body)]
         if spans:
-            matches.append({**row, "highlighted_text": _render_highlighted_spans(body, spans)})
+            matches.append({**row, "highlighted_text": _render_highlighted_spans(body, spans),
+                            "highlighted_playback": _highlighted_playback(body, row.get("historical_playback", {}), spans)})
     return matches
 
 
@@ -366,7 +381,10 @@ def search_page(response, session_id, query, *, now=None):
     result = deepcopy(response)
     result["matches"] = presented_history({"entries": matches})["entries"]
     for row in result["matches"]:
-        row["highlighted_text"] = _highlighted_text(row["text"], row["highlights"])
+        body = row["text"]
+        spans = _highlight_spans(body, row["highlights"])
+        row["highlighted_text"] = _render_highlighted_spans(body, spans)
+        row["highlighted_playback"] = _highlighted_playback(body, row.get("historical_playback", {}), spans)
     return result
 
 

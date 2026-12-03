@@ -349,6 +349,22 @@ def test_emphasis_follows_server_range_without_local_query_matching():
     assert parsed['matches'][0]['highlighted_text'] == 'before <b><u>😀</u></b> after'
 
 
+def test_playback_search_preserves_server_emphasis_across_metadata_fields():
+    data = search_fixture()
+    row = data["matches"][0]
+    row.pop("archive_basis", None)
+    row.update(kind="playback_observed", text="🎧 <Live> · Café & Ray · On Air",
+               playback={"coverage": "observed_playing_not_full_listen", "title": "🎧 <Live>",
+                         "artist": "Café & Ray", "album": "On Air"},
+               highlights=[{"start_utf16": 7, "length_utf16": 8}])
+    parsed, = search_page(data, data["session_id"], data["query"])["matches"]
+    assert parsed["highlighted_playback"] == {
+        "title": "🎧 &lt;Liv<b><u>e&gt;</u></b>",
+        "artist": "<b><u>Caf</u></b>é &amp; Ray",
+        "album": "On Air",
+    }
+
+
 def test_historical_playback_fields_preserve_observation_without_promoting_it():
     row = {'kind': 'playback_observed', 'historical_view_only': True, 'current_display_allowed': False,
            'text': 'Original joined observation', 'requires_spotify_attribution': True,
