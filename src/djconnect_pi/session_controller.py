@@ -2922,6 +2922,7 @@ class SessionController(QObject):
         selection_source = value.get("selection_source") if action == "question" and value.get("preserve_selection") else self._selection_source
         flow_window = self._flow_window
         expanded_rows = self._retained_flow
+        incomplete_flow_limit = self._incomplete_flow_limit
         recovery = self._unconfirmed_question
         recovery_scope = recovery["scope"] if recovery else None
         recovery_request_id = recovery["request_id"] if recovery else ""
@@ -2938,6 +2939,14 @@ class SessionController(QObject):
             except SessionError as exc:
                 if not optional or exc.category in {"denied", "unpaired", "context_changed"}:
                     raise
+                # Keep the already admitted range during a transport outage while refreshing it.
+                if action == "refresh" and exc.category == "offline" and existing:
+                    check_conversation_read()
+                    now = self._clock.now()
+                    retained = [row for row in expanded_rows if (timestamp(row.get("retained_until")) or 0) > now]
+                    return {"flow_read_failed": True, "flow_window": existing, "retained_flow": retained,
+                            "conversation": conversation_entries({"entries": retained}),
+                            "incomplete_flow_limit": incomplete_flow_limit}
                 # A confirmed Runtime can render without the retained Flow window.
                 return {"flow_read_failed": True}
             window = (binding, sid, limit)
@@ -3954,9 +3963,12 @@ class SessionController(QObject):
         return entry_id if first_confirmation else ""
 
     def _apply_retained_flow(self, result):
-        if result.get("flow_expanded"):
+        read_failed = result.get("flow_read_failed") is True
+        if (result.get("flow_expanded") or (read_failed != self._flow_read_failed
+                and self._flow_window and result.get("flow_window")
+                and self._flow_window[:2] == result["flow_window"][:2])):
             self.flowExpansionAboutToChange.emit()
-        self._flow_read_failed = result.get("flow_read_failed") is True
+        self._flow_read_failed = read_failed
         self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
         self._flow_window = result.get("flow_window")
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)

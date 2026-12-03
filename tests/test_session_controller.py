@@ -3791,6 +3791,8 @@ def test_vibecast_uncertain_approval_uses_status_read_instead_of_replay(vibecast
 @pytest.mark.parametrize(("entry_count", "different_revision"), [(30, False), (61, False), (61, True), (420, False)])
 def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(controller, entry_count, different_revision):
     owner, backend = controller
+    clock = SimpleNamespace(now=1893455999)  # One second before the newest row expires.
+    owner._clock = SimpleNamespace(now=lambda: clock.now)
     session = {"session_id": "s", "runtime_state": "active", "broadcast": {"session": {"session_id": "s"}}}
     owner.transport.active.return_value = {"success": True, "session": session}
 
@@ -3808,7 +3810,7 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
                     {"entry_id": f"entry-{i}", "session_id": sid, "order": i, "kind": "dj_silence",
                      "text": None, "speech_available": False, "historical_view_only": True,
                      "current_display_allowed": False, "occurred_at": "2026-11-09T00:00:00Z",
-                     "retained_until": "2099-01-01T00:00:00Z"}
+                     "retained_until": "2030-01-01T00:00:00Z" if i == entry_count else "2099-01-01T00:00:00Z"}
                     for i in range(start, stop)]}
 
     owner.transport.timeline = Mock(side_effect=tail)
@@ -3845,14 +3847,31 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {"limit": 50}
     assert len(owner.state["flow_rows"]) == expected_count
+    expected_rows = owner.state["flow_rows"]
+    expected_window = owner._flow_window
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.state["flow_read_failed"] and owner.state["flow_rows"] == expected_rows
+    assert owner._flow_window == expected_window
+    owner.transport.timeline.side_effect = tail
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not owner.state["flow_read_failed"] and owner.state["flow_rows"] == expected_rows
+    clock.now += 2
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refresh()
+    backend.jobs.pop()()
+    assert len(owner.state["flow_rows"]) == expected_count - 1
+    assert not any(row["entry_id"] == f"entry-{entry_count}" for row in owner.screenState["retained_flow"])
 
     new_session = {"session_id": "new", "runtime_state": "active",
                    "broadcast": {"session": {"session_id": "new"}}}
     owner.transport.active.return_value = {"success": True, "session": new_session}
-    owner.transport.timeline.side_effect = None
-    owner.transport.timeline.return_value = {**tail(None, "s"), "session": {"session_id": "new"}, "entries": []}
+    owner.transport.timeline.side_effect = SessionError("offline")
     owner.refresh()
     backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {}
     assert owner.state["session_id"] == "new" and not owner.state["flow_rows"]
+    assert owner.state["flow_read_failed"] and owner._flow_window is None
     assert not owner.state["flow_history_hint"]
