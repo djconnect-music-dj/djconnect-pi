@@ -655,12 +655,14 @@ def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, monkey
     before = {"repeat": "track", "shuffle": True}
     target = "context" if command == "repeat" else False
     assert owner.state["playback_control"]["overlay_state"] == before
+    assert owner.state["playback_control"]["next_repeat_mode"] == "context"
 
     assert owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
     playback = owner.state["playback_control"]
     assert playback["overlay_preview"] == {command: target}
     assert playback["overlay_preview_output"] == backend.outputDeviceId
     assert playback["overlay_state"] == before
+    assert playback["next_repeat_mode"] == ("off" if command == "repeat" else "context")
     assert not owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
     if outcome == "stale_mode":
         status["playback"].update(repeat_state="off", shuffle=False)

@@ -2066,6 +2066,10 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "shuffle_on": ("Shuffle on", "Shuffle aan", "Zufallswiedergabe ein", "Lecture aléatoire activée", "Modo aleatorio activado"),
     "shuffle_off": ("Shuffle off", "Shuffle uit", "Zufallswiedergabe aus", "Lecture aléatoire désactivée", "Modo aleatorio desactivado"),
     "repeat_context": ("Repeat all", "Herhaal alles", "Alles wiederholen", "Tout répéter", "Repetir todo"),
+    "session_repeat_help": (
+        "%1. Tap for %2.", "%1. Tik voor %2.", "%1. Für %2 antippen.",
+        "%1. Touchez pour %2.", "%1. Toca para %2.",
+    ),
     "music_backend_retry_notice": ("DJConnect checks again automatically.", "DJConnect controleert dit automatisch opnieuw.", "DJConnect prüft dies automatisch erneut.", "DJConnect vérifie à nouveau automatiquement.", "DJConnect vuelve a comprobarlo automáticamente."),
     "session_archive_refresh_search": ("Refresh search results", "Zoekresultaten verversen", "Suchergebnisse aktualisieren", "Actualiser les résultats de recherche", "Actualizar los resultados de búsqueda"),
     "music_discovery_load_failed": (

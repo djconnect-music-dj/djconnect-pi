@@ -631,6 +631,7 @@ class PlaybackControl(QObject):
             self._clear_mode_preview()
         overlay_preview = ({self._mode_preview["command"]: self._mode_preview["target"]}
                            if self._mode_preview else {})
+        repeat = overlay_preview.get("repeat", overlay_state.get("repeat"))
         if self._volume_display and (self._volume_display["context"] != context or not self.volume_supported()):
             self._clear_volume_display()
         busy = bool(self.running or self.owner._running or self.owner._question_running or self.owner._artwork_prepare.running
@@ -646,6 +647,7 @@ class PlaybackControl(QObject):
                 "overlay_state": overlay_state, "overlay_output": self.overlay_state["output_id"] if overlay_state else "",
                 "overlay_preview": overlay_preview,
                 "overlay_preview_output": self._mode_preview["output_id"] if self._mode_preview else "",
+                "next_repeat_mode": REPEAT_NEXT.get(repeat, ""),
                 "overlay_revision": self.overlay_revision,
                 "favorite": self.favorite_read_supported(), "running": self.running,
                 "favorite_observation": {"liked": self.favorite_state["liked"], "lease": self.favorite_state["serial"]} if self.favorite_valid() else {},

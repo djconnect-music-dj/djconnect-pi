@@ -3984,6 +3984,10 @@ Item {
         readonly property var overlayState: Object.assign({},
             playbackControl.overlay_output === overlayOutput ? playbackControl.overlay_state : {},
             playbackControl.overlay_preview_output === overlayOutput ? playbackControl.overlay_preview : {})
+        function repeatLabel(mode) {
+            const keys = {off: "repeat_off", track: "repeat_one", context: "repeat_context"}
+            return keys[mode] ? screen.tr(keys[mode]) : ""
+        }
         readonly property string overlayScope: {
             const commands = (playbackControl.overlay_commands || []).filter(
                 command => command === "shuffle" || command === "repeat" || command === "toggle_favorite")
@@ -4125,6 +4129,12 @@ Item {
                 commandName: "repeat"
                 iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
                 checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
+                helpText: {
+                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
+                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
+                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
+                        : screen.tr("repeat")
+                }
                 buttonSize: transportControls.buttonSize
             }
             SessionTransportButton {
@@ -4135,6 +4145,8 @@ Item {
                 KeyNavigation.backtab: transportControls.overArtwork ? null : repeatTransport
                 commandName: "shuffle"
                 checked: transportControls.overlayState.shuffle === true
+                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
+                    : checked ? "shuffle_on" : "shuffle_off")
                 buttonSize: transportControls.buttonSize
             }
             SessionTransportButton {
@@ -4297,11 +4309,15 @@ Item {
         required property string commandName
         required property real buttonSize
         property string accessibleLabelKey: commandName
+        property string helpText: ""
         property int pressedEpoch: 0
         property bool waiting: false
         readonly property bool basicTransport: ["previous", "play", "pause", "next"].includes(commandName)
         iconName: commandName
         Accessible.name: screen.tr(accessibleLabelKey)
+        ToolTip.text: helpText
+        ToolTip.visible: hovered && !!helpText
+        ToolTip.delay: 500
         implicitWidth: buttonSize
         implicitHeight: buttonSize
         padding: 0
