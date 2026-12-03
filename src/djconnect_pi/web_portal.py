@@ -48,6 +48,11 @@ PORTAL_I18N_KEYS = (
     "save_failed",
     "language_saved",
     "log_level_saved",
+    "log_level_off",
+    "log_level_debug",
+    "log_level_info",
+    "log_level_warning",
+    "log_level_error",
     "brightness_saved",
     "screen_timeout_saved",
     "empty_queue",
@@ -239,7 +244,13 @@ def index_html(version: str) -> bytes:
       <h2 data-i18n="settings">Instellingen</h2>
       <div class="grid">
         <label><span data-i18n="language">Language</span> <select id="language" onchange="saveSettings(t('language_saved'), this.value)"><option value="system" data-i18n="system_language">System language</option>{language_options}</select></label>
-        <label><span data-i18n="log_level">Logniveau</span> <select id="logLevel" onchange="saveSettings(t('log_level_saved'))"><option value="OFF" data-i18n="off">uit</option><option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label>
+        <label><span data-i18n="log_level">Logniveau</span> <select id="logLevel" onchange="saveLogLevel(this.value)">
+          <option value="OFF" data-i18n="log_level_off">Uit</option>
+          <option value="DEBUG" data-i18n="log_level_debug">Debug</option>
+          <option value="INFO" data-i18n="log_level_info">Info</option>
+          <option value="WARNING" data-i18n="log_level_warning">Waarschuwing</option>
+          <option value="ERROR" data-i18n="log_level_error">Fout</option>
+        </select></label>
         <label><span data-i18n="brightness">Schermhelderheid</span> <input id="brightness" type="range" min="10" max="100" oninput="saveSettingsDebounced(t('brightness_saved'))" onchange="saveSettings(t('brightness_saved'))"></label>
         <label><span data-i18n="screen_off">Scherm uit na seconden</span> <select id="timeout" onchange="saveSettings(t('screen_timeout_saved'))"><option>30</option><option>60</option><option>90</option><option>120</option><option>180</option><option>240</option><option>300</option><option>600</option></select></label>
         <label><span data-i18n="websocket_fast_path">WebSocket fast path</span> <input id="websocketFastPath" type="checkbox" onchange="saveSettings()"></label>
@@ -346,6 +357,10 @@ async function saveSettings(message=t('settings_saved'), languageChoice=null) {{
 function saveSettingsDebounced(message) {{
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => saveSettings(message), 220);
+}}
+function saveLogLevel(level) {{
+  const label = t('log_level_' + level.toLowerCase());
+  return saveSettings(t('log_level_saved').replace('{{level}}', () => label));
 }}
 function itemHtml(item, command) {{
   const art = item.imageUrl ? `<img class="thumb" src="${{item.imageUrl}}" alt="">` : `<div class="thumb">♪</div>`;

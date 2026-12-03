@@ -2291,7 +2291,7 @@ class DJConnectBackend(QObject):
         self.settingsChanged.emit()
         if applied:
             _LOGGER.info("User changed log level to %s", level)
-            label = self.tr_key("off") if level == DEFAULT_LOG_LEVEL else level
+            label = self.tr_key(f"log_level_{level.lower()}")
             self.showToastForContext(self.tr_key("log_level_saved", level=label), "diagnostics")
         return applied
 

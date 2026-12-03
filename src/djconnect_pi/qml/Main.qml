@@ -3496,10 +3496,10 @@ BrandWindow {
                     font.pixelSize: 28
                     model: ["OFF", "DEBUG", "INFO", "WARNING", "ERROR"]
                     currentIndex: model.indexOf(djconnect.logLevel)
-                    displayText: currentText === "OFF" ? root.tr("off") : currentText
+                    displayText: currentText ? root.tr("log_level_" + currentText.toLowerCase()) : ""
                     delegate: ItemDelegate {
                         width: logLevelBox.width
-                        text: modelData === "OFF" ? root.tr("off") : modelData
+                        text: root.tr("log_level_" + modelData.toLowerCase())
                         font.pixelSize: 30
                     }
                     Layout.fillWidth: true
