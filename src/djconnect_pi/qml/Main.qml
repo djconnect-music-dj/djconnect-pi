@@ -9913,20 +9913,39 @@ BrandWindow {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                     }
-                    Text {
+                    RowLayout {
                         visible: aboutAiCostsCard.costs.state !== "ready"
-                        text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
-                        color: BrandTheme.colors.text
-                        font.pixelSize: 18
                         Layout.fillWidth: true
-                        wrapMode: Text.Wrap
+                        spacing: 10
+                        BusyIndicator {
+                            objectName: "aboutAiCostsLoading"
+                            visible: aboutAiCostsCard.costs.state === "loading"
+                            running: visible
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            Accessible.ignored: true
+                        }
+                        Text {
+                            text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
+                            color: BrandTheme.colors.text
+                            font.pixelSize: 18
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
                     }
                     Repeater {
                         model: aboutAiCostsCard.costs.state === "ready" ? aboutAiCostsCard.costs.rows : []
-                        delegate: RowLayout {
+                        delegate: GridLayout {
+                            id: costRow
+                            objectName: "aboutAiCostsRow"
                             required property var modelData
+                            readonly property bool compact: root.width < 900
+                            columns: compact ? 1 : 2
+                            columnSpacing: 16
+                            rowSpacing: 2
                             Layout.fillWidth: true
                             Text {
+                                objectName: "aboutAiCostsChannel"
                                 text: root.tr("ai_costs_" + modelData.channel)
                                 color: BrandTheme.colors.text
                                 font.pixelSize: 18
@@ -9934,6 +9953,7 @@ BrandWindow {
                                 wrapMode: Text.Wrap
                             }
                             Text {
+                                objectName: "aboutAiCostsAmount"
                                 readonly property var amount: modelData.amount
                                 text: {
                                     if (typeof amount !== "number") return root.tr("ai_costs_unknown")
@@ -9942,8 +9962,8 @@ BrandWindow {
                                 }
                                 color: BrandTheme.colors.text
                                 font.pixelSize: 18
-                                Layout.maximumWidth: aboutScroll.availableWidth * 0.4
-                                horizontalAlignment: Text.AlignRight
+                                Layout.maximumWidth: costRow.compact ? Infinity : aboutScroll.availableWidth * 0.4
+                                horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
                                 wrapMode: Text.Wrap
                             }
                         }
