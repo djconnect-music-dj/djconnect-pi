@@ -275,6 +275,18 @@ with (
             owner.changed.emit()
             assert visit.property("persona") == "club_dj" and visit.property("baselineMotion") == 0.20
             assert find(w.contentItem(), "vibeScapeVisit") is visit
+            for value, speed, excursion in (
+                (0.0, 0.22, 0.35), (0.25, 0.61, 0.675), (0.5, 1, 1),
+                (0.75, 1.375, 1.3), (1.0, 1.75, 1.60),
+            ):
+                assert visit.setProperty("dynamics", value)
+                assert abs(visit.property("motionSpeed") - speed) < 1e-8
+                assert abs(visit.property("motionExcursion") - excursion) < 1e-8
+            broadcast["session"].update(dj_persona="festival_dj", persona_revision=4)
+            owner.changed.emit()
+            assert visit.property("dynamics") == 1
+            assert abs(visit.property("motionSpeed") - 1.90) < 1e-8
+            assert abs(visit.property("motionExcursion") - 1.95) < 1e-8
             broadcast["playback"] = {
                 "item_id": "first-track", "state": "playing", "title": "Fixture track",
                 "updated_at": "2026-11-30T15:00:00Z",

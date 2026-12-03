@@ -20,9 +20,16 @@ Rectangle {
     property real phase: 0
     property real dynamics: 0.5
     readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
-    readonly property real baselineMotion: ({
-        home_dj: 0.30, radio_dj: 0.24, club_dj: 0.20, festival_dj: 0.26
-    })[persona] * atmosphere || 0.12
+    // The Pi shader uses the same relative speed and excursion endpoints as Apple.
+    readonly property var motionProfile: ({
+        home_dj: {baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
+        radio_dj: {baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
+        club_dj: {baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
+        festival_dj: {baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
+    })[persona] || null
+    readonly property real baselineMotion: motionProfile ? motionProfile.baseline * atmosphere : 0.12
+    readonly property real motionSpeed: motionProfile ? dynamicsMultiplier(motionProfile.speed) : 1
+    readonly property real motionExcursion: motionProfile ? dynamicsMultiplier(motionProfile.excursion) : 1
     property real touchClock: 0
     property var touches: []
     property bool controlsVisible: true
@@ -49,6 +56,13 @@ Rectangle {
     }
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function colorVector(value, w) { var c = Qt.color(value); return Qt.vector4d(c.r,c.g,c.b,w) }
+    function dynamicsMultiplier(range) {
+        const value = Number.isFinite(dynamics) && dynamics >= 0 && dynamics <= 1 ? dynamics : 0.5
+        const lowerHalf = value <= 0.5
+        const fraction = lowerHalf ? value * 2 : value * 2 - 1
+        const eased = fraction * fraction * (3 - 2 * fraction)
+        return lowerHalf ? range[0] + (1 - range[0]) * eased : 1 + (range[1] - 1) * eased
+    }
     function touchVector(i) {
         var t = touches[i]
         return t ? Qt.vector4d(t.x, t.y, touchClock - t.at, t.strength) : Qt.vector4d(0,0,0,0)
@@ -90,7 +104,7 @@ Rectangle {
         onTriggered: {
             // Bounded local animation clock, independent of track progress/beat.
             scene.touchClock += 0.033
-            scene.phase += 0.033 * scene.baselineMotion * (0.04 + 3.84*scene.dynamics*scene.dynamics)
+            scene.phase += 0.033 * scene.baselineMotion * scene.motionSpeed
             if (scene.touches.length && scene.touchClock-scene.touches[scene.touches.length-1].at > 2.6) scene.touches = []
         }
     }
@@ -114,7 +128,8 @@ Rectangle {
                 property vector4d paletteMotion: scene.colorVector(scene.scenePalette[0],scene.dynamics)
                 property vector4d secondary: scene.colorVector(scene.scenePalette[1],0)
                 property vector4d accent: scene.colorVector(scene.scenePalette[2],0)
-                property vector4d shape: Qt.vector4d(0.6,0.08,(0.25+0.45*scene.composition.z)*(0.15+1.7*scene.dynamics),scene.composition.w)
+                property vector4d shape: Qt.vector4d(0.6, 0.08,
+                    (0.25 + 0.45 * scene.composition.z) * scene.motionExcursion, scene.composition.w)
                 property vector4d touch0: scene.touchVector(0)
                 property vector4d touch1: scene.touchVector(1)
                 property vector4d touch2: scene.touchVector(2)
