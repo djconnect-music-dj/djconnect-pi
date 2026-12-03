@@ -1784,7 +1784,7 @@ Item {
                     iconName: "end"; Accessible.name: screen.tr("session_end")
                     enabled: !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
                     implicitWidth: 52; background: Item {}
-                    onClicked: { endConfirmation.expectedSessionId = screen.state.session_id; endConfirmation.open() }
+                    onClicked: endConfirmation.openForCurrentSession()
                 }
             }
         }
@@ -2997,7 +2997,7 @@ Item {
                         objectName: "sessionExpandedEnd"
                         iconName: "end"; Accessible.name: screen.tr("session_end")
                         enabled: !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
-                        onClicked: { endConfirmation.expectedSessionId = screen.state.session_id; endConfirmation.open() }
+                        onClicked: endConfirmation.openForCurrentSession()
                     }
                 }
             }
@@ -6477,13 +6477,41 @@ Item {
         id: endConfirmation
         objectName: "sessionEndConfirmation"
         property string expectedSessionId: ""
+        property string confirmedMood: ""
         readonly property bool currentSession: !!expectedSessionId && expectedSessionId === screen.state.session_id
         anchors.centerIn: parent
         width: Math.min(screen.width - 40, 520); padding: 24; modal: true
+        focus: true
         background: GlassSurface { elevated: true }
+        function openForCurrentSession() {
+            if (!screen.state.session_id) return
+            expectedSessionId = screen.state.session_id
+            confirmedMood = screen.state.mood || ""
+            open()
+        }
+        onClosed: {
+            expectedSessionId = ""
+            confirmedMood = ""
+        }
         contentItem: ColumnLayout {
-            spacing: 20
-            Text { text: screen.tr("session_end_confirm"); color: BrandTheme.colors.text; font.pixelSize: 26; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            spacing: screen.compact ? 14 : 18
+            SessionConfirmationAvatar {
+                objectName: "sessionEndAvatar"
+                mood: endConfirmation.confirmedMood
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 72
+                Layout.preferredHeight: 72
+            }
+            Text {
+                text: screen.tr("session_end_confirm")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.text
+                font.pixelSize: screen.compact ? 24 : 28
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             Text {
                 objectName: "sessionEndHistoryNotice"
                 visible: screen.state.history_available && !screen.backend.demoMode
@@ -6491,20 +6519,29 @@ Item {
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
                 font.pixelSize: 18
+                horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             GlassButton {
                 objectName: "sessionEndConfirmAction"
                 text: screen.tr("session_end")
-                enabled: endConfirmation.currentSession && !screen.owner.lifecycleBusy
+                tint: BrandTheme.colors.danger
+                primary: true
+                Layout.fillWidth: true
+                enabled: endConfirmation.currentSession && !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
                 onClicked: {
                     if (!enabled) return
                     screen.owner.end(endConfirmation.expectedSessionId)
                     endConfirmation.close()
                 }
             }
-            GlassButton { text: screen.tr("cancel"); onClicked: endConfirmation.close() }
+            GlassButton {
+                objectName: "sessionEndCancelAction"
+                text: screen.tr("cancel")
+                Layout.fillWidth: true
+                onClicked: endConfirmation.close()
+            }
         }
     }
 }
