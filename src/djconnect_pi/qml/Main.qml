@@ -1351,9 +1351,11 @@ BrandWindow {
         anchors.fill: parent
         color: "transparent"
         z: 16
+        onLoadingChanged: if (!loading) mediaPullSpinner.requested = false
         onVisibleChanged: {
             if (visible) mediaRows.positionViewAtBeginning()
             else {
+                mediaPullSpinner.requested = false
                 profileReloadPending = false
                 closeSearch(true)
                 if (modelUpdatePending) updateMediaRows()
@@ -1532,7 +1534,11 @@ BrandWindow {
                         flickable: mediaRows
                         canRefresh: panel.visible && root.active && !root.screenBlanked
                             && panel.refreshAvailable && !djconnect.demoMode
-                        onRefreshRequested: if (canRefresh) panel.refreshList()
+                        onRefreshRequested: {
+                            if (!canRefresh) return
+                            panel.refreshList()
+                            mediaPullSpinner.requested = panel.loading
+                        }
                     }
 
                     delegate: Button {
@@ -1648,6 +1654,21 @@ BrandWindow {
                             }
                         }
                     }
+                }
+                BusyIndicator {
+                    id: mediaPullSpinner
+                    objectName: "mediaPullRefreshSpinner"
+                    property bool requested: false
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 8
+                    z: 1
+                    width: 40
+                    height: width
+                    padding: 7
+                    visible: requested && panel.loading
+                    running: visible
+                    Accessible.name: root.tr("loading")
+                    background: GlassSurface { elevated: true; radius: width / 2 }
                 }
                 ColumnLayout {
                     objectName: "mediaEmptyState"
