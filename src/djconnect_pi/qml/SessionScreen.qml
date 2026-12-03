@@ -2625,7 +2625,9 @@ Item {
                 visible: screen.state.error.length > 0
                 Layout.fillWidth: true
                 Text {
+                    objectName: "sessionRuntimeErrorMessage"
                     text: screen.tr(screen.state.error === "uncertain" ? "session_uncertain"
+                        : screen.state.error === "session_projection_too_large" ? "session_projection_too_large"
                         : sessionErrorCard.profileMissing ? "session_profile_missing" : "session_error")
                     color: BrandTheme.colors.warning; font.pixelSize: 21; wrapMode: Text.WordWrap
                     Layout.fillWidth: true; textFormat: Text.PlainText
@@ -2643,7 +2645,8 @@ Item {
                     visible: screen.liveViewOpen && !screen.showForecast && !flowConnectionCard.visible
                         && screen.backend.paired && !screen.backend.demoMode
                         && !(screen.state.question_recovery || ({})).action
-                        && ["offline", "unavailable", "conflict", "uncertain"].includes(screen.state.error)
+                        && ["offline", "unavailable", "conflict", "uncertain", "session_projection_too_large"]
+                            .includes(screen.state.error)
                     enabled: toolbarRefresh.enabled
                     busy: toolbarRefresh.refreshing
                     iconName: "refresh"

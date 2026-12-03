@@ -258,6 +258,8 @@ class SessionTransport:
         if binding != self.binding():
             raise SessionError("context_changed")
         code = reply.body.get("error")
+        if route == "session/active" and reply.status == 413 and code == "projection_too_large":
+            raise SessionError("session_projection_too_large", code)
         if route == "ask_dj/message" and reply.status == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
             raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
         if reply.status in (401, 403):
