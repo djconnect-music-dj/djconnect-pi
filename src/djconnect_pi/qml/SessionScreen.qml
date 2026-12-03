@@ -660,9 +660,12 @@ Item {
             owner.observeRetainedEntryArtwork("", "", [])
         else retainedCoverVisibility.start()
     }
-    function refreshFromPull(view) {
+    function refreshRuntime(view) {
         owner.refresh(true)
-        if (owner.refreshing) pullRefreshView = view
+        if (owner.refreshing) {
+            if (view) pullRefreshView = view
+            backend.showToastForContext(screen.tr("refreshing"), "refresh")
+        }
     }
     function refreshHistoryFromPull() {
         refreshHistory(true)
@@ -673,7 +676,7 @@ Item {
         if (historical) {
             refreshHistory(true)
             historyToolbarRefreshing = historyReadOutstanding
-        } else owner.refresh(true)
+        } else refreshRuntime(null)
         backend.pollSharedSettings()
     }
 
@@ -1051,6 +1054,8 @@ Item {
         else if (currentHistory) openCurrentHistory(manual)
         else if (state.history_loaded) refreshArchiveList(manual)
         else openArchive(manual)
+        if (manual && historyReadOutstanding)
+            backend.showToastForContext(screen.tr("refreshing"), "refresh")
     }
     property var archiveIntent: null
     property string openingArchiveSessionId: ""
@@ -1919,7 +1924,7 @@ Item {
             objectName: "sessionForecastPullToRefresh"
             flickable: forecastScroll.contentItem
             canRefresh: forecastScroll.canRefreshForecast
-            onRefreshRequested: screen.refreshFromPull(forecastScroll)
+            onRefreshRequested: screen.refreshRuntime(forecastScroll)
         }
         ColumnLayout {
             width: parent.width; spacing: 16
@@ -2317,7 +2322,7 @@ Item {
                 && !searchPanel.visible && !screen.searchRefreshPending
             onRefreshRequested: {
                 if (historyRefreshAllowed) screen.refreshHistoryFromPull()
-                else screen.refreshFromPull(historyScroll)
+                else screen.refreshRuntime(historyScroll)
             }
         }
         ColumnLayout {
