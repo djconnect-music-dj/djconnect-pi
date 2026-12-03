@@ -32,10 +32,13 @@ def music_origin(value):
             or not _label(subject.get("title"), 160) or not _label(subject.get("artist"), 160)
             or not _label(target.get("title"), 240) or not _label(target.get("artist"), 160, optional=True)):
         return {}
+    relation_key = f"music_origin_{kind}_{direction}"
+    if kind == "cover" and subject["title"].casefold() == target["title"].casefold():
+        relation_key = "music_origin_cover_related_version"
     return {
         "subject_title": subject["title"], "subject_artist": subject["artist"],
         "target_title": target["title"], "target_artist": target["artist"],
-        "relation_key": f"music_origin_{kind}_{direction}", "uncertainty": uncertainty,
+        "relation_key": relation_key, "uncertainty": uncertainty,
         "has_original": direction == "current_to_related" and kind in _ORIGINAL_RELATIONS,
     }
 

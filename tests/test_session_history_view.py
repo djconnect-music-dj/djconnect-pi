@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from djconnect_pi.music_origin import music_origin
 from djconnect_pi.requested_moments import admitted_card
 from djconnect_pi.session_history_view import (
     conversation_entries,
@@ -97,6 +98,20 @@ def music_origin_payload():
         "relation": {"kind": "sample", "direction": "related_to_current", "uncertainty": "possible",
                      "target": {"kind": "recording", "title": "Related track", "artist": "Related artist"}},
     }
+
+
+@pytest.mark.parametrize("direction", ["current_to_related", "related_to_current"])
+def test_music_origin_labels_same_title_covers_without_claiming_direction(music_origin_payload, direction):
+    relation = music_origin_payload["relation"]
+    relation.update(kind="cover", direction=direction)
+    relation["target"]["title"] = music_origin_payload["subject"]["title"].upper()
+    result = music_origin(music_origin_payload)
+    assert result["relation_key"] == "music_origin_cover_related_version"
+    assert result["uncertainty"] == "possible"
+    assert result["has_original"] is (direction == "current_to_related")
+
+    relation["target"]["title"] = "Different recording title"
+    assert music_origin(music_origin_payload)["relation_key"] == f"music_origin_cover_{direction}"
 
 
 def test_music_origin_requested_card_and_history_share_the_typed_projection(music_origin_payload):

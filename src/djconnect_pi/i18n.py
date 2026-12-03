@@ -2416,6 +2416,7 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "music_origin_interpolation_related_to_current": ("was interpolated by", "wordt geïnterpoleerd door", "wurde interpoliert von", "a été interpolé par", "fue interpolada por"),
     "music_origin_cover_current_to_related": ("covers", "is een cover van", "ist ein Cover von", "est une reprise de", "es una versión de"),
     "music_origin_cover_related_to_current": ("was covered by", "kreeg een cover door", "wurde gecovert von", "a été repris par", "fue versionada por"),
+    "music_origin_cover_related_version": ("Related cover or original", "Verwante cover of origineel", "Verwandtes Cover oder Original", "Reprise ou original associé", "Versión u original relacionado"),
     "music_origin_remake_current_to_related": ("remakes", "is een remake van", "ist ein Remake von", "est une nouvelle version de", "es una nueva versión de"),
     "music_origin_remake_related_to_current": ("was remade by", "kreeg een remake door", "wurde neu aufgenommen von", "a été réinterprété par", "tuvo una nueva versión de"),
     "music_origin_remix_current_to_related": ("remixes", "is een remix van", "ist ein Remix von", "est un remix de", "es un remix de"),
