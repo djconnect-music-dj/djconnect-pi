@@ -2376,6 +2376,7 @@ BrandWindow {
                 readonly property int previewPercent: controlVolumePointer.lease > 0
                     && controlVolumePointer.lease === djconnect.controlVolumeIntentLease
                     ? controlVolumePointer.draft : djconnect.pendingControlVolumePercent
+                readonly property bool aboveLimit: djconnect.controlVolumeKnown && djconnect.volume > 60
 
                 Text {
                     text: root.tr("vol")
@@ -2385,11 +2386,13 @@ BrandWindow {
                 }
 
                 PurpleButton {
+                    objectName: "controlVolumeDecrease"
                     text: "-"
                     font.pixelSize: 30
                     Layout.preferredWidth: 54
                     Layout.preferredHeight: 54
-                    enabled: djconnect.controlVolumeAvailable
+                    visible: !controlVolumeRow.aboveLimit
+                    enabled: djconnect.controlVolumeAvailable && djconnect.volume > 0
                     onClicked: controlPanel.adjustVolume(-10)
                 }
 
@@ -2398,6 +2401,7 @@ BrandWindow {
                     objectName: "controlVolumeSlider"
                     from: 0
                     to: 60
+                    visible: !controlVolumeRow.aboveLimit
                     enabled: djconnect.controlVolumeAvailable
                     stepSize: 1
                     Layout.fillWidth: true
@@ -2480,12 +2484,28 @@ BrandWindow {
                 }
 
                 PurpleButton {
+                    objectName: "controlVolumeIncrease"
                     text: "+"
                     font.pixelSize: 30
                     Layout.preferredWidth: 54
                     Layout.preferredHeight: 54
-                    enabled: djconnect.controlVolumeAvailable
+                    visible: !controlVolumeRow.aboveLimit
+                    enabled: djconnect.controlVolumeAvailable && djconnect.volume < 60
                     onClicked: controlPanel.adjustVolume(10)
+                }
+
+                PurpleButton {
+                    objectName: "controlVolumeReduceToLimit"
+                    visible: controlVolumeRow.aboveLimit
+                    enabled: djconnect.controlVolumeAvailable
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 54
+                    font.pixelSize: 18
+                    text: root.tr("session_volume_reduce")
+                    onClicked: {
+                        const lease = djconnect.beginControlVolume()
+                        if (lease > 0) djconnect.commitControlVolume(lease, 60)
+                    }
                 }
 
                 Text {
