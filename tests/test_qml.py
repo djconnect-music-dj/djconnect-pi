@@ -104,7 +104,7 @@ def test_qml_has_touch_games_panel() -> None:
     assert 'root.ghostVulnerableTicks > 0 ? (ghostBlink ? "#e0f2fe" : "#3b82f6")' in games_qml
     assert "property int deathTicks" in games_qml
     assert "function playSfx(kind)" in games_qml
-    assert "djconnect.playGameSound(kind)" in games_qml
+    assert "djconnect.playGameSound(kind, root.gameId)" in games_qml
 
 
 def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None:

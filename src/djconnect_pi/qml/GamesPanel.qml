@@ -244,7 +244,7 @@ Rectangle {
     }
 
     function playSfx(kind) {
-        djconnect.playGameSound(kind)
+        djconnect.playGameSound(kind, root.gameId)
         haptic()
     }
 

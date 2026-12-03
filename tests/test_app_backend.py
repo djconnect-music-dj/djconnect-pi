@@ -26,6 +26,7 @@ from djconnect_pi.app import (
     _DiscoveryReadResult,
     _format_duration,
     _format_logs_for_display,
+    _game_sound_pcm,
     _read_music_dna_import,
     _read_tail_text,
     _track_insight_analysis,
@@ -86,6 +87,16 @@ def close_backend_fixtures(monkeypatch):
 
 def ensure_app() -> QCoreApplication:
     return QCoreApplication.instance() or QCoreApplication([])
+
+
+def test_arcade_games_have_distinct_cues_with_the_same_length_and_channel_layout():
+    games = ("pong", "asteroids", "fly", "pacman")
+    mono = [_game_sound_pcm(game, 430, 55, 16_000) for game in games]
+    assert len(set(mono)) == len(games)
+    for game, cue in zip(games, mono, strict=True):
+        assert len(cue) == 880 * 2 and cue[:2] == cue[-2:] == b"\x00\x00"
+        stereo = _game_sound_pcm(game, 430, 55, 16_000, channels=2)
+        assert stereo == b"".join(cue[index:index + 2] * 2 for index in range(0, len(cue), 2))
 
 
 def test_backend_exposes_initial_config(tmp_path: Path) -> None:

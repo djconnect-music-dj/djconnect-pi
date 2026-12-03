@@ -4732,7 +4732,8 @@ class DJConnectBackend(QObject):
         self.gameHighScoresChanged.emit()
 
     @Slot(str)
-    def playGameSound(self, kind: str) -> None:
+    @Slot(str, str)
+    def playGameSound(self, kind: str, game: str = "pong") -> None:
         if not self.localAudioOutputAvailable:
             return
         try:
@@ -4765,7 +4766,10 @@ class DJConnectBackend(QObject):
             audio_format.setSampleFormat(QAudioFormat.Int16)
             if not device.isFormatSupported(audio_format):
                 audio_format = device.preferredFormat()
-            data = _square_wave_pcm(frequency, duration_ms, audio_format.sampleRate())
+                audio_format.setSampleFormat(QAudioFormat.Int16)
+                if not device.isFormatSupported(audio_format):
+                    return
+            data = _game_sound_pcm(game, frequency, duration_ms, audio_format.sampleRate(), audio_format.channelCount())
             if not data:
                 return
             buffer = QBuffer(self)
@@ -7088,17 +7092,35 @@ def _elapsed_ms(started: float) -> float:
     return (time.monotonic() - started) * 1000
 
 
-def _square_wave_pcm(frequency: int, duration_ms: int, sample_rate: int) -> bytes:
-    if sample_rate <= 0:
+def _game_sound_pcm(game: str, frequency: int, duration_ms: int, sample_rate: int, channels: int = 1) -> bytes:
+    if sample_rate <= 0 or duration_ms <= 0 or channels <= 0:
         return b""
     sample_count = max(1, int(sample_rate * duration_ms / 1000))
-    period = max(1, int(sample_rate / max(1, frequency)))
-    amplitude = 1400
+    phase = 0.0
+    base_step = max(1, frequency) / sample_rate
+    attack_samples = max(1, sample_rate // 333)
+    last_sample = max(1, sample_count - 1)
     data = bytearray()
     for index in range(sample_count):
-        envelope = 1.0 - (index / sample_count)
-        value = int((amplitude if (index % period) < period / 2 else -amplitude) * envelope)
-        data.extend(value.to_bytes(2, "little", signed=True))
+        progress = index / last_sample
+        cycle = phase % 1
+        pitch = 1.0
+        if game == "asteroids":
+            wave = 0.9 if cycle < 0.24 else -0.35
+            pitch = 1.35 - 0.9 * progress
+        elif game == "fly":
+            wave = 1 - 4 * abs(cycle - 0.5)
+            pitch = 0.8 + 0.85 * progress
+        elif game == "pacman":
+            angle = cycle * math.tau
+            wave = 0.7 * math.sin(angle) + 0.25 * math.sin(3 * angle)
+            pitch = 1.0 if progress < 0.5 else 1.4
+        else:
+            wave = 1.0 if cycle < 0.5 else -1.0
+        envelope = min(1.0, index / attack_samples) * (1.0 - progress)
+        value = int(1400 * wave * envelope)
+        data.extend(value.to_bytes(2, "little", signed=True) * channels)
+        phase += base_step * pitch
     return bytes(data)
 
 
