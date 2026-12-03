@@ -1652,6 +1652,8 @@ Item {
     }
     Connections {
         target: historyScroll.contentItem
+        readonly property string flowLoadContext: flowLoadOlder.visible && !screen.state.flow_read_failed
+            ? screen.composerContext + "|" + (screen.state.flow_history_hint ? "expanded" : "tail") : ""
         property string flowDragContext: ""
         property string automaticLoadContext: ""
         property string archiveDragScope: ""
@@ -1660,7 +1662,7 @@ Item {
         function onDraggingChanged() {
             var flick = historyScroll.contentItem
             if (!flick.dragging) return
-            flowDragContext = flowLoadOlder.visible && screen.visible ? screen.composerContext : ""
+            flowDragContext = screen.visible ? flowLoadContext : ""
             archiveDragScope = historyScroll.archiveAutoPageAllowed ? screen.historyPullScope : ""
             timelineDragScope = screen.timelineExtendScope
             dragStart = flick.contentY
@@ -1694,8 +1696,8 @@ Item {
                 screen.owner.extendEntries(screen.readingAnchor(), screen.readingOffset)
                 return
             }
-            if (!dragContext || dragContext !== screen.composerContext || dragContext === automaticLoadContext
-                    || !screen.visible || !flowLoadOlder.visible || !flowLoadOlder.enabled || !flick.atYEnd) return
+            if (!dragContext || dragContext !== flowLoadContext || dragContext === automaticLoadContext
+                    || !screen.visible || !flowLoadOlder.enabled || screen.owner.refreshing || !flick.atYEnd) return
             automaticLoadContext = dragContext
             screen.owner.expandFlow(screen.state.session_id)
         }
