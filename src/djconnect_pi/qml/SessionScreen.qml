@@ -5582,6 +5582,13 @@ Item {
         readonly property bool moreMatchesAvailable: !screen.archiveSearchAvailable && matchingQuery
             && !!result.next_cursor && !screen.state.search_limit_reached && !searchError
         readonly property bool canLoadMoreMatches: moreMatchesAvailable && !searchInProgress && !screen.owner.busy
+        readonly property bool canPrefetchMatches: opened && canLoadMoreMatches && matches.length < 100
+        onCanPrefetchMatchesChanged: if (canPrefetchMatches) Qt.callLater(prefetchMatches)
+        function prefetchMatches() {
+            if (!canPrefetchMatches) return
+            screen.rememberSearch()
+            screen.owner.prefetchSearch()
+        }
         function restoreArchiveMatch() {
             if (!pendingArchiveMatch || !opened || !screen.archiveSearchAvailable || !hasSearchResults) return
             const index = findMatchIndex(pendingArchiveMatch.sessionId, pendingArchiveMatch.index)

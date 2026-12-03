@@ -2281,6 +2281,27 @@ def test_search_more_revalidates_previous_pages_and_refresh_withdraws_old_body(c
     assert owner.state['search']['complete'] is True
 
 
+def test_search_prefetch_fills_one_bounded_window_without_repeating_prefixes(controller):
+    owner, backend = controller
+    enable_search(owner)
+    pages = search_pages(6)
+    owner.transport.search = Mock(side_effect=lambda binding, sid, query, *, cursor:
+        pages[int(cursor.removeprefix("cursor-")) if cursor else 0])
+    owner.search(pages[0]["session_id"], pages[0]["query"])
+    backend.jobs.pop()()
+
+    owner.prefetchSearch()
+    backend.jobs.pop()()
+
+    assert [call.kwargs["cursor"] for call in owner.transport.search.call_args_list] == [
+        "", "", "cursor-1", "cursor-2", "cursor-3", "cursor-4",
+    ]
+    assert len(owner.state["search"]["matches"]) == 5
+    assert owner.state["search_limit_reached"] and not owner.state["search"]["complete"]
+    owner.prefetchSearch()
+    assert not backend.jobs
+
+
 @pytest.mark.parametrize('failure', ['revision','duplicate_id','order','cycle','denied'])
 def test_search_revalidation_refuses_mixed_or_revoked_pages(controller, failure):
     owner, backend = controller

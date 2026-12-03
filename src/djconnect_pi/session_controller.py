@@ -2718,6 +2718,13 @@ class SessionController(QObject):
                 "query": self._search["query"], "pages": self._search.get("_pages", 1) + 1})
 
     @Slot()
+    def prefetchSearch(self):
+        if (self._search.get("next_cursor") and self._search.get("_pages", 1) < 5
+                and len(self._search.get("matches", ())) < 100):
+            self._launch("search_more", {"session_id": self._search["session_id"],
+                "query": self._search["query"], "pages": 5, "match_target": 100})
+
+    @Slot()
     def refreshSearch(self):
         if "matches" in self._search and self._search.get("query"):
             self._launch("search_refresh", {"session_id": self._search["session_id"],
@@ -2780,6 +2787,7 @@ class SessionController(QObject):
     def _read_search(self, binding, value, view_epoch):
         # Re-read all displayed pages: no old body survives solely through pagination.
         cursor, rows, seen_cursors, revision = "", [], set(), None
+        match_target = value.get("match_target")
         for number in range(min(5, max(1, value.get("pages", 1)))):
             if not self._foreground or self._view_epoch != view_epoch:
                 raise SessionError("context_changed")
@@ -2798,7 +2806,7 @@ class SessionController(QObject):
                 raise SessionError("invalid")
             if cursor:
                 seen_cursors.add(cursor)
-            if not cursor:
+            if not cursor or (match_target is not None and len(rows) >= match_target):
                 break
         return {**page, "matches": rows, "returned_count": len(rows), "_pages": number + 1}
 
