@@ -2800,6 +2800,7 @@ _VIBESCAPE_COPY = {
     "vibescape_dynamics_manual": ("Manual", "Handmatig", "Manuell", "Manuel", "Manual"),
     "vibescape_dynamics_calm": ("Calm", "Rustig", "Ruhig", "Calme", "Tranquila"),
     "vibescape_dynamics_intense": ("Intense", "Intens", "Intensiv", "Intense", "Intensa"),
+    "vibescape_persona_unavailable": ("DJ persona not confirmed", "DJ-persona niet bevestigd", "DJ-Persona nicht bestätigt", "Persona DJ non confirmée", "Persona de DJ sin confirmar"),
     "vibescape_dynamics_reset": (
         "Restore default dynamics", "Zet dynamiek terug op standaard", "Standarddynamik wiederherstellen",
         "Rétablir la dynamique par défaut", "Restaurar la dinámica predeterminada",

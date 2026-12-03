@@ -249,6 +249,22 @@ Rectangle {
         onForecastRequested: scene.forecastRequested()
         onVibeScapeRequested: scene.hideControls()
     }
+    Text {
+        objectName: "vibeScapePersonaStatus"
+        anchors.bottom: dynamicsCard.top
+        anchors.bottomMargin: 8
+        anchors.horizontalCenter: dynamicsCard.horizontalCenter
+        width: dynamicsCard.width
+        text: scene.tr("vibescape_persona_unavailable")
+        textFormat: Text.PlainText
+        color: "white"
+        font.pixelSize: 16
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        visible: dynamicsCard.visible && !scene.motionProfile
+        opacity: dynamicsCard.opacity
+        Accessible.role: Accessible.StaticText
+    }
     GlassSurface {
         id: dynamicsCard
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter

@@ -192,11 +192,14 @@ with (
             flow = find(visit, "vibeScapeFlow")
             horizon = find(visit, "vibeScapeForecast")
             selected = find(visit, "vibeScapeSelectedMode")
+            persona_status = find(visit, "vibeScapePersonaStatus")
+            assert persona_status.isVisible() == visit.property("renderable")
             assert not flow.property("checked") and not horizon.property("checked") and selected.property("checked")
             for locale in ("en", "de", "fr", "es", "nl"):
                 b.setLanguage(locale)
                 QTest.qWait(30)
                 assert horizon.property("text") == "Horizon"
+                assert persona_status.property("text") == TRANSLATIONS[locale]["vibescape_persona_unavailable"]
                 for mode in (flow, horizon, selected):
                     label = next(item for item in mode.property("contentItem").childItems()
                                  if item.property("text") == mode.property("text"))
@@ -217,6 +220,7 @@ with (
             owner._session["broadcast"]["session"].update(dj_persona="home_dj", persona_revision=0)
             owner.changed.emit()
             assert visit.property("persona") == "home_dj"
+            assert not persona_status.isVisible()
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
             assert strength.evaluate() == (2.4, False)
             visit.setProperty("touches", [])
