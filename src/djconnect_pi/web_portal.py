@@ -16,6 +16,9 @@ PORTAL_I18N_KEYS = (
     "nothing_playing",
     "volume",
     "session_volume_reduce",
+    "repeat_off",
+    "repeat_one",
+    "repeat_context",
     "output_device",
     "none",
     "refresh",
@@ -312,7 +315,7 @@ function playCommand() {{ return state.playback && state.playback.is_playing ? '
 function toggleShuffle() {{ cmd('set_shuffle', {{value: !(state.playback && state.playback.shuffle)}}); }}
 function toggleRepeat() {{
   const current = (state.playback && state.playback.repeat_state) || 'off';
-  cmd('set_repeat', {{value: current === 'off' ? 'context' : current === 'context' ? 'track' : 'off'}});
+  cmd('set_repeat', {{value: current === 'off' ? 'track' : current === 'track' ? 'context' : 'off'}});
 }}
 async function cmd(command, payload={{}}) {{
   try {{
@@ -622,7 +625,13 @@ function render(data) {{
   if (!volumeDrag || volumeDrag.cancelled) syncVolume(volume);
   document.getElementById('playButton').textContent = playback.is_playing ? '⏸' : '▶';
   document.getElementById('shuffleButton').classList.toggle('active', !!playback.shuffle);
-  document.getElementById('repeatButton').classList.toggle('active', (playback.repeat_state || 'off') !== 'off');
+  const repeat = document.getElementById('repeatButton');
+  const repeatTrack = playback.repeat_state === 'track';
+  const repeatContext = playback.repeat_state === 'context';
+  repeat.classList.toggle('active', repeatTrack || repeatContext);
+  repeat.textContent = repeatTrack ? '↻¹' : '↻';
+  repeat.title = t(repeatTrack ? 'repeat_one' : repeatContext ? 'repeat_context' : 'repeat_off');
+  repeat.setAttribute('aria-label', repeat.title);
   const outputs = document.getElementById('outputs');
   const selectedOutput = playback.output_device;
   const outputNames = playback.output_devices || [];
