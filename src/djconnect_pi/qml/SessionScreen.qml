@@ -568,14 +568,18 @@ Item {
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Text {
+                        SessionCopyableText {
                             id: momentBody
                             objectName: "sessionLiveMomentBody"
                             visible: modelData.private_bulletin_headlines !== true
+                            copyHost: screen
+                            copyMenu: sessionCopyMenu
+                            copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
+                                && !screen.vibeScapeActive && liveCard.dialogueAvailable && !liveCard.requestedResult
+                                && !liveCard.impression.lead && !liveCard.musicOrigin.relation_key
+                            copyScope: JSON.stringify([screen.composerContext, modelData.moment_id])
                             text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.text; font.pixelSize: 23
-                            wrapMode: Text.WordWrap; Layout.fillWidth: true
+                            wrapMode: TextEdit.WordWrap
                             TapHandler {
                                 enabled: liveCard.canAsk
                                 onTapped: screen.state.contribution_exploration ? liveCard.tellMore() : liveCard.askAbout()
