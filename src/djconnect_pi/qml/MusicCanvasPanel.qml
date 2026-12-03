@@ -489,9 +489,6 @@ GlassSheet {
                         enabled: !!panel.state.can_edit_geometry
                         Layout.fillWidth: true
                         spacing: 8
-                        CanvasText {
-                            text: panel.tr(panel.target.adapter === "samsung" ? "tv_permission" : "screen_setup")
-                        }
                         GlassButton {
                             visible: panel.target.adapter === "switchbot" && widthInput.visible && heightInput.visible && orientation.visible
                             Layout.fillWidth: true
@@ -523,6 +520,10 @@ GlassSheet {
                             choices: ["portrait", "landscape"]
                             optionPrefix: ""
                             applyChoice: value => panel.screenOrientation = value
+                        }
+                        CanvasText {
+                            text: panel.tr(panel.target.adapter === "samsung" ? "tv_permission" : "screen_setup")
+                            color: BrandTheme.colors.muted
                         }
                         GlassButton {
                             objectName: "musicCanvasConnect"
