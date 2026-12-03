@@ -3609,6 +3609,9 @@ Item {
                     sourceView: "timeline"
                     required property var modelData
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
+                    selected: !sourceWithdrawn && attributionReady && modelData.entry_id === screen.state.timeline.selected_entry_id
+                        && modelData.session_id === (screen.state.timeline.session || {}).session_id
+                    Accessible.selected: selected
                     selectionAvailable: screen.state.composer_available || (screen.state.standalone_saved_composer
                         && screen.backend.canAskAboutSavedEntry(modelData.session_id, modelData.entry_id))
                     musicOriginDiscoveryAvailable: screen.state.composer_available || screen.state.standalone_exploration
