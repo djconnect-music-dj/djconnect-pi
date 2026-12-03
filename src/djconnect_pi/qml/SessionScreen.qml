@@ -3237,6 +3237,9 @@ Item {
                 visible: !screen.historical && !!screen.state.current_reply.text
                 Layout.fillWidth: true
                 spacing: 12
+                readonly property var playbackOffer: screen.state.reply_playback || ({})
+                readonly property var playbackChoices: playbackOffer.entry_id === screen.state.current_reply.reply_id
+                    ? playbackOffer.choices || [] : []
                 GlassCard {
                     id: currentQuestionCard
                     objectName: "sessionCurrentQuestion"
@@ -3294,6 +3297,35 @@ Item {
                         font.pixelSize: 22
                     }
                     SessionAttribution { id: currentReplySources; sources: screen.state.current_reply.display_sources || []; requiresSpotify: screen.state.current_reply.requires_spotify_attribution || false; spotifyURL: screen.state.current_reply.spotify_source_url || ""; Layout.fillWidth: true }
+                    Text {
+                        objectName: "sessionCurrentReplyChooseOutput"
+                        visible: currentReplySources.ready && currentReplyCard.playbackOffer.output === true
+                            && currentReplyCard.playbackChoices.length > 0
+                        text: screen.tr("session_output_choose")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 18
+                        Layout.fillWidth: true
+                    }
+                    Repeater {
+                        model: currentReplySources.ready ? currentReplyCard.playbackChoices : []
+                        GlassButton {
+                            required property var modelData
+                            objectName: "sessionCurrentReplyPlayChoice"
+                            Layout.fillWidth: true
+                            iconName: currentReplyCard.playbackOffer.output ? "speaker" : "play"
+                            text: modelData.title
+                            wrapText: true
+                            tertiary: true
+                            Accessible.name: screen.tr("play_now") + " · " + text
+                            busy: currentReplyCard.playbackOffer.sending === modelData.id
+                            enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
+                                && !currentReplyCard.playbackOffer.sending
+                            opacity: enabled || busy ? 1 : 0.4
+                            onClicked: screen.owner.playReplyChoice(screen.state.current_reply.reply_id, modelData.id)
+                        }
+                    }
                 }
             }
             Text {

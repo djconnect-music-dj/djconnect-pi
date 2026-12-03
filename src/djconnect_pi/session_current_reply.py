@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from .session_history_view import accepted_question, live_presentations, sources
+from .session_history_view import accepted_question, live_presentations, sources, spotify_source
 from .session_projection import timestamp
 from .session_transport import SessionError
 
@@ -137,6 +137,34 @@ def current_reply(response, binding, request, session, *, now):
         "requires_spotify_attribution": reference["requires_spotify_attribution"], "spotify_source_url": reference["spotify_source_url"]}
 
 
+def current_catalogue_reply(response, receipt, request, *, now):
+    """Project a temporary, typed catalogue offer with no history entry."""
+    intent, body, question = response.get("intent"), response.get("text"), request.get("text")
+    if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
+            or response.get("history_persisted") is not False or response.get("error") is not None
+            or response.get("text_source") != "qualified_catalog_result"
+            or response.get("is_generated_text") is not False or response.get("action") != "none"
+            or not isinstance(intent, dict) or intent.get("intent") != "shown_result_list"
+            or not isinstance(body, str) or not body.strip() or len(body) > 32768
+            or not isinstance(question, str) or not question.strip() or len(question) > 4000):
+        return {}, {}
+    offer = frozen_playback_offer(response, response.get("playback_actions"), now=now)
+    if not offer:
+        return {}, {}
+    reply_id = receipt["turn_id"]
+    reply = {
+        "text": catalogue_caption(body, response.get("items")) or body,
+        "question_text": question, "reply_id": reply_id, "session_id": request["session_id"],
+        "client_message_id": request["client_message_id"], "catalogue_deadline": offer["deadline"],
+        "display_sources": sources(response), "spotify_source_url": spotify_source(response),
+        "requires_spotify_attribution": response.get("requires_spotify_attribution") is True,
+    }
+    return reply, {**offer, "reply_id": reply_id}
+
+
 def reply_valid(reply, session, *, now):
+    if reply.get("catalogue_deadline"):
+        return (reply["session_id"] == session.get("session_id") and session.get("runtime_state") == "active"
+                and now < reply["catalogue_deadline"])
     return (bool(reply) and bool(reply.get("reference")) and reply.get("session_id") == session.get("session_id")
         and reply.get("reference") == refresh_moment_reference(session, reply["reference"], now=now))

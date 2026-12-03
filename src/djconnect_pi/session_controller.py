@@ -30,6 +30,7 @@ from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
 from .session_content_delete_control import ContentDeleteControl
 from .session_current_reply import (
+    current_catalogue_reply,
     current_reply,
     frozen_playback_offer,
     moment_reference,
@@ -478,7 +479,8 @@ class SessionController(QObject):
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
             "flow_read_failed": active_history and self._flow_read_failed,
             "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
-            "current_reply_actions_available": not revoked and bool(self._current_reply) and self._active_conversation_scope() is not None,
+            "current_reply_actions_available": not revoked and bool(self._current_reply.get("reference"))
+                and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
             "reply_playback": {} if revoked else self._reply_playback_view(),
             "submitted_question_target": {} if revoked else self._submitted_question_target(header["session_id"]),
@@ -1582,17 +1584,25 @@ class SessionController(QObject):
 
     def _reply_playback_view(self):
         offer, receipt = self._reply_playback, self._question_receipt
-        scope = self._retained_conversation_scope() if offer else None
-        if (not scope or scope != (offer["binding"], receipt.get("session_id"))
-                or offer["deadline"] <= self._clock.now()):
+        if not offer or offer["deadline"] <= self._clock.now():
             return {}
-        entry_id = confirmed_question_entry(self._conversation, receipt)
-        if not entry_id:
-            return {}
-        entry = self._entry_selection_row({"session_id": scope[1], "entry_id": entry_id}, "flow")
-        if (not entry or entry.get("origin_message_id") != offer["origin"]
-                or entry.get("text") not in (offer["text"], offer["caption"])):
-            return {}
+        entry_id = offer.get("reply_id")
+        if entry_id:
+            reply = self._current_reply
+            if (self._active_conversation_scope() != (offer["binding"], reply.get("session_id"))
+                    or reply.get("reply_id") != entry_id or not self._current_reply_valid()):
+                return {}
+        else:
+            scope = self._retained_conversation_scope()
+            if not scope or scope != (offer["binding"], receipt.get("session_id")):
+                return {}
+            entry_id = confirmed_question_entry(self._conversation, receipt)
+            if not entry_id:
+                return {}
+            entry = self._entry_selection_row({"session_id": scope[1], "entry_id": entry_id}, "flow")
+            if (not entry or entry.get("origin_message_id") != offer["origin"]
+                    or entry.get("text") not in (offer["text"], offer["caption"])):
+                return {}
         return {"entry_id": entry_id, "choices": [
             {"id": action_id, "title": title} for action_id, title in offer["choices"].items()
         ], "sending": self._reply_playback_busy, "output": offer["output"]}
@@ -1614,7 +1624,7 @@ class SessionController(QObject):
                 or action_id not in offer.get("choices", {})):
             return False
         self._launch("reply_playback", {"entry_id": entry_id, "action_id": action_id,
-            "result_id": offer["result_id"], "session_id": self._question_receipt["session_id"],
+            "result_id": offer["result_id"], "session_id": self._session["session_id"],
             "client_message_id": "pi-play-" + uuid4().hex})
         return self._reply_playback_busy == action_id
 
@@ -1700,7 +1710,7 @@ class SessionController(QObject):
 
     def _authorized_current_reply(self):
         reply = self._current_reply
-        scope = self._active_conversation_scope() if reply else None
+        scope = self._active_conversation_scope() if reply.get("reference") else None
         if not scope or not self._current_reply_valid() or self._current_reply_binding != scope[0]:
             return None
         return scope, reply
@@ -3048,7 +3058,11 @@ class SessionController(QObject):
                         result["speaker_choices"] = self._playback_control.speaker_choices(response, speaker_scope[2][4])
                     if receipt.get("history_scope") == "private_ephemeral":
                         result["private_response"] = True
-                        result["current_reply"] = current_reply(response, binding, value, fresh, now=self._clock.now())
+                        reply, offer = ({}, {}) if speaker_scope else current_catalogue_reply(
+                            response, receipt, value, now=self._clock.now())
+                        result["current_reply"] = reply or current_reply(response, binding, value, fresh, now=self._clock.now())
+                        if offer:
+                            result["reply_playback"] = offer
                     else:
                         result.update(read_flow(value["session_id"], result["question_receipt"], optional=bool(speaker_scope)))
                 elif action in {"history", "history_more", "history_refresh"}:

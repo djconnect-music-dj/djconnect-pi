@@ -34,6 +34,64 @@ def send(owner, backend):
     backend.jobs.pop()()
 
 
+def present_temporary_catalogue_offer(owner, backend):
+    setup_composer(owner)
+    owner._loaded = True
+    choice = {"kind": "album", "title": "Offered album", "result_set_id": "set-1", "action_id": "album-1"}
+
+    def answer(binding, request):
+        return {
+            "success": True, "owner_profile_id": binding.resolved_profile_id,
+            "client_message_id": request["client_message_id"], "history_persisted": False,
+            "text": "Filtered albums", "text_source": "qualified_catalog_result", "is_generated_text": False,
+            "action": "none", "intent": {"intent": "shown_result_list"}, "playback_actions": [choice],
+            "result_set": {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]},
+            "conversation": {"schema_version": 1, "turn_id": "catalogue-reply", "input_type": "text",
+                             "context": {"session_id": request["session_id"]}, "entry_ids": [],
+                             "history_scope": "private_ephemeral"},
+        }
+
+    owner.transport.question.side_effect = answer
+    send(owner, backend)
+    return answer
+
+
+def test_temporary_catalogue_offer_plays_by_exact_result_and_action(controller):
+    owner, backend = controller
+    answer = present_temporary_catalogue_offer(owner, backend)
+    state = owner.screenState
+    assert state["current_reply"]["text"] == "Filtered albums"
+    assert not state["current_reply_actions_available"]
+    assert not owner.state["conversation"]
+    assert state["reply_playback"]["choices"] == [{"id": "album-1", "title": "Offered album"}]
+    assert not owner.playReplyChoice("another-reply", "album-1")
+
+    def play(binding, session_id, client_message_id, *_):
+        return {**answer(binding, {"session_id": session_id, "client_message_id": client_message_id}),
+                "selected_action_id": "album-1"}
+
+    owner.transport.play_reply_choice = Mock(side_effect=play)
+    assert owner.playReplyChoice("catalogue-reply", "album-1")
+    backend.jobs.pop()()
+    assert owner.transport.play_reply_choice.call_args.args[-2:] == ("set-1", "album-1")
+    assert not owner.screenState["reply_playback"]
+
+
+@pytest.mark.parametrize("withdrawal", ["expiry", "view"])
+def test_temporary_catalogue_offer_withdraws_before_queued_playback(controller, withdrawal):
+    owner, backend = controller
+    present_temporary_catalogue_offer(owner, backend)
+    owner.transport.play_reply_choice = Mock()
+    assert owner.playReplyChoice("catalogue-reply", "album-1")
+    if withdrawal == "expiry":
+        owner._reply_playback["deadline"] = owner._clock.now()
+    else:
+        owner.setViewActive(False)
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_not_called()
+    assert not owner.screenState["reply_playback"]
+
+
 @pytest.mark.parametrize("root_only", [False, True])
 def test_selected_live_credit_renders_current_text_without_history_read_or_media(controller, root_only):
     owner, backend = controller
