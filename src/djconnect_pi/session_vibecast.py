@@ -14,7 +14,7 @@ from .session_transport import SessionError
 
 CODE = re.compile(r"[0-9]{6}")
 OPAQUE = re.compile(r"[A-Za-z0-9_-]{43}")
-SHARE_SECONDS = 7200
+SHARE_SECONDS = 4 * 60 * 60
 # Bound the readback to the iPad's observation interval as well as the share deadline.
 DISPLAY_STATUS_SECONDS = 3
 DISPLAY_PATH = "/djconnect/vibecast/display"

@@ -2728,11 +2728,11 @@ _VIBECAST_SENDER_TRANSLATIONS = {
     "vibecast_code": ("Six-digit code", "Zescijferige code", "Sechsstelliger Code", "Code à six chiffres", "Código de seis dígitos"),
     "vibecast_lookup": ("Look up display", "Scherm opzoeken", "Bildschirm suchen", "Rechercher l’écran", "Buscar pantalla"),
     "vibecast_confirm": (
-        "Display found. Share this DJ Session until it ends or for up to two hours.",
-        "Scherm gevonden. Deel deze DJ-sessie tot het einde van de sessie of maximaal twee uur.",
-        "Bildschirm gefunden. Teile die DJ-Session bis zu ihrem Ende oder maximal zwei Stunden.",
-        "Écran trouvé. Partagez cette session DJ jusqu’à sa fin ou pendant deux heures maximum.",
-        "Pantalla encontrada. Comparte esta sesión DJ hasta que termine o durante dos horas como máximo.",
+        "Display found. Share this DJ Session until it ends or for up to four hours.",
+        "Scherm gevonden. Deel deze DJ-sessie tot het einde van de sessie of maximaal vier uur.",
+        "Bildschirm gefunden. Teile die DJ-Session bis zu ihrem Ende oder maximal vier Stunden.",
+        "Écran trouvé. Partagez cette session DJ jusqu’à sa fin ou pendant quatre heures maximum.",
+        "Pantalla encontrada. Comparte esta sesión DJ hasta que termine o durante cuatro horas como máximo.",
     ),
     "vibecast_confirm_existing": (
         "Add this display to the current share. The existing expiry still applies.",

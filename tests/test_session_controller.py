@@ -3269,6 +3269,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "resolve"]
     assert owner.state["vibecast"]["status"] == "confirm"
     assert "012345" not in str(owner.state["vibecast"])
+    responses["approve"]["share_expires_in"] = 14399
     assert owner.approveVibeCast()
     assert not owner.approveVibeCast()
     backend.jobs.pop()()
@@ -3278,9 +3279,9 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert approved[2] == {
         "session_id": "vibe-session", "issuer_epoch": "e" * 43, "claim_id": "c" * 43,
         "browser_generation": "b" * 43, "code": "012345",
-        "share": {"mode": "create", "consent": True, "lifetime_seconds": 7200},
+        "share": {"mode": "create", "consent": True, "lifetime_seconds": 14400},
     }
-    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=7199)
+    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=14399)
     assert owner.stopVibeCast()
     backend.jobs.pop()()
     assert owner.transport.display_owner.call_args.args[1:] == (
