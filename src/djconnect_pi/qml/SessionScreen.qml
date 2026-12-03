@@ -1854,7 +1854,7 @@ Item {
             onClicked: screen.navigateBackFromHistory()
         }
         GlassSurface {
-            visible: screen.sessionControlsVisible || screen.searchAvailable
+            visible: screen.sessionControlsVisible || screen.searchAvailable || deleteSavedSessions.visible
             Layout.preferredWidth: toolbarButtons.implicitWidth + 18
             Layout.fillHeight: true
             radius: height / 2
@@ -1875,6 +1875,20 @@ Item {
                     iconName: "search"; Accessible.name: screen.searchLabel
                     implicitWidth: 52; background: Item {}
                     onClicked: screen.showSearch()
+                }
+                GlassButton {
+                    id: deleteSavedSessions
+                    objectName: "sessionDeleteAllSaved"
+                    visible: screen.historical && !screen.currentHistory && !screen.state.timeline.session
+                        && !!screen.state.archive_delete && screen.state.archive_delete.bulk_available
+                    enabled: !screen.owner.busy && !screen.state.archive_delete.blocked
+                    iconName: "trash"; foregroundColor: BrandTheme.colors.danger
+                    Accessible.name: screen.tr("session_delete_all_action")
+                    ToolTip.text: Accessible.name
+                    ToolTip.visible: hovered
+                    hoverEnabled: true
+                    implicitWidth: 52; background: Item {}
+                    onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeletePanel.open() }
                 }
                 GlassButton {
                     id: moodButton
@@ -1954,6 +1968,19 @@ Item {
             RowLayout {
                 id: connectionButtons
                 anchors.centerIn: parent; spacing: 2
+                GlassButton {
+                    objectName: "sessionDeleteSaved"
+                    visible: screen.historical && !screen.currentHistory && !!screen.state.timeline.session
+                        && !!screen.state.archive_delete && screen.state.archive_delete.available
+                    enabled: !screen.owner.busy && !screen.state.archive_delete.blocked
+                    iconName: "trash"; foregroundColor: BrandTheme.colors.danger
+                    Accessible.name: screen.tr("session_delete_action")
+                    ToolTip.text: Accessible.name
+                    ToolTip.visible: hovered
+                    hoverEnabled: true
+                    implicitWidth: 52; background: Item {}
+                    onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeletePanel.open() }
+                }
                 GlassButton {
                     objectName: "sessionToolbarConnection"
                     iconName: screen.connectionRetrying ? "refresh"
@@ -3531,13 +3558,6 @@ Item {
                 text: screen.tr("session_history_first"); enabled: !screen.owner.busy
                 onClicked: screen.openCurrentHistory()
             }
-            GlassButton {
-                objectName: "sessionDeleteAllSaved"
-                visible: screen.historical && !screen.currentHistory && !!screen.state.archive_delete && screen.state.archive_delete.bulk_available
-                text: screen.tr("session_delete_all_action"); iconName: "trash"; tint: BrandTheme.colors.danger; Layout.fillWidth: true
-                enabled: !screen.owner.busy && !screen.state.archive_delete.blocked
-                onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeletePanel.open() }
-            }
             Text {
                 objectName: "sessionArchiveWindowReset"
                 visible: screen.historical && !screen.state.timeline.session && screen.state.archive_window_reset
@@ -3631,13 +3651,6 @@ Item {
                 visible: screen.historical && !!screen.state.timeline.session
                 text: screen.tr("session_history_first"); enabled: !screen.owner.busy
                 onClicked: screen.owner.firstEntries()
-            }
-            GlassButton {
-                objectName: "sessionDeleteSaved"
-                visible: screen.historical && !screen.currentHistory && !!screen.state.archive_delete && screen.state.archive_delete.available
-                text: screen.tr("session_delete_action"); iconName: "trash"; primary: true; tint: BrandTheme.colors.danger
-                enabled: !screen.owner.busy && !screen.state.archive_delete.blocked
-                onClicked: { if (screen.owner.beginHistoryDelete((screen.state.timeline.session || {}).session_id || "")) archiveDeletePanel.open() }
             }
             Text {
                 objectName: "sessionDeleteUncertain"
