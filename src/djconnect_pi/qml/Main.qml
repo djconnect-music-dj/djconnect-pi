@@ -2606,12 +2606,16 @@ BrandWindow {
                                 Layout.preferredHeight: 24
                             }
                             Text {
+                                objectName: "controlOutputChoiceName"
                                 text: controlOutputRow.text
                                 textFormat: Text.PlainText
                                 font: controlOutputRow.font
                                 color: BrandTheme.colors.text
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                             }
                             Text {
                                 objectName: "controlOutputChoiceStatus"
