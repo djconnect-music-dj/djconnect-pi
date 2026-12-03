@@ -1253,6 +1253,32 @@ def test_uncertain_write_never_replays_or_retains_old_current_cards(controller):
     owner.transport.active.assert_not_called()
 
 
+@pytest.mark.parametrize(("session_id", "broadcast_id", "runtime_state", "confirmed"), [
+    ("current", "current", "ended", True),
+    ("other", "other", "ended", False),
+    ("current", "other", "ended", False),
+    ("current", "current", "ending", False),
+])
+def test_end_receipt_withdraws_only_the_exact_confirmed_session(controller, session_id, broadcast_id, runtime_state, confirmed):
+    owner, backend = controller
+    active = {"session_id": "current", "runtime_state": "active", "broadcast": {"session": {"session_id": "current"}}}
+    owner._session = active
+    owner.transport.active.return_value = {"success": True, "session": active}
+    owner.transport.capabilities.return_value = {"success": True, "capabilities": {}, "contract_versions": {}}
+    owner.transport.end = Mock(return_value={"success": True, "session": {
+        "session_id": session_id, "runtime_state": runtime_state, "broadcast": {"session": {"session_id": broadcast_id}},
+    }})
+
+    owner.end("current")
+    backend.jobs.pop()()
+
+    assert owner.state["session_id"] == ("" if confirmed else "current")
+    assert not owner.state["error"]
+    owner.transport.end.assert_called_once()
+    assert owner.transport.active.call_count == (0 if confirmed else 1)
+    assert owner.transport.capabilities.call_count == (0 if confirmed else 1)
+
+
 def test_expired_history_is_removed_without_waiting_for_a_network_read(controller):
     owner, _ = controller
     owner._timeline = {"entries": [{"entry_id": "expired", "retained_until": "2000-01-01T00:00:00Z"},

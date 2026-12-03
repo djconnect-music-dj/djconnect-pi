@@ -3348,7 +3348,18 @@ class SessionController(QObject):
                                     if started.get("runtime_state") == "active":
                                         result["session"] = started
                     elif action == "end":
-                        self.transport.end(binding, value)
+                        end_reply = self.transport.end(binding, value)
+                        ended = end_reply.get("session") if isinstance(end_reply, dict) else None
+                        if (isinstance(ended, dict) and ended.get("session_id") == value
+                                and ended.get("runtime_state") == "ended"):
+                            check_conversation_read()
+                            try:
+                                result["session"] = active_session(end_reply)
+                            except SessionError:
+                                pass
+                            else:
+                                self._ready.emit(result)
+                                return
                     # A pure current read, never a write replay or optimistic local Session.
                     if action == "refresh":
                         check_conversation_read()
