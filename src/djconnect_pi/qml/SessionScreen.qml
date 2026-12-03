@@ -14,6 +14,7 @@ Item {
     property bool trackArtworkOverlayOpen: false
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
     property Item trackInsightMoodSurface: null
+    property Item introductionNavigationTarget: null
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
@@ -4912,6 +4913,7 @@ Item {
         parent: Overlay.overlay
         translate: screen.tr
         activeSessionId: screen.state.session_id
+        targets: [toolbar, composerDock, artworkPlayback, screen.introductionNavigationTarget]
     }
     GlassPopup {
         id: momentsPanel

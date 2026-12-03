@@ -8,6 +8,7 @@ GlassPopup {
     objectName: "sessionIntroduction"
     required property var translate
     required property string activeSessionId
+    required property var targets
     property string startedSessionId: ""
     property int step: 0
     readonly property var steps: [
@@ -17,7 +18,29 @@ GlassPopup {
         { name: "navigation", icon: "more" }
     ]
     readonly property bool lastStep: step === steps.length - 1
-    anchors.centerIn: parent
+    readonly property rect highlight: {
+        const target = targets[step]
+        if (!parent || !target || !target.visible || target.width <= 0 || target.height <= 0)
+            return Qt.rect(0, 0, 0, 0)
+        const origin = target.mapToItem(parent, -6, -6)
+        const left = Math.max(4, origin.x)
+        const top = Math.max(4, origin.y)
+        const right = Math.min(parent.width - 4, origin.x + target.width + 12)
+        const bottom = Math.min(parent.height - 4, origin.y + target.height + 12)
+        return Qt.rect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+    }
+    x: (parent.width - width) / 2
+    y: {
+        const gap = 16
+        if (highlight.width && highlight.height) {
+            const below = highlight.y + highlight.height + gap
+            if (below + height <= parent.height - gap && highlight.y < parent.height / 2)
+                return below
+            const above = highlight.y - height - gap
+            if (above >= gap) return above
+        }
+        return (parent.height - height) / 2
+    }
     width: Math.min(parent.width - 32, 500)
     padding: 22
     modal: true
@@ -27,6 +50,23 @@ GlassPopup {
     onAboutToShow: step = 0
     onOpened: forward.forceActiveFocus()
     background: GlassSurface { elevated: true }
+    Overlay.modal: Canvas {
+        readonly property rect area: guide.highlight
+        onAreaChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            ctx.fillStyle = "#aa080b20"
+            ctx.fillRect(0, 0, width, height)
+            if (!area.width || !area.height) return
+            ctx.clearRect(area.x, area.y, area.width, area.height)
+            ctx.strokeStyle = BrandTheme.colors.text
+            ctx.lineWidth = 2
+            ctx.strokeRect(area.x, area.y, area.width, area.height)
+        }
+    }
 
     contentItem: ColumnLayout {
         spacing: 16

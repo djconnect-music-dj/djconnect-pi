@@ -8528,6 +8528,7 @@ BrandWindow {
             id: sharedSessionScreen
             anchors.fill: parent
             backend: djconnect
+            introductionNavigationTarget: bottomNav
             trackInsightMoodSurface: trackInsightLoader.item && trackInsightLoader.item.canChooseSessionMood
                 ? trackInsightLoader.item : null
             pollingAllowed: root.active && !root.screenBlanked && !root.splashVisible && !vibeScapeLoader.active
