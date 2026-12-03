@@ -3527,6 +3527,21 @@ def test_queue_parser_keeps_title_only_rows_without_inventing_playback_targets()
     assert parse_queue_items({"queue": ["Placeholder"] * 4}) == []
 
 
+def test_queue_rows_use_provider_identity_when_the_title_is_missing() -> None:
+    queue = parse_queue_items({"queue": [
+        {"title": " ", "name": "Encore", "uri": "spotify:track:encore"},
+        {"uri": "spotify:track:untitled", "id": "provider-id"},
+        {"id": "provider-only"},
+        {"artist": "Artist"},
+    ]})
+
+    assert [item["title"] for item in queue] == [
+        "Encore", "spotify:track:untitled", "provider-only", "",
+    ]
+    assert media_item_payload("play_context_at", queue[1])["value"]["index"] == 1
+    assert media_item_payload("play_context_at", queue[2]) == {}
+
+
 def test_queue_parser_accepts_nested_items_and_preserves_container_context() -> None:
     queue = parse_queue_items(
         {

@@ -7316,9 +7316,10 @@ def _queue_item(item: object, fallback_context: str = "") -> dict[str, object] |
         item = {"title": item}
     if not isinstance(item, dict):
         return None
-    title = str(item.get("title") or item.get("name") or item.get("display_title") or item.get("track_name") or "")
-    artist, album = queue_artist_and_album(item)
     uri = queue_track_uri(item)
+    title = media_display_name(item, ("title", "name", "display_title", "track_name"))
+    title = title or uri or media_display_name(item, ("id",))
+    artist, album = queue_artist_and_album(item)
     context_uri = queue_context_uri(item) or fallback_context
     index = item.get("index")
     image_url = _queue_image_url_from(item)

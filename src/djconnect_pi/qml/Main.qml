@@ -1530,7 +1530,7 @@ BrandWindow {
                         bottomPadding: topPadding
                         leftPadding: panel.compact ? 12 : 16
                         rightPadding: leftPadding
-                        text: modelData.title || ""
+                        text: modelData.title || root.tr("unknown")
                         Accessible.name: text
                         Accessible.description: starting ? root.tr("loading") : ""
                         enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
