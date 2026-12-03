@@ -505,7 +505,9 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert not control.available and not control.presentation
 
 
-@pytest.mark.parametrize("terminal", ["temporarily_unavailable", "not_found", "denied", "authority_lost"])
+@pytest.mark.parametrize("terminal", [
+    "temporarily_unavailable", "not_found", "denied", "authority_lost", "withdrawn", "unverified_withdrawal",
+])
 def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_result(controller, terminal):
     owner, backend = controller
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
@@ -525,10 +527,13 @@ def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_r
     def request(_binding, session, _epoch, operation, *, selection):
         if terminal == "authority_lost":
             raise SessionError("denied")
-        return {"success": False, "contract_version": 1, "session_id": session, "operation_id": operation,
-                "type_id": selection["type_id"], "state": terminal}
+        state = "accepted_result_unavailable" if terminal in {"withdrawn", "unverified_withdrawal"} else terminal
+        return {"success": terminal == "withdrawn", "contract_version": 1,
+                "session_id": session, "operation_id": operation,
+                "type_id": selection["type_id"], "state": state, "result": None}
 
     owner.transport.moments_action = Mock(side_effect=request)
+    owner.refresh = Mock()
     control = owner.requestedMoments
     assert control.open()
     backend.jobs.pop(0)()
@@ -537,10 +542,16 @@ def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_r
     control.choose("recording_story")
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
-    if terminal == "authority_lost":
+    if terminal in {"authority_lost", "withdrawn"}:
         assert not control.presentation
         control.reloadChoices()
         assert not backend.jobs
+        assert owner.refresh.call_count == (terminal == "withdrawn")
+        return
+    if terminal == "unverified_withdrawal":
+        assert control.presentation["state"] == "pending"
+        assert control.presentation["can_check_status"] and not control.presentation["can_reload_choices"]
+        owner.refresh.assert_not_called()
         return
 
     operation = owner.transport.moments_action.call_args.args[3]

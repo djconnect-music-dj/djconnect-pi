@@ -572,6 +572,12 @@ class RequestedMoments(QObject):
                      and (state != "pending" or value.get("success") is True)
                      and (value.get("type_id") == self._selection["type_id"]
                           or (job == "cancel" and state == "cancelled")))
+        if confirmed and state == "accepted_result_unavailable":
+            if value.get("success") is True and value.get("result") is None:
+                self.close()
+                self.owner.refresh()
+                return
+            confirmed = False
         racing_cancel = self._state == "cancelling" and job != "cancel"
         if racing_cancel and (not confirmed or state != "accepted"):
             return
@@ -631,7 +637,7 @@ class RequestedMoments(QObject):
                 if self._photo_leases:
                     self._photos.show(binding, self._photo_leases[0])
             self._set_flow_reference((card["moment_id"], self._accepted_entry_id, expected))
-        if state in {"accepted", "accepted_result_unavailable"}:
+        if state == "accepted":
             self.owner.refresh()
         self.changed.emit()
 
