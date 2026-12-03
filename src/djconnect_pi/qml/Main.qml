@@ -8293,6 +8293,9 @@ BrandWindow {
             AskDjExamples {
                 objectName: "askDjHelpPanel"
                 visible: askDjPanel.helpOpen
+                refreshContext: visible && askDjPanel.visible && askDjPanel.historyForeground && !askDjPanel.historyOffline
+                    && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                    ? JSON.stringify([djconnect.language, djconnect.musicBackendId]) : ""
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(340, askDjPanel.height * 0.36)
                 backend: djconnect
@@ -8386,7 +8389,6 @@ BrandWindow {
                             } else {
                                 askDjPanel.chatKeyboardOpen = false
                                 askDjPanel.helpOpen = true
-                                djconnect.openAskDjHelp()
                             }
                         }
                     }

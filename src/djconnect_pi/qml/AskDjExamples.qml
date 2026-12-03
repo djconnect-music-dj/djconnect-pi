@@ -8,11 +8,16 @@ GlassSurface {
     required property var backend
     property bool canChoose: false
     property bool expanded: false
+    property string refreshContext: ""
     signal refreshRequested()
     signal closeRequested()
     signal exampleChosen(string entryId)
     signal suggestionChosen(string entryId)
     function tr(key) { backend.translationVersion; return backend.t(key) }
+    function refreshCurrentContext() {
+        if (visible && refreshContext) refreshRequested()
+    }
+    onRefreshContextChanged: if (refreshContext) Qt.callLater(refreshCurrentContext)
     onVisibleChanged: if (!visible) expanded = false
     onExpandedChanged: if (answers && answers.contentItem) answers.contentItem.contentY = answers.contentItem.originY
     radius: 22; elevated: true

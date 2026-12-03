@@ -5036,7 +5036,6 @@ Item {
                         } else {
                             composerPanel.keyboardVisible = false
                             composerPanel.examplesOpen = true
-                            screen.backend.openSessionAskDjHelp()
                         }
                     }
                 }
@@ -5044,6 +5043,13 @@ Item {
             AskDjExamples {
                 objectName: "sessionAskDjHelpPanel"
                 visible: composerPanel.examplesOpen
+                refreshContext: visible && composerPanel.opened && screen.liveViewOpen && !screen.connectionOffline
+                    && !screen.backend.versionMismatchVisible && screen.state.composer_available && !screen.state.selection.kind
+                    && (screen.backend.demoMode || (screen.backend.backendAvailable && screen.backend.musicBackendAvailable))
+                    ? JSON.stringify([screen.composerContext, screen.backend.language, screen.backend.musicBackendId,
+                        screen.state.playback.item_id, screen.state.playback.state, screen.state.playback.title,
+                        screen.state.playback.artist, screen.state.playback.album, screen.state.playback.source_url,
+                        screen.state.mood, screen.state.persona, screen.state.presence]) : ""
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(340, screen.height * 0.36)
                 backend: screen.backend
