@@ -4401,9 +4401,7 @@ BrandWindow {
                 PullToRefresh {
                     objectName: "trackInsightPullToRefresh"
                     flickable: trackInsightScroll.contentItem
-                    canRefresh: trackInsightPanel.canRequestAnalysis
-                        && (trackInsightSubject.visible || djconnect.trackInsightText.length > 0
-                            || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0)
+                    canRefresh: trackInsightPanel.canRequestAnalysis && trackInsightPanel.hasAnalysis
                     onRefreshRequested: djconnect.refreshTrackInsight()
                 }
 

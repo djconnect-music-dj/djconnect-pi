@@ -527,6 +527,7 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert "loading: djconnect.trackInsightLoading" in panel
     assert "LoadingSpinner {" not in panel
     assert "djconnect.refreshTrackInsight()" in panel
+    assert "canRefresh: trackInsightPanel.canRequestAnalysis && trackInsightPanel.hasAnalysis" in panel
     assert 'root.tr("track_insight_empty")' in panel
     assert "djconnect.trackInsightError" in panel
     assert "djconnect.trackInsightTitle" in panel
