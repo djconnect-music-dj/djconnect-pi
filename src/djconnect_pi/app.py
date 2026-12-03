@@ -359,7 +359,7 @@ class DJConnectBackend(QObject):
     _backendAvailableReady = Signal(bool)
     _aboutMusicAvailabilityReady = Signal(object, object, float)
     _aiBackendStatusReady = Signal(object, str, float)
-    _aboutAiCostsReady = Signal(object, object)
+    _aboutAiCostsReady = Signal(object, object, bool)
     _aboutConnectionReady = Signal(object, str, float, bool)
     _toastReady = Signal(str, int, str)
     _updateCheckFinished = Signal(str)
@@ -1786,21 +1786,36 @@ class DJConnectBackend(QObject):
             if binding.profile_id and binding.profile_id == binding.resolved_profile_id and not binding.private_session:
                 ticket = self._about_ai_costs_ticket = object()
                 self._about_ai_costs_state = "loading"
-
-                def read():
-                    try:
-                        rows = transport.ai_costs(binding)
-                    except SessionError:
-                        rows = None
-                    self._aboutAiCostsReady.emit(ticket, rows)
-
-                self._executor.submit(read)
+                self._read_about_ai_costs(ticket, binding, allow_retry=True)
         self.aboutAiCostsChanged.emit()
 
-    @Slot(object, object)
-    def _apply_about_ai_costs(self, ticket, rows):
-        if (ticket is not self._about_ai_costs_ticket
-                or self._about_ai_costs_scope != self._current_about_ai_costs_scope()):
+    def _about_ai_costs_read_current(self, ticket):
+        return (ticket is not None and ticket is self._about_ai_costs_ticket
+                and self._about_ai_costs_scope == self._current_about_ai_costs_scope())
+
+    def _read_about_ai_costs(self, ticket, binding, *, allow_retry):
+        if not self._about_ai_costs_read_current(ticket):
+            return
+        transport = self._session_controller.transport
+
+        def read():
+            try:
+                rows = transport.ai_costs(binding)
+            except SessionError as exc:
+                self._aboutAiCostsReady.emit(ticket, None, allow_retry and exc.category == "offline")
+            else:
+                self._aboutAiCostsReady.emit(ticket, rows, False)
+
+        self._executor.submit(read)
+
+    @Slot(object, object, bool)
+    def _apply_about_ai_costs(self, ticket, rows, retry=False):
+        if not self._about_ai_costs_read_current(ticket):
+            return
+        if retry:
+            binding = self._session_controller.transport.binding()
+            QTimer.singleShot(1000, self,
+                              lambda: self._read_about_ai_costs(ticket, binding, allow_retry=False))
             return
         self._about_ai_costs_ticket = None
         self._about_ai_costs_rows = rows or []

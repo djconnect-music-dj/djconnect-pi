@@ -4510,6 +4510,44 @@ def test_about_ai_costs_withdraws_old_profile_and_closed_results(tmp_path):
     assert backend.aboutAiCosts == {"state": "unavailable", "rows": []}
 
 
+@pytest.mark.parametrize("outcome", ["recovers", "still_offline", "denied", "closed"])
+def test_about_ai_costs_retries_only_an_open_profile_read_after_transport_loss(tmp_path, outcome):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend._executor = Mock()
+    transport = backend.djSession.transport
+    rows = [{"channel": "ask_dj", "amount": 1.01, "partial": False}]
+    transport.ai_costs = Mock(side_effect=[
+        SessionError("denied" if outcome == "denied" else "offline"),
+        SessionError("offline") if outcome == "still_offline" else rows,
+    ])
+    backend._set_backend_available(True)
+
+    with patch.object(QTimer, "singleShot") as schedule:
+        backend.setAboutAiCostsVisible(True)
+        backend._executor.submit.call_args.args[0]()
+        if outcome != "denied":
+            assert backend.aboutAiCosts == {"state": "loading", "rows": []}
+            if outcome == "closed":
+                backend.setAboutAiCostsVisible(False)
+            schedule.call_args.args[-1]()
+            if outcome != "closed":
+                backend._executor.submit.call_args.args[0]()
+            assert schedule.call_count == 1
+        else:
+            schedule.assert_not_called()
+
+    assert transport.ai_costs.call_args_list == [call(transport.binding())] * (
+        2 if outcome in {"recovers", "still_offline"} else 1
+    )
+    assert backend.aboutAiCosts == ({"state": "ready", "rows": rows} if outcome == "recovers"
+                                    else {"state": "unavailable", "rows": []})
+    backend.shutdown()
+
+
 def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"
