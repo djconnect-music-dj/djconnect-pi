@@ -347,6 +347,8 @@ with (
                     b.setLanguage(locale)
                     QTest.qWait(30)
                     assert percent.property("text") == TRANSLATIONS[locale]["vibescape_dynamics_percent"].replace("%1", "50")
+                    assert find(visit, "vibeScapeDynamicsCalm").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_calm"]
+                    assert find(visit, "vibeScapeDynamicsIntense").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_intense"]
                 point = slider.mapToScene(QPoint(int(slider.width() * 0.8), int(slider.height() / 2))).toPoint()
                 QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, point)
                 QTest.qWait(100)

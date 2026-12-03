@@ -252,7 +252,7 @@ Rectangle {
     GlassSurface {
         id: dynamicsCard
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 72
+        anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 90
         visible: scene.renderable && (scene.controlsVisible || opacity > 0)
         enabled: scene.controlsVisible
         opacity: scene.controlsVisible ? 1 : 0
@@ -282,21 +282,44 @@ Rectangle {
                     color: BrandTheme.colors.muted; font.pixelSize: 14; textFormat: Text.PlainText
                 }
             }
-            Slider {
-                id: dynamicsSlider; objectName: "vibeScapeDynamics"
-                KeyNavigation.priority: KeyNavigation.BeforeItem
-                KeyNavigation.tab: resetDynamics
-                KeyNavigation.backtab: modeStrip.lastModeControl
+            ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                from: 0; to: 1; value: scene.dynamics
-                Accessible.name: scene.tr("vibescape_dynamics")
-                Accessible.description: dynamicsPercent.text + " · " + dynamicsMode.text
-                onMoved: {
-                    scene.dynamics = value
-                    scene.manualDynamics = true
-                    scene.showControls()
+                spacing: 2
+                Slider {
+                    id: dynamicsSlider; objectName: "vibeScapeDynamics"
+                    KeyNavigation.priority: KeyNavigation.BeforeItem
+                    KeyNavigation.tab: resetDynamics
+                    KeyNavigation.backtab: modeStrip.lastModeControl
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.minimumHeight: 44
+                    from: 0; to: 1; value: scene.dynamics
+                    Accessible.name: scene.tr("vibescape_dynamics")
+                    Accessible.description: dynamicsPercent.text + " · " + dynamicsMode.text
+                    onMoved: {
+                        scene.dynamics = value
+                        scene.manualDynamics = true
+                        scene.showControls()
+                    }
+                    onPressedChanged: scene.showControls()
                 }
-                onPressedChanged: scene.showControls()
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        objectName: "vibeScapeDynamicsCalm"
+                        text: scene.tr("vibescape_dynamics_calm")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        objectName: "vibeScapeDynamicsIntense"
+                        text: scene.tr("vibescape_dynamics_intense")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                    }
+                }
             }
             GlassButton {
                 id: resetDynamics
