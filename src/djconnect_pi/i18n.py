@@ -2159,12 +2159,9 @@ _SESSION_FORECAST_TRANSLATIONS = {
     "session_forecast_up_next": ("Up next", "Hierna", "Als Nächstes", "Ensuite", "A continuación"),
     "session_forecast_intention": ("Intention", "Voornemen", "Absicht", "Intention", "Intención"),
     "session_forecast_conditional_target": ("Possible direction", "Mogelijke richting", "Mögliche Richtung", "Direction possible", "Dirección posible"),
-    "session_forecast_empty": ("Horizon is currently unavailable.", "Horizon is nu niet beschikbaar.", "Horizon ist derzeit nicht verfügbar.", "Horizon est actuellement indisponible.", "Horizon no está disponible actualmente."),
+    "session_forecast_empty": ("No Horizon", "Geen horizon", "Kein Horizont", "Pas d’horizon", "Sin horizonte"),
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
-    ),
-    "session_forecast_refresh": (
-        "Refresh Horizon", "Horizon vernieuwen", "Horizon aktualisieren", "Actualiser Horizon", "Actualizar Horizon",
     ),
     "demo_horizon_notice": (
         "Demo · Sample Horizon", "Demo · Voorbeeld van Horizon", "Demo · Horizon-Beispiel",

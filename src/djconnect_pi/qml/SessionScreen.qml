@@ -1880,17 +1880,34 @@ Item {
         readonly property bool liveForecastVisible: visible && screen.liveViewOpen
         onLiveForecastVisibleChanged: if (screen.owner) screen.owner.setForecastVisible(liveForecastVisible)
         property bool openingReadPending: false
+        property string initialReadScope: ""
+        property string completedReadScope: ""
+        readonly property string forecastReadScope: screen.composerContext
+        readonly property bool readingForecast: screen.owner.refreshing
+        readonly property bool initialForecastLoading: completedReadScope !== forecastReadScope
+            && (openingReadPending || initialReadScope === forecastReadScope)
         readonly property bool canRefreshForecast: visible && screen.liveViewOpen && screen.backend.paired
-            && !screen.backend.demoMode && !screen.owner.busy && !screen.owner.refreshing
+            && !screen.backend.demoMode && !screen.owner.busy && !readingForecast
         function refreshOnOpen() {
             if (!visible || !openingReadPending || !canRefreshForecast) return
             openingReadPending = false
             if (!screen.state.forecast.sections.length) screen.owner.refresh()
         }
         onVisibleChanged: {
+            if (!visible) initialReadScope = ""
+            else if (screen.state.forecast.sections.length) completedReadScope = forecastReadScope
+            else if (readingForecast && completedReadScope !== forecastReadScope) initialReadScope = forecastReadScope
             openingReadPending = visible && screen.liveViewOpen && screen.backend.paired
-                && !screen.backend.demoMode && !screen.owner.refreshing && !screen.state.forecast.sections.length
+                && !screen.backend.demoMode && !readingForecast && !screen.state.forecast.sections.length
             refreshOnOpen()
+        }
+        onReadingForecastChanged: {
+            if (readingForecast && visible && completedReadScope !== forecastReadScope) {
+                initialReadScope = forecastReadScope
+            } else if (!readingForecast && initialReadScope) {
+                completedReadScope = initialReadScope
+                initialReadScope = ""
+            }
         }
         onCanRefreshForecastChanged: if (openingReadPending) Qt.callLater(refreshOnOpen)
         anchors.top: modeSwitch.bottom; anchors.bottom: parent.bottom
@@ -2193,6 +2210,7 @@ Item {
                     spacing: 12
                     FeatureIcon {
                         objectName: "sessionForecastEmptyIcon"
+                        visible: !forecastScroll.initialForecastLoading
                         iconName: "forecast_horizon"
                         iconColor: BrandTheme.colors.muted
                         Layout.alignment: Qt.AlignHCenter
@@ -2202,23 +2220,13 @@ Item {
                     }
                     Text {
                         objectName: "sessionForecastEmptyMessage"
-                        text: screen.tr(screen.owner.refreshing || forecastScroll.openingReadPending
-                                        ? "session_forecast_loading" : "session_forecast_empty")
+                        text: screen.tr(forecastScroll.initialForecastLoading ? "session_forecast_loading" : "session_forecast_empty")
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.muted
                         font.pixelSize: 23
                         wrapMode: Text.WordWrap
                         horizontalAlignment: Text.AlignHCenter
                         Layout.fillWidth: true
-                    }
-                    GlassButton {
-                        objectName: "sessionForecastEmptyRefresh"
-                        visible: !screen.backend.demoMode
-                        enabled: forecastScroll.canRefreshForecast
-                        iconName: "refresh"
-                        text: screen.tr("session_forecast_refresh")
-                        Layout.alignment: Qt.AlignHCenter
-                        onClicked: screen.refreshFromPull(forecastScroll)
                     }
                 }
             }
