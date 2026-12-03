@@ -2109,10 +2109,10 @@ Item {
         property string completedReadScope: ""
         readonly property string forecastReadScope: screen.composerContext
         readonly property bool readingForecast: screen.owner.refreshing
-        readonly property bool initialForecastLoading: completedReadScope !== forecastReadScope
+        readonly property bool initialForecastLoading: !screen.connectionOffline && completedReadScope !== forecastReadScope
             && (openingReadPending || initialReadScope === forecastReadScope)
         readonly property bool canRefreshForecast: visible && screen.liveViewOpen && screen.backend.paired
-            && !screen.backend.demoMode && !screen.owner.busy && !readingForecast
+            && !screen.backend.demoMode && !screen.connectionOffline && !screen.owner.busy && !readingForecast
         function refreshOnOpen() {
             if (!visible || !openingReadPending || !canRefreshForecast) return
             openingReadPending = false
