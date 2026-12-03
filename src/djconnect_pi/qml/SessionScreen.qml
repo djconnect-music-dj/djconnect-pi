@@ -467,8 +467,13 @@ Item {
             Layout.fillWidth: true
             spacing: screen.compact ? 12 : 16
             SessionConfirmationAvatar {
+                id: settingsConfirmationAvatar
+                objectName: modelData.current ? "sessionCurrentMomentIdentity" : "sessionConfirmationAvatar"
                 visible: modelData.settings_confirmation === true
                 mood: screen.state.mood || ""
+                momentsAvailable: modelData.current && screen.momentsMenuAvailable
+                momentsLabel: screen.tr("ask_moments_title")
+                onMomentsRequested: momentsPanel.openFrom(settingsConfirmationAvatar)
             }
             SessionConfirmationAvatar {
                 id: currentMomentAvatar
