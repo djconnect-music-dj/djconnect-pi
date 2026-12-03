@@ -28,6 +28,7 @@ Window {{
     property string targetStatus: "ready"
     property string composition: "central"
     property int writes: 0
+    property int closes: 0
     QtObject {{
         id: canvas
         signal changed()
@@ -56,6 +57,7 @@ Window {{
             if (setting === "composition") fixture.composition = value
             fixture.writes++
         }}
+        function close() {{ opened = false; fixture.closes++ }}
     }}
     MusicCanvasPanel {{
         controller: canvas
@@ -132,6 +134,9 @@ settings = item_named("musicCanvasPresentationSettings")
 fields = item_named("musicCanvasPresentationFields")
 assert settings.isVisible() and not fields.property("active")
 assert item_named("musicCanvasPreviewArea").isVisible() and item_named("musicCanvasNewArtwork").isVisible()
+done = item_named("musicCanvasDone")
+assert done.isVisible() and done.property("primary")
+assert done.mapToScene(QPointF()).y() > item_named("musicCanvasNewArtwork").mapToScene(QPointF()).y()
 click(settings, settings.width() - 12)
 assert fields.property("active")
 for setting in ("composition", "cadence", "matte", "matte_size", "frame_finish"):
@@ -192,3 +197,6 @@ assert not window.property("screenId") and item_named("musicCanvasScreenToggle")
 toggle = item_named("musicCanvasScreenToggle")
 click(toggle, toggle.width() / 2)
 assert not item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 2
+assert done.isVisible()
+click(done, done.width() / 2)
+assert window.property("closes") == 1

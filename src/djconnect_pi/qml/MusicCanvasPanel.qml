@@ -162,6 +162,7 @@ GlassSheet {
                 Accessible.name: panel.tr("working")
             }
             GlassButton {
+                visible: keypad.visible
                 iconName: "close"
                 implicitWidth: 52
                 Accessible.name: panel.tr("done")
@@ -570,12 +571,22 @@ GlassSheet {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: body.width
             Layout.topMargin: 8
-            Layout.bottomMargin: 12
             text: panel.tr("new_artwork")
             iconName: "image"
             busy: !!panel.target.artwork_pending
             enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
             onClicked: panel.controller.newArtwork()
+        }
+        GlassButton {
+            objectName: "musicCanvasDone"
+            visible: !keypad.visible
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: body.width
+            Layout.topMargin: 8
+            Layout.bottomMargin: 12
+            text: panel.tr("done")
+            primary: true
+            onClicked: panel.close()
         }
         GridLayout {
             id: keypad
