@@ -1659,6 +1659,16 @@ Item {
         property string archiveDragScope: ""
         property string timelineDragScope: ""
         property real dragStart: 0
+        function oldestFlowRowVisible(flick) {
+            const visibleBottom = flick.height - historyScroll.dockClearance
+            for (let index = conversationRows.count - 1; index >= 0; --index) {
+                const row = screen.flowCardAt(conversationRows, index)
+                if (!row || !row.visible || !row.modelData.entry_id) continue
+                const top = row.mapToItem(flick, 0, 0).y
+                return top < visibleBottom && top + row.height > 0
+            }
+            return false
+        }
         function onDraggingChanged() {
             var flick = historyScroll.contentItem
             if (!flick.dragging) return
@@ -1697,7 +1707,8 @@ Item {
                 return
             }
             if (!dragContext || dragContext !== flowLoadContext || dragContext === automaticLoadContext
-                    || !screen.visible || !flowLoadOlder.enabled || screen.owner.refreshing || !flick.atYEnd) return
+                    || !screen.visible || !flowLoadOlder.enabled || screen.owner.refreshing
+                    || (!flick.atYEnd && !oldestFlowRowVisible(flick))) return
             automaticLoadContext = dragContext
             screen.owner.expandFlow(screen.state.session_id)
         }
