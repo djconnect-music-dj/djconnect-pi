@@ -32,9 +32,11 @@ from .session_content_delete_control import ContentDeleteControl
 from .session_current_reply import (
     current_catalogue_reply,
     current_forecast_reply,
+    current_previous_track_reply,
     current_reply,
     frozen_playback_offer,
     moment_reference,
+    previous_track_entry_id,
     refresh_moment_reference,
     reply_playback_offer,
     reply_valid,
@@ -1488,9 +1490,11 @@ class SessionController(QObject):
 
     def _current_reply_valid(self):
         try:
+            previous = self._current_reply.get("previous_track")
             return (self._composer_supported() and self._foreground
                 and self._current_reply_binding == self.transport.binding()
                 and (self._current_reply.get("reference") or self._active_conversation_scope() is not None)
+                and (not previous or bool(self._without_withdrawn_entries([previous])))
                 and reply_valid(self._current_reply, self._session, now=self._clock.now(), caps=self._caps))
         except SessionError:
             return False
@@ -3041,6 +3045,7 @@ class SessionController(QObject):
                     if not speaker_scope:
                         result["question_attempt"] = "refresh" if value.get("selected") else "review"
                     result["question_review_generation"] = review_generation
+                    playback_at_submission = session_playback(self._session).get("item_id")
                     response = self.transport.question(binding, value)
                     receipt = accepted_question(response, binding, value)
                     result["question_accepted"] = True
@@ -3053,6 +3058,16 @@ class SessionController(QObject):
                     if question_epoch != self._question_epoch or not self._foreground:
                         raise SessionError("context_changed")
                     check_conversation_read()
+                    previous_entry = {}
+                    if not speaker_scope and (entry_id := previous_track_entry_id(response, receipt, value["session_id"])):
+                        try:
+                            opened = self.transport.open_entry(binding, value["session_id"], entry_id)
+                            opened_entry(opened, value["session_id"], entry_id, now=self._clock.now())
+                            previous_entry = opened["entry"]
+                        except SessionError as exc:
+                            if exc.category in {"denied", "unpaired", "context_changed"}:
+                                raise
+                        check_conversation_read()
                     fresh = active_session(self.transport.active(binding))
                     if fresh.get("session_id") != value["session_id"]:
                         raise SessionError("context_changed")
@@ -3070,6 +3085,9 @@ class SessionController(QObject):
                             response, receipt, value, now=self._clock.now())
                         if not reply and not speaker_scope:
                             reply = current_forecast_reply(response, receipt, value, fresh, self._caps, now=self._clock.now())
+                        if not reply and previous_entry and playback_at_submission == session_playback(fresh).get("item_id"):
+                            reply = current_previous_track_reply(response, receipt, value, fresh, previous_entry,
+                                                                 now=self._clock.now())
                         result["current_reply"] = reply
                         if not result["current_reply"]:
                             result["current_reply"] = current_reply(response, binding, value, fresh, now=self._clock.now())

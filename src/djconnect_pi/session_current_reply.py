@@ -3,9 +3,9 @@ import hashlib
 import json
 
 from .session_forecast import projection as forecast_projection
-from .session_history_view import accepted_question, live_presentations, sources, spotify_source
-from .session_projection import text as bounded_text, timestamp
-from .session_transport import SessionError
+from .session_history_view import accepted_question, live_presentations, presented_history, sources, spotify_source
+from .session_projection import session_playback, text as bounded_text, timestamp
+from .session_transport import SessionError, identifier
 
 
 def catalogue_caption(text, items):
@@ -223,7 +223,64 @@ def current_forecast_reply(response, receipt, request, session, caps, *, now):
     }
 
 
+def previous_track_entry_id(response, receipt, session_id):
+    intent, observation = response.get("intent"), response.get("previous_observation")
+    if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
+            or response.get("history_persisted") is not False or response.get("error") is not None
+            or response.get("text_source") != "qualified_private_projection"
+            or response.get("is_generated_text") is not False or response.get("action") != "none"
+            or response.get("playback_actions") != [] or response.get("items") != []
+            or not isinstance(intent, dict) or intent.get("intent") != "previous_track_information"
+            or not isinstance(observation, dict) or type(observation.get("schema_version")) is not int
+            or observation["schema_version"] != 1 or observation.get("state") != "observed"
+            or observation.get("basis") != "stage1_distinct_accepted_observations"
+            or observation.get("coverage") != "partial" or timestamp(observation.get("as_of")) is None):
+        return ""
+    refs = observation.get("references")
+    if (not isinstance(refs, list) or len(refs) != 1 or not isinstance(refs[0], dict)
+            or set(refs[0]) != {"session_id", "entry_id"} or not session_id
+            or refs[0]["session_id"] != session_id):
+        return ""
+    try:
+        return identifier(refs[0]["entry_id"])
+    except SessionError:
+        return ""
+
+
+def current_previous_track_reply(response, receipt, request, session, entry, *, now):
+    question, body = bounded_text(request.get("text"), 4000), bounded_text(response.get("text"))
+    observed = bounded_text(entry.get("text"))
+    playback = session_playback(session)
+    if (not question.strip() or not observed.strip() or f": {observed}. " not in body
+            or session.get("runtime_state") != "active" or session.get("session_id") != request["session_id"]
+            or entry.get("kind") != "playback_observed" or entry.get("session_id") != request["session_id"]
+            or entry.get("current_display_allowed") is not False or entry.get("historical_view_only") is not True
+            or entry.get("state") == "source_withdrawn" or not playback):
+        return {}
+    deadline = timestamp(entry.get("retained_until"))
+    if deadline is None or now >= deadline:
+        return {}
+    rendered, = presented_history({"entries": [entry]})["entries"]
+    previous_item = bounded_text(entry["playback"].get("item_id"), 256)
+    if (not previous_item or previous_item == playback["item_id"] or not rendered["historical_playback"]
+            or (rendered["requires_spotify_attribution"] and not rendered["spotify_source_url"])):
+        return {}
+    return {
+        "text": body, "question_text": question, "reply_id": receipt["turn_id"],
+        "session_id": request["session_id"], "client_message_id": request["client_message_id"],
+        "previous_track": {"session_id": entry["session_id"], "entry_id": entry["entry_id"],
+                           "kind": entry["kind"], "anchor": playback["item_id"], "deadline": deadline},
+        "display_sources": rendered["display_sources"],
+        "requires_spotify_attribution": rendered["requires_spotify_attribution"],
+        "spotify_source_url": rendered["spotify_source_url"],
+    }
+
+
 def reply_valid(reply, session, *, now, caps=None):
+    if "previous_track" in reply:
+        previous = reply["previous_track"]
+        return (now < previous["deadline"] and reply["session_id"] == session.get("session_id")
+                and previous["anchor"] == session_playback(session).get("item_id"))
     if "forecast_reference" in reply:
         return (reply["session_id"] == session.get("session_id")
                 and reply["forecast_reference"] == forecast_projection(session, caps, now))
