@@ -112,6 +112,7 @@ from .session_current_reply import (
     catalogue_caption,
     current_catalogue_reply,
     current_previous_track_reply,
+    forecast_queue_notice,
     forecast_queue_offer,
     frozen_playback_offer,
     is_forecast_observation,
@@ -921,7 +922,7 @@ class DJConnectBackend(QObject):
 
     @staticmethod
     def _without_ask_dj_queue_choices(live):
-        body = {**live, "actions": [], "queueSourceUrl": "", "catalogueResultId": None}
+        body = {**live, "actions": [], "queueSourceUrl": "", "queueNoticeKey": "", "catalogueResultId": None}
         body.pop("choiceDeadline", None)
         return body
 
@@ -3994,8 +3995,11 @@ class DJConnectBackend(QObject):
                             if playback_at_submission == session_playback(fresh).get("item_id"):
                                 reply = current_previous_track_reply(response, conversation, request, fresh, entry,
                                                                      now=controller._clock.now())
+                    queue_notice = {}
                     if "forecast_reference" in reply:
-                        offer = forecast_queue_offer(response, reply, owner, now=controller._clock.now())
+                        now = controller._clock.now()
+                        offer = forecast_queue_offer(response, reply, owner, now=now)
+                        queue_notice = forecast_queue_notice(response, reply, owner, now=now)
                     presentation = None
                     if reply:
                         live = _ask_dj_message({"role": "assistant", "id": "current-" + message_id,
@@ -4008,6 +4012,8 @@ class DJConnectBackend(QObject):
                                 deadline = previous["deadline"] if previous else timestamp((forecast or {}).get("valid_until"))
                             if offer.get("queue_source_url"):
                                 live.update(choiceDeadline=offer["deadline"], queueSourceUrl=offer["queue_source_url"])
+                            elif queue_notice:
+                                live.update(choiceDeadline=queue_notice["deadline"], queueNoticeKey=queue_notice["key"])
                             presentation = (deadline, {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
                                 "catalogueResultId": offer.get("result_id"),

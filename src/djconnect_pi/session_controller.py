@@ -34,6 +34,7 @@ from .session_current_reply import (
     current_forecast_reply,
     current_previous_track_reply,
     current_reply,
+    forecast_queue_notice,
     forecast_queue_offer,
     frozen_playback_offer,
     moment_reference,
@@ -1421,6 +1422,9 @@ class SessionController(QObject):
         offer_expired = bool(self._reply_playback and self._reply_playback["deadline"] <= now)
         if offer_expired:
             self._reply_playback = {}
+        queue_notice_expired = self._current_reply.get("queue_notice", {}).get("deadline", float("inf")) <= now
+        if queue_notice_expired:
+            self._current_reply.pop("queue_notice", None)
         if receipt_expired:
             self._question_receipt = {}
             self._question_status = ""
@@ -1430,7 +1434,7 @@ class SessionController(QObject):
         self._forecast_dirty = False
         handoff_changed = self._forecast.expire_handoff(self._forecast_owner_scope(), now)
         horizon_changed = self._horizon_preview.expire(self._horizon_scope(session_playback(self._session)), now)
-        changed = (headers_expired or forecast_changed or receipt_expired or offer_expired or idle_changed
+        changed = (headers_expired or forecast_changed or receipt_expired or offer_expired or queue_notice_expired or idle_changed
                    or handoff_changed or horizon_changed or projected != self._moments or self._current_reply_dirty)
         self._current_reply_dirty = False
         if self._pending_question and not self._pending_question_valid():
@@ -3108,7 +3112,10 @@ class SessionController(QObject):
                             reply = current_forecast_reply(response, receipt, value, fresh, self._caps,
                                                            now=self._clock.now(), language=binding.language)
                             if reply:
-                                offer = forecast_queue_offer(response, reply, binding.resolved_profile_id, now=self._clock.now())
+                                now = self._clock.now()
+                                offer = forecast_queue_offer(response, reply, binding.resolved_profile_id, now=now)
+                                if notice := forecast_queue_notice(response, reply, binding.resolved_profile_id, now=now):
+                                    reply["queue_notice"] = notice
                         if not reply and previous_entry is not None and playback_at_submission == session_playback(fresh).get("item_id"):
                             reply = current_previous_track_reply(response, receipt, value, fresh, previous_entry,
                                                                  now=self._clock.now())

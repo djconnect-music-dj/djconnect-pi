@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_offer, reply_valid
+from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_notice, forecast_queue_offer, reply_valid
 from djconnect_pi.session_forecast import ForecastReceiver, projection
-from djconnect_pi.session_projection import session_playback
+from djconnect_pi.session_projection import session_playback, timestamp
 
 ROOT = Path(__file__).parent / 'fixtures/session_core'
 RAW = (ROOT / 'forecast-v1.json').read_bytes()
@@ -124,6 +124,27 @@ def test_forecast_queue_choices_use_only_the_owned_observation_through_its_deadl
     assert not forecast_queue_offer(response, reply, "owner", now=now + 20)
     response["result_set"]["items"] = actions[:1]
     assert not forecast_queue_offer(response, reply, "owner", now=now)
+
+
+@pytest.mark.parametrize(("state", "key"), [
+    ("known_empty", "session_forecast_queue_empty"), ("unavailable", "session_forecast_queue_unavailable"),
+    ("unsupported", "session_forecast_queue_unsupported"), ("stale", None), ("withdrawn", None),
+])
+def test_forecast_queue_notice_distinguishes_fresh_empty_from_an_unavailable_queue(state, key):
+    observed = "2026-12-03T18:00:00Z"
+    now = timestamp(observed)
+    response = {"items": [], "playback_actions": [],
+                "queue_observation": {"schema_version": 1, "state": state, "owner_profile_id": "owner",
+                                      "coverage": "bounded_provider_snapshot", "as_of": observed,
+                                      "valid_until": "2026-12-03T18:00:20Z"}}
+    reply = {"reply_id": "forecast-reply", "forecast_reference": {}}
+    assert forecast_queue_notice(response, reply, "owner", now=now) == (
+        {"key": key, "deadline": now + 20} if key else {}
+    )
+    assert not forecast_queue_notice(response, reply, "other-owner", now=now)
+    assert not forecast_queue_notice(response, reply, "owner", now=now + 20)
+    response["items"] = [{"kind": "track"}]
+    assert not forecast_queue_notice(response, reply, "owner", now=now)
 
 
 @pytest.mark.parametrize('frame', FRAMES)

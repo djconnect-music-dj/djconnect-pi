@@ -2207,6 +2207,21 @@ _SESSION_FORECAST_TRANSLATIONS = {
     "session_forecast_reply_queue": (
         "Reported queue", "Gemelde wachtrij", "Gemeldete Warteschlange", "File d’attente signalée", "Cola comunicada",
     ),
+    "session_forecast_queue_empty": (
+        "No upcoming tracks were reported.", "Er zijn geen volgende nummers gemeld.",
+        "Es wurden keine weiteren Titel gemeldet.", "Aucun morceau à venir n’a été signalé.",
+        "No se ha comunicado ninguna pista próxima.",
+    ),
+    "session_forecast_queue_unavailable": (
+        "The queue could not be read.", "De wachtrij kon niet worden gelezen.",
+        "Die Warteschlange konnte nicht gelesen werden.", "La file d’attente n’a pas pu être lue.",
+        "No se pudo leer la cola.",
+    ),
+    "session_forecast_queue_unsupported": (
+        "This music service does not provide a queue.", "Deze muziekdienst stelt geen wachtrij beschikbaar.",
+        "Dieser Musikdienst stellt keine Warteschlange bereit.", "Ce service musical ne fournit pas de file d’attente.",
+        "Este servicio musical no facilita una cola.",
+    ),
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
     ),

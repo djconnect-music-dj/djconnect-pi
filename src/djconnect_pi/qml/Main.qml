@@ -7240,6 +7240,16 @@ BrandWindow {
                                     Layout.fillWidth: true
                                 }
                                 Text {
+                                    objectName: "askDjForecastQueueNotice"
+                                    visible: catalogueAttribution.ready && !!modelData.queueNoticeKey
+                                    text: modelData.queueNoticeKey ? root.tr(modelData.queueNoticeKey) : ""
+                                    textFormat: Text.PlainText
+                                    color: BrandTheme.colors.muted
+                                    font.pixelSize: 18
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                                Text {
                                     objectName: "askDjForecastQueue"
                                     visible: queueAttribution.visible && queueAttribution.ready
                                     text: root.tr("session_forecast_reply_queue")

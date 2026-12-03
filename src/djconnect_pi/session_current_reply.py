@@ -238,18 +238,33 @@ def current_forecast_reply(response, receipt, request, session, caps, *, now, la
     }
 
 
-def forecast_queue_offer(response, reply, owner_id, *, now):
-    queue, actions = response.get("queue_observation"), response.get("playback_actions")
-    result = response.get("result_set")
+def _forecast_queue_observation(response, reply, owner_id, now):
+    queue = response.get("queue_observation")
     if ("forecast_reference" not in reply or not owner_id or not isinstance(queue, dict)
             or type(queue.get("schema_version")) is not int or queue["schema_version"] != 1
-            or queue.get("owner_profile_id") != owner_id or queue.get("state") not in ("present", "partial")
-            or queue.get("coverage") != "bounded_provider_snapshot"
-            or not isinstance(actions, list) or not 1 <= len(actions) <= 12 or response.get("items") != actions
-            or not isinstance(result, dict) or result.get("items") != actions):
-        return {}
+            or queue.get("owner_profile_id") != owner_id or queue.get("coverage") != "bounded_provider_snapshot"):
+        return "", None
     observed, expires = timestamp(queue.get("as_of")), timestamp(queue.get("valid_until"))
     if observed is None or expires is None or not observed <= now < expires or expires - observed > 60:
+        return "", None
+    return bounded_text(queue.get("state"), 32), expires
+
+
+def forecast_queue_notice(response, reply, owner_id, *, now):
+    state, deadline = _forecast_queue_observation(response, reply, owner_id, now)
+    if response.get("items") != [] or response.get("playback_actions") != []:
+        return {}
+    keys = {"known_empty": "session_forecast_queue_empty",
+            "unavailable": "session_forecast_queue_unavailable",
+            "unsupported": "session_forecast_queue_unsupported"}
+    return {"key": keys[state], "deadline": deadline} if state in keys else {}
+
+
+def forecast_queue_offer(response, reply, owner_id, *, now):
+    state, expires = _forecast_queue_observation(response, reply, owner_id, now)
+    actions, result = response.get("playback_actions"), response.get("result_set")
+    if (state not in ("present", "partial") or not isinstance(actions, list) or not 1 <= len(actions) <= 12
+            or response.get("items") != actions or not isinstance(result, dict) or result.get("items") != actions):
         return {}
     previous_position = -1
     for action in actions:

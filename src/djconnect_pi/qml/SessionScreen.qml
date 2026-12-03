@@ -3334,6 +3334,17 @@ Item {
                     }
                     SessionAttribution { id: currentReplySources; sources: screen.state.current_reply.display_sources || []; requiresSpotify: screen.state.current_reply.requires_spotify_attribution || false; spotifyURL: screen.state.current_reply.spotify_source_url || ""; Layout.fillWidth: true }
                     Text {
+                        objectName: "sessionCurrentReplyQueueNotice"
+                        visible: currentReplySources.ready && !!noticeKey
+                        readonly property string noticeKey: (screen.state.current_reply.queue_notice || {}).key || ""
+                        text: noticeKey ? screen.tr(noticeKey) : ""
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 18
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    Text {
                         objectName: "sessionCurrentReplyQueue"
                         visible: currentReplySources.ready && currentReplyQueueSource.ready
                             && !!currentReplyCard.playbackOffer.queue_source_url && currentReplyCard.playbackChoices.length > 0
