@@ -237,11 +237,13 @@ class VibeCastSender(QObject):
                           and not self.running and not self.owner._connection_offline
                           and time.monotonic() < self._active_display_until)
         observation = self.context.live_observation if self.context else None
+        revision = self.observed_revision(self.context)
         can_stop_screen = bool(current and not self.running and self.owner._view_active and not self.owner._connection_offline
                                and observation and self.context.screen_stop_target()
                                and (display_active or observation.slot == "reserved")
-                               and self._display_status_revision == (self.context.issuer_epoch, observation.revision))
+                               and revision == observation.revision)
         can_select = bool(current and self.context and self.context.can_select_screen()
+                          and (observation.revision == revision if observation else revision is None)
                           and (self.status != "sharing" or self.context.advertises_live_status))
         return {
             "available": basis is not None,
@@ -255,8 +257,12 @@ class VibeCastSender(QObject):
             "can_stop_screen": can_stop_screen,
             "can_disconnect_display": can_stop_screen or bool(
                 current and not self.owner._connection_offline and self.context
-                and not self.context.advertises_live_status and self.context.can_disconnect()),
+                and not self.context.advertises_live_status and revision is None and self.context.can_disconnect()),
         }
+
+    def observed_revision(self, context):
+        previous = self._display_status_revision
+        return previous[1] if context and previous and previous[0] == context.issuer_epoch else None
 
     def open(self):
         scope = self.basis()
@@ -291,21 +297,15 @@ class VibeCastSender(QObject):
         self._clear_display_status()
 
     def _apply_display_status(self, context, *, show_active):
-        self._clear_display_status()
         if context is None or context.live_observation is None or self.owner._connection_offline:
+            self._clear_display_status()
             return False
         observation = context.live_observation
         issuer = context.issuer_epoch
-        previous = self._display_status_revision
-        if previous and previous[0] == issuer:
-            if observation.revision < previous[1]:
-                return False
-            if observation.revision == previous[1]:
-                stopped = self.context.live_observation if self.status == "display_stopped" and self.context else None
-                # Only a paired read can reopen the picker at the confirmed stop revision.
-                if not (observation.slot == "available" and stopped and stopped.deadline == 0
-                        and stopped.revision == observation.revision):
-                    return False
+        previous = self.observed_revision(context)
+        if previous is not None and observation.revision <= previous:
+            return False
+        self._clear_display_status()
         self._display_status_revision = (issuer, observation.revision)
         remaining = math.ceil((observation.deadline - time.monotonic()) * 1000)
         if show_active and observation.active and remaining > 0:
@@ -462,8 +462,11 @@ class VibeCastSender(QObject):
         fresh = fresh_context()
         if fresh.entry_url != context.entry_url or fresh.issuer_epoch != context.issuer_epoch:
             raise SessionError("context_changed")
+        revision = self.observed_revision(context)
+        observation = fresh.live_observation
+        can_select = fresh.can_select_screen() and (revision is None or bool(observation and observation.revision > revision))
         if action == "resolve":
-            if not fresh.can_select_screen():
+            if not can_select:
                 return "screen_unavailable", (fresh, None)
             if fresh == context and context.can_disconnect():
                 display_id, deadline = context.display_receipt
@@ -516,7 +519,7 @@ class VibeCastSender(QObject):
             return "expired", fresh
         if requested >= min(context.share_deadline, fresh.share_deadline):
             raise SessionError("unavailable")
-        if not fresh.can_select_screen():
+        if not can_select:
             return "screen_unavailable", fresh
         share = ({"mode": "create", "consent": True, "lifetime_seconds": SHARE_SECONDS}
                  if context.share is None else
@@ -542,6 +545,7 @@ class VibeCastSender(QObject):
         self.running = False
         self.sync()
         if self.visible and self.epoch == epoch:
+            previous = self.context
             if stop_revision_floor is not None:
                 self._display_status_revision = stop_revision_floor
             self.status = status
@@ -559,8 +563,11 @@ class VibeCastSender(QObject):
             if self.context is not None and self.context.can_disconnect():
                 remaining = math.ceil((self.context.display_receipt[1] - time.monotonic()) * 1000)
                 self._receipt_timer.start(max(0, remaining))
-            self._apply_display_status(self.context, show_active=status not in (
+            accepted = self._apply_display_status(self.context, show_active=status not in (
                 "failed", "lookup_failed", "uncertain", "stopped", "display_stopped", "sharing"))
+            if not accepted and self.context is not None and self.context.live_observation is not None:
+                observed = previous.live_observation if previous == self.context else None
+                self.context = replace(self.context, live_observation=observed)
             if self.context is None or not self.context.advertises_live_status:
                 self._dialog_status_timer.stop()
             elif not self._dialog_status_timer.isActive():

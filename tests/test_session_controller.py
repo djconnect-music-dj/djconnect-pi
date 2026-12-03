@@ -3021,6 +3021,11 @@ def test_vibecast_disconnects_a_reservation_and_waits_for_paired_screen_availabi
     clock[0] += 3
     owner._vibecast.refresh_dialog_status()
     backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    attach_vibecast_observation(responses, revision=4, slot="available")
+    clock[0] += 3
+    owner._vibecast.refresh_dialog_status()
+    backend.jobs.pop()()
     assert owner.state["vibecast"]["can_select_screen"] and not owner.state["vibecast"]["can_stop_screen"]
     owner.transport.end.assert_not_called()
 
@@ -3158,13 +3163,46 @@ def test_vibecast_revalidates_screen_availability_before_an_action(vibecast_send
     assert owner.state["vibecast"]["can_select_screen"]
     assert owner.resolveVibeCastCode("012345")
     if step == "approve":
+        attach_vibecast_observation(responses, revision=2, slot="available")
         backend.jobs.pop()()
         assert owner.approveVibeCast()
     calls = owner.transport.display_owner.call_count
-    attach_vibecast_observation(responses, revision=2, slot="reserved")
+    attach_vibecast_observation(responses, revision=3, slot="reserved")
     backend.jobs.pop()()
     assert owner.state["vibecast"]["status"] == "screen_unavailable"
     assert not owner.state["vibecast"]["can_select_screen"]
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list[calls:]] == ["context"]
+
+
+def test_vibecast_old_screen_observation_cannot_restore_selection_after_reopen(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses, revision=3, slot="reserved")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    owner.closeVibeCast()
+    attach_vibecast_observation(responses, revision=3, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+
+
+@pytest.mark.parametrize("step", ["resolve", "approve"])
+def test_vibecast_does_not_dispatch_against_an_older_available_observation(vibecast_sender, step):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses, revision=2, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.resolveVibeCastCode("012345")
+    if step == "approve":
+        attach_vibecast_observation(responses, revision=3, slot="available")
+        backend.jobs.pop()()
+        assert owner.approveVibeCast()
+    calls = owner.transport.display_owner.call_count
+    attach_vibecast_observation(responses, revision=1, slot="available")
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "screen_unavailable"
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list[calls:]] == ["context"]
 
 
@@ -3226,13 +3264,14 @@ def test_open_vibecast_passively_updates_live_display_without_consuming_confirma
     assert owner.openVibeCast()
     backend.jobs.pop()()
     assert owner.resolveVibeCastCode("012345")
+    attach_vibecast_observation(responses, revision=2, slot="available")
     backend.jobs.pop()()
     sender = owner._vibecast
     confirmation = sender.claim
     assert confirmation and sender.status == "confirm"
     assert sender._dialog_status_timer.isActive()
 
-    attach_vibecast_observation(responses, revision=2)
+    attach_vibecast_observation(responses, revision=3)
     clock[0] += 3
     sender.refresh_dialog_status()
     sender.refresh_dialog_status()
@@ -3244,7 +3283,7 @@ def test_open_vibecast_passively_updates_live_display_without_consuming_confirma
     assert owner.transport.display_owner.call_args.args[1] == "context"
     assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
 
-    attach_vibecast_observation(responses, revision=3, slot="available")
+    attach_vibecast_observation(responses, revision=4, slot="available")
     clock[0] += 3
     sender.refresh_dialog_status()
     backend.jobs.pop()()
