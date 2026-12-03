@@ -1489,7 +1489,7 @@ class SessionController(QObject):
         try:
             return (self._composer_supported() and self._foreground
                 and self._current_reply_binding == self.transport.binding()
-                and (not self._current_reply.get("catalogue_deadline") or self._active_conversation_scope() is not None)
+                and ("catalogue_deadline" not in self._current_reply or self._active_conversation_scope() is not None)
                 and reply_valid(self._current_reply, self._session, now=self._clock.now()))
         except SessionError:
             return False
@@ -3429,7 +3429,7 @@ class SessionController(QObject):
                 self._question_reference = {}
                 self._current_reply = result.get("current_reply", {})
                 self._current_reply_binding = result["binding"]
-                if self._current_reply.get("catalogue_deadline"):
+                if self._current_reply.get("catalogue_deadline") is not None:
                     known = self._reply_playback
                     if known.get("reply_id") == self._current_reply["reply_id"]:
                         self._current_reply = {**self._current_reply, "catalogue_deadline": known["deadline"]}

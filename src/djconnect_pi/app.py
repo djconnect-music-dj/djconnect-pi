@@ -899,7 +899,7 @@ class DJConnectBackend(QObject):
         if receipt and self._application_foreground and self._backend_available:
             ticket, deadline, live = receipt
             session = live.get("catalogueSession")
-            if (ticket == self._private_read_context() and deadline > self._session_controller._clock.now()
+            if (ticket == self._private_read_context() and (deadline is None or deadline > self._session_controller._clock.now())
                     and (not live.get("privateCatalogue") or session == self._session_controller.ask_dj_session_destination())):
                 return live
         return None
@@ -3931,14 +3931,14 @@ class DJConnectBackend(QObject):
                         {"text": text, "session_id": destination or "", "client_message_id": message_id},
                         now=self._session_controller._clock.now())
                     presentation = None
-                    if reply and offer:
+                    if reply:
                         live = _ask_dj_message({"role": "assistant", "id": "current-" + message_id,
                             "client_message_id": message_id, "text": reply["text"]})
                         if live:
-                            presentation = (offer["deadline"], {**live, "privateCatalogue": True,
+                            presentation = (offer.get("deadline"), {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
-                                "catalogueResultId": offer["result_id"],
-                                "actions": _private_catalogue_actions(offer),
+                                "catalogueResultId": offer.get("result_id"),
+                                "actions": _private_catalogue_actions(offer) if offer else [],
                                 "liveCatalogue": True,
                                 "catalogueSources": reply["display_sources"],
                                 "requiresSpotifyAttribution": reply["requires_spotify_attribution"],
@@ -4039,6 +4039,10 @@ class DJConnectBackend(QObject):
             self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable", message_id)
 
     def _install_ask_dj_catalogue_reply(self, ticket, deadline, live):
+        if deadline is None:
+            self._ask_dj_catalogue_timer.stop()
+            self._ask_dj_catalogue_reply = (ticket, None, live)
+            return True
         key = ticket, live["catalogueResultId"]
         deadlines = self._ask_dj_catalogue_deadlines
         deadline = min(deadline, deadlines.get(key, float("inf")))

@@ -34,14 +34,14 @@ def send(owner, backend):
     backend.jobs.pop()()
 
 
-def present_temporary_catalogue_offer(owner, backend, *, relisted=False):
+def present_temporary_catalogue_offer(owner, backend, *, relisted=False, no_results=False):
     setup_composer(owner)
     owner._loaded = True
     choice = {"kind": "album", "title": "Offered album", "subtitle": "Fixture Artist",
               "result_set_id": "set-1", "action_id": "album-1"}
 
     def answer(binding, request):
-        return {
+        response = {
             "success": True, "owner_profile_id": binding.resolved_profile_id,
             "client_message_id": request["client_message_id"], "history_persisted": False,
             "text": "Filtered albums", "text_source": "qualified_catalog_result", "is_generated_text": False,
@@ -52,6 +52,10 @@ def present_temporary_catalogue_offer(owner, backend, *, relisted=False):
                              "context": {"session_id": request["session_id"]}, "entry_ids": [],
                              "history_scope": "private_ephemeral"},
         }
+        if no_results:
+            response.pop("result_set")
+            response.update(text="No matching recordings", items=[], playback_actions=[])
+        return response
 
     owner.transport.question.side_effect = answer
     send(owner, backend)
@@ -107,6 +111,20 @@ def test_temporary_catalogue_reply_keeps_the_earliest_deadline_for_a_result_set(
     send(owner, backend)
     assert owner.screenState["current_reply"]["catalogue_deadline"] == deadline
     assert owner._reply_playback["deadline"] == deadline
+
+
+def test_temporary_catalogue_reply_shows_an_empty_result_without_reviving_old_choices(controller):
+    owner, backend = controller
+    present_temporary_catalogue_offer(owner, backend)
+    assert owner.screenState["reply_playback"]
+
+    present_temporary_catalogue_offer(owner, backend, no_results=True)
+
+    assert owner.screenState["current_reply"]["text"] == "No matching recordings"
+    assert not owner.screenState["reply_playback"]
+    assert not owner.playReplyChoice("catalogue-reply", "album-1")
+    owner.setViewActive(False)
+    assert not owner.screenState["current_reply"]
 
 
 @pytest.mark.parametrize("root_only", [False, True])
