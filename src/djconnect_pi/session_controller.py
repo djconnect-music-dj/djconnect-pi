@@ -207,6 +207,7 @@ class SessionController(QObject):
         self._conversation = []
         self._retained_flow = []
         self._flow_read_failed = False
+        self._flow_confirmed_empty = False
         self._flow_window = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
@@ -480,12 +481,14 @@ class SessionController(QObject):
         timeline_current = not revoked and (self._saved_timeline_binding is None
             or self.backend.demoMode or self._history_binding_current(self._saved_timeline_binding))
         playback = self._demo_playback() if self.backend.demoMode else session_playback(session)
+        retained_scope = self._retained_conversation_scope()
         return {**header,
             "started_at": text(session.get("started_at"), 64),
             "playback": playback,
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
             "flow_read_failed": active_history and self._flow_read_failed,
-            "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
+            "flow_confirmed_empty": bool(not revoked and retained_scope and self._flow_confirmed_empty and not flow),
+            "retained_conversation_actions_available": retained_scope is not None,
             "current_reply_actions_available": not revoked and bool(self._current_reply.get("reference"))
                 and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
@@ -3969,6 +3972,7 @@ class SessionController(QObject):
                 and self._flow_window[:2] == result["flow_window"][:2])):
             self.flowExpansionAboutToChange.emit()
         self._flow_read_failed = read_failed
+        self._flow_confirmed_empty = result.get("flow_confirmed_empty") is True
         self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
         self._flow_window = result.get("flow_window")
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)
@@ -4001,13 +4005,14 @@ class SessionController(QObject):
         # strips that identifier and keeps the body unavailable.
         recovery_observed = recovery_id and _conversation_request_observed(page["entries"], recovery_id)
         def projection(entries):
-            incomplete = (page.get("window") == "tail"
+            bounded_tail = (page.get("window") == "tail"
                     and page.get("coverage") == "bounded_saved_entry_window"
                     and type(page.get("window_limit")) is int and page["window_limit"] == limit
-                    and page.get("scan_complete") is False and page.get("next_cursor") is None)
+                    and page.get("next_cursor") is None)
             return {"retained_flow": entries, "conversation": conversation_entries({"entries": entries}),
                     "flow_revision": page["revision"],
-                    "incomplete_flow_limit": limit if incomplete else 0,
+                    "flow_confirmed_empty": bounded_tail and not entries and page.get("scan_complete") is True,
+                    "incomplete_flow_limit": limit if bounded_tail and page.get("scan_complete") is False else 0,
                     "question_recovery_readback": recovery_id if recovery_observed else ""}
         if (receipt.get("session_id") != session_id or len(receipt.get("entry_ids", [])) != 2
                 or confirmed_question_entry(rows, receipt)):

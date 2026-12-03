@@ -1518,6 +1518,13 @@ _HISTORY_SEARCH_TRANSLATIONS = {
     "session_search": ("Search this session", "Zoek in deze sessie", "Diese Session durchsuchen", "Rechercher dans cette session", "Buscar en esta sesión"),
     "session_search_previous_match": ("Previous match", "Vorig resultaat", "Vorheriger Treffer", "Résultat précédent", "Coincidencia anterior"),
     "session_search_next_match": ("Next match", "Volgend resultaat", "Nächster Treffer", "Résultat suivant", "Coincidencia siguiente"),
+    "session_flow_empty": (
+        "There are no contributions in this session yet.",
+        "Er zijn nog geen bijdragen in deze sessie.",
+        "In dieser Session gibt es noch keine Beiträge.",
+        "Cette session ne contient pas encore de contributions.",
+        "Todavía no hay aportaciones en esta sesión.",
+    ),
     "session_timeline_empty": (
         "No contributions in this view.",
         "Geen bijdragen in deze weergave.",

@@ -1084,7 +1084,14 @@ def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller)
     owner.transport.timeline = Mock(side_effect=[
         SessionError("offline"),
         {"success": True, "schema_version": 2, "history_contract_version": 2,
-         "session": {"session_id": "session-a"}, "revision": "fresh", "entries": []},
+         "session": {"session_id": "session-a"}, "revision": "fresh", "entries": [],
+         "window": "tail", "coverage": "bounded_saved_entry_window", "window_limit": 20,
+         "scan_complete": False, "next_cursor": None},
+        {"success": True, "schema_version": 2, "history_contract_version": 2,
+         "session": {"session_id": "session-a"}, "revision": "complete", "entries": [],
+         "window": "tail", "coverage": "bounded_saved_entry_window", "window_limit": 20,
+         "scan_complete": True, "next_cursor": None},
+        SessionError("offline"),
     ])
     completed = Mock()
     owner.runtimeRefreshFinished.connect(completed)
@@ -1094,12 +1101,20 @@ def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller)
     completed.assert_called_once_with(False)
     assert owner.state["session_id"] == "session-a" and not owner.state["error"]
     assert owner.screenState["flow_read_failed"]
+    assert not owner.screenState["flow_confirmed_empty"]
 
     owner.refresh(True)
     backend.jobs.pop()()
     assert [call.args for call in completed.call_args_list] == [(False,), (True,)]
     assert not owner.screenState["flow_read_failed"]
     assert owner.transport.timeline.call_count == 2
+    assert not owner.screenState["flow_confirmed_empty"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["flow_confirmed_empty"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not owner.screenState["flow_confirmed_empty"]
 
 
 def test_automatic_refresh_keeps_controls_available_and_drops_superseded_read(controller):

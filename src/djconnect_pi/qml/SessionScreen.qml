@@ -3467,6 +3467,18 @@ Item {
                     }
                 }
             }
+            Text {
+                objectName: "sessionFlowEmpty"
+                visible: screen.liveViewOpen && !screen.showForecast && screen.state.flow_confirmed_empty
+                    && !screen.state.pending_question.text && !screen.state.current_reply.text
+                    && screen.projectedFlow.length === 0
+                text: screen.tr("session_flow_empty")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: screen.compact ? 18 : 21
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             SessionTimingCard {
                 objectName: "sessionFlowStartMetadata"
                 startedAt: !screen.historical && screen.state.runtime_state === "active"
