@@ -36,8 +36,8 @@ GlassSheet {
     function status(key) { return tr("state_" + key) }
     function selectScreen(id) {
         if (!controller.select(id)) return
-        widthInput.clear()
-        heightInput.clear()
+        widthInput.text = ""
+        heightInput.text = ""
         input = null
         scroller.contentY = 0
     }
@@ -132,16 +132,30 @@ GlassSheet {
             }
         }
     }
-    component GeometryInput: TextField {
+    component GeometryInput: RowLayout {
+        id: geometryRow
+        required property string field
+        property alias text: numberInput.text
         Layout.fillWidth: true
-        Layout.minimumHeight: 48
-        maximumLength: 4
-        inputMethodHints: Qt.ImhDigitsOnly
-        validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
-        Accessible.name: placeholderText
-        selectByMouse: true
-        id: geometryInput
-        TapHandler { onTapped: panel.input = geometryInput }
+        spacing: 12
+        CanvasText {
+            objectName: "musicCanvasGeometryLabel-" + geometryRow.field
+            text: panel.tr(geometryRow.field)
+            Accessible.ignored: true
+        }
+        TextField {
+            id: numberInput
+            objectName: "musicCanvasGeometryInput-" + geometryRow.field
+            Layout.preferredWidth: panel.compact ? 100 : 130
+            Layout.minimumHeight: 48
+            maximumLength: 4
+            horizontalAlignment: Text.AlignRight
+            inputMethodHints: Qt.ImhDigitsOnly
+            validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
+            Accessible.name: panel.tr(geometryRow.field)
+            selectByMouse: true
+            TapHandler { onTapped: panel.input = numberInput }
+        }
     }
 
     contentItem: ColumnLayout {
@@ -494,12 +508,12 @@ GlassSheet {
                         GeometryInput {
                             id: widthInput
                             visible: panel.geometry.width === undefined
-                            placeholderText: panel.tr("width")
+                            field: "width"
                         }
                         GeometryInput {
                             id: heightInput
                             visible: panel.geometry.height === undefined
-                            placeholderText: panel.tr("height")
+                            field: "height"
                         }
                         CanvasChoice {
                             id: orientation

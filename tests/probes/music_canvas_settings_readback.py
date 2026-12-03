@@ -27,6 +27,8 @@ Window {{
     property bool detailsAvailable: true
     property bool setupRequired: false
     property string submittedOrientation: ""
+    property string submittedWidth: ""
+    property string submittedHeight: ""
     property string targetStatus: "ready"
     property string composition: "central"
     property int writes: 0
@@ -44,7 +46,7 @@ Window {{
             can_manage: fixture.setupRequired, can_edit_geometry: fixture.setupRequired,
             notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
             id: fixture.screenId, name: screenName, status: fixture.targetStatus, adapter: "samsung",
-            screen: {{width: 1920, height: 540}}, needs_setup: fixture.setupRequired,
+            screen: fixture.setupRequired ? {{}} : {{width: 1920, height: 540}}, needs_setup: fixture.setupRequired,
             preview_available: true, artwork_available: true, can_request_artwork: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
@@ -60,7 +62,11 @@ Window {{
             if (setting === "composition") fixture.composition = value
             fixture.writes++
         }}
-        function setup(width, height, orientation) {{ fixture.submittedOrientation = orientation }}
+        function setup(width, height, orientation) {{
+            fixture.submittedWidth = width
+            fixture.submittedHeight = height
+            fixture.submittedOrientation = orientation
+        }}
         function close() {{ opened = false; fixture.closes++ }}
     }}
     MusicCanvasPanel {{
@@ -197,6 +203,12 @@ assert fields.property("active")
 assert item_named("musicCanvasOption-composition-free") is None
 window.setProperty("setupRequired", True)
 QTest.qWait(120)
+for field, value in (("width", "1920"), ("height", "1080")):
+    geometry_label = item_named(f"musicCanvasGeometryLabel-{field}")
+    geometry_input = item_named(f"musicCanvasGeometryInput-{field}")
+    geometry_input.setProperty("text", value)
+    assert geometry_label.isVisible() and geometry_label.property("text") == f"canvas_{field}"
+    assert geometry_label.mapToScene(QPointF()).x() < geometry_input.mapToScene(QPointF()).x()
 orientation = item_named("musicCanvasChoice-orientation")
 assert orientation.property("text") == "canvas_portrait"
 click(orientation, orientation.width() / 2)
@@ -208,6 +220,7 @@ assert not window.property("submittedOrientation") and window.property("writes")
 connect = item_named("musicCanvasConnect")
 click(connect, connect.width() / 2)
 assert window.property("submittedOrientation") == "landscape"
+assert (window.property("submittedWidth"), window.property("submittedHeight")) == ("1920", "1080")
 back = item_named("musicCanvasBack")
 click(back, back.width() / 2)
 assert not window.property("screenId") and item_named("musicCanvasScreenToggle").property("checked")
