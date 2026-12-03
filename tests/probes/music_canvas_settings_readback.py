@@ -25,6 +25,8 @@ Window {{
     property int screenToggles: 0
     property bool refreshing: false
     property bool detailsAvailable: true
+    property bool setupRequired: false
+    property string submittedOrientation: ""
     property string targetStatus: "ready"
     property string composition: "central"
     property int writes: 0
@@ -39,9 +41,10 @@ Window {{
             can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
             selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName, status: "ready"}}],
             can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
+            can_manage: fixture.setupRequired, can_edit_geometry: fixture.setupRequired,
             notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
             id: fixture.screenId, name: screenName, status: fixture.targetStatus, adapter: "samsung",
-            screen: {{width: 1920, height: 540}},
+            screen: {{width: 1920, height: 540}}, needs_setup: fixture.setupRequired,
             preview_available: true, artwork_available: true, can_request_artwork: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
@@ -57,6 +60,7 @@ Window {{
             if (setting === "composition") fixture.composition = value
             fixture.writes++
         }}
+        function setup(width, height, orientation) {{ fixture.submittedOrientation = orientation }}
         function close() {{ opened = false; fixture.closes++ }}
     }}
     MusicCanvasPanel {{
@@ -191,6 +195,19 @@ assert item_named("musicCanvasNewArtwork").isVisible()
 click(settings, settings.width() - 12)
 assert fields.property("active")
 assert item_named("musicCanvasOption-composition-free") is None
+window.setProperty("setupRequired", True)
+QTest.qWait(120)
+orientation = item_named("musicCanvasChoice-orientation")
+assert orientation.property("text") == "canvas_portrait"
+click(orientation, orientation.width() / 2)
+landscape = item_named("musicCanvasOption-orientation-landscape")
+click(landscape, landscape.width() / 2)
+assert orientation.property("text") == "canvas_landscape"
+assert item_named("musicCanvasOption-orientation-landscape") is None
+assert not window.property("submittedOrientation") and window.property("writes") == 1
+connect = item_named("musicCanvasConnect")
+click(connect, connect.width() / 2)
+assert window.property("submittedOrientation") == "landscape"
 back = item_named("musicCanvasBack")
 click(back, back.width() / 2)
 assert not window.property("screenId") and item_named("musicCanvasScreenToggle").property("checked")

@@ -21,10 +21,15 @@ GlassSheet {
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
     property bool confirmForget: false
     property bool presentationSettingsOpen: false
-    property string expandedPresentationChoice: ""
+    property string expandedChoice: ""
+    property string screenOrientation: "portrait"
     property var input: null
-    onTargetIdChanged: presentationSettingsOpen = false
-    onPresentationSettingsOpenChanged: if (!presentationSettingsOpen) expandedPresentationChoice = ""
+    onTargetIdChanged: {
+        presentationSettingsOpen = false
+        expandedChoice = ""
+        screenOrientation = "portrait"
+    }
+    onPresentationSettingsOpenChanged: if (!presentationSettingsOpen) expandedChoice = ""
 
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
     function showCanvas() { if (controller && controller.open()) open() }
@@ -33,7 +38,6 @@ GlassSheet {
         if (!controller.select(id)) return
         widthInput.clear()
         heightInput.clear()
-        orientation.currentIndex = 0
         input = null
         scroller.contentY = 0
     }
@@ -41,6 +45,7 @@ GlassSheet {
     onClosed: {
         input = null
         presentationSettingsOpen = false
+        expandedChoice = ""
         if (controller && controller.opened) controller.close()
     }
     onForgettableTargetIdChanged: {
@@ -64,12 +69,14 @@ GlassSheet {
         required property string setting
         required property string selection
         required property var choices
-        readonly property bool expanded: panel.expandedPresentationChoice === setting
+        property string optionPrefix: setting + "_"
+        property var applyChoice: value => panel.controller.setChoice(setting, value)
+        readonly property bool expanded: panel.expandedChoice === setting
         spacing: 4
         Layout.fillWidth: true
         function choose(value) {
-            panel.expandedPresentationChoice = ""
-            if (value !== selection) panel.controller.setChoice(setting, value)
+            panel.expandedChoice = ""
+            if (value !== selection) applyChoice(value)
         }
         RowLayout {
             Layout.fillWidth: true
@@ -91,12 +98,12 @@ GlassSheet {
                 tertiary: true
                 textAlignment: Text.AlignRight
                 wrapText: true
-                text: field.selection ? panel.tr(field.setting + "_" + field.selection) : ""
+                text: field.selection ? panel.tr(field.optionPrefix + field.selection) : ""
                 Accessible.name: panel.tr(field.setting)
                 Accessible.description: text
                 enabled: !!panel.state.can_edit
                 rightPadding: 48
-                onClicked: panel.expandedPresentationChoice = field.expanded ? "" : field.setting
+                onClicked: panel.expandedChoice = field.expanded ? "" : field.setting
                 FeatureIcon {
                     anchors.right: parent.right
                     anchors.rightMargin: 14
@@ -119,7 +126,7 @@ GlassSheet {
                 textAlignment: Text.AlignLeft
                 wrapText: true
                 iconName: modelData === field.selection ? "checkmark" : ""
-                text: panel.tr(field.setting + "_" + modelData)
+                text: panel.tr(field.optionPrefix + modelData)
                 enabled: !!panel.state.can_edit
                 onClicked: field.choose(modelData)
             }
@@ -476,7 +483,13 @@ GlassSheet {
                             Layout.fillWidth: true
                             text: panel.tr("switchbot_13_portrait")
                             wrapText: true
-                            onClicked: { widthInput.text = "1200"; heightInput.text = "1600"; orientation.currentIndex = 0; panel.input = null }
+                            onClicked: {
+                                widthInput.text = "1200"
+                                heightInput.text = "1600"
+                                panel.screenOrientation = "portrait"
+                                panel.expandedChoice = ""
+                                panel.input = null
+                            }
                         }
                         GeometryInput {
                             id: widthInput
@@ -488,20 +501,23 @@ GlassSheet {
                             visible: panel.geometry.height === undefined
                             placeholderText: panel.tr("height")
                         }
-                        BrandComboBox {
+                        CanvasChoice {
                             id: orientation
                             visible: panel.geometry.orientation === undefined
-                            Layout.fillWidth: true
-                            Accessible.name: panel.tr("orientation")
-                            model: [panel.tr("portrait"), panel.tr("landscape")]
+                            setting: "orientation"
+                            selection: panel.screenOrientation
+                            choices: ["portrait", "landscape"]
+                            optionPrefix: ""
+                            applyChoice: value => panel.screenOrientation = value
                         }
                         GlassButton {
+                            objectName: "musicCanvasConnect"
                             Layout.fillWidth: true
                             enabled: !!panel.state.can_edit
                             text: panel.tr("connect")
                             onClicked: {
                                 panel.input = null
-                                panel.controller.setup(widthInput.text, heightInput.text, orientation.currentIndex === 0 ? "portrait" : "landscape")
+                                panel.controller.setup(widthInput.text, heightInput.text, panel.screenOrientation)
                             }
                         }
                     }
