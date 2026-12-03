@@ -10,6 +10,7 @@ ColumnLayout {
     property bool privateBulletinHeadlines: false
     property bool requiresSpotify: false
     property string spotifyURL: ""
+    property string sourceHeading: ""
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
     readonly property Item spotifyFocusTarget: spotifyLogo
     readonly property var spotifyDestinations: {
@@ -106,6 +107,17 @@ ColumnLayout {
             TapHandler { onTapped: bulletinLink.activate() }
             function activate() { if (visible && enabled) Qt.openUrlExternally(modelData.url) }
         }
+    }
+    Text {
+        objectName: "sessionAttributionHeading"
+        visible: text.length > 0 && attribution.ready && attribution.sources.some(row =>
+            (row.links || []).some(url => !attribution.spotifyDestinations.includes(url)))
+        text: attribution.sourceHeading
+        textFormat: Text.PlainText
+        color: BrandTheme.colors.muted
+        font.pixelSize: 16
+        font.bold: true
+        Accessible.role: Accessible.Heading
     }
     Repeater {
         model: attribution.ready ? attribution.sources : []
