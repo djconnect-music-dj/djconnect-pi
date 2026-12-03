@@ -969,11 +969,17 @@ class DJConnectBackend(QObject):
         return self._send_ask_dj_question(question, reply_id, session_id, entry_id, restore_draft=False)
 
     @Slot(str, str, result=bool)
-    def exploreSavedAskDjEntry(self, session_id, entry_id):
+    @Slot(str, str, bool, result=bool)
+    def exploreSavedAskDjEntry(self, session_id, entry_id, discover_original=False):
         selected = {"session_id": session_id, "entry_id": entry_id}
-        question = self._session_controller.saved_exploration_question(selected)
+
+        def current_question():
+            return self._session_controller.saved_exploration_question(selected, discover_original=discover_original)
+
+        question = current_question()
         return self._send_ask_dj_question(question, "", session_id, entry_id,
-                                          restore_draft=False, from_archive=True)
+                                          restore_draft=False, from_archive=True,
+                                          source_current=lambda: current_question() == question)
 
     @Slot(str, str, result=bool)
     def canAskAboutSavedEntry(self, session_id, entry_id):
@@ -3815,8 +3821,7 @@ class DJConnectBackend(QObject):
             if source_current is not None and not source_current():
                 return False
             if from_archive:
-                return (self.canAskAboutSavedEntry(session_id, entry_id)
-                        and (restore_draft or text == self._session_controller.saved_exploration_question(selected)))
+                return self.canAskAboutSavedEntry(session_id, entry_id)
             return selected is None or self.askDjContextEntry(reply_id) == selected
 
         if not reference_current():

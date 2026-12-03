@@ -3420,8 +3420,12 @@ Item {
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                     selectionAvailable: screen.state.composer_available || (screen.state.standalone_saved_composer
                         && screen.backend.canAskAboutSavedEntry(modelData.session_id, modelData.entry_id))
-                    musicOriginDiscoveryAvailable: screen.state.composer_available
-                    onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "timeline")
+                    musicOriginDiscoveryAvailable: screen.state.composer_available || screen.state.standalone_exploration
+                    onDiscoverOriginal: (sessionId, entryId) => {
+                        if (screen.state.standalone_exploration) {
+                            if (screen.backend.exploreSavedAskDjEntry(sessionId, entryId, true)) screen.navigate("askdj")
+                        } else screen.discoverMusicOrigin(sessionId, entryId, "timeline")
+                    }
                     selectionBusy: screen.owner.busy || screen.owner.questionBusy || screen.backend.askDjBusy
                     explorationAvailable: screen.historyViewOpen
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)

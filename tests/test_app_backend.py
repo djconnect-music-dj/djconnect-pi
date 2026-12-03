@@ -1143,6 +1143,40 @@ def test_ask_dj_followup_uses_question_transport_only_for_original_reply(tmp_pat
     assert not backend.askDjBusy
 
 
+@pytest.mark.parametrize("still_available", [True, False])
+def test_saved_music_origin_asks_in_profile_chat_without_a_session(tmp_path, still_available):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid", language="nl"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    session = backend.djSession
+    session._standalone_saved_composer = Mock(return_value=True)
+    session._standalone_exploration_question = Mock(return_value="Vertel me meer")
+    selected = {"session_id": "saved-session", "entry_id": "saved-moment"}
+    origin = {"can_discover_original": True}
+    session._timeline = {"session": {"session_id": selected["session_id"]}, "entries": [
+        {**selected, "kind": "dj_moment", "text": "A saved music origin story",
+         "retained_until": "2099-01-01T00:00:00Z", "music_origin_display": origin},
+    ]}
+    transport = session.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.active = Mock(return_value={"success": True, "session": None})
+    transport.standalone_question = Mock(return_value={"success": True})
+    transport.standalone_history = Mock(return_value={"messages": []})
+
+    assert backend.exploreSavedAskDjEntry("saved-session", "saved-moment", True)
+    origin["can_discover_original"] = still_available
+    backend._question_executor.submit.call_args.args[0]()
+    if still_available:
+        transport.standalone_question.assert_called_once()
+        assert transport.standalone_question.call_args.args[1] == "Vertel me over de originele opname"
+        assert transport.standalone_question.call_args.kwargs == {"selected_entry": selected}
+    else:
+        transport.standalone_question.assert_not_called()
+    backend.shutdown()
+
+
 @pytest.mark.parametrize("available_on_selection", [True, False])
 def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, monkeypatch, available_on_selection):
     ensure_app()

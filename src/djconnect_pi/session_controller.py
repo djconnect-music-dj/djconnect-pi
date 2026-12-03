@@ -1904,9 +1904,16 @@ class SessionController(QObject):
             return False
         return self._explore_contribution(selected, selection_source=source)
 
-    def saved_exploration_question(self, selected):
-        return (self._standalone_exploration_question()
-                if self.saved_question_available(selected) else "")
+    def saved_exploration_question(self, selected, *, discover_original=False):
+        if not self.saved_question_available(selected):
+            return ""
+        question = self._standalone_exploration_question()
+        if not question or not discover_original:
+            return question
+        row = self._entry_selection_row(selected, "timeline")
+        if not row or not row.get("music_origin_display", {}).get("can_discover_original"):
+            return ""
+        return translate(self.backend.cfg.language, "music_origin_discover_question")
 
     def _standalone_saved_composer(self):
         return (not self.backend.demoMode and self._foreground
