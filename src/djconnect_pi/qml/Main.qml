@@ -417,11 +417,23 @@ BrandWindow {
         connectionIconColor: connectionProblem === "ha_connection_unavailable" ? BrandTheme.colors.danger
             : connectionProblem ? BrandTheme.colors.warning : BrandTheme.colors.text
         aboutLabel: root.tr("about")
+        aiCostsLabel: djconnect.paired && !djconnect.demoMode ? root.tr("ai_costs_title") : ""
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
         onAboutRequested: root.aboutOpen = true
+        onAiCostsRequested: root.openAboutAiCosts()
         onStopDemoRequested: root.leaveDemoMode()
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
+    }
+
+    function openAboutAiCosts() {
+        root.aboutOpen = true
+        Qt.callLater(function() {
+            const view = aboutScroll.contentItem
+            if (!root.aboutOpen || !view || !aboutAiCostsCard.visible) return
+            const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
+            view.contentY = Math.max(0, Math.min(top, view.contentHeight - view.height))
+        })
     }
 
     function trackInsightLabel(value) {
@@ -8430,6 +8442,7 @@ BrandWindow {
                         && sharedSessionScreen.returnToAskDj && askDjLoader.item)
                     root.askDjHistoryReturnReading = askDjLoader.item.currentReadingAnchor()
                 if (destination === "about") root.aboutOpen = true
+                else if (destination === "about-ai-costs") root.openAboutAiCosts()
                 else root.activeScreen = destination
             }
         }

@@ -16,9 +16,11 @@ Control {
     property string connectionIcon: "globe"
     property color connectionIconColor: BrandTheme.colors.text
     property string aboutLabel: ""
+    property string aiCostsLabel: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
     signal aboutRequested()
+    signal aiCostsRequested()
     signal stopDemoRequested()
     signal pairAgainRequested()
     onVisibleChanged: if (!visible) connectionInfo.close()
@@ -63,6 +65,17 @@ Control {
                 onClicked: {
                     connectionInfo.close()
                     bar.aboutRequested()
+                }
+            }
+            GlassButton {
+                objectName: "pageToolbarConnectionAiCosts"
+                visible: bar.aiCostsLabel.length > 0
+                text: bar.aiCostsLabel
+                iconName: "info"
+                Layout.fillWidth: true
+                onClicked: {
+                    connectionInfo.close()
+                    bar.aiCostsRequested()
                 }
             }
             GlassButton {

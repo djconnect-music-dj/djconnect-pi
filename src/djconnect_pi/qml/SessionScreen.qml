@@ -5846,6 +5846,17 @@ Item {
                 }
             }
             GlassButton {
+                objectName: "sessionConnectionAiCosts"
+                visible: screen.backend.paired && !screen.backend.demoMode
+                iconName: "info"
+                text: screen.tr("ai_costs_title")
+                Layout.fillWidth: true
+                onClicked: {
+                    connectionInfo.close()
+                    screen.navigate("about-ai-costs")
+                }
+            }
+            GlassButton {
                 objectName: "sessionConnectionPairAgain"
                 visible: screen.pairingRecoveryNeeded
                 iconName: "globe"
