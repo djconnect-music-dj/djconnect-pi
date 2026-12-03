@@ -2015,7 +2015,7 @@ Item {
                         wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
                     RowLayout {
-                        visible: !!nowPlaying.title
+                        visible: !!nowPlaying.title || forecastSource.requiresSpotify
                         Layout.fillWidth: true
                         spacing: 12
                         GlassArtworkFrame {
@@ -2050,14 +2050,24 @@ Item {
                             Text {
                                 objectName: "sessionForecastCurrentTitle"
                                 text: nowPlaying.title || ""
+                                visible: text.length > 0
                                 textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
                                 font.bold: true; wrapMode: Text.Wrap; Layout.fillWidth: true
                             }
                             Text {
                                 objectName: "sessionForecastCurrentArtist"
                                 text: nowPlaying.artist || ""
+                                visible: text.length > 0
                                 textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 19
                                 wrapMode: Text.Wrap; Layout.fillWidth: true
+                            }
+                            SessionAttribution {
+                                id: forecastSource
+                                objectName: "sessionForecastCurrentAttribution"
+                                spotifyURL: modelData.id === "current" ? (screen.state.forecast.source_url || "") : ""
+                                requiresSpotify: spotifyURL.length > 0
+                                visible: requiresSpotify
+                                Layout.fillWidth: true
                             }
                         }
                     }
@@ -2086,13 +2096,6 @@ Item {
                         text: guidance ? guidance.note : ""
                         textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
                         wrapMode: Text.Wrap; Layout.fillWidth: true
-                    }
-                    SessionAttribution {
-                        id: forecastSource
-                        spotifyURL: modelData.id === "current" ? (screen.state.forecast.source_url || "") : ""
-                        requiresSpotify: spotifyURL.length > 0
-                        visible: requiresSpotify
-                        Layout.fillWidth: true
                     }
                     GlassCard {
                         id: upNext
@@ -2154,10 +2157,18 @@ Item {
                                     wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                                 Text {
+                                    objectName: "sessionHorizonUpNextArtist"
                                     text: upNext.preview.artist || ""
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.muted; font.pixelSize: 19
                                     wrapMode: Text.Wrap; Layout.fillWidth: true
+                                }
+                                SessionAttribution {
+                                    id: nextSource
+                                    objectName: "sessionHorizonUpNextAttribution"
+                                    requiresSpotify: true
+                                    spotifyURL: upNext.preview.source_url || ""
+                                    Layout.fillWidth: true
                                 }
                             }
                         }
@@ -2166,12 +2177,6 @@ Item {
                             textFormat: Text.PlainText
                             color: BrandTheme.colors.text; font.pixelSize: 21
                             wrapMode: Text.Wrap; Layout.fillWidth: true
-                        }
-                        SessionAttribution {
-                            id: nextSource
-                            requiresSpotify: true
-                            spotifyURL: upNext.preview.source_url || ""
-                            Layout.fillWidth: true
                         }
                     }
                 }
