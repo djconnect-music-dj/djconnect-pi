@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QUrl, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression
+from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
@@ -21,18 +21,26 @@ Window {{
     visible: true
     width: {width}; height: {1920 if width == 1200 else 720}
     property string screenId: "first"
+    property bool refreshing: false
+    property string composition: "central"
+    property int writes: 0
     QtObject {{
         id: canvas
         signal changed()
         property bool opened: true
         property string previewSource: ""
-        property var state: ({{loaded: true, detail_open: true, can_edit: true, target: {{
+        property var state: ({{loaded: true, detail_open: true, can_edit: !fixture.refreshing, busy: fixture.refreshing, target: {{
             id: fixture.screenId, name: "Fixture TV", status: "ready", adapter: "samsung",
+            screen: {{width: 1920, height: 540}},
             preview_available: true, artwork_available: true, can_request_artwork: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
-            frame_available: true, style: {{composition: "central", cadence: "track", matte: "frame",
+            frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
                                           matte_size: "medium", frame_finish: "teak", show_track_title: true}}
         }}}})
+        function setChoice(setting, value) {{
+            if (setting === "composition") fixture.composition = value
+            fixture.writes++
+        }}
     }}
     MusicCanvasPanel {{
         controller: canvas
@@ -78,11 +86,30 @@ assert not fields.property("active") and item_named("musicCanvasTrackTitle") is 
 click(settings, settings.width() / 2)
 composition = item_named("musicCanvasChoice-composition")
 click(composition, composition.width() / 2)
-popup_open, _ = QQmlExpression(engine.rootContext(), composition, "popup.opened").evaluate()
-assert popup_open is True
+selected = item_named("musicCanvasOption-composition-central")
+assert selected.isVisible() and selected.property("iconName") == "checkmark"
+window.setProperty("refreshing", True)
+QTest.qWait(120)
+assert selected.isVisible() and not selected.isEnabled()
+assert not item_named("musicCanvasListProgress").isVisible()
+window.setProperty("refreshing", False)
+QTest.qWait(120)
+click(selected, selected.width() / 2)
+assert window.property("writes") == 0 and item_named("musicCanvasOption-composition-central") is None
+cadence = item_named("musicCanvasChoice-cadence")
+click(cadence, cadence.width() / 2)
+assert item_named("musicCanvasOption-cadence-track").isVisible()
+click(composition, composition.width() / 2)
+assert item_named("musicCanvasOption-cadence-track") is None
+choice = item_named("musicCanvasOption-composition-free")
+click(choice, choice.width() / 2)
+assert window.property("writes") == 1 and window.property("composition") == "free"
+assert composition.property("text") == "canvas_composition_free"
+click(composition, composition.width() / 2)
 window.setProperty("screenId", "second")
 QTest.qWait(160)
 assert not fields.property("active") and item_named("musicCanvasChoice-composition") is None
 assert item_named("musicCanvasNewArtwork").isVisible()
 click(settings, settings.width() - 12)
 assert fields.property("active")
+assert item_named("musicCanvasOption-composition-free") is None

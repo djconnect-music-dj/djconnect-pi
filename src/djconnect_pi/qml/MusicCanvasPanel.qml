@@ -21,8 +21,10 @@ GlassSheet {
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
     property bool confirmForget: false
     property bool presentationSettingsOpen: false
+    property string expandedPresentationChoice: ""
     property var input: null
     onTargetIdChanged: presentationSettingsOpen = false
+    onPresentationSettingsOpenChanged: if (!presentationSettingsOpen) expandedPresentationChoice = ""
 
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
     function showCanvas() { if (controller && controller.open()) open() }
@@ -62,23 +64,53 @@ GlassSheet {
         required property string setting
         required property string selection
         required property var choices
+        readonly property bool expanded: panel.expandedPresentationChoice === setting
         spacing: 4
         Layout.fillWidth: true
+        onVisibleChanged: if (!visible && expanded) panel.expandedPresentationChoice = ""
+        function choose(value) {
+            panel.expandedPresentationChoice = ""
+            if (value !== selection) panel.controller.setChoice(setting, value)
+        }
         CanvasText { text: panel.tr(field.setting) }
-        BrandComboBox {
+        GlassButton {
             objectName: "musicCanvasChoice-" + field.setting
             Layout.fillWidth: true
             implicitHeight: panel.compact ? 54 : 62
             font.pixelSize: panel.compact ? 18 : 23
+            tertiary: true
+            textAlignment: Text.AlignLeft
+            wrapText: true
+            text: field.selection ? panel.tr(field.setting + "_" + field.selection) : panel.tr(field.setting)
             Accessible.name: panel.tr(field.setting)
+            Accessible.description: text
             enabled: !!panel.state.can_edit
-            model: field.choices.map(function(value) { return panel.tr(field.setting + "_" + value) })
-            currentIndex: field.choices.indexOf(field.selection)
-            onActivated: function(index) {
-                const choice = field.choices[index]
-                if (choice !== field.selection)
-                    panel.controller.setChoice(field.setting, choice)
-                currentIndex = Qt.binding(() => field.choices.indexOf(field.selection))
+            rightPadding: 48
+            onClicked: panel.expandedPresentationChoice = field.expanded ? "" : field.setting
+            FeatureIcon {
+                anchors.right: parent.right
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24; height: 24
+                iconName: "chevron_right"
+                rotation: field.expanded ? -90 : 90
+            }
+        }
+        Repeater {
+            model: field.expanded ? field.choices : []
+            GlassButton {
+                required property string modelData
+                objectName: "musicCanvasOption-" + field.setting + "-" + modelData
+                Layout.fillWidth: true
+                implicitHeight: panel.compact ? 48 : 56
+                font.pixelSize: panel.compact ? 18 : 23
+                tertiary: true
+                textAlignment: Text.AlignLeft
+                wrapText: true
+                iconName: modelData === field.selection ? "checkmark" : ""
+                text: panel.tr(field.setting + "_" + modelData)
+                enabled: !!panel.state.can_edit
+                onClicked: field.choose(modelData)
             }
         }
     }
@@ -111,9 +143,10 @@ GlassSheet {
             }
             CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
             BusyIndicator {
+                objectName: "musicCanvasListProgress"
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
-                running: !!panel.state.busy && !!panel.state.loaded
+                running: !!panel.state.busy && !!panel.state.loaded && !panel.state.detail_open
                 visible: running
                 Accessible.name: panel.tr("working")
             }
