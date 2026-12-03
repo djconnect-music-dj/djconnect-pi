@@ -330,6 +330,7 @@ BrandWindow {
     property double lastWakeDisplayAt: 0
     property int wakeDisplayDebounceMs: 800
     property int standardButtonRadius: 24
+    readonly property int mediaPageHorizontalInset: width < 900 ? 16 : 24
     property bool screenBlanked: djconnect.screenTimeoutSeconds > 0 && idleTimer.expired && !root.forceScreenAwake && !vibeScapeLoader.active
     property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0 : 1 - (djconnect.screenBrightnessPercent / 100.0)
     property int trVersion: djconnect.translationVersion
@@ -1380,6 +1381,8 @@ BrandWindow {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: panel.compact ? 16 : 24
+            anchors.leftMargin: root.mediaPageHorizontalInset
+            anchors.rightMargin: root.mediaPageHorizontalInset
             anchors.bottomMargin: panel.keyboardOpen ? 8 : 132
             spacing: panel.compact ? 10 : 16
 
@@ -6911,6 +6914,8 @@ BrandWindow {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 16
+            anchors.leftMargin: root.mediaPageHorizontalInset
+            anchors.rightMargin: root.mediaPageHorizontalInset
             anchors.bottomMargin: 130
             spacing: 10
 
