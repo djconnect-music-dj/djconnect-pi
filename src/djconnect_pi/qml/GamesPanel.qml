@@ -87,7 +87,7 @@ Rectangle {
     property bool playing: false
     property int score: 0
     property bool flash: false
-    property int pauseTicks: 0
+    property int paddleMissTicks: 0
     property int hitPulseTicks: 0
     property int wallPulseTicks: 0
     property int deathTicks: 0
@@ -165,7 +165,7 @@ Rectangle {
         asteroidBulletActive = false
         planeY = 86
         flyShotActive = false
-        pauseTicks = 0
+        paddleMissTicks = 0
         hitPulseTicks = 0
         wallPulseTicks = 0
         deathTicks = 0
@@ -337,8 +337,15 @@ Rectangle {
             explosions[e].age += 1
             if (explosions[e].age > 18) explosions.splice(e, 1)
         }
-        if (pauseTicks > 0) {
-            pauseTicks -= 1
+        if (paddleMissTicks > 0) {
+            paddleMissTicks -= 1
+            if (paddleMissTicks === 0) {
+                ballX = 160
+                ballY = 86
+                ballVX = 3
+                ballVY = Math.random() > 0.5 ? 2 : -2
+                wallPulseTicks = 0
+            }
             gameCanvas.requestPaint()
             return
         }
@@ -355,7 +362,8 @@ Rectangle {
         if (gameId === "pong") {
             ballX += ballVX
             ballY += ballVY
-            if (ballY <= 42 || ballY >= 156) {
+            if (ballY < 6 || ballY > 164) {
+                ballY = clampedVerticalPosition(ballY, 6)
                 ballVY *= -1
                 wallPulseTicks = 8
                 playSfx("wall")
@@ -375,11 +383,9 @@ Rectangle {
                     showFlash()
                     playSfx("gameover")
                     setScore(0)
-                    ballX = 160
-                    ballY = 86
-                    ballVX = 3
-                    ballVY = Math.random() > 0.5 ? 2 : -2
-                    pauseTicks = 26
+                    ballVX = 0
+                    ballVY = 0
+                    paddleMissTicks = 24
                 }
             }
         } else if (gameId === "asteroids") {
@@ -471,7 +477,6 @@ Rectangle {
                     showFlash()
                     playSfx("death")
                     deathTicks = 34
-                    pauseTicks = 0
                 }
             }
         }
@@ -630,7 +635,7 @@ Rectangle {
                             if (root.wallPulseTicks > 0) {
                                 ctx.strokeStyle = "rgba(255,255,255,0.28)"
                                 ctx.lineWidth = 3
-                                ctx.strokeRect(rx(4), ry(32), rx(312), ry(130))
+                                ctx.strokeRect(rx(4), ry(4), rx(312), ry(162))
                             }
                             if (root.playing) {
                                 ctx.fillStyle = MoodTheme.moodColor(root.gameMood, "gradientMid")

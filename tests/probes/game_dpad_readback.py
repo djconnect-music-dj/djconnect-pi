@@ -101,6 +101,30 @@ try:
         assert not start_visibility, (width, name, start_visibility)
     assert not blanking, blanking
 
+    click(window, center(find(game, "gameSelect-pong")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    for boundary, velocity in ((6, -2), (164, 2)):
+        game.setProperty("ballX", 160)
+        game.setProperty("ballY", boundary)
+        game.setProperty("ballVY", velocity)
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert game.property("ballY") == boundary
+        assert game.property("ballVY") == -velocity
+    game.setProperty("ballX", 31)
+    game.setProperty("ballY", 30)
+    game.setProperty("ballVX", -3)
+    game.setProperty("ballVY", 2)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    for _ in range(23):
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert (game.property("ballX"), game.property("ballY")) == (28, 32)
+        assert game.property("playing") and not start.isVisible()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("ballX"), game.property("ballY")) == (160, 86)
+    assert game.property("playing") and not start.isVisible()
+
+    click(window, center(find(game, "gameSelect-pacman")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
     backend.setScreenTimeoutSeconds(1)
     for index in range(6):
         direction = -1 if index % 2 == 0 else 1
