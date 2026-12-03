@@ -5687,7 +5687,7 @@ Item {
                 }
                 Text {
                     objectName: "sessionSearchMatchCount"
-                    visible: searchPanel.matches.length > 0 || searchPanel.noMatches
+                    visible: searchPanel.matchingQuery && (searchPanel.matches.length > 0 || searchPanel.noMatches)
                     text: searchPanel.selectedMatchIndex < 0 ? String(searchPanel.matches.length)
                         : (searchPanel.selectedMatchIndex + 1) + " / " + searchPanel.matches.length
                     color: BrandTheme.colors.muted; font.pixelSize: 17
@@ -5695,13 +5695,13 @@ Item {
                 GlassButton {
                     objectName: "sessionSearchPreviousMatch"
                     iconName: "arrow_up"; Accessible.name: screen.tr("session_search_previous_match")
-                    enabled: searchPanel.matches.length > 0
+                    enabled: searchPanel.matchingQuery && searchPanel.matches.length > 0
                     onClicked: searchPanel.moveMatch(-1)
                 }
                 GlassButton {
                     objectName: "sessionSearchNextMatch"
                     iconName: "arrow_down"; Accessible.name: screen.tr("session_search_next_match")
-                    enabled: searchPanel.matches.length > 0
+                    enabled: searchPanel.matchingQuery && searchPanel.matches.length > 0
                     onClicked: searchPanel.moveMatch(1)
                 }
                 GlassButton { text: screen.tr("close_search"); onClicked: searchPanel.closeAndRestoreFocus() }
