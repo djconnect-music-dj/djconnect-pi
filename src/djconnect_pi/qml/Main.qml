@@ -6035,8 +6035,8 @@ BrandWindow {
 
             GlassCard {
                 objectName: "musicDnaErrorCard"
-                visible: (musicDnaPanel.hasProfileState && djconnect.musicDnaNeedsRecovery)
-                    || (!djconnect.musicDnaBusy && (djconnect.musicDnaError.length > 0 || !djconnect.musicDnaLoaded))
+                visible: !djconnect.musicDnaNeedsRecovery && !djconnect.musicDnaBusy
+                    && (djconnect.musicDnaError.length > 0 || !djconnect.musicDnaLoaded)
                 Layout.fillWidth: true
                 Text {
                     objectName: "musicDnaUnavailableText"
@@ -6059,7 +6059,7 @@ BrandWindow {
 
             GlassCard {
                 objectName: "musicDnaLoadingCard"
-                visible: !djconnect.musicDnaLoaded && djconnect.musicDnaBusy
+                visible: !djconnect.musicDnaLoaded && (djconnect.musicDnaBusy || djconnect.musicDnaNeedsRecovery)
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true
