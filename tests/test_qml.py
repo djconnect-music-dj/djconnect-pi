@@ -893,6 +893,19 @@ def test_qml_offscreen_smoke_loads() -> None:
     assert "Error:" not in result.stderr
 
 
+def test_qml_ask_dj_recovers_history_only_on_the_open_page(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/ask_dj_reconnect_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(tmp_path / "ask-dj.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
     probe = Path(__file__).parent / "probes/flow_delete_swipe_readback.py"
     for width in (720, 1200):

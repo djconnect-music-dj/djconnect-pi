@@ -6480,13 +6480,32 @@ BrandWindow {
             if (!askDjPanel.feedbackAnswer && askDjFeedbackPopup.opened) askDjFeedbackPopup.close()
         })
         readonly property int profileContextRevision: djconnect.musicDnaContextRevision
-        onProfileContextRevisionChanged: clearQuestionUi(false)
+        onProfileContextRevisionChanged: {
+            historyRecoveryPending = false
+            clearQuestionUi(false)
+        }
         readonly property bool historyOffline: !djconnect.demoMode
             && (!djconnect.paired || !djconnect.backendAvailable || djconnect.versionMismatchVisible)
+        readonly property bool waitingForHistoryConnection: visible && djconnect.paired && !djconnect.demoMode
+            && !djconnect.versionMismatchVisible && !djconnect.backendAvailable
+        property bool historyRecoveryPending: false
+        onWaitingForHistoryConnectionChanged: if (waitingForHistoryConnection) historyRecoveryPending = true
         readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode && !djconnect.askDjHistoryDenied
             && !djconnect.askDjBusy && root.active && !root.screenBlanked
         readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy && !djconnect.askDjHistoryDenied
             && !djconnect.askDjDestinationLoading && !djconnect.askDjDestinationUnavailable
+
+        Timer {
+            // Wait for any interrupted read to finish before reloading the history and its session destination.
+            running: askDjPanel.historyRecoveryPending && askDjPanel.visible && root.active && !root.screenBlanked
+                && !askDjPanel.historyOffline && !djconnect.demoMode
+                && !djconnect.askDjBusy && !djconnect.askDjDestinationLoading
+            interval: 1
+            onTriggered: {
+                askDjPanel.historyRecoveryPending = false
+                djconnect.loadAskDjHistory()
+            }
+        }
 
         AskDjFeedbackPopup {
             id: askDjFeedbackPopup
@@ -6715,6 +6734,7 @@ BrandWindow {
                 if (root.askDjDraftAnswerContext) Qt.callLater(restoreDraftAnswerContext)
                 if (root.askDjHistoryReturnReading) historyReturnRestore.restart()
             } else {
+                historyRecoveryPending = false
                 historyReturnRestore.stop()
                 djconnect.cancelAskDjHistoryOpen()
                 closeSearch()
