@@ -142,6 +142,17 @@ def test_existing_device_pairing_can_read_active_session_without_a_local_profile
     assert socket.sent[1]["payload"] == {"language": "nl-NL"}
 
 
+def test_paired_status_preserves_the_authenticated_tls_origin(connection):
+    cfg, _, connect = connection
+    connect.return_value = Socket([result({"success": True})])
+    client = HAClient(cfg)
+
+    status = client.command("status")
+
+    assert status.via_websocket and status.authenticated_origin == ORIGIN
+    assert connect.call_args.args == ("wss://ha-dev.example.test" + ACTION_PATH,)
+
+
 def test_horizon_prefers_the_paired_socket_with_an_exact_read_payload(connection, monkeypatch):
     cfg, http, connect = connection
     monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "session/forecast"])

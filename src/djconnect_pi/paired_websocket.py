@@ -71,6 +71,7 @@ class PairedWriteConfirmed(PairedUnavailable):
 class PairedReply:
     status: int
     body: dict
+    authenticated_origin: str = ""
 
 
 def tls_origin(url):
@@ -348,7 +349,7 @@ class PairedWebSocket:
                 raise PairedUnavailable("operation_result_unavailable")
             return PairedReply(response["status"], result or {
                 "success": False, "error": _error_code(response),
-            })
+            }, authenticated_origin=ticket[0])
         except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError) as exc:
             if write and sent:
                 if settings_write:

@@ -4740,6 +4740,12 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
         assert backend.aboutConnectionMode == "ha_local_address"
         assert backend.connectionType == backend.t("ha_transport_http" if origin.startswith("http:") else "ha_transport_https")
 
+    backend.client.command.return_value = StatusObservation({"success": True}, "https://fixture.invalid", via_websocket=True)
+    backend._refresh_worker()
+    assert backend.aboutConnectionOrigin == "https://fixture.invalid"
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+    assert backend.aboutConnectionMode == "ha_remote_address"
+
 
 def test_ai_backend_status_uses_current_authenticated_device_status(tmp_path):
     ensure_app()

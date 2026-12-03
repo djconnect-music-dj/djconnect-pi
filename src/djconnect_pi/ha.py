@@ -277,7 +277,7 @@ class HAClient:
                 self.apply_profile_context(data)
                 self._validate_ha_version(data)
                 if command == "status" and data.get("success") is True and self.cfg.paired and self.cfg.device_token:
-                    return StatusObservation(data, via_websocket=True)
+                    return data if isinstance(data, StatusObservation) else StatusObservation(data, via_websocket=True)
                 return data
         url = self._djconnect_url("command")
         _LOGGER.debug(
@@ -984,6 +984,8 @@ class HAClient:
                 if operation == TRACK_INSIGHT and reply.status >= 400:
                     return _transport_error_response(reply.status, reply.body)
                 _raise_response_domain_error(reply.body)
+                if operation == "command" and body.get("command") == "status" and reply.body.get("success") is True:
+                    return StatusObservation(reply.body, reply.authenticated_origin, via_websocket=True)
                 return reply.body
             return None
         if not self.cfg.ha_url.lower().startswith("http://"):

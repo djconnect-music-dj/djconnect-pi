@@ -4959,9 +4959,9 @@ class DJConnectBackend(QObject):
         if ticket is not None and ticket != self._private_read_context():
             return
         about_scope = self._about_music_scope()
-        active_origin = ""
         ai_backend_status = ""
         status_via_websocket = isinstance(data, StatusObservation) and data.via_websocket
+        active_origin = data.authenticated_origin if status_via_websocket else ""
         music_available = data.get("music_backend_available") if data.get("success") is not False else None
         compatible_status = confirms_ha_version(self.cfg.version, data)
         self._persist_backend_summary()
@@ -4996,8 +4996,10 @@ class DJConnectBackend(QObject):
             status = self.client.status(playback, queue_items=self._queue_items)
             compatible_status = compatible_status or confirms_ha_version(self.cfg.version, status)
             if isinstance(status, StatusObservation):
-                active_origin = status.authenticated_origin
-                if active_origin and status.get("success") is True and isinstance(status.get("llm_backend_status"), str):
+                if not status_via_websocket:
+                    active_origin = status.authenticated_origin
+                if (status.authenticated_origin and status.get("success") is True
+                        and isinstance(status.get("llm_backend_status"), str)):
                     ai_backend_status = status["llm_backend_status"]
             self._persist_backend_summary()
         if playback.image_url:
