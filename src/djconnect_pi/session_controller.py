@@ -2942,6 +2942,7 @@ class SessionController(QObject):
                 return {"flow_read_failed": True}
             window = (binding, sid, limit)
             revision = projection.get("flow_revision")
+            revalidating_expanded_flow = bool(revision and len(existing) == 5 and existing[4] and existing[3] != revision)
             if len(existing) == 5 and existing[3] == revision:
                 window = existing
                 if existing[4]:
@@ -2951,7 +2952,7 @@ class SessionController(QObject):
                              if (timestamp(row.get("retained_until")) or 0) > now]
                     projection = {**projection, "retained_flow": older,
                                   "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
-            elif revision and ((expanding and wide_tail) or (len(existing) == 5 and existing[4])):
+            elif revision and ((expanding and wide_tail) or revalidating_expanded_flow):
                 try:
                     prefix = self._read_timeline_pages(binding, sid, 5, check_conversation_read, limit=50)
                 except SessionError as exc:
@@ -2970,7 +2971,7 @@ class SessionController(QObject):
                                 window = (*window, revision, True)
                                 projection = {**projection, "retained_flow": older,
                                               "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
-            return {**projection, "flow_window": window, "flow_expanded": expanding}
+            return {**projection, "flow_window": window, "flow_expanded": expanding or revalidating_expanded_flow}
         self._serial += 1
         serial = self._serial
         if action == "question":
