@@ -190,7 +190,10 @@ try:
     backend.playbackTrackChanged.emit()
     wait_until(overlay)
     assert not controls()
+    QTest.qWait(3_500)
+    assert overlay() and not controls()
     reveal_controls()
+    observe_control_timeout()
     click(window, item("closeTrackArtwork"))
     wait_until(lambda: not overlay())
 
