@@ -10126,10 +10126,11 @@ BrandWindow {
                             elevated: true
 
                             VinylPlaceholder {
+                                objectName: "expandedTrackArtworkPlaceholder"
                                 anchors.fill: parent
                                 anchors.margins: expandedArtworkCard.artworkInset
                                 radius: expandedArtworkCard.artworkRadius
-                                visible: expandedArt.status !== Image.Ready
+                                visible: !roundedArtwork.contentPainted
                             }
                             Image {
                                 id: expandedArt
@@ -10147,11 +10148,14 @@ BrandWindow {
                             }
                             Canvas {
                                 id: roundedArtwork
+                                objectName: "expandedTrackArtworkCanvas"
                                 anchors.fill: expandedArt
                                 visible: expandedArt.visible
                                 property url artworkSource: expandedArt.source
                                 property url loadedSource
+                                property bool contentPainted: false
                                 function loadArtwork() {
+                                    contentPainted = false
                                     if (!available) return
                                     if (loadedSource.toString().length) unloadImage(loadedSource)
                                     loadedSource = artworkSource
@@ -10176,6 +10180,7 @@ BrandWindow {
                                     ctx.drawImage(loadedSource, (width - artWidth) / 2, (height - artHeight) / 2,
                                                   artWidth, artHeight)
                                     ctx.restore()
+                                    contentPainted = true
                                 }
                             }
                             Rectangle {

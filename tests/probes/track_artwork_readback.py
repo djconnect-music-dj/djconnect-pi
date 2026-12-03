@@ -5,8 +5,8 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -176,6 +176,26 @@ try:
     backend.playbackTrackChanged.emit()
     wait_until(overlay)
     assert not controls() and not item("trackArtworkControlsToggle").isEnabled()
+    placeholder = item("expandedTrackArtworkPlaceholder")
+    assert placeholder is not None
+    ready_when_placeholder_hides = []
+
+    def observe_placeholder():
+        if not placeholder.isVisible():
+            canvas = item("expandedTrackArtworkCanvas")
+            ready_when_placeholder_hides.append(bool(canvas and canvas.property("contentPainted")))
+
+    placeholder.visibleChanged.connect(observe_placeholder)
+    for index, color in enumerate(("#247af9", "#bb1979")):
+        image = QImage(32, 32, QImage.Format_RGB32)
+        image.fill(QColor(color))
+        path = config_path.with_name(f"overlay-cover-{index}.png")
+        assert image.save(str(path))
+        backend.playback.image_url = QUrl.fromLocalFile(str(path)).toString()
+        backend.imageUrlChanged.emit()
+        assert placeholder.isVisible()
+        wait_until(lambda: not placeholder.isVisible())
+    assert ready_when_placeholder_hides == [True, True]
     point = item("trackArtworkControlsToggle").mapToScene(
         item("trackArtworkControlsToggle").boundingRect().center(),
     ).toPoint()
