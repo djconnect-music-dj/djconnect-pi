@@ -6767,7 +6767,7 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
-        readonly property bool hasSearchableMessages: displayedMessages.some(message => !message.privateCatalogue)
+        readonly property bool hasSavedMessages: displayedMessages.some(message => !message.privateCatalogue)
         property real messageClock: Date.now()
         Timer {
             interval: 60000
@@ -7003,7 +7003,7 @@ BrandWindow {
                     tertiary: true
                     checkable: true
                     checked: askDjPanel.searchOpen
-                    enabled: askDjPanel.searchOpen || askDjPanel.hasSearchableMessages
+                    enabled: askDjPanel.searchOpen || askDjPanel.hasSavedMessages
                     Accessible.name: actionLabel
                     ToolTip.visible: hovered
                     ToolTip.text: actionLabel
@@ -7024,7 +7024,8 @@ BrandWindow {
                 Button {
                     id: askDjClearButton
                     objectName: "askDjClearButton"
-                    enabled: !askDjPanel.historyOffline && !djconnect.askDjBusy && djconnect.askDjMessages.length > 0
+                    visible: askDjPanel.hasSavedMessages
+                    enabled: visible && !askDjPanel.historyOffline && !djconnect.askDjBusy
                         && djconnect.askDjDeliveryKey !== "ask_dj_clear_unconfirmed"
                     ToolTip.visible: hovered
                     ToolTip.text: root.tr("ask_dj_clear_chat")
@@ -7142,7 +7143,7 @@ BrandWindow {
                         flickable: askDjMessagesView
                         canRefresh: askDjPanel.visible && root.active && !root.screenBlanked
                             && askDjPanel.canRefreshHistory
-                            && djconnect.askDjMessages.length > 0
+                            && askDjPanel.hasSavedMessages
                         onRefreshRequested: askDjPanel.refreshHistory()
                     }
 
