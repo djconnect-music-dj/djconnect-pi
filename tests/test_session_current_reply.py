@@ -90,6 +90,18 @@ def test_temporary_catalogue_offer_withdraws_before_queued_playback(controller, 
     backend.jobs.pop()()
     owner.transport.play_reply_choice.assert_not_called()
     assert not owner.screenState["reply_playback"]
+    if withdrawal == "view":
+        assert not owner.screenState["current_reply"]
+
+
+def test_temporary_catalogue_reply_keeps_the_earliest_deadline_for_a_result_set(controller):
+    owner, backend = controller
+    present_temporary_catalogue_offer(owner, backend)
+    deadline = owner._clock.now() + 4
+    owner._reply_playback_deadlines["set-1"] = deadline
+    send(owner, backend)
+    assert owner.screenState["current_reply"]["catalogue_deadline"] == deadline
+    assert owner._reply_playback["deadline"] == deadline
 
 
 @pytest.mark.parametrize("root_only", [False, True])
