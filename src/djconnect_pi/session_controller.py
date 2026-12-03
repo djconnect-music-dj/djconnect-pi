@@ -1541,7 +1541,8 @@ class SessionController(QObject):
         return ""
 
     def ask_dj_forecast_reply(self, response, receipt, request):
-        return current_forecast_reply(response, receipt, request, self._session, self._caps, now=self._clock.now())
+        return current_forecast_reply(response, receipt, request, self._session, self._caps,
+                                      now=self._clock.now(), language=self.backend.cfg.language)
 
     def ask_dj_observed_reply_valid(self, reply):
         return (reply["session_id"] == self.ask_dj_session_destination()
@@ -3101,7 +3102,8 @@ class SessionController(QObject):
                         reply, offer = ({}, {}) if speaker_scope else current_catalogue_reply(
                             response, receipt, value, now=self._clock.now())
                         if not reply and not speaker_scope:
-                            reply = current_forecast_reply(response, receipt, value, fresh, self._caps, now=self._clock.now())
+                            reply = current_forecast_reply(response, receipt, value, fresh, self._caps,
+                                                           now=self._clock.now(), language=binding.language)
                         if not reply and previous_entry is not None and playback_at_submission == session_playback(fresh).get("item_id"):
                             reply = current_previous_track_reply(response, receipt, value, fresh, previous_entry,
                                                                  now=self._clock.now())

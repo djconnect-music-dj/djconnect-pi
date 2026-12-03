@@ -46,13 +46,38 @@ def test_current_ask_dj_forecast_reply_uses_the_active_projection_until_it_chang
     receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
     request = {"session_id": current["session_id"], "text": "Show the forecast", "client_message_id": "forecast-turn"}
 
-    reply = current_forecast_reply(response, receipt, request, current, CAPS, now=now)
+    reply = current_forecast_reply(response, receipt, request, current, CAPS, now=now, language="en")
 
     assert reply["text"] == frame["projection"]["summary"]
     assert reply_valid(reply, current, now=now, caps=CAPS)
     current["broadcast"]["session_forecast"]["revision"] += 1
     assert not reply_valid(reply, current, now=now, caps=CAPS)
-    assert not current_forecast_reply(response, receipt, request, current, CAPS, now=now)
+    assert not current_forecast_reply(response, receipt, request, current, CAPS, now=now, language="en")
+
+
+@pytest.mark.parametrize("state", ["empty", "expired", "withdrawn"])
+def test_current_ask_dj_forecast_exports_no_unadmitted_queue_or_withdrawn_content(state):
+    frame = FRAMES[0]
+    current = session(frame)
+    wire = current["broadcast"]["session_forecast"]
+    wire["state"] = state
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+        "text": "No forecast followed by queue prose", "session_forecast": deepcopy(wire),
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
+    request = {"session_id": current["session_id"], "text": "Show the forecast", "client_message_id": "forecast-turn"}
+
+    reply = current_forecast_reply(response, receipt, request, current, CAPS, now=frame["now"], language="nl")
+
+    if state == "withdrawn":
+        assert not reply
+    else:
+        assert reply["text"] == "Er is geen actuele Horizon voor deze sessie."
+        assert not reply["requires_spotify_attribution"]
+        wire["revision"] += 1
+        assert not reply_valid(reply, current, now=frame["now"], caps=CAPS)
 
 
 @pytest.mark.parametrize('frame', FRAMES)

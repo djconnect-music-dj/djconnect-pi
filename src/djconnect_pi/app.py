@@ -3965,7 +3965,7 @@ class DJConnectBackend(QObject):
                             forecast, previous = reply.get("forecast_reference"), reply.get("previous_track")
                             if forecast or previous:
                                 live["privateObservation"] = reply
-                                deadline = previous["deadline"] if previous else timestamp(forecast["valid_until"])
+                                deadline = previous["deadline"] if previous else timestamp(forecast.get("valid_until"))
                             presentation = (deadline, {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
                                 "catalogueResultId": offer.get("result_id"),

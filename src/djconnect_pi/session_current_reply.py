@@ -2,6 +2,7 @@
 import hashlib
 import json
 
+from .i18n import translate
 from .session_forecast import projection as forecast_projection
 from .session_history_view import accepted_question, live_presentations, presented_history, sources, spotify_source
 from .session_projection import session_playback, text as bounded_text, timestamp
@@ -201,7 +202,7 @@ def current_catalogue_reply(response, receipt, request, *, now):
     return reply, {**offer, "reply_id": reply_id} if offer else {}
 
 
-def current_forecast_reply(response, receipt, request, session, caps, *, now):
+def current_forecast_reply(response, receipt, request, session, caps, *, now, language):
     intent, question = response.get("intent"), request.get("text")
     if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
             or response.get("history_persisted") is not False or response.get("error") is not None
@@ -211,12 +212,14 @@ def current_forecast_reply(response, receipt, request, session, caps, *, now):
             or not isinstance(question, str) or not question.strip() or len(question) > 4000):
         return {}
     forecast = forecast_projection(session, caps, now)
-    if (not forecast or forecast.get("state") not in ("ready", "limited") or not forecast.get("summary")
+    if (not forecast or forecast["state"] == "withdrawn" or session.get("session_id") != request["session_id"]
             or response.get("session_forecast") != session["broadcast"].get("session_forecast")):
         return {}
-    source_url = forecast["source_url"]
+    summary = forecast.get("summary")
+    source_url = forecast.get("source_url", "") if summary else ""
     return {
-        "text": forecast["summary"], "question_text": question, "reply_id": receipt["turn_id"],
+        "text": summary or translate(language, "session_forecast_reply_unavailable"),
+        "question_text": question, "reply_id": receipt["turn_id"],
         "session_id": request["session_id"], "client_message_id": request["client_message_id"],
         "forecast_reference": forecast, "display_sources": [],
         "requires_spotify_attribution": bool(source_url), "spotify_source_url": source_url,

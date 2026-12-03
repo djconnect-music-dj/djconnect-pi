@@ -2194,6 +2194,11 @@ _SESSION_FORECAST_TRANSLATIONS = {
     "session_forecast_intention": ("Intention", "Voornemen", "Absicht", "Intention", "Intención"),
     "session_forecast_conditional_target": ("Possible direction", "Mogelijke richting", "Mögliche Richtung", "Direction possible", "Dirección posible"),
     "session_forecast_empty": ("No Horizon", "Geen horizon", "Kein Horizont", "Pas d’horizon", "Sin horizonte"),
+    "session_forecast_reply_unavailable": (
+        "There is no current Horizon for this session.", "Er is geen actuele Horizon voor deze sessie.",
+        "Für diese Session ist derzeit kein Horizont verfügbar.", "Aucun horizon n’est disponible pour cette session.",
+        "No hay un horizonte actual para esta sesión.",
+    ),
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
     ),
