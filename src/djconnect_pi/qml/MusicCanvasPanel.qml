@@ -292,54 +292,53 @@ GlassSheet {
                                 checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0)
                             }
                         }
-                        ColumnLayout {
+                        GlassButton {
+                            id: screenSettings
+                            objectName: "musicCanvasScreenSettings"
                             Layout.fillWidth: true
-                            spacing: 4
-                            GlassButton {
-                                id: screenSettings
-                                objectName: "musicCanvasScreenSettings"
-                                Layout.fillWidth: true
-                                text: screenRow.modelData.name
-                                implicitHeight: Math.max(panel.compact ? 58 : 68,
-                                                         contentItem.implicitHeight + topPadding + bottomPadding)
-                                Accessible.name: (panel.translate ? panel.translate("settings") : "") + " · " + text
-                                Accessible.description: panel.status(screenRow.modelData.status)
-                                enabled: !!panel.state.can_open_screen
-                                onClicked: panel.selectScreen(screenRow.modelData.id)
-                                contentItem: RowLayout {
-                                    spacing: 12
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 3
-                                        CanvasText {
-                                            objectName: "musicCanvasScreenName"
-                                            text: screenSettings.text
-                                            font.bold: true
-                                            Accessible.ignored: true
-                                        }
-                                        CanvasText {
-                                            objectName: "musicCanvasScreenState"
-                                            text: panel.status(screenRow.modelData.status)
-                                            color: BrandTheme.colors.muted
-                                            font.pixelSize: panel.compact ? 16 : 20
-                                            Accessible.ignored: true
-                                        }
+                            text: screenRow.modelData.name
+                            implicitHeight: Math.max(panel.compact ? 58 : 68,
+                                                     contentItem.implicitHeight + topPadding + bottomPadding)
+                            Accessible.name: (panel.translate ? panel.translate("settings") : "") + " · " + text
+                            Accessible.description: panel.status(screenRow.modelData.status)
+                                + (setupHint.visible ? " · " + setupHint.text : "")
+                            enabled: !!panel.state.can_open_screen
+                            onClicked: panel.selectScreen(screenRow.modelData.id)
+                            contentItem: RowLayout {
+                                spacing: 12
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 3
+                                    CanvasText {
+                                        objectName: "musicCanvasScreenName"
+                                        text: screenSettings.text
+                                        font.bold: true
+                                        Accessible.ignored: true
                                     }
-                                    FeatureIcon {
-                                        iconName: "chevron_right"
-                                        Layout.preferredWidth: 24
-                                        Layout.preferredHeight: 24
+                                    CanvasText {
+                                        objectName: "musicCanvasScreenState"
+                                        text: panel.status(screenRow.modelData.status)
+                                        color: BrandTheme.colors.muted
+                                        font.pixelSize: panel.compact ? 16 : 20
+                                        Accessible.ignored: true
+                                    }
+                                    CanvasText {
+                                        id: setupHint
+                                        objectName: "musicCanvasScreenSetupHint"
+                                        visible: !!screenRow.modelData.show_setup_hint
+                                        text: panel.tr("switchbot_ha_setup")
+                                        font.pixelSize: panel.compact ? 14 : 18
+                                        color: BrandTheme.colors.muted
                                         Accessible.ignored: true
                                     }
                                 }
-                            }
-                            CanvasText {
-                                objectName: "musicCanvasScreenSetupHint"
-                                visible: !!screenRow.modelData.show_setup_hint
-                                text: panel.tr("switchbot_ha_setup")
-                                font.pixelSize: panel.compact ? 14 : 18
-                                color: BrandTheme.colors.muted
+                                FeatureIcon {
+                                    iconName: "chevron_right"
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    Accessible.ignored: true
+                                }
                             }
                         }
                     }

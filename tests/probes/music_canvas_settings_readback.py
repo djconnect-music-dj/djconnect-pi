@@ -44,7 +44,8 @@ Window {{
         property string screenName: "Televisie in de lange familiekamer naast de keuken"
         property var state: ({{loaded: fixture.loaded, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
             can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
-            selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName, status: "ready"}}],
+            selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName,
+                status: "ready", show_setup_hint: true}}],
             can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
             can_manage: fixture.setupRequired, can_edit_geometry: fixture.setupRequired,
             notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
@@ -130,7 +131,9 @@ click(toggle, toggle.width() / 2)
 assert item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 1
 assert not window.property("screenId")
 screen_settings = item_named("musicCanvasScreenSettings")
-click(screen_settings, screen_settings.width() - 12)
+setup_hint = item_named("musicCanvasScreenSetupHint", screen_settings)
+assert setup_hint.isVisible() and setup_hint.property("text") == "canvas_switchbot_ha_setup"
+click(setup_hint, setup_hint.width() / 2)
 assert window.property("screenId") == "first" and window.property("screenToggles") == 1
 assert not description.isVisible()
 
