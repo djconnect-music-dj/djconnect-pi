@@ -17,6 +17,8 @@ Item {
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
+    readonly property var visibleTimelineEntries: historical
+        ? (state.timeline.entries || []).filter(entry => entry.kind !== "dj_publication") : []
     readonly property var musicCanvas: owner ? owner.musicCanvas : null
     readonly property bool musicCanvasAvailable: liveViewOpen && !vibeScapeActive
         && !!musicCanvas && musicCanvas.available
@@ -3400,7 +3402,7 @@ Item {
                 objectName: "sessionTimelineEmpty"
                 visible: screen.historical && !!screen.state.timeline.session && !!screen.state.timeline.revision
                     && !screen.owner.busy && !screen.historyReadPending && !screen.state.error
-                    && (screen.state.timeline.entries || []).length === 0
+                    && screen.visibleTimelineEntries.length === 0
                 text: screen.tr("session_timeline_empty")
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
@@ -3413,7 +3415,7 @@ Item {
                 objectName: "sessionHistoryRows"
                 onItemAdded: retainedCoverVisibility.start()
                 onItemRemoved: retainedCoverVisibility.start()
-                model: screen.historical ? (screen.state.timeline.entries || []) : []
+                model: screen.visibleTimelineEntries
                 PhotoRetainedEntry {
                     sourceView: "timeline"
                     required property var modelData
