@@ -906,6 +906,8 @@ def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, sessi
     backend._question_executor.submit = Mock()
     backend._run = Mock()
     backend.djSession.ask_dj_session_destination = Mock(return_value=session_id)
+    backend.djSession._clock = Mock(wraps=backend.djSession._clock)
+    backend.djSession._clock.now.return_value = 1000
     transport = backend.djSession.transport
     transport.private_scope_owner = Mock(return_value="owner")
     transport.standalone_history = Mock()
@@ -926,6 +928,11 @@ def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, sessi
     transport.standalone_question = Mock(side_effect=answer)
     assert backend.sendAskDjQuestion("Which tracks?")
     backend._question_executor.submit.call_args.args[0]()
+    assert backend._ask_dj_catalogue_reply[1] == 1060
+    backend.djSession._clock.now.return_value = 1010
+    assert backend.sendAskDjQuestion("Which ones again?")
+    backend._question_executor.submit.call_args.args[0]()
+    assert backend._ask_dj_catalogue_reply[1] == 1060
     transport.standalone_history.assert_not_called()
     [visible] = backend.askDjMessages
     assert visible["text"] == "Filtered recordings" and visible["privateCatalogue"]

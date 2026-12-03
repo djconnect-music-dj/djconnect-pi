@@ -436,6 +436,7 @@ class DJConnectBackend(QObject):
         self._playlist_items: list[dict[str, object]] = []
         self._ask_dj_messages: list[dict[str, object]] = []
         self._ask_dj_catalogue_reply = None
+        self._ask_dj_catalogue_deadlines = {}
         self._ask_dj_catalogue_generation = 0
         self._ask_dj_withdrawn_ids: set[str] = set()
         self._ask_dj_withdrawn_entries: set[tuple[str, str]] = set()
@@ -3936,6 +3937,7 @@ class DJConnectBackend(QObject):
                         if live:
                             presentation = (offer["deadline"], {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
+                                "catalogueResultId": offer["result_id"],
                                 "actions": _private_catalogue_actions(offer),
                                 "liveCatalogue": True,
                                 "catalogueSources": reply["display_sources"],
@@ -4019,33 +4021,36 @@ class DJConnectBackend(QObject):
     def _apply_ask_dj_question_history(self, ticket, history, message_id: str, catalogue_reply) -> None:
         if not self._application_foreground or ticket != self._private_read_context():
             return
+        generation, offer = catalogue_reply
         if history is None:
-            generation, offer = catalogue_reply
             if generation != self._ask_dj_catalogue_generation:
                 return
-            if offer:
-                deadline, live = offer
-                remaining = deadline - self._session_controller._clock.now()
-                if remaining > 0:
-                    self._ask_dj_catalogue_reply = (ticket, deadline, live)
-                    self._ask_dj_catalogue_timer.start(math.ceil(remaining * 1000))
-                    self._apply_ask_dj_delivery(ticket, "")
-                    return
-            self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable")
+            installed = offer is not None and self._install_ask_dj_catalogue_reply(ticket, *offer)
+            self._apply_ask_dj_delivery(ticket, "" if installed else "session_question_accepted_unavailable")
             return
         applied = self._apply_ask_dj_data(self._profile_read_result(history, ticket))
         if applied and self._ask_dj_has_answer(message_id):
-            generation, offer = catalogue_reply
             if offer and generation == self._ask_dj_catalogue_generation and ticket == self._private_read_context():
                 deadline, live = offer
-                remaining = deadline - self._session_controller._clock.now()
-                if remaining > 0 and any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages):
-                    self._ask_dj_catalogue_reply = (ticket, deadline, live)
-                    self._ask_dj_catalogue_timer.start(math.ceil(remaining * 1000))
-                    self.askDjChanged.emit()
+                if any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages):
+                    self._install_ask_dj_catalogue_reply(ticket, deadline, live)
             self._apply_ask_dj_delivery(ticket, "")
         else:
             self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable", message_id)
+
+    def _install_ask_dj_catalogue_reply(self, ticket, deadline, live):
+        key = ticket, live["catalogueResultId"]
+        deadlines = self._ask_dj_catalogue_deadlines
+        deadline = min(deadline, deadlines.get(key, float("inf")))
+        if key not in deadlines and len(deadlines) == 32:
+            del deadlines[next(iter(deadlines))]
+        deadlines[key] = deadline
+        remaining = deadline - self._session_controller._clock.now()
+        if remaining <= 0:
+            return False
+        self._ask_dj_catalogue_reply = (ticket, deadline, live)
+        self._ask_dj_catalogue_timer.start(math.ceil(remaining * 1000))
+        return True
 
     @Slot(object, str, str)
     def _apply_ask_dj_delivery(self, ticket, key: str, message_id: str = "") -> None:
@@ -4109,7 +4114,7 @@ class DJConnectBackend(QObject):
             if not current():
                 return
             message_id = "pi-play-" + uuid4().hex
-            next_actions, next_deadline = [], deadline
+            next_actions, next_deadline, next_result = [], deadline, result_id
             try:
                 if binding != transport.binding():
                     return
@@ -4121,6 +4126,7 @@ class DJConnectBackend(QObject):
                     if offer and not _is_output_action(action) and offer["result_id"] != result_id:
                         next_actions = _private_catalogue_actions(offer)
                         next_deadline = min(deadline, offer["deadline"])
+                        next_result = offer["result_id"]
                     else:
                         notice = "session_output_unavailable"
                 elif data.get("selected_action_id") != action_id:
@@ -4131,7 +4137,7 @@ class DJConnectBackend(QObject):
                 notice = "session_uncertain" if exc.category == "uncertain" else "ask_dj_action_rejected"
             if current():
                 self._askDjQuestionHistoryReady.emit(ticket, None, live["client_message_id"],
-                    (generation, (next_deadline, {**live, "actions": next_actions})))
+                    (generation, (next_deadline, {**live, "actions": next_actions, "catalogueResultId": next_result})))
 
         self._ask_dj_action_request = command
         self._set_ask_dj_busy(True)
@@ -6350,6 +6356,7 @@ class DJConnectBackend(QObject):
 
     def _clear_ask_dj_cache(self, *, reset_revisions: bool = True) -> None:
         self._clear_ask_dj_catalogue_reply(notify=False)
+        self._ask_dj_catalogue_deadlines.clear()
         self._ask_dj_messages = []
         self._ask_dj_context_page = None
         if reset_revisions:
@@ -7628,7 +7635,8 @@ def _ask_dj_catalogue_offer(response, message_id, *, now):
     presentation = _ask_dj_message({**assistant, "playback_actions": actions, "confirmation_actions": []})
     if not presentation or not presentation["actions"]:
         return None
-    return offer["deadline"], {**message, "actions": presentation["actions"], "items": presentation["items"]}
+    return offer["deadline"], {**message, "actions": presentation["actions"], "items": presentation["items"],
+                                "catalogueResultId": offer["result_id"]}
 
 
 def _matches_ask_dj_catalogue_reply(archived, live):
