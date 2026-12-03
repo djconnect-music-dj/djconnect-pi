@@ -11,6 +11,7 @@ ColumnLayout {
     property bool requiresSpotify: false
     property string spotifyURL: ""
     property string sourceHeading: ""
+    property bool individualSourceLinks: false
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
     readonly property Item spotifyFocusTarget: spotifyLogo
     readonly property var spotifyDestinations: {
@@ -141,16 +142,21 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
 
-            SourceLink {
-                visible: sourceRow.sourceUrls.length === 1
-                text: sourceRow.linkLabel
-                targetUrl: sourceRow.sourceUrls[0] || ""
-                width: Math.min(implicitWidth, sourceRow.width)
+            Repeater {
+                model: attribution.individualSourceLinks || sourceRow.sourceUrls.length === 1
+                    ? sourceRow.sourceUrls : []
+                SourceLink {
+                    required property string modelData
+                    text: sourceRow.sourceUrls.length > 1
+                        ? sourceRow.linkLabel + " · " + attribution.destinationLabel(modelData) : sourceRow.linkLabel
+                    targetUrl: modelData
+                    width: Math.min(implicitWidth, sourceRow.width)
+                }
             }
             GlassButton {
                 id: sourceGroup
                 objectName: "sessionAttributionSourceGroup"
-                visible: sourceRow.sourceUrls.length > 1
+                visible: !attribution.individualSourceLinks && sourceRow.sourceUrls.length > 1
                 text: sourceRow.linkLabel
                 iconName: "chevron_down"
                 tertiary: true
