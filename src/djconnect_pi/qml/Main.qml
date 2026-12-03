@@ -7919,7 +7919,8 @@ BrandWindow {
                                 }
 
                                 ColumnLayout {
-                                    visible: (modelData.actions || []).some((action, index) =>
+                                    visible: (!modelData.privateCatalogue || catalogueAttribution.ready)
+                                        && (modelData.actions || []).some((action, index) =>
                                         !askDjMessage.inlineActionIndices.includes(index))
                                     Layout.fillWidth: true
                                     spacing: 8
@@ -8023,7 +8024,7 @@ BrandWindow {
                                                     Text {
                                                         objectName: modelData.isOutput ? "askDjOutputName" : ""
                                                         text: modelData.isOutput ? askDjActionRow.outputName : (modelData.title || root.tr("start"))
-                                                        textFormat: modelData.isOutput ? Text.PlainText : Text.AutoText
+                                                        textFormat: Text.PlainText
                                                         color: BrandTheme.colors.text
                                                         font.pixelSize: 18
                                                         font.bold: true

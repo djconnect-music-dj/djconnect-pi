@@ -895,13 +895,16 @@ def test_ask_dj_catalogue_choices_require_matching_profile_history_and_a_live_of
     backend.shutdown()
 
 
-def test_standalone_private_catalogue_text_does_not_depend_on_history(tmp_path):
+@pytest.mark.parametrize("session_id", ["", "active-session"])
+def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, session_id):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
                                    active_profile_id="owner", explicit_profile_id="owner"))
     backend = DJConnectBackend(config_path)
     backend._question_executor.submit = Mock()
+    backend._run = Mock()
+    backend.djSession.ask_dj_session_destination = Mock(return_value=session_id)
     transport = backend.djSession.transport
     transport.private_scope_owner = Mock(return_value="owner")
     transport.standalone_history = Mock()
@@ -915,7 +918,8 @@ def test_standalone_private_catalogue_text_does_not_depend_on_history(tmp_path):
             "playback_actions": [track], "result_set": {
                 "schema_version": 1, "result_set_id": "catalogue", "expires_in": 60, "items": [track]},
             "conversation": {"history_scope": "private_ephemeral", "schema_version": 1, "input_type": "text",
-                             "turn_id": "catalogue-turn", "context": {}, "entry_ids": []},
+                             "turn_id": "catalogue-turn", "entry_ids": [],
+                             "context": {"session_id": session_id} if session_id else {}},
         }
 
     transport.standalone_question = Mock(side_effect=answer)
@@ -925,6 +929,35 @@ def test_standalone_private_catalogue_text_does_not_depend_on_history(tmp_path):
     [visible] = backend.askDjMessages
     assert visible["text"] == "Filtered recordings" and visible["privateCatalogue"]
     assert not visible["contextEligible"] and not backend._ask_dj_messages
+    if session_id:
+        speaker = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
+                   "device_id": "speaker-a", "title": "Living room",
+                   "result_set_id": "speakers", "action_id": "first-output"}
+
+        def play(_binding, _session, request_id, result_id, action_id):
+            receipt = answer(None, None, request_id, "owner")
+            if (result_id, action_id) == ("catalogue", "choice"):
+                return {**receipt, "action": "select_output", "playback_actions": [speaker], "result_set": {
+                    "schema_version": 1, "result_set_id": "speakers", "expires_in": 45, "items": [speaker]}}
+            assert (result_id, action_id) == ("speakers", "first-output")
+            return {**receipt, "action": "play", "selected_action_id": action_id}
+
+        transport.play_reply_choice = Mock(side_effect=play)
+        key = "id:" + visible["id"]
+        [choice] = visible["actions"]
+        assert not backend.playAskDjCatalogueChoice("id:other", 0, choice["payload"])
+        assert backend.playAskDjCatalogueChoice(key, 0, choice["payload"])
+        args = backend._run.call_args
+        args.args[1]()
+        args.kwargs["done"]()
+        [output] = backend.askDjMessages[0]["actions"]
+        assert output["isOutput"] and output["outputName"] == "Living room"
+        assert backend.playAskDjCatalogueChoice(key, 0, output["payload"])
+        args = backend._run.call_args
+        args.args[1]()
+        args.kwargs["done"]()
+        assert transport.play_reply_choice.call_count == 2
+        assert not backend.askDjMessages[0]["actions"]
     backend.cancelAskDjHistoryOpen()
     assert not backend.askDjMessages
     backend.shutdown()

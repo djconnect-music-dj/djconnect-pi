@@ -58,6 +58,7 @@ def frozen_playback_offer(response, actions, *, now, output=False):
     if deadline <= now or not isinstance(actions, list) or not isinstance(offered, list):
         return {}
     choices = {}
+    kinds = {}
     for action in actions[:51]:
         if (not isinstance(action, dict) or action.get("result_set_id") != result_id
                 or action.get("active") is True or action not in offered):
@@ -84,7 +85,9 @@ def frozen_playback_offer(response, actions, *, now, output=False):
                     choice["subtitle"] = subtitle
                     break
         choices[action_id] = choice
-    return {"result_id": result_id, "deadline": deadline, "choices": choices, "output": output} if choices else {}
+        kinds[action_id] = kind
+    return {"result_id": result_id, "deadline": deadline, "choices": choices,
+            "kinds": kinds, "output": output} if choices else {}
 
 
 def moment_reference(session, selected, *, now, requested=None):

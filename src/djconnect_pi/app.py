@@ -110,6 +110,7 @@ from .queue_projection import (
 from .session_controller import SessionController
 from .session_current_reply import catalogue_caption, current_catalogue_reply, frozen_playback_offer
 from .session_history_view import (
+    accepted_question,
     ask_dj_history_matches,
     contribution_question,
     conversation_entries,
@@ -3935,6 +3936,8 @@ class DJConnectBackend(QObject):
                         if live:
                             presentation = (offer["deadline"], {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
+                                "actions": _private_catalogue_actions(offer) if destination else [],
+                                "liveCatalogue": True,
                                 "catalogueSources": reply["display_sources"],
                                 "requiresSpotifyAttribution": reply["requires_spotify_attribution"],
                                 "spotifySourceUrl": reply["spotify_source_url"]})
@@ -4075,9 +4078,66 @@ class DJConnectBackend(QObject):
 
         def current():
             return (self._current_ask_dj_catalogue_reply() is live
-                    and any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages))
+                    and (live.get("privateCatalogue")
+                         or any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages)))
 
+        if live.get("privateCatalogue"):
+            return self._play_private_ask_dj_catalogue_choice(live, payload, current)
         return current() and self._send_ask_dj_action(payload, source_current=current)
+
+    def _play_private_ask_dj_catalogue_choice(self, live, payload, current):
+        session_id = live["catalogueSession"]
+        if not session_id or self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or not current():
+            return False
+        transport = self._session_controller.transport
+        try:
+            binding = transport.binding()
+        except SessionError:
+            return False
+        action = json.loads(payload)
+        identity = _ask_dj_result_identity(action)
+        if not identity or not all(identity):
+            return False
+        result_id, action_id = identity
+        command = object()
+        ticket, deadline, _ = self._ask_dj_catalogue_reply
+        generation = self._ask_dj_catalogue_generation
+        notice = ""
+
+        def worker():
+            nonlocal notice
+            if not current():
+                return
+            message_id = "pi-play-" + uuid4().hex
+            next_actions, next_deadline = [], deadline
+            try:
+                if binding != transport.binding():
+                    return
+                data = transport.play_reply_choice(binding, session_id, message_id, result_id, action_id)
+                accepted_question(data, binding, {"session_id": session_id, "client_message_id": message_id})
+                if data.get("action") == "select_output":
+                    offer = frozen_playback_offer(data, data.get("playback_actions"),
+                        now=self._session_controller._clock.now(), output=True)
+                    if offer and not _is_output_action(action) and offer["result_id"] != result_id:
+                        next_actions = _private_catalogue_actions(offer)
+                        next_deadline = min(deadline, offer["deadline"])
+                    else:
+                        notice = "session_output_unavailable"
+                elif data.get("selected_action_id") != action_id:
+                    notice = "session_uncertain"
+                else:
+                    notice = "session_playback_sent"
+            except SessionError as exc:
+                notice = "session_uncertain" if exc.category == "uncertain" else "ask_dj_action_rejected"
+            if current():
+                self._askDjQuestionHistoryReady.emit(ticket, None, live["client_message_id"],
+                    (generation, (next_deadline, {**live, "actions": next_actions})))
+
+        self._ask_dj_action_request = command
+        self._set_ask_dj_busy(True)
+        self._run(self.tr_key("ask_dj"), worker,
+                  done=lambda: self._askDjActionFinished.emit(command, ticket, notice))
+        return True
 
     def _send_ask_dj_action(self, action_payload: str, *, source_current=None) -> bool:
         self._sync_config_from_disk()
@@ -7539,6 +7599,12 @@ def _ask_dj_message_content(item: dict[str, object]) -> tuple[dict[str, object],
         or ""
     ).strip()
     return assistant_payload, text, str(item.get("user_message") or "").strip()
+
+
+def _private_catalogue_actions(offer):
+    return [_ask_dj_action({**choice, "kind": offer["kinds"][action_id], "action_id": action_id,
+                            "result_set_id": offer["result_id"]})
+            for action_id, choice in offer["choices"].items()]
 
 
 def _ask_dj_catalogue_offer(response, message_id, *, now):
