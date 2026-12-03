@@ -12,6 +12,18 @@ ColumnLayout {
     property string spotifyURL: ""
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
     readonly property Item spotifyFocusTarget: spotifyLogo
+    readonly property var spotifyDestinations: {
+        if (!requiresSpotify || !spotifyURL) return []
+        const destinations = new Set([spotifyURL])
+        for (const source of sources) {
+            for (const link of source.links || []) {
+                if (/^https:\/\/open\.spotify\.com(?::443)?(?:[/?#]|$)/i.test(link))
+                    destinations.add(link)
+            }
+        }
+        return Array.from(destinations)
+    }
+    onSpotifyDestinationsChanged: if (spotifyMenu && spotifyMenu.opened) spotifyMenu.close()
     spacing: 4
 
     function destinationLabel(url) {
@@ -30,13 +42,14 @@ ColumnLayout {
         visible: attribution.requiresSpotify && attribution.spotifyURL.length > 0
         Layout.preferredWidth: 90; Layout.preferredHeight: 44
         fillMode: Image.PreserveAspectFit
-        Accessible.role: Accessible.Link
+        Accessible.role: attribution.spotifyDestinations.length > 1 ? Accessible.Button : Accessible.Link
         Accessible.name: "Spotify"
         Accessible.onPressAction: activate()
         activeFocusOnTab: visible && attribution.ready
         Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) activate() }
         Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) activate() }
         TapHandler { enabled: attribution.ready; onTapped: spotifyLogo.activate() }
+        onVisibleChanged: if (!visible && spotifyMenu) spotifyMenu.close()
         Rectangle {
             anchors.fill: parent
             visible: spotifyLogo.activeFocus
@@ -47,7 +60,28 @@ ColumnLayout {
         }
 
         function activate() {
-            if (visible && attribution.ready) Qt.openUrlExternally(attribution.spotifyURL)
+            if (!visible || !attribution.ready) return
+            if (attribution.spotifyDestinations.length > 1) spotifyMenu.open()
+            else Qt.openUrlExternally(attribution.spotifyURL)
+        }
+
+        Menu {
+            id: spotifyMenu
+            objectName: "sessionSpotifyDestinationMenu"
+            margins: 8
+            y: spotifyLogo.height
+            Instantiator {
+                model: attribution.spotifyDestinations
+                onObjectAdded: (index, item) => spotifyMenu.insertItem(index, item)
+                onObjectRemoved: (index, item) => spotifyMenu.removeItem(item)
+                MenuItem {
+                    required property string modelData
+                    objectName: "sessionSpotifyDestination"
+                    text: attribution.destinationLabel(modelData)
+                    Accessible.description: modelData
+                    onTriggered: Qt.openUrlExternally(modelData)
+                }
+            }
         }
     }
     Repeater {
@@ -79,9 +113,10 @@ ColumnLayout {
             id: sourceRow
             required property var modelData
             readonly property string providerName: modelData.provider || ""
-            readonly property var sourceUrls: (modelData.links || []).filter(url => !spotifyBrandCoversSource || url !== attribution.spotifyURL)
+            readonly property var sourceUrls: (modelData.links || []).filter(url => !attribution.ready
+                || !attribution.spotifyDestinations.includes(url))
             readonly property bool spotifyBrandCoversSource: attribution.requiresSpotify && attribution.ready
-                && providerName.toLowerCase() === "spotify" && (modelData.links || []).includes(attribution.spotifyURL)
+                && (modelData.links || []).some(url => attribution.spotifyDestinations.includes(url))
             readonly property string displayLicense: {
                 const license = modelData.license || ""
                 return license === "Spotify metadata display" || license === "public_page_short_reference" ? "" : license
