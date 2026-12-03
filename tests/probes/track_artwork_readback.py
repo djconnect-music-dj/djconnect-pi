@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -148,6 +148,12 @@ try:
     )
     wait_until(overlay)
     assert not controls()
+    reveal_controls()
+    toggle = item("trackArtworkControlsToggle")
+    edge = toggle.mapToScene(QPointF(4, toggle.height() / 2)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, edge)
+    assert not window.property("trackArtworkControlsOpen")
+    assert overlay()
     reveal_controls()
     observe_control_timeout()
     reveal_controls()

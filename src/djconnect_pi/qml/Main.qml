@@ -10199,7 +10199,10 @@ BrandWindow {
                                     border.width: artworkControlsToggle.visualFocus ? 2 : 0
                                     border.color: BrandTheme.colors.focus
                                 }
-                                onClicked: root.revealTrackArtworkControls()
+                                onClicked: {
+                                    if (root.trackArtworkControlsOpen) root.dismissTrackArtworkControls()
+                                    else root.revealTrackArtworkControls()
+                                }
                             }
                             Loader {
                                 id: artworkTransportLoader
