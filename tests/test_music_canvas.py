@@ -627,6 +627,29 @@ def test_new_artwork_waits_for_the_latest_visible_revision_from_another_client(c
     assert all(kind in {"read", "preview"} for kind, _ in owner.calls)
 
 
+def test_canvas_ignores_a_preview_after_the_screen_returns_to_its_original_revision(canvas, monkeypatch):
+    panel, owner = canvas
+    before = QUrl("data:image/jpeg;base64,AAAA")
+    delayed = QUrl("data:image/jpeg;base64,BBBB")
+    images = iter((before, delayed))
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: next(images))
+    target = owner.document["targets"][0]
+    target.update(preview_available=True, preview_revision="a" * 64)
+    assert panel.select("tv")
+    owner.flush()
+    assert panel.previewSource == before
+
+    target["preview_revision"] = "b" * 64
+    panel.refresh()
+    owner.tasks.pop(0)()  # Queue the replacement preview without completing it.
+    target["preview_revision"] = "a" * 64
+    panel.refresh()
+    owner.tasks.pop(1)()  # The latest snapshot arrives before the replacement.
+    owner.flush()
+
+    assert panel.previewSource == before
+
+
 def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):
     panel, owner = canvas
     image = QUrl("data:image/jpeg;base64,AAAA")

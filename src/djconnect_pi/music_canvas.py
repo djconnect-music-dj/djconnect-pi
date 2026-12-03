@@ -597,6 +597,12 @@ class MusicCanvas(QObject):
             elif snapshot is not None:
                 self.refresh_preview(target)
 
+    def preview_observation_key(self, target):
+        if target is None or target.get("preview_available") is not True:
+            return None
+        return (self.snapshot["binding"], target["id"], target.get("preview_revision"),
+                target.get("artwork_preview_revision"))
+
     def refresh_preview(self, target):
         if target is None or target.get("preview_available") is not True:
             self.clear_preview()
@@ -605,7 +611,7 @@ class MusicCanvas(QObject):
         request = self.requested_previews.get(target["id"])
         if request and request[2] == artwork_revision:
             return
-        key = (self.snapshot["binding"], target["id"], target.get("preview_revision"), artwork_revision)
+        key = self.preview_observation_key(target)
         if self.preview_read is not None and self.preview_read[0] == key:
             return
         if key == self.preview_key and (key[2] is not None or self.preview_render is not None):
@@ -641,12 +647,14 @@ class MusicCanvas(QObject):
         if self.preview_read is not ticket or self.scope != scope or self.basis() != scope:
             return
         self.preview_read = None
+        target = self.current_target() if self.snapshot else None
+        key = ticket[0]
+        if key != self.preview_observation_key(target):
+            return
         if preview is None:
-            target = self.current_target()
-            if target is not None and not self.artwork_pending(target):
+            if not self.artwork_pending(target):
                 self.drop_preview_image()
             return
-        key = ticket[0]
         self.preview_render = None
         if key[3] is not None and key[3] != self.shown_artwork_revision:
             # Distinguish the loads even if the decoded JPEG bytes are identical.
@@ -664,9 +672,7 @@ class MusicCanvas(QObject):
         generation, scope, key, expected_source = self.preview_render
         target = self.current_target()
         if (source != expected_source or generation != self.generation or scope != self.scope or scope != self.basis()
-                or target is None or target.get("preview_available") is not True
-                or key != (self.snapshot["binding"], target["id"], target.get("preview_revision"),
-                           target.get("artwork_preview_revision"))):
+                or key != self.preview_observation_key(target)):
             return
         self.preview_render = None
         if ready:
