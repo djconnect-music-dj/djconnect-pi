@@ -632,12 +632,15 @@ def test_qml_music_dna_opt_in_submits_only_in_confirmation_sheet() -> None:
     assert "else djconnect.setMusicDnaEnabled(true, revision)" in sheet
 
 
-def test_qml_stop_demo_button_returns_to_pairing_flow() -> None:
+def test_qml_demo_changes_return_to_session_or_show_unpaired_setup() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
 
-    assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")' in main_qml
-    assert "djconnect.exitDemoMode()" in main_qml
-    assert 'root.activeScreen = "now"' in main_qml
+    leave_demo = main_qml.split("function leaveDemoMode()", 1)[1].split("component AppPageToolbar", 1)[0]
+    assert 'djconnect.exitDemoMode()\n        root.activeScreen = "session"' in leave_demo
+    demo_button = main_qml.split('objectName: "settingsDemoMode"', 1)[1].split('objectName: "settingsWebSocketFastPath"', 1)[0]
+    assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")' in demo_button
+    assert 'if (djconnect.enterDemoMode()) {\n                            root.activeScreen = "session"' in demo_button
+    assert "visible: !root.splashVisible && !djconnect.paired && !djconnect.demoMode" in main_qml
 
 
 def test_qml_screen_blanking_wakes_on_tap() -> None:

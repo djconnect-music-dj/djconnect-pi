@@ -405,7 +405,7 @@ BrandWindow {
     function leaveDemoMode() {
         if (!djconnect.demoMode) return
         djconnect.exitDemoMode()
-        root.activeScreen = "now"
+        root.activeScreen = "session"
     }
 
     component AppPageToolbar: PageToolbar {
@@ -3278,7 +3278,7 @@ BrandWindow {
                         if (djconnect.demoMode) {
                             root.leaveDemoMode()
                         } else if (djconnect.enterDemoMode()) {
-                            root.activeScreen = "now"
+                            root.activeScreen = "session"
                         }
                     }
                 }
