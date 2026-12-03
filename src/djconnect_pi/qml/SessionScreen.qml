@@ -6263,6 +6263,10 @@ Item {
                 validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,6}$/ }
                 inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText
                 onAccepted: lookupCode.clicked()
+                onTextChanged: if (length === maximumLength) Qt.callLater(focusLookup)
+                function focusLookup() {
+                    if (visible && lookupCode.enabled) lookupCode.forceActiveFocus()
+                }
                 function paste() {
                     if (!visible || !enabled) return
                     const digits = screen.backend.vibeCastClipboardDigits()
@@ -6356,6 +6360,8 @@ Item {
                 text: screen.tr("vibecast_lookup")
                 primary: true
                 Layout.fillWidth: true
+                Keys.onReturnPressed: event => { if (!event.isAutoRepeat && enabled) clicked() }
+                Keys.onEnterPressed: event => { if (!event.isAutoRepeat && enabled) clicked() }
                 onClicked: if (enabled) screen.owner.resolveVibeCastCode(codeInput.text)
             }
             GlassButton {
