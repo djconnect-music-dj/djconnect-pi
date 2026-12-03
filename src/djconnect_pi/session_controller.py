@@ -505,7 +505,7 @@ class SessionController(QObject):
                 and bool(contribution_question(self._caps, self.backend.cfg.language)),
             "standalone_exploration": not revoked and bool(self._standalone_exploration_question()),
             "standalone_saved_composer": not revoked and self._standalone_saved_composer(),
-            "flow_more": active_history and self._incomplete_flow_limit == 20,
+            "flow_more": active_history and self._can_expand_flow(),
             "flow_history_hint": active_history and self._incomplete_flow_limit == 50,
             **({
                 "flow_rows": self._flow_rows(header["session_id"], revoked),
@@ -2363,10 +2363,14 @@ class SessionController(QObject):
 
     @Slot(str)
     def expandFlow(self, session_id):
-        if (session_id and session_id == self._session.get("session_id") and self._incomplete_flow_limit == 20
+        if (session_id and session_id == self._session.get("session_id") and self._can_expand_flow()
                 and self._session.get("runtime_state") == "active" and self._history_supported()
                 and not self.backend.demoMode and not self._question_running):
             self._launch("refresh", session_id)
+
+    def _can_expand_flow(self):
+        return (self._incomplete_flow_limit == 20
+                or (self._incomplete_flow_limit == 50 and len(self._flow_window or ()) == 3))
 
     @Slot(str, result=bool)
     def continueFlowHistory(self, session_id):
@@ -2554,19 +2558,25 @@ class SessionController(QObject):
             self._launch("timeline_extend", value)
 
     def _read_timeline_prefix(self, binding, session_id, pages, view_epoch, serial):
-        if type(pages) is not int or not 1 <= pages <= 5:
-            raise SessionError("invalid")
-        cursor, revision, rows, seen_ids, seen_cursors = "", None, [], set(), set()
         def check():
             if (not self._foreground or self._view_epoch != view_epoch or self._running != serial
                     or self.transport.binding() != binding):
                 raise SessionError("context_changed")
+        return self._read_timeline_pages(binding, session_id, pages, check)
+
+    def _read_timeline_pages(self, binding, session_id, pages, check, *, limit=20):
+        if type(pages) is not int or not 1 <= pages <= 5:
+            raise SessionError("invalid")
+        cursor, revision, rows, seen_ids, seen_cursors = "", None, [], set(), set()
         for number in range(pages):
             check()
-            page = history_page(self.transport.timeline(binding, session_id, window=None, cursor=cursor),
-                session_id=session_id, now=self._clock.now())
+            request = {"window": None, "cursor": cursor}
+            if limit != 20:
+                request["limit"] = limit
+            page = history_page(self.transport.timeline(binding, session_id, **request), session_id=session_id,
+                                now=self._clock.now())
             check()
-            if len(page["entries"]) > 20 or (revision is not None and page["revision"] != revision):
+            if len(page["entries"]) > limit or (revision is not None and page["revision"] != revision):
                 raise SessionError("invalid")
             revision = page["revision"]
             for row in page["entries"]:
@@ -2911,13 +2921,16 @@ class SessionController(QObject):
         receipt_snapshot = deepcopy(self._question_receipt)
         selection_source = value.get("selection_source") if action == "question" and value.get("preserve_selection") else self._selection_source
         flow_window = self._flow_window
+        expanded_rows = self._retained_flow
         recovery = self._unconfirmed_question
         recovery_scope = recovery["scope"] if recovery else None
         recovery_request_id = recovery["request_id"] if recovery else ""
         expand_session = value if action == "refresh" else ""
         def read_flow(sid, receipt, *, optional=False):
             expanding = bool(expand_session and expand_session == sid and view_epoch == self._view_epoch)
-            limit = 50 if expanding or flow_window == (binding, sid, 50) else 20
+            existing = flow_window if flow_window and flow_window[:2] == (binding, sid) else ()
+            wide_tail = bool(existing and existing[2] == 50)
+            limit = 50 if expanding or wide_tail else 20
             recovery_id = recovery_request_id if recovery_scope == (binding, sid) else ""
             try:
                 projection = self._read_conversation(binding, sid, receipt, check_conversation_read,
@@ -2927,7 +2940,37 @@ class SessionController(QObject):
                     raise
                 # A confirmed Runtime can render without the retained Flow window.
                 return {"flow_read_failed": True}
-            return {**projection, "flow_window": (binding, sid, limit), "flow_expanded": expanding}
+            window = (binding, sid, limit)
+            revision = projection.get("flow_revision")
+            if len(existing) == 5 and existing[3] == revision:
+                window = existing
+                if existing[4]:
+                    now = self._clock.now()
+                    fresh_tail = {row["entry_id"]: row for row in projection["retained_flow"]}
+                    older = [fresh_tail.get(row["entry_id"], row) for row in expanded_rows
+                             if (timestamp(row.get("retained_until")) or 0) > now]
+                    projection = {**projection, "retained_flow": older,
+                                  "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
+            elif revision and ((expanding and wide_tail) or (len(existing) == 5 and existing[4])):
+                try:
+                    prefix = self._read_timeline_pages(binding, sid, 5, check_conversation_read, limit=50)
+                except SessionError as exc:
+                    if exc.category in {"denied", "unpaired", "context_changed"}:
+                        raise
+                else:
+                    if prefix["revision"] == revision and prefix.get("coverage") == "saved_entries_only":
+                        older = prefix["entries"]
+                        if prefix.get("next_cursor"):
+                            window = (*window, revision, False)
+                        elif "next_cursor" in prefix:
+                            now = self._clock.now()
+                            tail_ids = {(row["entry_id"], row["order"]) for row in projection["retained_flow"]
+                                        if (timestamp(row.get("retained_until")) or 0) > now}
+                            if tail_ids <= {(row["entry_id"], row["order"]) for row in older}:
+                                window = (*window, revision, True)
+                                projection = {**projection, "retained_flow": older,
+                                              "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
+            return {**projection, "flow_window": window, "flow_expanded": expanding}
         self._serial += 1
         serial = self._serial
         if action == "question":
@@ -3950,6 +3993,7 @@ class SessionController(QObject):
                     and type(page.get("window_limit")) is int and page["window_limit"] == limit
                     and page.get("scan_complete") is False and page.get("next_cursor") is None)
             return {"retained_flow": entries, "conversation": conversation_entries({"entries": entries}),
+                    "flow_revision": page["revision"],
                     "incomplete_flow_limit": limit if incomplete else 0,
                     "question_recovery_readback": recovery_id if recovery_observed else ""}
         if (receipt.get("session_id") != session_id or len(receipt.get("entry_ids", [])) != 2

@@ -3788,23 +3788,28 @@ def test_vibecast_uncertain_approval_uses_status_read_instead_of_replay(vibecast
     ]
 
 
-@pytest.mark.parametrize("entry_count", [30, 61])
-def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(controller, entry_count):
+@pytest.mark.parametrize(("entry_count", "different_revision"), [(30, False), (61, False), (61, True), (420, False)])
+def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(controller, entry_count, different_revision):
     owner, backend = controller
     session = {"session_id": "s", "runtime_state": "active", "broadcast": {"session": {"session_id": "s"}}}
     owner.transport.active.return_value = {"success": True, "session": session}
 
-    def tail(binding, sid, *, limit=20):
+    def tail(binding, sid, *, limit=20, window="tail", cursor=""):
         assert sid == "s"
+        start = max(1, entry_count + 1 - limit) if window == "tail" else int(cursor or 1)
+        stop = min(entry_count + 1, start + limit)
+        next_cursor = str(stop) if window is None and stop <= entry_count else None
         return {"success": True, "schema_version": 2, "history_contract_version": 2,
-                "session": {"session_id": sid}, "revision": "r", "next_cursor": None,
-                "window": "tail", "coverage": "bounded_saved_entry_window", "window_limit": limit,
+                "session": {"session_id": sid}, "revision": "different" if window is None and different_revision else "r",
+                "next_cursor": next_cursor,
+                "window": window, "coverage": "bounded_saved_entry_window" if window else "saved_entries_only",
+                "window_limit": limit,
                 "scan_complete": limit >= entry_count, "entries": [
                     {"entry_id": f"entry-{i}", "session_id": sid, "order": i, "kind": "dj_silence",
                      "text": None, "speech_available": False, "historical_view_only": True,
                      "current_display_allowed": False, "occurred_at": "2026-11-09T00:00:00Z",
                      "retained_until": "2099-01-01T00:00:00Z"}
-                    for i in range(max(1, entry_count + 1 - limit), entry_count + 1)]}
+                    for i in range(start, stop)]}
 
     owner.transport.timeline = Mock(side_effect=tail)
     owner.refresh()
@@ -3816,7 +3821,8 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     owner.expandFlow("s")
     backend.jobs.pop()()
     assert len(owner.state["flow_rows"]) == min(50, entry_count)
-    assert not owner.state["flow_more"] and not owner.state["timeline"]
+    assert owner.state["flow_more"] == (entry_count > 50)
+    assert not owner.state["timeline"]
     assert owner.state["flow_history_hint"] == (entry_count > 50)
     with patch.object(owner, "openEntry", side_effect=lambda *_: owner._set_running(99, "open_entry")) as open_entry:
         assert not owner.continueFlowHistory("wrong-session")
@@ -3827,11 +3833,18 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
             open_entry.assert_not_called()
     owner._set_running()
     owner.expandFlow("s")
+    if entry_count > 50:
+        backend.jobs.pop()()
+    full_flow = 50 < entry_count <= 250 and not different_revision
+    expected_count = entry_count if full_flow else min(50, entry_count)
+    assert len(owner.state["flow_rows"]) == expected_count
+    assert owner.state["flow_more"] == different_revision
+    assert not owner.state["timeline"]
     assert not backend.jobs
     owner.refresh()
     backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {"limit": 50}
-    assert len(owner.state["flow_rows"]) == min(50, entry_count)
+    assert len(owner.state["flow_rows"]) == expected_count
 
     new_session = {"session_id": "new", "runtime_state": "active",
                    "broadcast": {"session": {"session_id": "new"}}}
