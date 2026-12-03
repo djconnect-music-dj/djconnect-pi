@@ -291,6 +291,8 @@ def index_html(version: str) -> bytes:
 let state = {{}};
 let settingsTimer = 0;
 let toastTimer = 0;
+let nextStateRead = 0;
+let appliedStateRead = 0;
 const I18N = {portal_i18n_json};
 function currentLanguage() {{ return state.settings?.language || 'en'; }}
 function t(key) {{ const lang = currentLanguage(); return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }}
@@ -314,6 +316,13 @@ async function api(path, options={{}}) {{
 }}
 function postCommand(command, payload) {{
   return api('/api/portal/command', {{method:'POST', body:JSON.stringify({{command, ...payload}})}});
+}}
+async function readPortalState(include, preserveLists=false) {{
+  const read = ++nextStateRead;
+  const data = await api('/api/portal/state?include=' + include);
+  if (read < appliedStateRead) return;
+  appliedStateRead = read;
+  render(preserveLists ? {{...state, ...data, queue:state.queue, playlists:state.playlists, logs:state.logs}} : data);
 }}
 function playCommand() {{ return state.playback && state.playback.is_playing ? 'pause' : 'play'; }}
 function toggleShuffle() {{
@@ -348,9 +357,8 @@ async function selectOutput(value) {{
     await postCommand('set_output', {{value}});
     for (const delay of [450, 350, 700]) {{
       await new Promise(resolve => setTimeout(resolve, delay));
-      const observed = await api('/api/portal/state?include=settings');
-      render({{...state, ...observed, queue:state.queue, playlists:state.playlists, logs:state.logs}});
-      if (observed.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
+      await readPortalState('settings', true);
+      if (state.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
         toast(t('command_sent'));
         return;
       }}
@@ -715,7 +723,7 @@ async function refreshAll(showBusy=false) {{
   if (showBusy) setBusy('refreshButton', true, t('refreshing'));
   try {{
     const include = state.settings?.log_level === 'OFF' ? 'queue,playlists' : 'queue,playlists,logs';
-    render(await api('/api/portal/state?include=' + include));
+    await readPortalState(include);
     if (!document.getElementById('logSection').hidden) scrollLogsToBottom();
     if (showBusy) toast(t('refreshed'));
   }}
