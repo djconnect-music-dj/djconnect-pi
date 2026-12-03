@@ -312,17 +312,28 @@ async function api(path, options={{}}) {{
   return data;
 }}
 function playCommand() {{ return state.playback && state.playback.is_playing ? 'pause' : 'play'; }}
-function toggleShuffle() {{ cmd('set_shuffle', {{value: !(state.playback && state.playback.shuffle)}}); }}
+function toggleShuffle() {{
+  cmd('set_shuffle', {{value: !state.playback?.shuffle}}, document.getElementById('shuffleButton'));
+}}
 function toggleRepeat() {{
   const current = (state.playback && state.playback.repeat_state) || 'off';
-  cmd('set_repeat', {{value: current === 'off' ? 'track' : current === 'track' ? 'context' : 'off'}});
+  const value = current === 'off' ? 'track' : current === 'track' ? 'context' : 'off';
+  cmd('set_repeat', {{value}}, document.getElementById('repeatButton'));
 }}
-async function cmd(command, payload={{}}) {{
+async function cmd(command, payload={{}}, pendingControl=null) {{
+  if (pendingControl?.disabled) return;
+  if (pendingControl) pendingControl.disabled = true;
   try {{
     await api('/api/portal/command', {{method:'POST', body:JSON.stringify(Object.assign({{command}}, payload))}});
     toast(t('command_sent'));
-    setTimeout(refreshAll, 450);
-  }} catch (err) {{ toast(`${{t('command_failed')}}: ${{err.message}}`); }}
+    setTimeout(async () => {{
+      await refreshAll();
+      if (pendingControl) pendingControl.disabled = false;
+    }}, 450);
+  }} catch (err) {{
+    if (pendingControl) pendingControl.disabled = false;
+    toast(`${{t('command_failed')}}: ${{err.message}}`);
+  }}
 }}
 function selectOutput(value) {{
   cmd('set_output', {{value}});
