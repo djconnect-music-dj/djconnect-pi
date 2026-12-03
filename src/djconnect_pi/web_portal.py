@@ -161,11 +161,12 @@ def index_html(version: str) -> bytes:
     .key {{ color:var(--muted); font-weight:800; }}
     .value {{ overflow-wrap:anywhere; }}
     .list {{ display:grid; gap:10px; max-height:480px; overflow:auto; }}
-    .item {{ display:grid; grid-template-columns:64px 1fr 58px; gap:12px; align-items:center; min-height:76px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--brand-background); }}
+    .item {{ display:grid; grid-template-columns:64px minmax(0,1fr) 58px; gap:12px; align-items:center; min-height:76px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--brand-background); text-align:left; }}
+    .item:disabled {{ opacity:.45; }}
     .thumb {{ width:64px; height:64px; border-radius:8px; object-fit:cover; background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); display:flex; align-items:center; justify-content:center; color:var(--text); font-size:24px; }}
-    .item-title {{ font-size:18px; font-weight:850; overflow-wrap:anywhere; }}
-    .item-sub {{ color:var(--muted); font-size:14px; margin-top:2px; overflow-wrap:anywhere; }}
-    .play {{ border-radius:50%; min-height:54px; width:54px; padding:0; font-size:22px; }}
+    .item-title {{ display:block; font-size:18px; font-weight:850; overflow-wrap:anywhere; }}
+    .item-sub {{ display:block; color:var(--muted); font-size:14px; font-weight:400; margin-top:2px; overflow-wrap:anywhere; }}
+    .play {{ display:grid; place-items:center; border-radius:50%; height:54px; width:54px; font-size:22px; background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
     .game-wrap {{ display:grid; gap:10px; }}
     .game-tabs {{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }}
     .game-tabs button.active {{ border-color:var(--brand-focus); background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
@@ -367,13 +368,23 @@ function escapeHtml(value) {{
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }}
 function itemHtml(item, command) {{
-  const art = item.imageUrl ? `<img class="thumb" src="${{escapeHtml(item.imageUrl)}}" alt="">` : `<div class="thumb">♪</div>`;
+  const art = item.imageUrl ? `<img class="thumb" src="${{escapeHtml(item.imageUrl)}}" alt="">` : `<span class="thumb" aria-hidden="true">♪</span>`;
   const title = escapeHtml(item.title || '-');
   const sub = escapeHtml(item.subtitle || '');
   const usable = !!item.uri;
   const encoded = encodeURIComponent(JSON.stringify(item)).replaceAll("'", '%27');
-  const action = usable ? `playMedia('${{command}}','${{encoded}}')` : '';
-  return `<div class="item" role="button" tabindex="0" ${{usable ? `onclick="${{action}}"` : 'aria-disabled="true" style="opacity:.45"'}}>${{art}}<div><div class="item-title">${{title}}</div><div class="item-sub">${{sub}}</div></div><button class="play" ${{usable ? `onclick="event.stopPropagation();${{action}}"` : 'disabled'}}>▶</button></div>`;
+  const action = usable ? `onclick="playMedia('${{command}}','${{encoded}}')"` : 'disabled';
+  const play = usable ? '<span class="play" aria-hidden="true">▶</span>' : '';
+  return `<button type="button" class="item" ${{action}}>${{art}}<span><span class="item-title">${{title}}</span><span class="item-sub">${{sub}}</span></span>${{play}}</button>`;
+}}
+const mediaMarkup = {{}};
+function renderMediaList(id, items, command, emptyKey) {{
+  const markup = items.length ? items.map(item => itemHtml(item, command)).join('')
+    : `<div class="sub">${{escapeHtml(t(emptyKey))}}</div>`;
+  /* Keep the same button focused across an unchanged status refresh. */
+  if (mediaMarkup[id] === markup) return;
+  document.getElementById(id).innerHTML = markup;
+  mediaMarkup[id] = markup;
 }}
 function mediaPayload(command, item) {{
   const uri = item.uri || item.value || '';
@@ -552,8 +563,8 @@ function render(data) {{
     option.value = name; option.textContent = name; option.selected = name === selectedOutput;
     outputs.appendChild(option);
   }}
-  document.getElementById('queue').innerHTML = (data.queue || []).length ? data.queue.map(i => itemHtml(i,'play_context_at')).join('') : `<div class="sub">${{t('empty_queue')}}</div>`;
-  document.getElementById('playlists').innerHTML = (data.playlists || []).length ? data.playlists.map(i => itemHtml(i,'start_playlist')).join('') : `<div class="sub">${{t('empty_playlists')}}</div>`;
+  renderMediaList('queue', data.queue || [], 'play_context_at', 'empty_queue');
+  renderMediaList('playlists', data.playlists || [], 'start_playlist', 'empty_playlists');
   document.getElementById('language').value = data.settings?.language_follows_system ? 'system' : data.settings?.language || 'en';
   document.getElementById('logLevel').value = data.settings?.log_level || 'OFF';
   document.getElementById('brightness').value = data.settings?.screen_brightness_percent || 100;
