@@ -1048,10 +1048,13 @@ class PlaybackControl(QObject):
             self.request["speaker_scope"] = speaker_scope
         if command != "overlay_read":
             self._clear_mode_preview()
-        if command in PLAYBACK_MODE_COMMANDS:
+        if command in OBSERVED_OVERLAY_COMMANDS:
             mode_output = getattr(self.owner.backend, "outputDeviceId", "")
             if output_id(mode_output):
                 self.request["mode_output"] = mode_output
+        if command == "toggle_favorite" and command in state["overlay_state"]:
+            self.request["previous_favorite"] = state["overlay_state"][command]
+        if command in PLAYBACK_MODE_COMMANDS:
             if command in state["overlay_state"]:
                 previous = state["overlay_state"][command]
                 self.request["previous_mode"] = previous
@@ -1330,7 +1333,10 @@ class PlaybackControl(QObject):
         if request.get("mode_output", device["id"]) != device["id"]:
             raise SessionError("context_changed")
         if command == "toggle_favorite":
-            wire_command, value = "set_current_track_favorite", not favorite_observation(status, backend)
+            liked = favorite_observation(status, backend)
+            if request.get("previous_favorite", liked) != liked:
+                return False
+            wire_command, value = "set_current_track_favorite", not liked
         elif command == "seek_to":
             target_ms, expected_output = request["value"]
             progress, duration = observed.get("progress_ms"), observed.get("duration_ms")

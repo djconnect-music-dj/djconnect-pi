@@ -2946,12 +2946,50 @@ Item {
                         }
                     }
                     RowLayout {
+                        id: playbackProgressRow
                         objectName: "sessionPlaybackProgressRow"
+                        readonly property var control: screen.state.playback_control
+                        readonly property string outputId: screen.backend.outputDeviceId || ""
+                        readonly property var favorite: control.overlay_output === outputId
+                            ? (control.overlay_state || {}).toggle_favorite : undefined
+                        readonly property string favoriteScope: visible && screen.liveViewOpen
+                            && !screen.trackArtworkOverlayOpen && outputId && control.transport_epoch
+                            && (control.overlay_commands || []).includes("toggle_favorite")
+                            ? JSON.stringify([control.transport_epoch, control.overlay_revision, outputId]) : ""
+                        property string requestedFavoriteScope: ""
+                        readonly property bool needsFavoriteRead: !!favoriteScope && favoriteScope !== requestedFavoriteScope
+                            && typeof favorite !== "boolean" && control.enabled && !screen.owner.refreshing
+                        onFavoriteScopeChanged: if (!favoriteScope) requestedFavoriteScope = ""
+                        onNeedsFavoriteReadChanged: if (needsFavoriteRead) Qt.callLater(readFavorite)
+                        Component.onCompleted: if (needsFavoriteRead) Qt.callLater(readFavorite)
+
+                        function readFavorite() {
+                            if (!needsFavoriteRead) return
+                            const scope = favoriteScope
+                            if (screen.owner.readPlaybackOverlay(screen.state.session_id, screen.state.playback.item_id,
+                                    control.transport_epoch, outputId))
+                                requestedFavoriteScope = scope
+                        }
+
                         visible: playbackSources.ready && screen.state.playback.time_label !== undefined
                         Layout.row: 1
                         Layout.column: screen.compact ? 0 : 1
                         Layout.columnSpan: screen.compact ? 2 : 1
                         Layout.fillWidth: true
+                        SessionTransportButton {
+                            objectName: "sessionPlaybackFavorite"
+                            commandName: "toggle_favorite"
+                            buttonSize: 44
+                            tertiary: true
+                            visible: !!playbackProgressRow.favoriteScope
+                                && (typeof playbackProgressRow.favorite === "boolean" || waiting)
+                            checked: playbackProgressRow.favorite === true
+                            iconName: checked ? "heart_filled" : "heart"
+                            accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
+                            helpText: screen.tr(accessibleLabelKey)
+                            waiting: !!playbackProgressRow.control.toggling_favorite
+                            background: Item {}
+                        }
                         SessionPlaybackShortcut {
                             id: insightShortcut
                             objectName: "sessionPlaybackInsight"

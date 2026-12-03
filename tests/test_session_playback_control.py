@@ -608,6 +608,26 @@ def test_favorite_overlay_read_checks_exact_output_and_consistent_favorite_field
     assert not backend.jobs
 
 
+def test_favorite_toggle_does_not_reverse_an_externally_changed_favorite(controller):
+    owner, backend = setup(controller)
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    backend.outputDeviceId = "speaker-id"
+    playback = owner.transport.playback_status.return_value["playback"]
+    playback.update(favorite_status=False,
+                    device={"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    owner.transport.playback_favorite = Mock()
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    assert owner.readPlaybackOverlay("synthetic-session", ITEM_ID, epoch, backend.outputDeviceId)
+    backend.jobs.pop()()
+    assert owner.state["playback_control"]["overlay_state"] == {"toggle_favorite": False}
+
+    playback["favorite_status"] = True
+    assert owner.playbackCommand("synthetic-session", ITEM_ID, "toggle_favorite", epoch)
+    backend.jobs.pop()()
+    owner.transport.playback_favorite.assert_not_called()
+    assert not owner.state["playback_control"]["overlay_state"]
+
+
 def test_same_playback_change_fences_an_older_overlay_observation(controller):
     owner, backend = setup(controller)
     owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
