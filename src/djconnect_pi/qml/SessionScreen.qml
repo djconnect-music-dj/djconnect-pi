@@ -694,6 +694,15 @@ Item {
         submittedQuestion = null
     }
     readonly property string composerContext: state.session_id + "|" + scopeProfileId + "|" + (state.owner_epoch || 0)
+    readonly property var replyPlaybackOffer: state.reply_playback || ({})
+    readonly property bool replyOutputOffered: replyPlaybackOffer.output === true
+    property var awaitingReplyOutput: null
+    onReplyOutputOfferedChanged: if (replyOutputOffered && awaitingReplyOutput) replyOutputPosition.restart()
+    function chooseReplyPlayback(entryId, actionId) {
+        if (owner.playReplyChoice(entryId, actionId) && !replyOutputOffered) {
+            awaitingReplyOutput = {entryId, context: composerContext, position: historyScroll.contentItem.contentY}
+        }
+    }
     readonly property string playbackMenuScope: JSON.stringify([
         state.playback.item_id || "", state.playback.source_url || "", state.playback.target_name || ""
     ])
@@ -1529,6 +1538,30 @@ Item {
         onTriggered: if (screen.historyViewOpen && !screen.currentHistory && !screen.state.history_loaded) screen.owner.loadHistory()
     }
     Timer { objectName: "sessionHistoryRevalidationTimer"; interval: 15000; running: screen.historyViewOpen && screen.backend.paired; repeat: true; onTriggered: { if (!screen.state.saved_open_retry) screen.refreshHistory() } }
+    Timer {
+        id: replyOutputPosition
+        interval: 32
+        onTriggered: {
+            const follow = screen.awaitingReplyOutput
+            screen.awaitingReplyOutput = null
+            const flick = historyScroll.contentItem
+            if (!follow || !screen.replyOutputOffered || follow.entryId !== screen.replyPlaybackOffer.entry_id
+                    || follow.context !== screen.composerContext || !screen.liveViewOpen || screen.showForecast
+                    || searchPanel.visible || flick.dragging || flick.moving
+                    || Math.abs(flick.contentY - follow.position) > 40) return
+            const current = currentReplyCard.visible && screen.state.current_reply.reply_id === follow.entryId
+            const card = current ? null : screen.findFlowCard("entry_id", follow.entryId,
+                row => row.session_id === screen.state.session_id)
+            const choice = current ? currentReplyChoices.itemAt(0) : card?.firstPlaybackChoice()
+            if (!choice || !choice.visible) return
+            historyContent.ensurePolished()
+            choice.ensurePolished()
+            const bottom = flick.height - historyScroll.dockClearance
+            const delta = choice.mapToItem(flick, 0, choice.height).y + 8 - bottom
+            if (delta > 0) flick.contentY = Math.min(flick.contentY + delta,
+                Math.max(0, flick.contentHeight - flick.height))
+        }
+    }
     Timer {
         id: submittedQuestionPosition
         interval: 32
@@ -3237,33 +3270,9 @@ Item {
                 visible: !screen.historical && !!screen.state.current_reply.text
                 Layout.fillWidth: true
                 spacing: 12
-                readonly property var playbackOffer: screen.state.reply_playback || ({})
+                readonly property var playbackOffer: screen.replyPlaybackOffer
                 readonly property var playbackChoices: playbackOffer.entry_id === screen.state.current_reply.reply_id
                     ? playbackOffer.choices || [] : []
-                readonly property bool choosingOutput: playbackOffer.output === true && playbackChoices.length > 0
-                property string awaitingOutputForReply: ""
-                property real playbackChoiceScrollPosition: 0
-                onChoosingOutputChanged: if (choosingOutput && awaitingOutputForReply === playbackOffer.entry_id)
-                    currentReplyOutputPosition.restart()
-                Timer {
-                    id: currentReplyOutputPosition
-                    interval: 32
-                    onTriggered: {
-                        const flick = historyScroll.contentItem
-                        const choice = currentReplyChoices.itemAt(0)
-                        const follow = currentReplyCard.awaitingOutputForReply === currentReplyCard.playbackOffer.entry_id
-                        currentReplyCard.awaitingOutputForReply = ""
-                        if (!follow || !choice || !choice.visible || !screen.liveViewOpen || screen.showForecast
-                                || searchPanel.visible || flick.dragging || flick.moving
-                                || Math.abs(flick.contentY - currentReplyCard.playbackChoiceScrollPosition) > 40) return
-                        historyContent.ensurePolished()
-                        choice.ensurePolished()
-                        const bottom = flick.height - historyScroll.dockClearance
-                        const delta = choice.mapToItem(flick, 0, choice.height).y + 8 - bottom
-                        if (delta > 0) flick.contentY = Math.min(flick.contentY + delta,
-                            Math.max(0, flick.contentHeight - flick.height))
-                    }
-                }
                 GlassCard {
                     id: currentQuestionCard
                     objectName: "sessionCurrentQuestion"
@@ -3348,13 +3357,7 @@ Item {
                             enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
                                 && !currentReplyCard.playbackOffer.sending
                             opacity: enabled || busy ? 1 : 0.4
-                            onClicked: {
-                                const reply = screen.state.current_reply.reply_id
-                                if (screen.owner.playReplyChoice(reply, modelData.id) && !currentReplyCard.choosingOutput) {
-                                    currentReplyCard.awaitingOutputForReply = reply
-                                    currentReplyCard.playbackChoiceScrollPosition = historyScroll.contentItem.contentY
-                                }
-                            }
+                            onClicked: screen.chooseReplyPlayback(screen.state.current_reply.reply_id, modelData.id)
                         }
                     }
                 }
@@ -3389,7 +3392,7 @@ Item {
                             objectName: "sessionConversationCard"
                             sourceView: "flow"
                             readonly property var modelData: flowRow.modelData.contribution
-                            readonly property var playbackOffer: screen.state.reply_playback || ({})
+                            readonly property var playbackOffer: screen.replyPlaybackOffer
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
                             selectionAvailable: screen.state.composer_available
@@ -3406,7 +3409,7 @@ Item {
                             playbackChoiceEnabled: !selectionBusy && !screen.owner.refreshing
                             playbackChoiceSending: playbackOffer.sending || ""
                             playbackChoiceIsOutput: playbackOffer.output === true
-                            onPlaybackChoiceRequested: (entryId, actionId) => screen.owner.playReplyChoice(entryId, actionId)
+                            onPlaybackChoiceRequested: (entryId, actionId) => screen.chooseReplyPlayback(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
                                 if (draftAvailable && draftEnabled)
                                     screen.openConversationDraft(screen.owner.retainedConversationDraft(

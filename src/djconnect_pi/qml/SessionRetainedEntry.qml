@@ -19,6 +19,7 @@ GlassCard {
     property bool playbackChoiceEnabled: false
     property string playbackChoiceSending: ""
     property bool playbackChoiceIsOutput: false
+    function firstPlaybackChoice() { return retainedPlaybackChoices.itemAt(0) }
     property bool musicOriginDiscoveryAvailable: false
     property bool savedPhotoAvailable: false
     property var savedPhoto: ({})
@@ -302,6 +303,7 @@ GlassCard {
         Layout.fillWidth: true
     }
     Repeater {
+        id: retainedPlaybackChoices
         model: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.playbackChoices : []
         GlassButton {
             required property var modelData
