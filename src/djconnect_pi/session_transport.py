@@ -130,16 +130,21 @@ class SessionError(Exception):
         super().__init__(category)  # Never surface private JSON, URLs or identifiers.
 
 
-def _reply_choice_rejected(binding, method, route, body, status, reply):
+def _reply_choice_failure(binding, method, route, body, status, reply):
     choice = body.get("choice_action")
+    if (method != "POST" or route != "ask_dj/message" or not isinstance(choice, dict)
+            or choice.get("operation") != "play" or reply.get("success") is not False):
+        return ""
+    if status == 409 and reply.get("error") in ("choice_expired", "choice_changed"):
+        return "reply_choice_unavailable"
     outcome = reply.get("action_outcome")
-    return (method == "POST" and route == "ask_dj/message" and status == 200
-            and isinstance(choice, dict) and choice.get("operation") == "play"
-            and reply.get("success") is False and reply.get("owner_profile_id") == binding.resolved_profile_id
+    if (status == 200 and reply.get("owner_profile_id") == binding.resolved_profile_id
             and reply.get("client_message_id") == body.get("client_message_id")
             and reply.get("selected_action_id") == choice.get("action_id")
             and isinstance(outcome, dict) and outcome.get("state") == "rejected"
-            and outcome.get("retry_automatically") is False)
+            and outcome.get("retry_automatically") is False):
+        return "rejected"
+    return ""
 
 
 def session_profile_id(cfg) -> str:
@@ -257,8 +262,8 @@ class SessionTransport:
             raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
         if reply.status in (401, 403):
             raise SessionError("denied")
-        if _reply_choice_rejected(binding, method, route, body, reply.status, reply.body):
-            raise SessionError("rejected")
+        if failure := _reply_choice_failure(binding, method, route, body, reply.status, reply.body):
+            raise SessionError(failure)
         if route == TRACK_INSIGHT and reply.status == 410:
             raise SessionError("expired")
         if route == TRACK_INSIGHT and reply.status == 429:
@@ -508,8 +513,8 @@ class SessionTransport:
                         if admitted and admitted != "history_delete_outcome_unknown" else "uncertain")
                     raise SessionError(category, admitted)
                 if method == "POST" and route == "ask_dj/message" and data.get("success") is False:
-                    if _reply_choice_rejected(binding, method, route, body, response.status_code, data):
-                        raise SessionError("rejected")
+                    if failure := _reply_choice_failure(binding, method, route, body, response.status_code, data):
+                        raise SessionError(failure)
                     if response.status_code == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
                         raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
                     if response.status_code == 409 and code == "conversation_busy":

@@ -1871,6 +1871,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "Die Aktion konnte nicht ausgeführt werden.", "L’action n’a pas pu être effectuée.",
         "No se pudo completar la acción.",
     ),
+    "ask_dj_playback_choice_unavailable": (
+        "This playback choice is no longer available. Ask the DJ for a new recommendation.",
+        "Deze afspeelkeuze is niet meer beschikbaar. Vraag de DJ om een nieuwe aanbeveling.",
+        "Diese Wiedergabeoption ist nicht mehr verfügbar. Bitte den DJ um eine neue Empfehlung.",
+        "Ce choix de lecture n’est plus disponible. Demandez une nouvelle recommandation au DJ.",
+        "Esta opción de reproducción ya no está disponible. Pide otra recomendación al DJ.",
+    ),
     "ask_dj_profile_check_failed": (
         "Couldn’t verify your profile. Refresh and try again.",
         "Je profiel kon niet worden gecontroleerd. Vernieuw en probeer het opnieuw.",

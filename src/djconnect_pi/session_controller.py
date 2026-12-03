@@ -3283,6 +3283,8 @@ class SessionController(QObject):
             if current and not show_outputs and error not in {"context_changed", "denied"}:
                 if result.get("reply_playback_output_required"):
                     key = "session_output_unavailable"
+                elif error == "reply_choice_unavailable":
+                    key = "ask_dj_playback_choice_unavailable"
                 elif error:
                     key = "session_uncertain" if error == "uncertain" else "ask_dj_action_rejected"
                 else:

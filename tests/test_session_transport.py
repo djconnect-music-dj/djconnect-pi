@@ -521,6 +521,26 @@ def test_reply_playback_preserves_the_matched_core_outcome(transport, websocket,
         request.assert_called_once()
 
 
+@pytest.mark.parametrize("websocket", [False, True])
+@pytest.mark.parametrize("code", ["choice_expired", "choice_changed"])
+def test_reply_playback_preserves_confirmed_offer_expiration(transport, websocket, code):
+    client, _, request, response = transport
+    data = {"success": False, "error": code}
+    response.status_code = 409
+    response.json.return_value = data
+    if websocket:
+        client.paired_websocket = Mock()
+        client.paired_websocket.request.return_value = SimpleNamespace(status=409, body=data)
+
+    with pytest.raises(SessionError, match="^reply_choice_unavailable$"):
+        client.play_reply_choice(client.binding(), "active", "pi-play-fixture", "offered-set", "chosen-item")
+    if websocket:
+        client.paired_websocket.request.assert_called_once()
+        request.assert_not_called()
+    else:
+        request.assert_called_once()
+
+
 def test_malformed_success_body_after_question_is_an_uncertain_mutation(transport):
     client, _, request, response = transport
     response.json.return_value = []

@@ -141,6 +141,7 @@ def test_flow_keeps_catalogue_playback_choices_with_the_archived_caption(control
 @pytest.mark.parametrize(("outcome", "toast"), [
     ("uncertain", "session_uncertain"),
     ("rejected", "ask_dj_action_rejected"),
+    ("reply_choice_unavailable", "ask_dj_playback_choice_unavailable"),
 ])
 def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(controller, outcome, toast):
     owner, backend = controller
