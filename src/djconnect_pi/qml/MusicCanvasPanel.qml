@@ -222,13 +222,34 @@ GlassSheet {
                         id: screenRow
                         required property var modelData
                         Layout.fillWidth: true
-                        BrandSwitch {
+                        GlassButton {
+                            id: screenToggle
                             objectName: "musicCanvasScreenToggle"
                             Layout.alignment: Qt.AlignTop
+                            Layout.preferredWidth: 52
                             Layout.topMargin: (screenSettings.implicitHeight - implicitHeight) / 2
+                            padding: 8
+                            checkable: true
                             enabled: !!panel.state.can_edit
                             checked: !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0
+                            Accessible.role: Accessible.CheckBox
                             Accessible.name: panel.tr("enabled") + " · " + screenRow.modelData.name
+                            contentItem: Item {
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 26; height: width
+                                    radius: width / 2
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: screenToggle.checked ? BrandTheme.colors.text : BrandTheme.colors.muted
+                                    FeatureIcon {
+                                        anchors.centerIn: parent
+                                        width: 20; height: width
+                                        iconName: "checkmark"
+                                        visible: screenToggle.checked
+                                    }
+                                }
+                            }
                             onClicked: {
                                 panel.controller.toggleTarget(screenRow.modelData.id)
                                 checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0)
@@ -241,14 +262,40 @@ GlassSheet {
                                 id: screenSettings
                                 objectName: "musicCanvasScreenSettings"
                                 Layout.fillWidth: true
-                                text: screenRow.modelData.name + " · " + panel.status(screenRow.modelData.status)
-                                Accessible.name: text
-                                iconName: "chevron_right"
-                                implicitHeight: panel.compact ? 56 : 68
-                                wrapText: true
-                                textAlignment: Text.AlignLeft
+                                text: screenRow.modelData.name
+                                implicitHeight: Math.max(panel.compact ? 58 : 68,
+                                                         contentItem.implicitHeight + topPadding + bottomPadding)
+                                Accessible.name: (panel.translate ? panel.translate("settings") : "") + " · " + text
+                                Accessible.description: panel.status(screenRow.modelData.status)
                                 enabled: !!panel.state.can_open_screen
                                 onClicked: panel.selectScreen(screenRow.modelData.id)
+                                contentItem: RowLayout {
+                                    spacing: 12
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: 3
+                                        CanvasText {
+                                            objectName: "musicCanvasScreenName"
+                                            text: screenSettings.text
+                                            font.bold: true
+                                            Accessible.ignored: true
+                                        }
+                                        CanvasText {
+                                            objectName: "musicCanvasScreenState"
+                                            text: panel.status(screenRow.modelData.status)
+                                            color: BrandTheme.colors.muted
+                                            font.pixelSize: panel.compact ? 16 : 20
+                                            Accessible.ignored: true
+                                        }
+                                    }
+                                    FeatureIcon {
+                                        iconName: "chevron_right"
+                                        Layout.preferredWidth: 24
+                                        Layout.preferredHeight: 24
+                                        Accessible.ignored: true
+                                    }
+                                }
                             }
                             CanvasText {
                                 objectName: "musicCanvasScreenSetupHint"

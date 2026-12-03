@@ -20,7 +20,9 @@ Window {{
     id: fixture
     visible: true
     width: {width}; height: {1920 if width == 1200 else 720}
-    property string screenId: "first"
+    property string screenId: ""
+    property bool screenEnabled: false
+    property int screenToggles: 0
     property bool refreshing: false
     property bool detailsAvailable: true
     property string composition: "central"
@@ -30,16 +32,25 @@ Window {{
         signal changed()
         property bool opened: true
         property string previewSource: ""
-        property var state: ({{loaded: true, detail_open: true, detail_target_id: fixture.screenId, can_navigate: true,
+        property string screenName: "Televisie in de lange familiekamer naast de keuken"
+        property var state: ({{loaded: true, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
+            can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
+            selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName, status: "ready"}}],
             can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
-            notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable ? {{
-            id: fixture.screenId, name: "Fixture TV", status: "ready", adapter: "samsung",
+            notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
+            id: fixture.screenId, name: screenName, status: "ready", adapter: "samsung",
             screen: {{width: 1920, height: 540}},
             preview_available: true, artwork_available: true, can_request_artwork: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
                                           matte_size: "medium", frame_finish: "teak", show_track_title: true}}
         }} : {{}}}})
+        function select(id) {{ fixture.screenId = id; return true }}
+        function toggleTarget(id) {{
+            if (id !== "first") return
+            fixture.screenToggles++
+            fixture.screenEnabled = !fixture.screenEnabled
+        }}
         function setChoice(setting, value) {{
             if (setting === "composition") fixture.composition = value
             fixture.writes++
@@ -74,6 +85,17 @@ def click(item, x):
     QTest.mouseClick(window, Qt.LeftButton, pos=point)
     QTest.qWait(120)
 
+
+toggle = item_named("musicCanvasScreenToggle")
+assert toggle.isVisible() and not toggle.property("checked")
+assert item_named("musicCanvasScreenName").property("text") == "Televisie in de lange familiekamer naast de keuken"
+assert item_named("musicCanvasScreenState").property("text") == "canvas_state_ready"
+click(toggle, toggle.width() / 2)
+assert item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 1
+assert not window.property("screenId")
+screen_settings = item_named("musicCanvasScreenSettings")
+click(screen_settings, screen_settings.width() - 12)
+assert window.property("screenId") == "first" and window.property("screenToggles") == 1
 
 settings = item_named("musicCanvasPresentationSettings")
 fields = item_named("musicCanvasPresentationFields")
@@ -127,3 +149,9 @@ assert item_named("musicCanvasNewArtwork").isVisible()
 click(settings, settings.width() - 12)
 assert fields.property("active")
 assert item_named("musicCanvasOption-composition-free") is None
+back = item_named("musicCanvasBack")
+click(back, back.width() / 2)
+assert not window.property("screenId") and item_named("musicCanvasScreenToggle").property("checked")
+toggle = item_named("musicCanvasScreenToggle")
+click(toggle, toggle.width() / 2)
+assert not item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 2
