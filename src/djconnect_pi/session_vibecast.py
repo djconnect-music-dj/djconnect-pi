@@ -44,7 +44,7 @@ class DisplayContext:
     def can_disconnect(self):
         return self.display_receipt is not None and time.monotonic() < self.display_receipt[1]
 
-    def live_stop_target(self):
+    def screen_stop_target(self):
         observation = self.live_observation
         return observation.stop_target if observation and time.monotonic() < observation.deadline else None
 
@@ -127,6 +127,7 @@ def live_display_observation(data, share, deadline):
             return None
         slot = status.get("screen_slot")
         state = None
+        stop_target = identities[0] if len(identities) == 1 else None
         if slot is not None:
             if not isinstance(slot, dict) or type(slot.get("version")) is not int or slot["version"] != 1:
                 return None
@@ -135,14 +136,14 @@ def live_display_observation(data, share, deadline):
                 if identities != [identity(display)]:
                     return None
             elif state == "reserved":
-                identity(display, minimum=0)
-                if identities:
+                stop_target = identity(display, minimum=0)
+                if identities or not share or stop_target[1] != share[0]:
                     return None
             elif state not in ("available", "unavailable") or display is not None or identities:
                 return None
     except SessionError:
         return None
-    return DisplayObservation(revision, bool(identities), deadline, identities[0] if len(identities) == 1 else None, state)
+    return DisplayObservation(revision, bool(identities), deadline, stop_target, state)
 
 
 def display_owner_context(data, session_id, requested):
@@ -235,7 +236,11 @@ class VibeCastSender(QObject):
         display_active = (basis is not None and self._display_status_scope == basis and self.owner._view_active
                           and not self.running and not self.owner._connection_offline
                           and time.monotonic() < self._active_display_until)
-        can_stop_live = bool(current and display_active and self.context and self.context.live_stop_target())
+        observation = self.context.live_observation if self.context else None
+        can_stop_screen = bool(current and not self.running and self.owner._view_active and not self.owner._connection_offline
+                               and observation and self.context.screen_stop_target()
+                               and (display_active or observation.slot == "reserved")
+                               and self._display_status_revision == (self.context.issuer_epoch, observation.revision))
         can_select = bool(current and self.context and self.context.can_select_screen()
                           and (self.status != "sharing" or self.context.advertises_live_status))
         return {
@@ -247,8 +252,8 @@ class VibeCastSender(QObject):
             "has_share": current and self.context is not None and self.context.share is not None,
             "display_active": display_active,
             "can_select_screen": can_select,
-            "can_stop_live_display": can_stop_live,
-            "can_disconnect_display": can_stop_live or bool(
+            "can_stop_screen": can_stop_screen,
+            "can_disconnect_display": can_stop_screen or bool(
                 current and not self.owner._connection_offline and self.context
                 and not self.context.advertises_live_status and self.context.can_disconnect()),
         }
@@ -292,8 +297,15 @@ class VibeCastSender(QObject):
         observation = context.live_observation
         issuer = context.issuer_epoch
         previous = self._display_status_revision
-        if previous and previous[0] == issuer and observation.revision <= previous[1]:
-            return False
+        if previous and previous[0] == issuer:
+            if observation.revision < previous[1]:
+                return False
+            if observation.revision == previous[1]:
+                stopped = self.context.live_observation if self.status == "display_stopped" and self.context else None
+                # Only a paired read can reopen the picker at the confirmed stop revision.
+                if not (observation.slot == "available" and stopped and stopped.deadline == 0
+                        and stopped.revision == observation.revision):
+                    return False
         self._display_status_revision = (issuer, observation.revision)
         remaining = math.ceil((observation.deadline - time.monotonic()) * 1000)
         if show_active and observation.active and remaining > 0:
@@ -387,8 +399,8 @@ class VibeCastSender(QObject):
             state = self.snapshot()
             if not state["can_disconnect_display"] or self.status == "confirm":
                 return False
-            if state["can_stop_live_display"]:
-                action = "disconnect_live"
+            if state["can_stop_screen"]:
+                action = "disconnect_screen"
         self._claim_timer.stop()
         self.claim = None  # Approval consumes the local confirmation before dispatch.
         self._status_epoch += 1
@@ -468,16 +480,16 @@ class VibeCastSender(QObject):
             claim = payload, start + duration(data, "expires_in", 120)
             return "confirm", (fresh, claim)
         if fresh.share != context.share:
-            if action == "disconnect_live":
+            if action == "disconnect_screen":
                 raise SessionError("context_changed")
             # Another sender may have ended or replaced the share. A new
             # user action is required for the newly observed state.
             return "share_changed", fresh
-        if action == "disconnect_live":
+        if action == "disconnect_screen":
             observed, rechecked = context.live_observation, fresh.live_observation
-            target = context.live_stop_target()
+            target = context.screen_stop_target()
             if (not target or not rechecked or rechecked.revision < observed.revision
-                    or fresh.live_stop_target() != target):
+                    or rechecked.slot != observed.slot or fresh.screen_stop_target() != target):
                 raise SessionError("context_changed")
             display_id, share_id, connection_generation = target
             data = call("revoke", {

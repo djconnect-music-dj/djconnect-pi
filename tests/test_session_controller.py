@@ -2848,11 +2848,11 @@ def test_queued_toolbar_read_is_withdrawn_with_its_original_scope(vibecast_sende
     elif change == "open_panel":
         assert owner.openVibeCast()
         backend.jobs.pop()()
-        assert owner.state["vibecast"]["can_stop_live_display"]
+        assert owner.state["vibecast"]["can_stop_screen"]
     read()
     if change == "open_panel":
         owner.transport.display_owner.assert_called_once()
-        assert owner.state["vibecast"]["can_stop_live_display"]
+        assert owner.state["vibecast"]["can_stop_screen"]
     else:
         owner.transport.display_owner.assert_not_called()
         assert not owner.state["vibecast"]["display_active"]
@@ -2979,7 +2979,7 @@ def test_vibecast_disconnect_live_display_uses_exact_fresh_generation_and_confir
     assert owner.openVibeCast()
     backend.jobs.pop()()
     state = owner.state["vibecast"]
-    assert state["can_stop_live_display"] and state["can_disconnect_display"] and not state["has_display"]
+    assert state["can_stop_screen"] and state["can_disconnect_display"] and not state["has_display"]
     assert owner.disconnectVibeCastDisplay()
     assert not owner.disconnectVibeCastDisplay()
     attach_vibecast_observation(responses, revision=2)
@@ -2996,6 +2996,45 @@ def test_vibecast_disconnect_live_display_uses_exact_fresh_generation_and_confir
     backend.jobs.pop()()
     assert not owner.state["vibecast"]["can_disconnect_display"]
     owner.transport.end.assert_not_called()
+
+
+def test_vibecast_disconnects_a_reservation_and_waits_for_paired_screen_availability(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="reserved")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["can_stop_screen"] and not state["display_active"]
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2, slot="reserved")
+    responses["revoke"]["observation_revision"] = 3
+    backend.jobs.pop()()
+    assert owner.transport.display_owner.call_args.args[1:] == ("revoke", {
+        "session_id": "vibe-session", "share_id": "s" * 43, "display_id": "d" * 43,
+        "issuer_epoch": "e" * 43, "connection_generation": 0,
+    })
+    assert owner.state["vibecast"]["has_share"] and not owner.state["vibecast"]["can_select_screen"]
+    attach_vibecast_observation(responses, revision=3, slot="available")
+    clock[0] += 3
+    owner._vibecast.refresh_dialog_status()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"] and not owner.state["vibecast"]["can_stop_screen"]
+    owner.transport.end.assert_not_called()
+
+
+def test_vibecast_does_not_stop_a_reservation_that_connected_since_the_user_selected_it(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    observed = attach_vibecast_observation(responses, slot="reserved")
+    observed["screen_slot"]["display"]["connection_generation"] = 1
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2, slot="live")
+    backend.jobs.pop()()
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context"]
 
 
 @pytest.mark.parametrize("change", ["expiry", "profile", "issuer", "share", "generation", "disappeared", "old_revision"])

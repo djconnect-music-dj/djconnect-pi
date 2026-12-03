@@ -745,6 +745,7 @@ def test_display_owner_uses_closed_device_identity_and_never_retries(transport):
 @pytest.mark.parametrize("target", [
     {},
     {"display_id": "d" * 43},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 0},
     {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 7},
 ])
 def test_display_transport_serializes_only_the_supported_revoke_shapes(transport, target):
@@ -767,7 +768,7 @@ def test_display_transport_serializes_only_the_supported_revoke_shapes(transport
     {"display_id": "d" * 43, "issuer_epoch": "e" * 43},
     {"issuer_epoch": "e" * 43, "connection_generation": 7},
     {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": True},
-    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 0},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": -1},
     {"display_id": "d" * 43, "issuer_epoch": "broken", "connection_generation": 7},
     {"display_id": "d" * 43, "profile_id": "foreign"},
 ])

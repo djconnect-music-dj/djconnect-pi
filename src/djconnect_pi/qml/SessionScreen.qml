@@ -6360,7 +6360,7 @@ Item {
                 objectName: "sessionVibeCastDisconnect"
                 visible: vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
                     && vibeCastPanel.sender.status !== "confirm"
-                text: screen.tr(vibeCastPanel.sender.can_stop_live_display
+                text: screen.tr(vibeCastPanel.sender.can_stop_screen
                     ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
                 Layout.fillWidth: true
                 onClicked: screen.owner.disconnectVibeCastDisplay()

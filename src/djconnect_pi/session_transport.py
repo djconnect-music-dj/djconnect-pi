@@ -343,7 +343,7 @@ class SessionTransport:
                 raise SessionError("invalid")
             if "connection_generation" in payload and (
                     type(payload["connection_generation"]) is not int
-                    or not 1 <= payload["connection_generation"] <= 2**53 - 1
+                    or not 0 <= payload["connection_generation"] <= 2**53 - 1
                     or any(not isinstance(payload[key], str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", payload[key])
                            for key in ("issuer_epoch", "share_id", "display_id"))):
                 raise SessionError("invalid")
