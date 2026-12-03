@@ -1963,7 +1963,8 @@ Item {
     component ForecastText: TextEdit {
         id: forecastText
         readOnly: true
-        selectByMouse: true
+        // Keep drags on the text available to the Forecast scroll view.
+        selectByMouse: false
         selectByKeyboard: true
         textFormat: TextEdit.PlainText
         wrapMode: TextEdit.Wrap
