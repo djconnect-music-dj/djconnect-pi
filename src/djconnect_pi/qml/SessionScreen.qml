@@ -108,6 +108,11 @@ Item {
     component PhotoRetainedEntry: SessionRetainedEntry {
         id: photoEntry
         required property string sourceView
+        copyHost: screen
+        copyMenu: sessionCopyMenu
+        copyAllowed: sourceView === "timeline" ? screen.historyViewOpen
+            : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+        copyScope: JSON.stringify([screen.composerContext, sourceView, entry.session_id, entry.entry_id])
         readonly property var selectedPhoto: screen.savedImpressionPhoto || ({})
         savedPhotoAvailable: selectedPhoto.available === true && selectedPhoto.view === sourceView
         savedPhoto: selectedPhoto.view === sourceView && selectedPhoto.session_id === photoEntry.entry.session_id
@@ -1960,35 +1965,11 @@ Item {
         Accessible.name: screen.tr("loading")
         background: GlassSurface { elevated: true; radius: width / 2 }
     }
-    component SessionCopyableText: TextEdit {
-        id: copyableText
-        property bool copyAllowed: forecastScroll.liveForecastVisible
-        property string copyScope: screen.composerContext
-        readOnly: true
-        // Keep drags on the text available to the surrounding scroll view.
-        selectByMouse: false
-        selectByKeyboard: copyAllowed
-        textFormat: TextEdit.PlainText
-        wrapMode: TextEdit.Wrap
-        color: BrandTheme.colors.text
-        font.pixelSize: 23
-        Layout.fillWidth: true
-        onCopyAllowedChanged: if (!copyAllowed) clearCopySelection()
-        onCopyScopeChanged: clearCopySelection()
-        function clearCopySelection() {
-            deselect()
-            if (sessionCopyMenu.sourceText === copyableText) sessionCopyMenu.close()
-        }
-
-        TapHandler {
-            onLongPressed: {
-                if (!copyAllowed || !text.length) return
-                sessionCopyMenu.sourceText = copyableText
-                sessionCopyMenu.originalText = text
-                sessionCopyMenu.scope = copyScope
-                sessionCopyMenu.popup(screen, copyableText.mapToItem(screen, point.position))
-            }
-        }
+    component ForecastCopyableText: SessionCopyableText {
+        copyHost: screen
+        copyMenu: sessionCopyMenu
+        copyAllowed: forecastScroll.liveForecastVisible
+        copyScope: screen.composerContext
     }
 
     Menu {
@@ -2169,7 +2150,7 @@ Item {
                     }
                     Text { text: screen.tr("session_forecast_" + modelData.claim_type); visible: text !== sectionTitle && !nowPlaying.title; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     readonly property var guidance: ForecastGuidance.split(modelData.id, sectionBody)
-                    SessionCopyableText {
+                    ForecastCopyableText {
                         objectName: "sessionForecastSectionBody"
                         visible: !nowPlaying.title
                         text: guidance ? guidance.intro : sectionBody
@@ -2243,13 +2224,13 @@ Item {
                                     text: "•"; color: BrandTheme.colors.text; font.pixelSize: 23
                                     Layout.alignment: Qt.AlignTop; Accessible.ignored: true
                                 }
-                                SessionCopyableText {
+                                ForecastCopyableText {
                                     objectName: "sessionForecastQueueTrack"; text: modelData
                                 }
                             }
                         }
                     }
-                    SessionCopyableText {
+                    ForecastCopyableText {
                         objectName: "sessionForecastQueueNote"; visible: !!guidance
                         text: guidance ? guidance.note : ""
                     }
@@ -3299,6 +3280,8 @@ Item {
                     }
                     SessionCopyableText {
                         objectName: "sessionCurrentReplyText"
+                        copyHost: screen
+                        copyMenu: sessionCopyMenu
                         visible: currentReplySources.ready
                         copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
                             && !screen.vibeScapeActive && !!screen.state.current_reply_actions_available

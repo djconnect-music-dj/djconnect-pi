@@ -1,0 +1,40 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "BrandTheme.js" as BrandTheme
+
+TextEdit {
+    id: copyableText
+    property Item copyHost
+    property Menu copyMenu
+    property bool copyAllowed: false
+    property string copyScope: ""
+    readOnly: true
+    // Keep drags on the text available to the surrounding scroll view.
+    selectByMouse: false
+    selectByKeyboard: copyAllowed
+    textFormat: TextEdit.PlainText
+    wrapMode: TextEdit.Wrap
+    color: BrandTheme.colors.text
+    font.pixelSize: 23
+    Layout.fillWidth: true
+
+    onCopyAllowedChanged: if (!copyAllowed) clearCopySelection()
+    onCopyScopeChanged: clearCopySelection()
+    onTextChanged: clearCopySelection()
+    onVisibleChanged: if (!visible) clearCopySelection()
+    function clearCopySelection() {
+        deselect()
+        if (copyMenu && copyMenu.sourceText === copyableText) copyMenu.close()
+    }
+
+    TapHandler {
+        onLongPressed: {
+            if (!copyAllowed || !text.length || !copyHost || !copyMenu) return
+            copyMenu.sourceText = copyableText
+            copyMenu.originalText = text
+            copyMenu.scope = copyScope
+            copyMenu.popup(copyHost, copyableText.mapToItem(copyHost, point.position))
+        }
+    }
+}

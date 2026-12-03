@@ -26,6 +26,10 @@ GlassCard {
     property bool lowMemoryPhoto: false
     property var entryArtwork: ({})
     property bool deletionAvailable: false
+    property Item copyHost
+    property Menu copyMenu
+    property bool copyAllowed: false
+    property string copyScope: ""
     property string flowDeletionScope: ""
     property Item flowSurface: null
     trailingRevealWidth: deleteAction.revealWidth
@@ -236,16 +240,19 @@ GlassCard {
                     visible: historyCard.settingsConfirmation
                     mood: historyCard.confirmationMood || entry.mood || ""
                 }
-                Text {
+                SessionCopyableText {
                     id: retainedBody
                     objectName: "sessionRetainedBody"
+                    copyHost: historyCard.copyHost
+                    copyMenu: historyCard.copyMenu
+                    copyAllowed: visible && historyCard.copyAllowed && !historyCard.sourceWithdrawn
+                    copyScope: historyCard.copyScope
                     text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
                     readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
                         && !historyCard.played.artist && !historyCard.played.album
                     visible: hasBody
                     Layout.alignment: Qt.AlignTop
-                    color: BrandTheme.colors.text; font.pixelSize: 22
-                    wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
+                    font.pixelSize: 22
                     ContributionTap {}
                 }
             }
