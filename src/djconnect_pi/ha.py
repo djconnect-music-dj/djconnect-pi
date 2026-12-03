@@ -13,6 +13,7 @@ from .ha_websocket import WebSocketFastPath, WebSocketWriteUnconfirmed
 from .i18n import locale_for_language, translate
 from .paired_websocket import (
     READ_COMMANDS,
+    TRACK_INSIGHT,
     WRITE_COMMANDS,
     PairedDenied,
     PairedWebSocket,
@@ -408,6 +409,11 @@ class HAClient:
         if self.cfg.music_dna_key:
             body["music_dna_key"] = self.cfg.music_dna_key
         timeout_seconds = max(self.timeout, 10.0)
+        if tls_origin(self.cfg.ha_url):
+            data = self._try_websocket("djconnect/track_insight", body, command="djconnect/track_insight", timeout=timeout_seconds)
+            if data is not None:
+                self._validate_ha_version(data)
+                return data
         response = requests.post(self._djconnect_url("track_insight"), json=body, headers=self._headers(),
                                  timeout=timeout_seconds)
         data = self._json(response)
@@ -955,20 +961,28 @@ class HAClient:
 
     def _try_websocket(self, message_type: str, body: dict[str, Any], *, command: str, timeout: float) -> dict[str, Any] | None:
         if tls_origin(self.cfg.ha_url):
-            if message_type != "djconnect/command":
+            if message_type == "djconnect/track_insight":
+                operation, write, session_id = TRACK_INSIGHT, True, ""
+            elif message_type == "djconnect/command":
+                operation = "command"
+                write = body.get("command") in WRITE_COMMANDS
+                session_id = self.active_session_id() if write else ""
+                if write:
+                    body = {**body, "session_id": session_id}
+            else:
                 return None
-            write = body.get("command") in WRITE_COMMANDS
-            session_id = self.active_session_id() if write else ""
-            if write:
-                body = {**body, "session_id": session_id}
             try:
-                reply = self.paired_websocket.request("command", body, write=write, timeout=timeout,
+                reply = self.paired_websocket.request(operation, body, write=write, timeout=timeout,
                     current=lambda: not session_id or session_id == self.active_session_id())
             except PairedDenied:
                 raise ProfileContextError("profile_access_denied", translate(self.cfg.language, "shared_error_denied")) from None
             except PairedWriteUnconfirmed:
                 raise DJConnectError(translate(self.cfg.language, "session_uncertain")) from None
             if reply is not None:
+                if operation == TRACK_INSIGHT and reply.status == 426:
+                    raise ProtocolVersionMismatch(self.cfg.version, "unknown", "Protocol version mismatch")
+                if operation == TRACK_INSIGHT and reply.status >= 400:
+                    return _transport_error_response(reply.status, reply.body)
                 _raise_response_domain_error(reply.body)
                 return reply.body
             return None
@@ -1059,9 +1073,14 @@ def music_discovery_feed_issue(data: dict[str, Any]) -> str:
 
 
 def _http_error_response(response: requests.Response, data: dict[str, Any]) -> dict[str, Any]:
-    error = str(data.get("error") or data.get("message") or response.text or f"HTTP {response.status_code}")
-    _LOGGER.warning("Home Assistant returned HTTP %s: %s", response.status_code, error)
-    if (response.status_code, error) in {
+    fallback = "" if data.get("error") or data.get("message") else response.text
+    return _transport_error_response(response.status_code, data, fallback)
+
+
+def _transport_error_response(status: int, data: dict[str, Any], fallback: str = "") -> dict[str, Any]:
+    error = str(data.get("error") or data.get("message") or fallback or f"HTTP {status}")
+    _LOGGER.warning("Home Assistant returned HTTP %s: %s", status, error)
+    if (status, error) in {
         (403, "history_not_allowed"),
         (404, "no_track_playing"),
         (429, "rate_limited"),
@@ -1074,9 +1093,9 @@ def _http_error_response(response: requests.Response, data: dict[str, Any]) -> d
         message = str(data.get("message") or error)
         _LOGGER.warning("Home Assistant rejected profile context: error=%s message=%s", error, message)
         raise ProfileContextError(error, message)
-    if response.status_code in {401, 403, 404}:
+    if status in {401, 403, 404}:
         raise AuthenticationError(error)
-    raise DJConnectError(f"Home Assistant returned HTTP {response.status_code}: {error}")
+    raise DJConnectError(f"Home Assistant returned HTTP {status}: {error}")
 
 
 def _raise_response_domain_error(data: dict[str, Any]) -> None:

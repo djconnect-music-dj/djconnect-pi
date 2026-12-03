@@ -25,6 +25,13 @@ EXECUTE = "djconnect/operation/execute"
 STATUS = "djconnect/operation/status"
 SETTINGS_UPDATE = "djconnect/profile/settings/update"
 FORECAST_READ = "session/forecast"
+TRACK_INSIGHT = "track_insight"
+TRACK_INSIGHT_NO_RESULT = frozenset({
+    (401, "unauthorized"), (403, "history_not_allowed"), (403, "track_insight_target_forbidden"),
+    (403, "track_insight_target_withdrawn"), (404, "no_track_playing"), (404, "current_track_unavailable"),
+    (409, "track_insight_context_changed"), (410, "track_insight_target_expired"),
+    (410, "track_insight_target_withdrawn"), (429, "rate_limited"), (503, "current_track_unavailable"),
+})
 ASK_DJ_AGENT_UNAVAILABLE = "conversation_agent_scope_unqualified"
 READ_COMMANDS = frozenset({"status", "devices", "queue", "playlists", "search_tracks",
                            "search_albums", "search_playlists", "search_media"})
@@ -37,7 +44,7 @@ READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "se
                              FORECAST_READ,
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
-WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command",
+WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command", TRACK_INSIGHT,
                               "profile/settings"})
 AUTHORITY_ERRORS = frozenset({"invalid_identity", "unauthorized", "pairing_revoked",
                               "profile_changed", "profile_unavailable", "profile_device_mismatch",
@@ -326,6 +333,14 @@ class PairedWebSocket:
                 receipt = _object(result.get("operation_receipt"))
                 if not self._receipt_matches(receipt, active_envelope):
                     raise PairedUnavailable("missing_operation_receipt")
+                # Core journals these typed analysis failures as unknown. Report the no-result response
+                # from the original authenticated socket without treating it as a confirmed analysis.
+                status, error = response["status"], result.get("error")
+                if (operation == TRACK_INSIGHT and not response["success"] and result.get("success") is False
+                        and isinstance(error, str) and (status, error) in TRACK_INSIGHT_NO_RESULT
+                        and receipt.get("phase") == "unknown" and receipt.get("response_status") == status
+                        and receipt.get("error") == error):
+                    return PairedReply(status, result)
                 if receipt.get("phase") not in ("confirmed", "rejected", "cancelled") or (
                         result.get("result_available") is False and receipt.get("phase") == "confirmed"):
                     raise PairedUnavailable("operation_result_unavailable")

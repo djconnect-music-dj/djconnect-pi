@@ -215,6 +215,64 @@ def test_favorites_use_the_paired_session_and_preserve_playback_readback(connect
     https.assert_not_called()
 
 
+@pytest.mark.parametrize("status,error", [(200, ""), (503, "current_track_unavailable"), (429, "rate_limited"), (None, "")])
+def test_current_track_insight_uses_paired_operation_without_restarting_analysis(connection, monkeypatch, status, error):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], "track_insight"])
+    https = Mock(side_effect=AssertionError("HTTPS must not replay a dispatched Track Insight request"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    analysis = {"summary": "Track Insight fixture"}
+
+    def receipt(frame):
+        doc = {"success": False, "error": error} if error else {"analysis": analysis}
+        return result({**doc, "operation_receipt": {"contract_version": 1,
+            "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"],
+            "phase": "unknown" if error else "confirmed", "response_status": status, "error": error}}, status or 200)
+
+    mutation = Socket([receipt if status else websocket.WebSocketConnectionClosedException()])
+    recovery = Socket([receipt])
+    connect.side_effect = [mutation] if status else [mutation, recovery]
+    client = HAClient(cfg)
+
+    if status:
+        observed = client.current_track_insight(force_refresh=True)
+        if error:
+            assert observed["error"] == error
+        else:
+            assert observed["analysis"] == analysis
+    else:
+        with pytest.raises(DJConnectError):
+            client.current_track_insight(force_refresh=True)
+        assert recovery.sent[1]["type"] == STATUS
+        assert recovery.sent[1]["operation_id"] == mutation.sent[1]["operation_id"]
+    sent = mutation.sent[1]
+    assert sent["type"] == EXECUTE and sent["operation"] == "track_insight"
+    assert sent["payload"]["track_insight_subject"] == {"schema_version": 1, "mode": "current"}
+    assert sent["payload"]["force_refresh"] is True
+    assert not {"session_id", "track", "uri"} & sent["payload"].keys()
+    https.assert_not_called()
+
+
+def test_moment_track_insight_keeps_exact_subject_on_the_paired_socket(connection, monkeypatch):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], "track_insight"])
+    reference = {"schema_version": 1, "session_id": "active", "moment_id": "moment", "action_id": "insight-moment"}
+    media = "spotify:track:" + "a" * 22
+    doc = {"subject": {"mode": "explicit", "reference": reference, "media_identity": media, "expires_in": 120},
+           "track": {"uri": media, "media_identity": media}}
+
+    def receipt(frame):
+        return result({**doc, "operation_receipt": {"contract_version": 1, "operation_id": frame["operation_id"],
+                       "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    socket = Socket([receipt])
+    connect.return_value = socket
+    transport = SessionTransport(lambda: cfg, paired_websocket=PairedWebSocket(lambda: cfg))
+    assert transport.moment_track_insight(transport.binding(), reference)["subject"] == doc["subject"]
+    assert socket.sent[1]["operation"] == "track_insight"
+    assert socket.sent[1]["payload"]["track_insight_target"] == reference
+
+
 @pytest.mark.parametrize("command", ["ask_dj_play_recommendation_on_output", "ask_dj_play_request_on_output"])
 @pytest.mark.parametrize("lost_reply", [False, True])
 def test_ask_dj_speaker_choice_uses_same_paired_session_and_never_replays(connection, monkeypatch, command, lost_reply):

@@ -24,6 +24,7 @@ from .paired_websocket import (
     ASK_DJ_AGENT_UNAVAILABLE,
     FORECAST_READ,
     READ_COMMANDS,
+    TRACK_INSIGHT,
     PairedDenied,
     PairedWriteConfirmed,
     PairedWriteUnconfirmed,
@@ -219,7 +220,7 @@ class SessionTransport:
             if write:
                 envelope = {"contract_version": 1, "operation_id": payload["operation_id"],
                             "operation_epoch": payload["operation_epoch"]}
-        elif route not in {"session/active", "session/broadcast/snapshot", "ask_dj/message"}:
+        elif route not in {"session/active", "session/broadcast/snapshot", "ask_dj/message", TRACK_INSIGHT}:
             return None
         if route == "session/active":
             body["language"] = locale_for_language(binding.language)
@@ -244,6 +245,10 @@ class SessionTransport:
             raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
         if reply.status in (401, 403):
             raise SessionError("denied")
+        if route == TRACK_INSIGHT and reply.status == 410:
+            raise SessionError("expired")
+        if route == TRACK_INSIGHT and reply.status == 429:
+            raise SessionError("rate_limited")
         if route in {"transport/operation", "transport/read"} and (
                 reply.status in (200, 202) or type(reply.body.get("contract_version")) is int
                 and reply.body["contract_version"] == 1 and isinstance(reply.body.get("state"), str)):
@@ -256,7 +261,8 @@ class SessionTransport:
             raise SessionError("reference_unavailable")
         if reply.status == 409:
             raise SessionError("conflict")
-        if reply.status >= 400 or reply.body.get("success") is not True:
+        direct_insight = route == TRACK_INSIGHT and reply.status == 200
+        if reply.status >= 400 or reply.body.get("success", direct_insight) is not True:
             raise SessionError("unavailable" if reply.status >= 400 or not write else "uncertain")
         return reply.body
 
@@ -416,7 +422,7 @@ class SessionTransport:
                     raise SessionError("unavailable" if response.status_code in (404, 405, 426) else "rejected")
                 if canvas_preview and response.headers.get("Content-Type", "").split(";", 1)[0] != "image/jpeg":
                     raise SessionError("invalid")
-                if method == "POST" and route == "track_insight":
+                if method == "POST" and route == TRACK_INSIGHT:
                     if response.status_code == 410:
                         raise SessionError("expired")
                     if response.status_code == 429:
@@ -513,7 +519,7 @@ class SessionTransport:
                         and code == "unsupported_backend_capability" and data.get("capability") == "supports_volume"):
                     raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
-                direct_insight = method == "POST" and route == "track_insight" and response.status_code == 200
+                direct_insight = method == "POST" and route == TRACK_INSIGHT and response.status_code == 200
                 if response.status_code >= 400 or data.get("success", direct_insight or ai_costs) is not True:
                     raise SessionError("unavailable" if method == "GET" or response.status_code >= 400 else "uncertain")
                 # Parsing creates a fresh exclusively owned tree; no second deep-copy allocation.
@@ -647,7 +653,7 @@ class SessionTransport:
         }
         if isinstance(mood, str) and mood in MOOD_VALUES:
             payload["mood"] = MOOD_VALUES[mood]
-        data = self._request(binding, "POST", "track_insight", payload,
+        data = self._request(binding, "POST", TRACK_INSIGHT, payload,
                              timeout=max(self.timeout, 10.0), isolated=True)
         subject = data.get("subject")
         if (not isinstance(subject, dict) or subject.get("mode") != "explicit"
