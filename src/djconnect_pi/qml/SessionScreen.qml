@@ -1960,16 +1960,68 @@ Item {
         Accessible.name: screen.tr("loading")
         background: GlassSurface { elevated: true; radius: width / 2 }
     }
+    component ForecastText: TextEdit {
+        id: forecastText
+        readOnly: true
+        selectByMouse: true
+        selectByKeyboard: true
+        textFormat: TextEdit.PlainText
+        wrapMode: TextEdit.Wrap
+        color: BrandTheme.colors.text
+        font.pixelSize: 23
+        Layout.fillWidth: true
+
+        TapHandler {
+            onLongPressed: {
+                if (!forecastScroll.liveForecastVisible || !forecastText.text.length) return
+                forecastCopyMenu.sourceText = forecastText
+                forecastCopyMenu.originalText = forecastText.text
+                forecastCopyMenu.scope = forecastScroll.forecastReadScope
+                forecastCopyMenu.popup(forecastText, point.position)
+            }
+        }
+    }
+
+    Menu {
+        id: forecastCopyMenu
+        objectName: "sessionForecastCopyMenu"
+        property TextEdit sourceText: null
+        property string originalText: ""
+        property string scope: ""
+        onClosed: {
+            sourceText = null
+            originalText = ""
+            scope = ""
+        }
+        MenuItem {
+            objectName: "sessionForecastCopyText"
+            text: screen.tr("copy_notice")
+            onTriggered: {
+                const source = forecastCopyMenu.sourceText
+                if (!forecastScroll.liveForecastVisible || !source || !source.visible
+                        || forecastCopyMenu.scope !== forecastScroll.forecastReadScope
+                        || source.text !== forecastCopyMenu.originalText) return
+                source.selectAll()
+                source.copy()
+                source.deselect()
+            }
+        }
+    }
+
     ScrollView {
         id: forecastScroll
         objectName: "sessionForecastScroll"
         visible: screen.showForecast
         readonly property bool liveForecastVisible: visible && screen.liveViewOpen
-        onLiveForecastVisibleChanged: if (screen.owner) screen.owner.setForecastVisible(liveForecastVisible)
+        onLiveForecastVisibleChanged: {
+            if (!liveForecastVisible) forecastCopyMenu.close()
+            if (screen.owner) screen.owner.setForecastVisible(liveForecastVisible)
+        }
         property bool openingReadPending: false
         property string initialReadScope: ""
         property string completedReadScope: ""
         readonly property string forecastReadScope: screen.composerContext
+        onForecastReadScopeChanged: if (forecastCopyMenu.opened) forecastCopyMenu.close()
         readonly property bool readingForecast: screen.owner.refreshing
         readonly property bool initialForecastLoading: completedReadScope !== forecastReadScope
             && (openingReadPending || initialReadScope === forecastReadScope)
@@ -2111,12 +2163,10 @@ Item {
                     }
                     Text { text: screen.tr("session_forecast_" + modelData.claim_type); visible: text !== sectionTitle && !nowPlaying.title; textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     readonly property var guidance: ForecastGuidance.split(modelData.id, sectionBody)
-                    Text {
+                    ForecastText {
                         objectName: "sessionForecastSectionBody"
                         visible: !nowPlaying.title
                         text: guidance ? guidance.intro : sectionBody
-                        textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
-                        wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
                     RowLayout {
                         visible: !!nowPlaying.title || forecastSource.requiresSpotify
@@ -2187,19 +2237,15 @@ Item {
                                     text: "•"; color: BrandTheme.colors.text; font.pixelSize: 23
                                     Layout.alignment: Qt.AlignTop; Accessible.ignored: true
                                 }
-                                Text {
+                                ForecastText {
                                     objectName: "sessionForecastQueueTrack"; text: modelData
-                                    textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
-                                    wrapMode: Text.Wrap; Layout.fillWidth: true
                                 }
                             }
                         }
                     }
-                    Text {
+                    ForecastText {
                         objectName: "sessionForecastQueueNote"; visible: !!guidance
                         text: guidance ? guidance.note : ""
-                        textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 23
-                        wrapMode: Text.Wrap; Layout.fillWidth: true
                     }
                     GlassCard {
                         id: upNext
