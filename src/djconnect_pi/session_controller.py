@@ -1604,9 +1604,8 @@ class SessionController(QObject):
             if (not entry or entry.get("origin_message_id") != offer["origin"]
                     or entry.get("text") not in (offer["text"], offer["caption"])):
                 return {}
-        return {"entry_id": entry_id, "choices": [
-            {"id": action_id, "title": title} for action_id, title in offer["choices"].items()
-        ], "sending": self._reply_playback_busy, "output": offer["output"]}
+        return {"entry_id": entry_id, "choices": [dict(choice) for choice in offer["choices"].values()],
+                "sending": self._reply_playback_busy, "output": offer["output"]}
 
     def _remember_reply_playback(self, offer, binding):
         result_id = offer["result_id"]

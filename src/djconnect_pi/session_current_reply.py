@@ -3,7 +3,7 @@ import hashlib
 import json
 
 from .session_history_view import accepted_question, live_presentations, sources, spotify_source
-from .session_projection import timestamp
+from .session_projection import text as bounded_text, timestamp
 from .session_transport import SessionError
 
 
@@ -76,7 +76,14 @@ def frozen_playback_offer(response, actions, *, now, output=False):
             continue
         if action_id in choices:
             return {}
-        choices[action_id] = title.strip()
+        choice = {"id": action_id, "title": title.strip()}
+        if not output:
+            for key in ("subtitle", "artist", "artist_name"):
+                subtitle = bounded_text(action.get(key), 512).strip()
+                if subtitle and subtitle != choice["title"]:
+                    choice["subtitle"] = subtitle
+                    break
+        choices[action_id] = choice
     return {"result_id": result_id, "deadline": deadline, "choices": choices, "output": output} if choices else {}
 
 

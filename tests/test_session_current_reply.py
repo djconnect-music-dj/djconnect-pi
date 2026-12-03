@@ -37,7 +37,8 @@ def send(owner, backend):
 def present_temporary_catalogue_offer(owner, backend):
     setup_composer(owner)
     owner._loaded = True
-    choice = {"kind": "album", "title": "Offered album", "result_set_id": "set-1", "action_id": "album-1"}
+    choice = {"kind": "album", "title": "Offered album", "subtitle": "Fixture Artist",
+              "result_set_id": "set-1", "action_id": "album-1"}
 
     def answer(binding, request):
         return {
@@ -63,7 +64,9 @@ def test_temporary_catalogue_offer_plays_by_exact_result_and_action(controller):
     assert state["current_reply"]["text"] == "Filtered albums"
     assert not state["current_reply_actions_available"]
     assert not owner.state["conversation"]
-    assert state["reply_playback"]["choices"] == [{"id": "album-1", "title": "Offered album"}]
+    assert state["reply_playback"]["choices"] == [
+        {"id": "album-1", "title": "Offered album", "subtitle": "Fixture Artist"},
+    ]
     assert not owner.playReplyChoice("another-reply", "album-1")
 
     def play(binding, session_id, client_message_id, *_):

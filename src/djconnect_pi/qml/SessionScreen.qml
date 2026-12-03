@@ -3349,7 +3349,7 @@ Item {
                             objectName: "sessionCurrentReplyPlayChoice"
                             Layout.fillWidth: true
                             iconName: currentReplyCard.playbackOffer.output ? "speaker" : "play"
-                            text: modelData.title
+                            text: modelData.subtitle ? modelData.title + "\n" + modelData.subtitle : modelData.title
                             wrapText: true
                             tertiary: true
                             Accessible.name: screen.tr("play_now") + " · " + text

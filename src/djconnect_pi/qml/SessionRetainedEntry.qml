@@ -310,7 +310,7 @@ GlassCard {
             objectName: "sessionReplyPlayChoice"
             Layout.fillWidth: true
             iconName: historyCard.playbackChoiceIsOutput ? "speaker" : "play"
-            text: modelData.title
+            text: modelData.subtitle ? modelData.title + "\n" + modelData.subtitle : modelData.title
             wrapText: true
             tertiary: true
             Accessible.name: historyCard.translate("play_now") + " · " + text

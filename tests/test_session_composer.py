@@ -127,7 +127,9 @@ def offer_reply_playback(owner, backend, *, catalogue=False):
 def test_flow_keeps_catalogue_playback_choices_with_the_archived_caption(controller, replacement):
     owner, backend = controller
     entry = offer_reply_playback(owner, backend, catalogue=True)
-    assert owner.screenState["reply_playback"]["choices"] == [{"id": "track-1", "title": "Offered track"}]
+    assert owner.screenState["reply_playback"]["choices"] == [
+        {"id": "track-1", "title": "Offered track", "subtitle": "Pearl Jam"},
+    ]
     assert owner.playReplyChoice(entry["entry_id"], "track-1")
     if replacement:
         owner._retained_flow = [{**row, **replacement} if row["entry_id"] == entry["entry_id"] else row
