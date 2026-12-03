@@ -663,6 +663,10 @@ def test_requested_impression_switches_only_between_current_prepared_photos(cont
     assert card.presentation["photo_ids"] == ["first"]
     card.selectPhoto("moment-a", generation, "second")
     show.assert_called_once()
+    card._photos.desired = second
+    card._expire_photos()
+    assert card._photo_leases == (first,)
+    show.assert_called_with(binding, first)
 
 
 def test_flow_impression_retains_the_selected_photo_only_while_admitted(controller, monkeypatch):

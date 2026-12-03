@@ -21,7 +21,7 @@ from .session_projection import (
     text,
     timestamp,
 )
-from .session_transport import SessionError, identifier, private_scope_allowed
+from .session_transport import SessionError, identifier, private_binding_allowed, private_scope_allowed
 
 READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
@@ -226,6 +226,21 @@ class RequestedMoments(QObject):
             return []
         now = self.owner._clock.now()
         return [lease["photo_id"] for lease in self._photo_leases if now < lease["deadline"]]
+
+    def _expire_photos(self):
+        now = self.owner._clock.now()
+        remaining = tuple(lease for lease in self._photo_leases if now < lease["deadline"])
+        changed = remaining != self._photo_leases
+        self._photo_leases = remaining
+        selected = self._photos.desired
+        if remaining and selected not in remaining and not self._connection_offline():
+            self._photos.show(self._scope[0], remaining[0])
+            changed = True
+        elif selected and selected not in remaining:
+            self._photos.show()
+            changed = True
+        if changed:
+            self.changed.emit()
 
     @Slot(str, int, str)
     def selectPhoto(self, moment_id, generation, photo_id):
@@ -461,6 +476,7 @@ class RequestedMoments(QObject):
             elif not self._manual_status_required:
                 self._read_status(passive=True)
         elif self._card:
+            self._expire_photos()
             if now >= self._next_status_read and not self._polling:
                 self._next_status_read = now + STATUS_INTERVAL
                 self._read_status()
@@ -604,8 +620,8 @@ class RequestedMoments(QObject):
             self._accepted_entry_id = entry_id if entry_id == value.get("entry_id") else ""
             if retention := confirmed_retention(result, value.get("entry_id")):
                 card["retention"] = retention
-            if card.get("live_impression_display"):
-                binding = self._scope[0]
+            binding = self._scope[0]
+            if card.get("live_impression_display") and private_binding_allowed(binding):
                 self._photo_leases = requested_photo_leases(result, session, card["moment_id"],
                                                            normalize_language(binding.language), now, expiry)
                 if self._photo_leases:
