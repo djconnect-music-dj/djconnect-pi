@@ -147,96 +147,117 @@ GlassCard {
         origin: historyCard.musicOrigin
         translate: historyCard.translate
     }
-    LiveImpressionEvent {
-        visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
-        impression: historyCard.impression
-        translate: historyCard.translate
-    }
-    LiveImpressionPhoto {
-        id: savedImpressionFrame
-        photo: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.savedPhoto : ({})
-        namePrefix: "historyLiveImpression"
-        detailsLabel: historyCard.translate("live_impression_view_photo")
-        compact: historyCard.compactPhoto
-        lowMemory: historyCard.lowMemoryPhoto
-        onDetailsRequested: historyCard.savedPhotoDetailsRequested(savedImpressionFrame)
-    }
-    GlassButton {
-        objectName: "sessionSavedImpressionPhotoAction"
-        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
-            && !!historyCard.impression.lead && (entry.live_impression_photo_ids || []).length === 1
-            && historyCard.savedPhoto.status !== "withdrawn"
-        enabled: historyCard.savedPhoto.status !== "loading"
-        text: historyCard.translate(historyCard.savedPhoto.status === "ready" ? "close"
-            : historyCard.savedPhoto.status === "loading" ? "loading"
-            : historyCard.savedPhoto.status === "unavailable" ? "live_impression_retry_photo" : "live_impression_view_photo")
-        tertiary: true
-        wrapText: true
-        onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id, entry.live_impression_photo_ids[0])
-    }
-    RowLayout {
-        id: savedPhotoChoices
-        objectName: "sessionSavedImpressionPhotos"
-        readonly property var photoIds: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
-            && !!historyCard.impression.lead ? entry.live_impression_photo_ids || [] : []
-        visible: photoIds.length > 1
-        Layout.fillWidth: true
-        spacing: 6
-        Repeater {
-            model: savedPhotoChoices.photoIds.length > 1 ? savedPhotoChoices.photoIds : []
+    LiveImpressionLayout {
+        id: savedImpressionLayout
+        objectName: "sessionSavedImpressionLayout"
+        artwork: savedImpressionArtwork
+        ColumnLayout {
+            id: savedImpressionArtwork
+            objectName: "sessionSavedImpressionArtworkColumn"
+            visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
+                && (savedPhotoChoices.photoIds.length > 0 || !!historyCard.savedPhoto.status)
+            Layout.fillWidth: true
+            Layout.maximumWidth: savedImpressionLayout.artworkMaximumWidth
+            Layout.alignment: Qt.AlignTop
+            spacing: 8
+            LiveImpressionPhoto {
+                id: savedImpressionFrame
+                photo: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.savedPhoto : ({})
+                namePrefix: "historyLiveImpression"
+                detailsLabel: historyCard.translate("live_impression_view_photo")
+                compact: historyCard.compactPhoto
+                lowMemory: historyCard.lowMemoryPhoto
+                onDetailsRequested: historyCard.savedPhotoDetailsRequested(savedImpressionFrame)
+            }
             GlassButton {
-                required property string modelData
-                required property int index
-                objectName: "historyLiveImpressionPhoto-" + index
-                readonly property bool selectedPhoto: modelData === historyCard.savedPhoto.photo_id
+                objectName: "sessionSavedImpressionPhotoAction"
+                visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
+                    && !!historyCard.impression.lead && (entry.live_impression_photo_ids || []).length === 1
+                    && historyCard.savedPhoto.status !== "withdrawn"
                 enabled: historyCard.savedPhoto.status !== "loading"
-                    && !(selectedPhoto && historyCard.savedPhoto.status === "withdrawn")
-                primary: selectedPhoto
-                Layout.fillWidth: true
+                text: historyCard.translate(historyCard.savedPhoto.status === "ready" ? "close"
+                    : historyCard.savedPhoto.status === "loading" ? "loading"
+                    : historyCard.savedPhoto.status === "unavailable" ? "live_impression_retry_photo" : "live_impression_view_photo")
+                tertiary: true
                 wrapText: true
-                text: historyCard.translate("live_impression_photo_choice").replace("%1", index + 1)
-                onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id, modelData)
+                onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id, entry.live_impression_photo_ids[0])
+            }
+            RowLayout {
+                id: savedPhotoChoices
+                objectName: "sessionSavedImpressionPhotos"
+                readonly property var photoIds: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
+                    && !!historyCard.impression.lead ? entry.live_impression_photo_ids || [] : []
+                visible: photoIds.length > 1
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: savedPhotoChoices.photoIds.length > 1 ? savedPhotoChoices.photoIds : []
+                    GlassButton {
+                        required property string modelData
+                        required property int index
+                        objectName: "historyLiveImpressionPhoto-" + index
+                        readonly property bool selectedPhoto: modelData === historyCard.savedPhoto.photo_id
+                        enabled: historyCard.savedPhoto.status !== "loading"
+                            && !(selectedPhoto && historyCard.savedPhoto.status === "withdrawn")
+                        primary: selectedPhoto
+                        Layout.fillWidth: true
+                        wrapText: true
+                        text: historyCard.translate("live_impression_photo_choice").replace("%1", index + 1)
+                        onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id, modelData)
+                    }
+                }
+            }
+            Text {
+                objectName: "sessionSavedImpressionPhotoStatus"
+                visible: historyCard.savedPhoto.status === "unavailable" || historyCard.savedPhoto.status === "withdrawn"
+                text: historyCard.translate(historyCard.savedPhoto.status === "withdrawn"
+                    ? "live_impression_photo_withdrawn" : "live_impression_photo_unavailable")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
         }
-    }
-    Text {
-        objectName: "sessionSavedImpressionPhotoStatus"
-        visible: historyCard.savedPhoto.status === "unavailable" || historyCard.savedPhoto.status === "withdrawn"
-        text: historyCard.translate(historyCard.savedPhoto.status === "withdrawn"
-            ? "live_impression_photo_withdrawn" : "live_impression_photo_unavailable")
-        textFormat: Text.PlainText
-        color: BrandTheme.colors.muted
-        wrapMode: Text.Wrap
-        Layout.fillWidth: true
-    }
-    RowLayout {
-        visible: retainedBody.hasBody
-        Layout.fillWidth: true
-        spacing: 12
-        SessionConfirmationAvatar {
-            visible: historyCard.settingsConfirmation
-            mood: historyCard.confirmationMood || entry.mood || ""
-        }
-        Text {
-            id: retainedBody
-            objectName: "sessionRetainedBody"
-            text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
-            readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
-                && !historyCard.played.artist && !historyCard.played.album
-            visible: hasBody
+        ColumnLayout {
+            objectName: "sessionSavedImpressionNarrativeColumn"
+            Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
-            color: BrandTheme.colors.text; font.pixelSize: 22
-            wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
-            ContributionTap {}
+            spacing: 8
+            LiveImpressionEvent {
+                visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
+                impression: historyCard.impression
+                translate: historyCard.translate
+            }
+            RowLayout {
+                visible: retainedBody.hasBody
+                Layout.fillWidth: true
+                spacing: 12
+                SessionConfirmationAvatar {
+                    visible: historyCard.settingsConfirmation
+                    mood: historyCard.confirmationMood || entry.mood || ""
+                }
+                Text {
+                    id: retainedBody
+                    objectName: "sessionRetainedBody"
+                    text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
+                    readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
+                        && !historyCard.played.artist && !historyCard.played.album
+                    visible: hasBody
+                    Layout.alignment: Qt.AlignTop
+                    color: BrandTheme.colors.text; font.pixelSize: 22
+                    wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
+                    ContributionTap {}
+                }
+            }
+            GlassButton {
+                objectName: "sessionRetainedImpressionExpand"
+                visible: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
+                text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
+                wrapText: true
+                tertiary: true
+                onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
+            }
         }
-    }
-    GlassButton {
-        objectName: "sessionRetainedImpressionExpand"
-        visible: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
-        text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
-        wrapText: true
-        tertiary: true
-        onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
     }
     RowLayout {
         objectName: "sessionRetainedVoiceOrigin"

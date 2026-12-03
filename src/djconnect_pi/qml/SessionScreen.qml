@@ -455,21 +455,17 @@ Item {
             }
             SessionAttribution { id: artworkSource; requiresSpotify: true; spotifyURL: screen.owner.momentArtwork.source_url || ""; Layout.fillWidth: true }
         }
-        GridLayout {
+        LiveImpressionLayout {
             id: impressionLayout
             objectName: "sessionLiveImpressionLayout"
-            readonly property bool wide: width >= 700 && impressionArtwork.visible
-            columns: wide ? 2 : 1
-            columnSpacing: 20
-            rowSpacing: 16
-            Layout.fillWidth: true
+            artwork: impressionArtwork
             ColumnLayout {
                 id: impressionArtwork
                 objectName: "sessionLiveImpressionArtworkColumn"
                 visible: liveSources.ready && !!liveCard.impression.lead && (!!liveCard.impressionPhoto.source
                     || !!liveCard.impressionPhoto.status || impressionPhotoChoices.photoIds.length > 1)
                 Layout.fillWidth: true
-                Layout.maximumWidth: impressionLayout.wide ? Math.min(540, (impressionLayout.width - 20) / 2) : Infinity
+                Layout.maximumWidth: impressionLayout.artworkMaximumWidth
                 Layout.alignment: Qt.AlignTop
                 spacing: 8
                 LiveImpressionPhoto {
