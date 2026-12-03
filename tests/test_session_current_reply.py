@@ -143,6 +143,7 @@ def test_temporary_catalogue_reply_shows_an_empty_result_without_reviving_old_ch
     present_temporary_catalogue_offer(owner, backend, no_results=True)
 
     assert owner.screenState["current_reply"]["text"] == "No matching recordings"
+    assert not owner.screenState["current_reply"].get("show_generated_text")
     assert not owner.screenState["reply_playback"]
     assert not owner.playReplyChoice("catalogue-reply", "album-1")
     owner.setViewActive(False)
@@ -163,12 +164,13 @@ def test_selected_live_credit_renders_current_text_without_history_read_or_media
     send(owner, backend)
     reply = owner.state["current_reply"]
     assert reply["text"] == fixture["body"]["text"]
+    assert reply["show_generated_text"] is True
     assert reply["question_text"] == "Who composed this?"
     assert reply["display_sources"][0]["license"] == "CC0-1.0"
     assert owner.state["question_status"] == "current_answer"
     assert owner.transport.timeline.call_count == before
     assert owner._question_receipt == {} and not owner.state["conversation"]
-    assert set(reply) == {"text", "question_text", "reply_id", "session_id", "client_message_id",
+    assert set(reply) == {"text", "show_generated_text", "question_text", "reply_id", "session_id", "client_message_id",
                           "reference", "display_sources", "requires_spotify_attribution", "spotify_source_url"}
 
 

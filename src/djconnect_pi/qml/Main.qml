@@ -7246,21 +7246,10 @@ BrandWindow {
                                     visible: answerBody.body.length > 0 && (!modelData.privateCatalogue || catalogueAttribution.ready)
                                     Layout.fillWidth: true
                                     spacing: 7
-                                    FeatureIcon {
+                                    GeneratedAnswerIcon {
                                         objectName: "askDjGeneratedTextIcon"
                                         visible: modelData.showGeneratedText === true
-                                        iconName: "sparkles"
-                                        iconColor: BrandTheme.colors.actionAccent
-                                        Layout.alignment: Qt.AlignTop
-                                        Layout.preferredWidth: 18
-                                        Layout.preferredHeight: 18
-                                        Layout.topMargin: 3
-                                        Accessible.role: Accessible.Graphic
-                                        Accessible.name: root.tr("ask_dj_generated_text")
-                                        ToolTip.text: Accessible.name
-                                        ToolTip.visible: provenanceHover.hovered
-                                        ToolTip.delay: 500
-                                        HoverHandler { id: provenanceHover }
+                                        label: root.tr("ask_dj_generated_text")
                                     }
                                     Text {
                                         id: answerBody

@@ -3421,16 +3421,26 @@ Item {
                             }
                         }
                     }
-                    SessionCopyableText {
-                        objectName: "sessionCurrentReplyText"
-                        copyHost: screen
-                        copyMenu: sessionCopyMenu
+                    RowLayout {
                         visible: currentReplySources.ready
-                        copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
-                            && !screen.vibeScapeActive && !!screen.state.current_reply_actions_available
-                        copyScope: screen.composerContext + "|" + (screen.state.current_reply.reply_id || "")
-                        text: screen.state.current_reply.text || ""
-                        font.pixelSize: 22
+                        Layout.fillWidth: true
+                        spacing: 7
+                        GeneratedAnswerIcon {
+                            objectName: "sessionCurrentReplyGeneratedTextIcon"
+                            visible: screen.state.current_reply.show_generated_text === true
+                            label: screen.tr("ask_dj_generated_text")
+                        }
+                        SessionCopyableText {
+                            objectName: "sessionCurrentReplyText"
+                            copyHost: screen
+                            copyMenu: sessionCopyMenu
+                            copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
+                                && !screen.vibeScapeActive && !!screen.state.current_reply_actions_available
+                            copyScope: screen.composerContext + "|" + (screen.state.current_reply.reply_id || "")
+                            text: screen.state.current_reply.text || ""
+                            font.pixelSize: 22
+                            Layout.minimumWidth: 0
+                        }
                     }
                     SessionAttribution { id: currentReplySources; sources: screen.state.current_reply.display_sources || []; requiresSpotify: screen.state.current_reply.requires_spotify_attribution || false; spotifyURL: screen.state.current_reply.spotify_source_url || ""; Layout.fillWidth: true }
                     Text {
