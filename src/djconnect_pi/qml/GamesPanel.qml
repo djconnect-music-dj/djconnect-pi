@@ -572,6 +572,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
+            Layout.maximumHeight: implicitHeight
             padding: root.compact ? 12 : 20
             spacing: root.compact ? 8 : 18
 
@@ -600,26 +601,32 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            Item {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 120
-                radius: 12
-                color: "#0E000000"
-                border.color: "#27FFFFFF"
-                clip: true
+                Layout.preferredHeight: Math.max(Layout.minimumHeight, (parent.width - 8) * 170 / 320 + 8)
+                Layout.maximumHeight: Layout.preferredHeight
+                Rectangle {
+                    anchors.fill: gameCanvas
+                    anchors.margins: -4
+                    radius: 12
+                    color: "#0E000000"
+                    border.color: "#27FFFFFF"
+                }
                 Canvas {
                     id: gameCanvas
                     objectName: "gameCanvas"
-                    anchors.fill: parent
-                    anchors.margins: 4
+                    readonly property real boardScale: Math.max(0, Math.min((parent.width - 8) / 320, (parent.height - 8) / 170))
+                    anchors.centerIn: parent
+                    width: 320 * boardScale
+                    height: 170 * boardScale
                     antialiasing: true
+                    clip: true
 
                     onPaint: {
                         var ctx = getContext("2d")
-                        var sx = width / 320
-                        var sy = height / 170
-                        function rx(v) { return v * sx }
-                        function ry(v) { return v * sy }
-                        function size(v) { return v * Math.min(sx, sy) }
+                        function rx(v) { return v * boardScale }
+                        function ry(v) { return v * boardScale }
+                        function size(v) { return v * boardScale }
                         ctx.reset()
                         ctx.clearRect(0, 0, width, height)
                         ctx.setLineDash([])
@@ -858,6 +865,7 @@ Rectangle {
                 Layout.fillWidth: true
             }
         }
+        Item { visible: !root.compact; Layout.fillHeight: true }
     }
 
     Component.onCompleted: resetGame()

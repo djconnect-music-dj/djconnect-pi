@@ -69,6 +69,8 @@ try:
     game = find(content, "gamesPanel")
     start = find(game, "gameStart")
     pad = find(game, "gameDirectionPad")
+    canvas = find(game, "gameCanvas")
+    assert canvas.width() > 0 and abs(canvas.width() / 320 - canvas.height() / 170) < 0.001
     blanking = []
     start_visibility = []
     window.screenBlankedChanged.connect(lambda: blanking.append(window.property("screenBlanked")))
@@ -83,6 +85,9 @@ try:
         assert game.property("gameId") == name and start.isVisible()
         click(window, center(start))
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
+        if name == "pong":
+            click(window, canvas.mapToScene(QPointF(canvas.width() / 2, canvas.height() / 4)).toPoint())
+            assert abs(game.property("paddleY") - 42.5) <= 1
         point = center(find(pad, f"gamePad-{direction}"))
         QTest.mouseMove(window, point)
         QTest.qWait(40)
