@@ -254,6 +254,7 @@ class DJConnectBackend(QObject):
     backendAvailableChanged = Signal()
     aboutMusicAvailabilityChanged = Signal()
     aboutAiCostsChanged = Signal()
+    aiBackendStatusChanged = Signal()
     aboutConnectionOriginChanged = Signal()
     connectionTypeChanged = Signal()
     titleChanged = Signal()
@@ -357,6 +358,7 @@ class DJConnectBackend(QObject):
     _controlOutputsFinished = Signal(object, object, bool)
     _backendAvailableReady = Signal(bool)
     _aboutMusicAvailabilityReady = Signal(object, object, float)
+    _aiBackendStatusReady = Signal(object, str, float)
     _aboutAiCostsReady = Signal(object, object)
     _aboutConnectionReady = Signal(object, str, float, bool)
     _toastReady = Signal(str, int, str)
@@ -529,6 +531,8 @@ class DJConnectBackend(QObject):
         self._update_check_running = False
         self._update_check_status = ""
         self._about_music_availability = None
+        self._ai_backend_observation = None
+        self._ai_backend_observed_at = 0.0
         self._about_ai_costs_visible = False
         self._about_ai_costs_scope = None
         self._about_ai_costs_state = "unavailable"
@@ -622,6 +626,7 @@ class DJConnectBackend(QObject):
         self._controlOutputsFinished.connect(self._finish_control_outputs)
         self._backendAvailableReady.connect(self._set_backend_available)
         self._aboutMusicAvailabilityReady.connect(self._apply_about_music_availability)
+        self._aiBackendStatusReady.connect(self._apply_ai_backend_status)
         self._aboutAiCostsReady.connect(self._apply_about_ai_costs)
         self._aboutConnectionReady.connect(self._apply_about_connection_origin)
         for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged,
@@ -1712,11 +1717,44 @@ class DJConnectBackend(QObject):
     def _reconcile_about_status(self):
         if self._about_music_availability is not None and self.aboutMusicAvailability == "unconfirmed":
             self._about_music_availability = None
+        if self._ai_backend_observation is not None and self.aiBackendStatus == "unknown":
+            self._invalidate_ai_backend_status()
         if self._about_connection_origin is not None and self._current_about_connection() is None:
             self._about_connection_origin = None
             self.aboutConnectionOriginChanged.emit()
         self.aboutMusicAvailabilityChanged.emit()
         self._refresh_about_ai_costs()
+
+    def _ai_backend_status_scope(self):
+        if (self._application_foreground and self.paired and self._backend_available
+                and not (self._demo_mode or self._version_mismatch_visible or self._shutting_down)):
+            return self._private_read_context()
+        return None
+
+    @Property(str, notify=aiBackendStatusChanged)
+    def aiBackendStatus(self):
+        observation = self._ai_backend_observation
+        if observation and observation[0] == self._ai_backend_status_scope():
+            return observation[1]
+        return "unknown"
+
+    @Slot(object, str, float)
+    def _apply_ai_backend_status(self, scope, status, started):
+        if scope is None or scope != self._ai_backend_status_scope() or started < self._ai_backend_observed_at:
+            return
+        self._ai_backend_observed_at = started
+        # Only the Core vocabulary can become a presentation key.
+        observed = ((scope, status) if status in {"active", "configured", "billing", "unavailable", "configuration_required"}
+                    else None)
+        if observed != self._ai_backend_observation:
+            self._ai_backend_observation = observed
+            self.aiBackendStatusChanged.emit()
+
+    def _invalidate_ai_backend_status(self):
+        self._ai_backend_observed_at = elapsed_time()
+        if self._ai_backend_observation is not None:
+            self._ai_backend_observation = None
+            self.aiBackendStatusChanged.emit()
 
     @Property("QVariantMap", notify=aboutAiCostsChanged)
     def aboutAiCosts(self):
@@ -2553,6 +2591,7 @@ class DJConnectBackend(QObject):
             if not foreground:
                 self.cancelPlaybackSeek()
                 self.closeAskDjHelp()
+                self._invalidate_ai_backend_status()
                 self._ask_dj_catalogue_generation += 1
                 self._clear_ask_dj_catalogue_reply()
                 if self._ask_dj_busy_question:
@@ -4846,6 +4885,7 @@ class DJConnectBackend(QObject):
             return
         about_scope = self._about_music_scope()
         active_origin = ""
+        ai_backend_status = ""
         status_via_websocket = isinstance(data, StatusObservation) and data.via_websocket
         music_available = data.get("music_backend_available") if data.get("success") is not False else None
         compatible_status = confirms_ha_version(self.cfg.version, data)
@@ -4882,6 +4922,8 @@ class DJConnectBackend(QObject):
             compatible_status = compatible_status or confirms_ha_version(self.cfg.version, status)
             if isinstance(status, StatusObservation):
                 active_origin = status.authenticated_origin
+                if active_origin and status.get("success") is True and isinstance(status.get("llm_backend_status"), str):
+                    ai_backend_status = status["llm_backend_status"]
             self._persist_backend_summary()
         if playback.image_url:
             playback.image_url = cached_image_url(playback.image_url, timeout_seconds=3)
@@ -4910,6 +4952,7 @@ class DJConnectBackend(QObject):
                 self._artworkStatusReady.emit(artwork_ticket, started, observed_at, data)
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
             self._aboutMusicAvailabilityReady.emit(about_scope, music_available, about_started)
+            self._aiBackendStatusReady.emit(about_binding, ai_backend_status, about_started)
         _LOGGER.info("Refresh completed in %.0fms", _elapsed_ms(started))
 
     def _command_worker(self, command: str, **payload: object) -> None:
@@ -6711,6 +6754,7 @@ class DJConnectBackend(QObject):
         if not value:
             self._about_music_request_time = elapsed_time()
             self._about_connection_request_time = self._about_music_request_time
+            self._invalidate_ai_backend_status()
         self._backend_available = value
         if not value:
             self._ask_dj_catalogue_generation += 1

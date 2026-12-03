@@ -418,6 +418,8 @@ BrandWindow {
             : connectionProblem ? BrandTheme.colors.warning : BrandTheme.colors.text
         aboutLabel: root.tr("about")
         aiCostsLabel: djconnect.paired && !djconnect.demoMode ? root.tr("ai_costs_title") : ""
+        aiBackendTitle: djconnect.paired && !djconnect.demoMode ? root.tr("ai_backend_title") : ""
+        aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
         onAboutRequested: root.aboutOpen = true

@@ -17,6 +17,8 @@ Control {
     property color connectionIconColor: BrandTheme.colors.text
     property string aboutLabel: ""
     property string aiCostsLabel: ""
+    property string aiBackendTitle: ""
+    property string aiBackendMessage: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
     signal aboutRequested()
@@ -55,6 +57,10 @@ Control {
                 color: BrandTheme.colors.muted
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
+            }
+            ConnectionAiBackendStatus {
+                heading: bar.aiBackendTitle
+                message: bar.aiBackendMessage
             }
             GlassButton {
                 objectName: "pageToolbarConnectionAbout"

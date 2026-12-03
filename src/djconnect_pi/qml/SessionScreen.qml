@@ -5842,6 +5842,10 @@ Item {
                 font.pixelSize: 18; color: BrandTheme.colors.muted
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
+            ConnectionAiBackendStatus {
+                heading: screen.backend.paired && !screen.backend.demoMode ? screen.tr("ai_backend_title") : ""
+                message: screen.tr("ai_backend_" + screen.backend.aiBackendStatus)
+            }
             GlassButton {
                 objectName: "sessionConnectionAbout"
                 iconName: "info"

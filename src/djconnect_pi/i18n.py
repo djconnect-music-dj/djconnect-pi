@@ -3527,3 +3527,48 @@ _AI_COSTS_TRANSLATIONS = {
 for _key, _values in _AI_COSTS_TRANSLATIONS.items():
     for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
         TRANSLATIONS[_locale][_key] = _value
+
+_AI_BACKEND_TRANSLATIONS = {
+    "ai_backend_title": ("AI backend", "AI-backend", "KI-Backend", "Service d’IA", "Servicio de IA"),
+    "ai_backend_active": (
+        "Active. Recent AI requests succeeded.", "Actief. Recente AI-verzoeken zijn geslaagd.",
+        "Aktiv. Die letzten KI-Anfragen waren erfolgreich.", "Actif. Les requêtes d’IA récentes ont abouti.",
+        "Activo. Las últimas solicitudes de IA se completaron correctamente.",
+    ),
+    "ai_backend_configured": (
+        "Configured in Home Assistant. Operation is still unconfirmed.",
+        "Ingesteld in Home Assistant. De werking is nog niet bevestigd.",
+        "In Home Assistant eingerichtet. Die Funktion ist noch nicht bestätigt.",
+        "Configuré dans Home Assistant. Le fonctionnement reste à confirmer.",
+        "Configurado en Home Assistant. El funcionamiento aún no se ha confirmado.",
+    ),
+    "ai_backend_billing": (
+        "An AI provider rejected a request. Check your API account and billing with the provider.",
+        "Een AI-provider weigert een verzoek. Controleer je API-account en facturering bij de provider.",
+        "Ein KI-Anbieter hat eine Anfrage abgelehnt. Prüfe dort dein API-Konto und die Abrechnung.",
+        "Un fournisseur d’IA a refusé une requête. Vérifiez le compte API et la facturation auprès du fournisseur.",
+        "Un proveedor de IA rechazó una solicitud. Comprueba la cuenta de API y la facturación con el proveedor.",
+    ),
+    "ai_backend_unavailable": (
+        "An AI provider is unavailable. Check the AI integration in Home Assistant.",
+        "Een AI-provider is niet beschikbaar. Controleer de AI-integratie in Home Assistant.",
+        "Ein KI-Anbieter ist nicht verfügbar. Prüfe die KI-Integration in Home Assistant.",
+        "Un fournisseur d’IA est indisponible. Vérifiez l’intégration d’IA dans Home Assistant.",
+        "Un proveedor de IA no está disponible. Comprueba la integración de IA en Home Assistant.",
+    ),
+    "ai_backend_configuration_required": (
+        "Check the conversation agent and AI tasks in Home Assistant.",
+        "Controleer de gespreksagent en AI-taken in Home Assistant.",
+        "Prüfe den Konversationsagenten und die KI-Aufgaben in Home Assistant.",
+        "Vérifiez l’agent de conversation et les tâches d’IA dans Home Assistant.",
+        "Comprueba el agente de conversación y las tareas de IA en Home Assistant.",
+    ),
+    "ai_backend_unknown": (
+        "AI backend status is unavailable.", "De status van de AI-backend is niet beschikbaar.",
+        "Der Status des KI-Backends ist nicht verfügbar.", "Le statut du service d’IA est indisponible.",
+        "El estado del servicio de IA no está disponible.",
+    ),
+}
+for _key, _values in _AI_BACKEND_TRANSLATIONS.items():
+    for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
+        TRANSLATIONS[_locale][_key] = _value

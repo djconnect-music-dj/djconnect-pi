@@ -4518,6 +4518,42 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     assert backend.aboutConnectionTransport == "ha_transport_https"
 
 
+def test_ai_backend_status_uses_current_authenticated_device_status(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    origin = "https://fixture.invalid"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url=origin, active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend.client.command = Mock(return_value={"success": True, "llm_backend_status": "active"})
+    backend.client.playback_from_status = Mock(return_value=Playback(output_device="Speaker", output_devices=("Speaker",)))
+    backend.client.status = Mock(return_value=StatusObservation({"success": True, "llm_backend_status": "active"}))
+
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "unknown"
+    backend.client.status.return_value = StatusObservation({"success": True, "llm_backend_status": "billing"}, origin)
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "billing"
+    scope, read_time = backend._private_read_context(), backend._ai_backend_observed_at
+
+    backend._set_backend_available(False)
+    backend._set_backend_available(True)
+    backend._apply_ai_backend_status(scope, "active", read_time)
+    assert backend.aiBackendStatus == "unknown"
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "billing"
+
+    backend.client.status.return_value = StatusObservation({"success": True, "llm_backend_status": "raw provider message"}, origin)
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "unknown"
+    backend.client.status.return_value = StatusObservation({"success": True, "llm_backend_status": "configured"}, origin)
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "configured"
+    backend.cfg.active_profile_id = "profile-b"
+    backend.profileChanged.emit()
+    assert backend.aiBackendStatus == "unknown"
+    backend.shutdown()
+
+
 def test_backend_version_mismatch_blocks_ui_and_triggers_update(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
