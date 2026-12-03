@@ -7716,11 +7716,10 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         item, assistant_payload, track_insight_data, track_insight, recent_history,
         actions if role == "assistant" else [],
     )
-    display_text = _ask_dj_catalogue_text(
-        text, items, item.get("text_source") or assistant_payload.get("text_source"),
-        intent,
-    ) if role == "assistant" and not track_insight else text
+    text_source = item.get("text_source") or assistant_payload.get("text_source")
+    display_text = _ask_dj_catalogue_text(text, items, text_source, intent) if role == "assistant" and not track_insight else text
     announcement = _ask_dj_announcement(item)
+    generated = item.get("is_generated_text", assistant_payload.get("is_generated_text"))
     message = _ask_dj_message_metadata(item)
     message.update(
         {
@@ -7729,6 +7728,8 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "origin": str(item.get("origin") or ""),
         "text": text,
         "displayText": display_text,
+        "showGeneratedText": role == "assistant" and kind not in {"system", "status"}
+            and generated is True and str(text_source or "").strip().lower() != "fallback",
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
         "images": _ask_dj_images(item.get("images")),
         "items": items,

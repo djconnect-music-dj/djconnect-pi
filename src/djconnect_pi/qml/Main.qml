@@ -7242,22 +7242,43 @@ BrandWindow {
                                     Layout.fillWidth: true
                                 }
 
-                                Text {
-                                    objectName: "askDjMessageBody"
-                                    readonly property string body: modelData.displayText ?? modelData.text ?? ""
-                                    readonly property string highlighted: askDjPanel.searchQuery
-                                        ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
-                                    text: highlighted || body
-                                    visible: body.length > 0 && (!modelData.privateCatalogue || catalogueAttribution.ready)
-                                    textFormat: highlighted ? Text.StyledText : Text.PlainText
-                                    color: BrandTheme.colors.text
-                                    font.pixelSize: bubble.systemBubble ? 19 : 22
-                                    font.weight: Font.Normal
-                                    wrapMode: Text.Wrap
+                                RowLayout {
+                                    visible: answerBody.body.length > 0 && (!modelData.privateCatalogue || catalogueAttribution.ready)
                                     Layout.fillWidth: true
-                                    TapHandler {
-                                        enabled: tellMoreAction.visible && tellMoreAction.enabled
-                                        onTapped: bubble.exploreAnswer()
+                                    spacing: 7
+                                    FeatureIcon {
+                                        objectName: "askDjGeneratedTextIcon"
+                                        visible: modelData.showGeneratedText === true
+                                        iconName: "sparkles"
+                                        iconColor: BrandTheme.colors.actionAccent
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.preferredWidth: 18
+                                        Layout.preferredHeight: 18
+                                        Layout.topMargin: 3
+                                        Accessible.role: Accessible.Graphic
+                                        Accessible.name: root.tr("ask_dj_generated_text")
+                                        ToolTip.text: Accessible.name
+                                        ToolTip.visible: provenanceHover.hovered
+                                        ToolTip.delay: 500
+                                        HoverHandler { id: provenanceHover }
+                                    }
+                                    Text {
+                                        id: answerBody
+                                        objectName: "askDjMessageBody"
+                                        readonly property string body: modelData.displayText ?? modelData.text ?? ""
+                                        readonly property string highlighted: askDjPanel.searchQuery
+                                            ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
+                                        text: highlighted || body
+                                        textFormat: highlighted ? Text.StyledText : Text.PlainText
+                                        color: BrandTheme.colors.text
+                                        font.pixelSize: bubble.systemBubble ? 19 : 22
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        TapHandler {
+                                            enabled: tellMoreAction.visible && tellMoreAction.enabled
+                                            onTapped: bubble.exploreAnswer()
+                                        }
                                     }
                                 }
 

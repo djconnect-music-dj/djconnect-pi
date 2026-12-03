@@ -11,7 +11,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
 
-from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.app import DJConnectBackend, parse_ask_dj_messages
 from djconnect_pi.config import Config, save_config
 
 
@@ -41,6 +41,17 @@ window.resize(width, 1920 if width == 1200 else 720)
 window.setProperty("splashVisible", False)
 window.setProperty("activeScreen", "askdj")
 window.requestActivate()
+
+
+def visible_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        match = visible_item(child, name)
+        if match is not None:
+            return match
+    return None
+
 
 try:
     QTest.qWait(250)
@@ -85,6 +96,21 @@ try:
     backend._question_executor.submit.assert_not_called()
     backend._ask_dj_history_loading = False
     backend._set_ask_dj_busy(False)
+
+    for row, expected in (
+        ({"role": "assistant", "is_generated_text": True, "text_source": "generated"}, True),
+        ({"role": "assistant", "is_generated_text": True, "text_source": "fallback"}, False),
+        ({"role": "assistant", "is_generated_text": "true", "text_source": "generated"}, False),
+        ({"role": "assistant", "message_kind": "status", "is_generated_text": True}, False),
+        ({"role": "user", "is_generated_text": True}, False),
+    ):
+        backend._ask_dj_messages = parse_ask_dj_messages({"messages": [dict(row, id="answer", text="Example message")]})
+        backend.askDjChanged.emit()
+        QTest.qWait(120)
+        body = visible_item(window.contentItem(), "askDjMessageBody")
+        assert body is not None and body.property("text") == "Example message"
+        icon = visible_item(window.contentItem(), "askDjGeneratedTextIcon")
+        assert (icon is not None) == expected, row
 
     backend._set_backend_available(False)
     window.setProperty("activeScreen", "session")
