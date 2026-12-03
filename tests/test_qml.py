@@ -50,9 +50,9 @@ def test_qml_has_blocking_pairing_and_splash_views() -> None:
     assert "djconnect.pair(djconnect.pairingCode)" not in main_qml
     assert 'root.tr("waiting_for_ha")' in main_qml
     assert 'root.tr("start_demo_mode")' in main_qml
-    assert "id: startDemoButton" in main_qml
-    assert "ctx.arc(width / 2, height / 2, s * 0.38, 0, Math.PI * 2)" in main_qml
-    assert "ctx.lineTo(width * 0.68, height * 0.5)" in main_qml
+    assert pairing_panel.index('root.tr("waiting_for_ha")') < pairing_panel.index("id: startDemoButton")
+    demo_button = pairing_panel[pairing_panel.index("id: startDemoButton"):]
+    assert 'iconName: "play_circle"' in demo_button and "primary: true" not in demo_button
     assert "djconnect.pairingSuccessVisible" in main_qml
     assert 'root.tr("pairing_success_title")' in main_qml
     assert "djconnect.startAfterPairing()" in main_qml

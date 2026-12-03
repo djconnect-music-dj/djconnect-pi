@@ -125,6 +125,11 @@ Canvas {
             }
             if (iconName === "play") {
                 transportTriangle(1, 0)
+            } else if (iconName === "play_circle") {
+                ctx.beginPath()
+                ctx.arc(px(16), py(16), s * 0.39, 0, Math.PI * 2)
+                ctx.stroke()
+                transportTriangle(1, 0)
             } else if (iconName === "pause") {
                 ctx.fillRect(px(16) - s * 0.18, py(16) - s * 0.22, s * 0.11, s * 0.44)
                 ctx.fillRect(px(16) + s * 0.07, py(16) - s * 0.22, s * 0.11, s * 0.44)

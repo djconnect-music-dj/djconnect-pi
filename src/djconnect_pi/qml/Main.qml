@@ -8737,54 +8737,15 @@ BrandWindow {
                 }
             }
 
-            PurpleButton {
+            GlassButton {
                 id: startDemoButton
                 objectName: "pairingStartDemo"
-                primary: true
                 text: root.tr("start_demo_mode")
+                iconName: "play_circle"
                 font.pixelSize: 22
+                wrapText: true
                 Layout.fillWidth: true
-                Layout.preferredHeight: 54
-                contentItem: RowLayout {
-                    spacing: 10
-
-                    Item {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 28
-
-                        Canvas {
-                            anchors.fill: parent
-                            antialiasing: true
-                            onPaint: {
-                                var ctx = getContext("2d")
-                                var s = Math.min(width, height)
-                                ctx.clearRect(0, 0, width, height)
-                                ctx.strokeStyle = BrandTheme.colors.text
-                                ctx.fillStyle = BrandTheme.colors.text
-                                ctx.lineWidth = 3
-                                ctx.beginPath()
-                                ctx.arc(width / 2, height / 2, s * 0.38, 0, Math.PI * 2)
-                                ctx.stroke()
-                                ctx.beginPath()
-                                ctx.moveTo(width * 0.43, height * 0.33)
-                                ctx.lineTo(width * 0.43, height * 0.67)
-                                ctx.lineTo(width * 0.68, height * 0.5)
-                                ctx.closePath()
-                                ctx.fill()
-                            }
-                        }
-                    }
-
-                    Text {
-                        text: startDemoButton.text
-                        font: startDemoButton.font
-                        color: startDemoButton.enabled ? BrandTheme.colors.text : BrandTheme.colors.disabledText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        Layout.fillWidth: false
-                    }
-                }
+                Layout.minimumHeight: 54
                 onClicked: djconnect.enterDemoMode()
             }
 
