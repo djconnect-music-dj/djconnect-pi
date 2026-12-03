@@ -4377,6 +4377,7 @@ Item {
                 refreshAnchor = anchor
                 refreshingChoices = true
                 manualRefresh = manual
+                if (manual) screen.backend.showToastForContext(screen.tr("refreshing"), "refresh")
             }
         }
         function finishChoiceRefresh() {
