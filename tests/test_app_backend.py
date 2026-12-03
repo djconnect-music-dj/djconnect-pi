@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from threading import Thread
@@ -15,6 +16,9 @@ import pytest
 import requests
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QTimer, QUrl
 from shiboken6 import delete, isValid
+from test_session_forecast import CAPS as FORECAST_CAPS
+from test_session_forecast import FRAMES as FORECAST_FRAMES
+from test_session_forecast import session as forecast_session
 
 from djconnect_pi import __version__
 from djconnect_pi.app import (
@@ -977,6 +981,64 @@ def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, sessi
     backend.cancelAskDjHistoryOpen()
     assert not backend.askDjMessages
     backend.shutdown()
+
+
+@pytest.mark.parametrize("withdrawal", ["expiry", "revision", "session", "screen"])
+def test_standalone_ask_dj_forecast_withdraws_without_entering_history(tmp_path, withdrawal):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner", explicit_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    controller = backend.djSession
+    frame = FORECAST_FRAMES[0]
+    controller._session = forecast_session(frame)
+    controller._caps = deepcopy(FORECAST_CAPS)
+    controller._clock = Mock(wraps=controller._clock)
+    controller._clock.now.return_value = frame["now"]
+    session_id = controller._session["session_id"]
+    controller.ask_dj_session_destination = Mock(return_value=session_id)
+    transport = controller.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_history = Mock()
+
+    def answer(_binding, _question, request_id, _owner, *, active_session_id):
+        assert active_session_id == session_id
+        return {
+            "success": True, "owner_profile_id": "owner", "client_message_id": request_id,
+            "history_persisted": False, "text_source": "qualified_private_projection",
+            "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+            "text": "Forecast with an unqualified queue",
+            "session_forecast": deepcopy(frame["projection"]),
+            "conversation": {"history_scope": "private_ephemeral", "schema_version": 1, "input_type": "text",
+                             "turn_id": "forecast-turn", "entry_ids": [], "context": {"session_id": session_id}},
+        }
+
+    transport.standalone_question = Mock(side_effect=answer)
+    try:
+        assert backend.sendAskDjQuestion("Show the forecast")
+        backend._question_executor.submit.call_args.args[0]()
+        [visible] = backend.askDjMessages
+        assert visible["text"] == frame["projection"]["summary"]
+        assert visible["privateCatalogue"] and not visible["actions"] and not visible["contextEligible"]
+        assert not backend._ask_dj_messages
+        transport.standalone_history.assert_not_called()
+        if withdrawal == "expiry":
+            controller._clock.now.return_value = backend._ask_dj_catalogue_reply[1]
+            backend._ask_dj_catalogue_timer.timeout.emit()
+        elif withdrawal == "revision":
+            controller._session["broadcast"]["session_forecast"]["revision"] += 1
+            controller.changed.emit()
+        elif withdrawal == "session":
+            controller.ask_dj_session_destination.return_value = "next-session"
+            controller.changed.emit()
+        else:
+            backend.cancelAskDjHistoryOpen()
+        QCoreApplication.processEvents()
+        assert not backend.askDjMessages and backend._ask_dj_catalogue_reply is None
+    finally:
+        backend.shutdown()
 
 
 @pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
