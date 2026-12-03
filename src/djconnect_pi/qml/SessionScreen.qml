@@ -1654,7 +1654,8 @@ Item {
         target: historyScroll.contentItem
         readonly property string flowLoadContext: flowLoadOlder.visible && !screen.state.flow_read_failed
             ? screen.composerContext + "|" + (screen.state.flow_history_hint ? "expanded" : "tail") : ""
-        property string flowDragContext: ""
+        property string flowScrollContext: ""
+        property real flowScrollStart: 0
         property string automaticLoadContext: ""
         property string archiveDragScope: ""
         property string timelineDragScope: ""
@@ -1672,7 +1673,6 @@ Item {
         function onDraggingChanged() {
             var flick = historyScroll.contentItem
             if (!flick.dragging) return
-            flowDragContext = screen.visible ? flowLoadContext : ""
             archiveDragScope = historyScroll.archiveAutoPageAllowed ? screen.historyPullScope : ""
             timelineDragScope = screen.timelineExtendScope
             dragStart = flick.contentY
@@ -1684,32 +1684,35 @@ Item {
             if (!screen.historical) screen.clearFlowReturn()
         }
         function onMovementStarted() {
+            flowScrollContext = screen.visible ? flowLoadContext : ""
+            flowScrollStart = historyScroll.contentItem.contentY
             if (screen.submittedQuestion) screen.stopSubmittedQuestionFollowing()
             if (flowReturnRestore.fallbackOffset !== null) screen.clearFlowReturn()
         }
         function onMovementEnded() {
-            var dragContext = flowDragContext
-            flowDragContext = ""
+            const scrollContext = flowScrollContext
+            flowScrollContext = ""
             const archiveScope = archiveDragScope
             archiveDragScope = ""
             const timelineScope = timelineDragScope
             timelineDragScope = ""
-            var flick = historyScroll.contentItem
-            if (flick.contentY <= dragStart) return
-            if (archiveScope && archiveScope === screen.historyPullScope && historyScroll.archiveAutoPageAllowed
+            const flick = historyScroll.contentItem
+            const draggedTowardEarlier = flick.contentY > dragStart
+            if (draggedTowardEarlier && archiveScope && archiveScope === screen.historyPullScope && historyScroll.archiveAutoPageAllowed
                     && flick.contentY + flick.height >= flick.originY + flick.contentHeight - 100) {
                 screen.loadMoreArchive()
                 return
             }
-            if (timelineScope && timelineScope === screen.timelineExtendScope
+            if (draggedTowardEarlier && timelineScope && timelineScope === screen.timelineExtendScope
                     && flick.contentY + flick.height >= flick.originY + flick.contentHeight - 24) {
                 screen.owner.extendEntries(screen.readingAnchor(), screen.readingOffset)
                 return
             }
-            if (!dragContext || dragContext !== flowLoadContext || dragContext === automaticLoadContext
+            if (flick.contentY <= flowScrollStart || !scrollContext || scrollContext !== flowLoadContext
+                    || scrollContext === automaticLoadContext
                     || !screen.visible || !flowLoadOlder.enabled || screen.owner.refreshing
                     || (!flick.atYEnd && !oldestFlowRowVisible(flick))) return
-            automaticLoadContext = dragContext
+            automaticLoadContext = scrollContext
             screen.owner.expandFlow(screen.state.session_id)
         }
     }
