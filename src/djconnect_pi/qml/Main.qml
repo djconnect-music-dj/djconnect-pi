@@ -1195,6 +1195,10 @@ BrandWindow {
             return album && artist.toLowerCase() !== album.toLowerCase() ? artist + " • " + album : artist
         }
 
+        function rowTitle(item) {
+            return item.title || root.tr("unknown")
+        }
+
         function playableUri(item) {
             return String(item.uri || "").trim()
         }
@@ -1212,7 +1216,7 @@ BrandWindow {
             var term = searchText(query.trim())
             if (!term) return source
             return source.filter(function(item) {
-                var values = [item.title, item.subtitle, item.artist, item.album, item.uri]
+                var values = [panel.rowTitle(item), item.subtitle, item.artist, item.album, item.uri]
                 if (panel.trackQueue) {
                     var artist = (item.artist || item.subtitle || "").trim()
                     if (item.title && artist) values.push(item.title + " - " + artist)
@@ -1530,7 +1534,7 @@ BrandWindow {
                         bottomPadding: topPadding
                         leftPadding: panel.compact ? 12 : 16
                         rightPadding: leftPadding
-                        text: modelData.title || root.tr("unknown")
+                        text: panel.rowTitle(modelData)
                         Accessible.name: text
                         Accessible.description: starting ? root.tr("loading") : ""
                         enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
