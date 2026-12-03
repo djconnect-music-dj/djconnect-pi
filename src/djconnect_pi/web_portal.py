@@ -326,17 +326,23 @@ async function cmd(command, payload={{}}, pendingControl=null) {{
   try {{
     await api('/api/portal/command', {{method:'POST', body:JSON.stringify(Object.assign({{command}}, payload))}});
     toast(t('command_sent'));
-    setTimeout(async () => {{
+    if (pendingControl) {{
+      await new Promise(resolve => setTimeout(resolve, 450));
       await refreshAll();
-      if (pendingControl) pendingControl.disabled = false;
-    }}, 450);
+    }} else setTimeout(refreshAll, 450);
   }} catch (err) {{
-    if (pendingControl) pendingControl.disabled = false;
     toast(`${{t('command_failed')}}: ${{err.message}}`);
+  }} finally {{
+    if (pendingControl) pendingControl.disabled = false;
   }}
 }}
-function selectOutput(value) {{
-  cmd('set_output', {{value}});
+async function selectOutput(value) {{
+  if (outputSelector.disabled) return;
+  const command = cmd('set_output', {{value}}, outputSelector);
+  syncVolume();
+  await command;
+  renderOutputs(state.playback || {{}});
+  syncVolume();
 }}
 function setBusy(id, busy, label) {{
   const el = document.getElementById(id);
@@ -548,6 +554,7 @@ gameSurface.addEventListener('pointerdown', event => {{
   else gameMove(0, y < game.pacY ? -1 : 1);
 }});
 const volumeSlider = document.getElementById('volume');
+const outputSelector = document.getElementById('outputs');
 const volumeDecrease = document.getElementById('volumeDecrease');
 const volumeIncrease = document.getElementById('volumeIncrease');
 const volumeReduce = document.getElementById('volumeReduce');
@@ -560,7 +567,7 @@ function reportedVolume() {{
   return state.paired && Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
 }}
 function syncVolume(volume = reportedVolume()) {{
-  const available = volume !== null;
+  const available = volume !== null && !outputSelector.disabled;
   const aboveLimit = available && volume > 60;
   volumeSlider.hidden = volumeDecrease.hidden = volumeIncrease.hidden = aboveLimit;
   volumeSlider.disabled = !available || aboveLimit;
@@ -643,7 +650,22 @@ function render(data) {{
   repeat.textContent = repeatTrack ? '↻¹' : '↻';
   repeat.title = t(repeatTrack ? 'repeat_one' : repeatContext ? 'repeat_context' : 'repeat_off');
   repeat.setAttribute('aria-label', repeat.title);
-  const outputs = document.getElementById('outputs');
+  renderOutputs(playback);
+  renderMediaList('queue', data.queue || [], 'play_context_at', 'empty_queue');
+  renderMediaList('playlists', data.playlists || [], 'start_playlist', 'empty_playlists');
+  document.getElementById('language').value = data.settings?.language_follows_system ? 'system' : data.settings?.language || 'en';
+  document.getElementById('logLevel').value = data.settings?.log_level || 'OFF';
+  document.getElementById('brightness').value = data.settings?.screen_brightness_percent || 100;
+  document.getElementById('timeout').value = String(data.settings?.screen_timeout_seconds ?? 120);
+  document.getElementById('websocketFastPath').checked = data.settings?.websocket_fast_path_enabled !== false;
+  document.getElementById('about').innerHTML = Object.entries(data.about || {{}}).map(([k,v]) => `<div class="row"><span class="key">${{escapeHtml(k)}}</span><span class="value">${{escapeHtml(v || '-')}}</span></div>`).join('');
+  document.getElementById('diagnostics').innerHTML = (data.diagnostics || []).length ? data.diagnostics.map(diagnosticsHtml).join('') : `<div class="sub">${{t('no_diagnostics')}}</div>`;
+  const logsOff = document.getElementById('logLevel').value === 'OFF';
+  document.getElementById('logSection').hidden = logsOff;
+  document.getElementById('logs').textContent = logsOff ? '' : (data.logs || '');
+}}
+function renderOutputs(playback) {{
+  const outputs = outputSelector;
   const selectedOutput = playback.output_device;
   const choices = playback.output_choices?.length ? playback.output_choices
     : (playback.output_devices || []).map(name => ({{name,value:name}}));
@@ -666,19 +688,7 @@ function render(data) {{
     }}
     outputs.dataset.inventory = inventory;
   }}
-  if (outputs.value !== confirmedOutput) outputs.value = confirmedOutput;
-  renderMediaList('queue', data.queue || [], 'play_context_at', 'empty_queue');
-  renderMediaList('playlists', data.playlists || [], 'start_playlist', 'empty_playlists');
-  document.getElementById('language').value = data.settings?.language_follows_system ? 'system' : data.settings?.language || 'en';
-  document.getElementById('logLevel').value = data.settings?.log_level || 'OFF';
-  document.getElementById('brightness').value = data.settings?.screen_brightness_percent || 100;
-  document.getElementById('timeout').value = String(data.settings?.screen_timeout_seconds ?? 120);
-  document.getElementById('websocketFastPath').checked = data.settings?.websocket_fast_path_enabled !== false;
-  document.getElementById('about').innerHTML = Object.entries(data.about || {{}}).map(([k,v]) => `<div class="row"><span class="key">${{escapeHtml(k)}}</span><span class="value">${{escapeHtml(v || '-')}}</span></div>`).join('');
-  document.getElementById('diagnostics').innerHTML = (data.diagnostics || []).length ? data.diagnostics.map(diagnosticsHtml).join('') : `<div class="sub">${{t('no_diagnostics')}}</div>`;
-  const logsOff = document.getElementById('logLevel').value === 'OFF';
-  document.getElementById('logSection').hidden = logsOff;
-  document.getElementById('logs').textContent = logsOff ? '' : (data.logs || '');
+  if (!outputs.disabled && outputs.value !== confirmedOutput) outputs.value = confirmedOutput;
 }}
 async function refreshAll(showBusy=false) {{
   if (showBusy) setBusy('refreshButton', true, t('refreshing'));
