@@ -7549,7 +7549,7 @@ def _parse_playlist_snapshot(data: dict[str, object]) -> list[dict[str, object]]
     raw_items = _first_present(data, ("playlists", "items"))
     if not isinstance(raw_items, list):
         return None
-    items = [parsed for item in raw_items[:100] if isinstance(item, dict) and (parsed := _playlist_item(item))]
+    items = [parsed for item in raw_items[:100] if (parsed := _playlist_item(item))]
     return _identify_playlist_rows(items)
 
 
@@ -7567,7 +7567,12 @@ def _identify_playlist_rows(items: list[dict[str, object]]) -> list[dict[str, ob
     return items
 
 
-def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
+def _playlist_item(item: object) -> dict[str, object] | None:
+    if isinstance(item, str):
+        # Older playlist lists contain names that Core resolves on selection.
+        item = {"name": item, "value": item}
+    if not isinstance(item, dict):
+        return None
     title = media_display_name(item, ("name", "title", "display_title", "track_name"))
     uri = playlist_command_target(item)
     if not title or not uri:

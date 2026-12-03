@@ -3928,6 +3928,18 @@ def test_empty_playlists_response_decodes_empty_state() -> None:
     assert parse_playlist_items({"playlists": []}) == []
 
 
+def test_playlist_names_from_legacy_lists_are_playable() -> None:
+    items = parse_playlist_items({"playlists": [
+        " Friday Night ", " ", None, {"name": "Missing target"}, "Friday Night",
+    ]})
+
+    assert [item["title"] for item in items] == ["Friday Night", "Friday Night"]
+    assert [media_item_payload("start_playlist", item)["value"] for item in items] == [
+        "Friday Night", "Friday Night",
+    ]
+    assert items[0]["rowKey"] != items[1]["rowKey"]
+
+
 def test_playlist_explicit_playable_aliases_take_precedence_over_catalog_id() -> None:
     items = parse_playlist_items({"playlists": [
         {"name": "Preferred URI", "uri": "spotify:playlist:uri", "value": "alternate", "id": "row-1"},
