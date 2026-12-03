@@ -2611,6 +2611,27 @@ def test_personal_scope_without_runtime_shows_creation_and_binds_explicit_start(
     assert owner.transport.start.call_args.args[0].profile_id == "profile-server"
 
 
+def test_session_started_requires_a_confirmed_local_start(controller):
+    owner, backend = controller
+    opened = Mock()
+    owner.sessionStarted.connect(opened)
+    owner.transport.start = Mock()
+    owner.transport.active.return_value = {"success": True, "session": {
+        "session_id": "confirmed-start", "runtime_state": "active",
+        "broadcast": {"session": {"session_id": "confirmed-start"}},
+    }}
+    owner.transport.timeline = Mock(return_value={
+        "success": True, "schema_version": 2, "history_contract_version": 2,
+        "session": {"session_id": "confirmed-start"}, "revision": "confirmed", "entries": [],
+    })
+    owner.refresh(); backend.jobs.pop()()
+    opened.assert_not_called()
+    owner.start("groove"); backend.jobs.pop()()
+    opened.assert_called_once_with("confirmed-start")
+    owner.refresh(); backend.jobs.pop()()
+    opened.assert_called_once_with("confirmed-start")
+
+
 def test_personal_scope_second_read_imports_only_existing_typed_flow(controller):
     owner, backend = controller
     _personal_owner(owner, backend)

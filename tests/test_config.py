@@ -53,6 +53,7 @@ def test_save_and_load_config_roundtrip(tmp_path: Path) -> None:
             device_id="djconnect-raspberry-pi-ABCDEF123456",
             device_token="secret",
             paired=True,
+            session_introduction_seen=True,
             websocket_fast_path_enabled=True,
             ha_websocket_token="ha-secret",
         ),
@@ -64,6 +65,7 @@ def test_save_and_load_config_roundtrip(tmp_path: Path) -> None:
     assert loaded.device_id == "djconnect-raspberry-pi-ABCDEF123456"
     assert loaded.device_token == "secret"
     assert loaded.paired is True
+    assert loaded.session_introduction_seen is True
     assert loaded.websocket_fast_path_enabled is True
     assert loaded.ha_websocket_token == "ha-secret"
     assert loaded.active_profile_type == "household"
@@ -78,6 +80,7 @@ def test_session_refresh_defaults_and_persisted_choice(tmp_path: Path) -> None:
         path.write_text(json.dumps({"release_profile": profile}), encoding="utf-8")
         cfg = load_config(path)
         assert effective_session_refresh_seconds(cfg) == expected
+        assert cfg.session_introduction_seen is False
         cfg.session_refresh_seconds = 30
         save_config(path, cfg)
         assert effective_session_refresh_seconds(load_config(path)) == 30

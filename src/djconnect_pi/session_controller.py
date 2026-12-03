@@ -163,6 +163,7 @@ class SessionController(QObject):
     historyUpdated = Signal()
     archiveRefreshFinished = Signal(bool)
     runtimeRefreshFinished = Signal(bool)
+    sessionStarted = Signal(str)
     savedRefreshFinished = Signal(bool)
     archiveInvalidated = Signal()
     archivePositioned = Signal(str, float)
@@ -1279,6 +1280,8 @@ class SessionController(QObject):
             return
         self._loaded = True
         self.changed.emit()
+        if action == "start":
+            self.sessionStarted.emit(self._session["session_id"])
 
     def _visible_demo_timeline(self, session_id):
         if self._session.get("session_id") == session_id:
@@ -3477,6 +3480,7 @@ class SessionController(QObject):
             self.changed.emit()
             return
         manual_runtime_refresh = result.get("manual_runtime_refresh") and result["view_epoch"] == self._view_epoch
+        started_in_view = result["action"] == "start" and result["view_epoch"] == self._view_epoch
         if (result.get("receipt_update") and result["question_epoch"] == self._question_epoch
                 and result["receipt_update"].get("client_message_id") == self._question_receipt.get("client_message_id")):
             self._question_receipt = result["receipt_update"]
@@ -3919,6 +3923,10 @@ class SessionController(QObject):
             self.runtimeRefreshFinished.emit("session" in result and "error" not in result
                                              and not result.get("flow_read_failed"))
         if "session" in result and "error" not in result:
+            if started_in_view:
+                started_session = self.active_session_id()
+                if started_session:
+                    self.sessionStarted.emit(started_session)
             if result["action"] == "refresh" and result["view_epoch"] == self._view_epoch:
                 self._vibecast.refresh_toolbar()
             self._observe_contribution_wake(result)

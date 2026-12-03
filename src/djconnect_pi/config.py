@@ -41,6 +41,7 @@ class Config:
     local_api_port: int = 18080
     screen_timeout_seconds: int = 120
     session_refresh_seconds: int | None = None
+    session_introduction_seen: bool = False
     return_to_now_seconds: int = 60
     screen_brightness_percent: int = 100
     language: str = field(default_factory=lambda: default_language_from_system())

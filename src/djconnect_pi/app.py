@@ -439,6 +439,7 @@ class DJConnectBackend(QObject):
         self._logs_read_error = ""
         self._logs_visible = False
         self._demo_mode = False
+        self._demo_session_introduction_seen = False
         self._demo_favorite_uris: set[str] = set()
         self._demo_progress = QTimer(self)
         self._demo_progress.setInterval(1000)
@@ -2237,6 +2238,22 @@ class DJConnectBackend(QObject):
         self.cfg.session_refresh_seconds = seconds
         save_config(self.config_path, self.cfg)
         self.settingsChanged.emit()
+
+    @Slot(str, result=bool)
+    def claimSessionIntroduction(self, session_id: str) -> bool:
+        runtime = self.djSession.runtimeHeader
+        if not session_id or runtime["session_id"] != session_id or runtime["runtime_state"] != "active":
+            return False
+        if self._demo_mode:
+            if self._demo_session_introduction_seen:
+                return False
+            self._demo_session_introduction_seen = True
+        else:
+            if self.cfg.session_introduction_seen is True:
+                return False
+            self.cfg.session_introduction_seen = True
+            save_config(self.config_path, self.cfg)
+        return True
 
     @Slot(int)
     def setScreenTimeoutSeconds(self, value: int) -> None:

@@ -470,6 +470,9 @@ with (
             pool.submit.reset_mock()
         owner.start("groove")
         QTest.qWait(120)
+        intro_skip = find(w.contentItem(), "sessionIntroductionSkip")
+        if intro_skip is not None and intro_skip.isVisible():
+            click(w, intro_skip)
         if profile == "pi5-arm64":
             assert w.property("vibeScapeAllowed")
             if w.property("trackArtworkOpen"):

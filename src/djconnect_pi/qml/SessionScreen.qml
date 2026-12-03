@@ -100,6 +100,7 @@ Item {
         syncSessionVisibility()
         syncSavedImpressionView()
         if (!liveViewOpen) {
+            if (sessionIntroduction) sessionIntroduction.close()
             stopSubmittedQuestionFollowing()
             if (composerPanel) composerPanel.closeExamples()
             if (outputsPanel && outputsPanel.speakerChoice) outputsPanel.close()
@@ -1444,6 +1445,7 @@ Item {
         closePlaybackPanels()
         if (musicCanvasPanel) musicCanvasPanel.close()
         if (momentsPanel) momentsPanel.close()
+        if (sessionIntroduction) sessionIntroduction.close()
         if (searchPanel) searchPanel.close()
         if (searchInput) searchInput.clear()
         if (choices) choices.close()
@@ -1807,6 +1809,12 @@ Item {
             if (screen.searchRefreshPending && !screen.owner.busy) searchRead.restart()
             if (screen.pendingArchiveSearchReturn && !screen.owner.busy) Qt.callLater(screen.restoreArchiveSearch)
             if (!screen.owner.busy) searchPanel.scheduleTypedSearch()
+        }
+        function onSessionStarted(sessionId) {
+            if (screen.liveViewOpen && screen.backend.claimSessionIntroduction(sessionId)) {
+                sessionIntroduction.startedSessionId = sessionId
+                sessionIntroduction.open()
+            }
         }
         function onSearchUpdated() { searchPosition.restart() }
         function onContextCleared() { screen.cancelArchiveRead(); screen.clearFlowReturn(); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; readingRestore.stop(); screen.pendingReadingAnchor = ""; screen.readingOffset = 0; screen.closeTransient(); if (screen.historical) screen.navigate(screen.currentHistory ? "session" : "more"); screen.historyReadPending = false }
@@ -4898,6 +4906,12 @@ Item {
         id: photoViewer
         translate: screen.tr
         lowMemory: screen.lowMemoryProfile
+    }
+    SessionIntroduction {
+        id: sessionIntroduction
+        parent: Overlay.overlay
+        translate: screen.tr
+        activeSessionId: screen.state.session_id
     }
     GlassPopup {
         id: momentsPanel
