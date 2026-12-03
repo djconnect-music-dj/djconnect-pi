@@ -68,12 +68,14 @@ GlassCard {
         onTapped: historyCard.canExplore
             ? historyCard.tellMore(historyCard.entry.session_id, historyCard.entry.entry_id) : historyCard.askAboutEntry()
     }
-    component PlaybackField: Text {
+    component PlaybackField: SessionCopyableText {
         visible: text.length > 0
-        textFormat: Text.PlainText
+        copyHost: historyCard.copyHost
+        copyMenu: historyCard.copyMenu
+        copyAllowed: visible && historyCard.copyAllowed && !historyCard.sourceWithdrawn && historySources.ready
+        copyScope: historyCard.copyScope
         color: BrandTheme.colors.muted
-        wrapMode: Text.WordWrap
-        Layout.fillWidth: true
+        wrapMode: TextEdit.WordWrap
         ContributionTap {}
     }
     Layout.fillWidth: true
@@ -338,9 +340,19 @@ GlassCard {
         }
         ColumnLayout {
             Layout.fillWidth: true
-            PlaybackField { text: historyCard.played.title || ""; color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true }
-            PlaybackField { text: historyCard.played.artist || ""; font.pixelSize: 23 }
-            PlaybackField { text: historyCard.played.album || ""; font.pixelSize: 19 }
+            PlaybackField {
+                objectName: "sessionRetainedTrackTitle"
+                text: historyCard.played.title || ""
+                color: BrandTheme.colors.text; font.pixelSize: 26; font.bold: true
+            }
+            PlaybackField {
+                objectName: "sessionRetainedTrackArtist"
+                text: historyCard.played.artist || ""; font.pixelSize: 23
+            }
+            PlaybackField {
+                objectName: "sessionRetainedTrackAlbum"
+                text: historyCard.played.album || ""; font.pixelSize: 19
+            }
         }
     }
     ColumnLayout {

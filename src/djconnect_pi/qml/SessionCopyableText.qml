@@ -23,9 +23,13 @@ TextEdit {
     onCopyScopeChanged: clearCopySelection()
     onTextChanged: clearCopySelection()
     onVisibleChanged: if (!visible) clearCopySelection()
+    Component.onDestruction: dismissCopyMenu()
+    function dismissCopyMenu() {
+        if (copyMenu && copyMenu.sourceText === copyableText) copyMenu.close()
+    }
     function clearCopySelection() {
         deselect()
-        if (copyMenu && copyMenu.sourceText === copyableText) copyMenu.close()
+        dismissCopyMenu()
     }
 
     TapHandler {
