@@ -6376,10 +6376,10 @@ Item {
             ? "#101433" : BrandTheme.colors.text
 
         function submit(value) {
-            if (!canSubmit) return
+            if (!canSubmit || (iconPicker && value === selectedValue)) return
             if (screen.backend.demoMode) {
                 screen.owner.setDemoPreference(field, value)
-                close()
+                if (!iconPicker) close()
                 return
             }
             var patch = {_edit_token: editToken}
@@ -6408,8 +6408,9 @@ Item {
                 editToken = settings.edit_token || ""
                 if (action === "save" && settings.available && !outcomeUncertain && !errorKey) {
                     const confirmed = (settings.values || {})[field]
-                    if (field === "voice" ? confirmed && isSelected({value: requestedValue}) : confirmed === requestedValue) close()
-                    else saveRejected = true
+                    const matched = field === "voice" ? confirmed && isSelected({value: requestedValue}) : confirmed === requestedValue
+                    if (!matched) saveRejected = true
+                    else if (!iconPicker) close()
                 }
                 requestedValue = null
             } else if (!editToken) {
