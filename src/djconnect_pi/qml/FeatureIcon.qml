@@ -281,6 +281,12 @@ Canvas {
                 line(22, 7, 22, 19)
                 circle(10, 23, 3.2, true)
                 circle(19, 19, 3.2, true)
+            } else if (iconName === "disc") {
+                circle(16, 16, 11, false)
+                circle(16, 16, 2.5, false)
+                ctx.beginPath()
+                ctx.arc(px(16), py(16), 7 * s / 32, -Math.PI * 0.9, -Math.PI * 0.55)
+                ctx.stroke()
             } else if (iconName === "control") {
                 line(8, 10, 24, 10); circle(13, 10, 3, false)
                 line(8, 16, 24, 16); circle(20, 16, 3, false)

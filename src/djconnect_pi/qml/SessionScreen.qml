@@ -5026,7 +5026,7 @@ Item {
             case "artist_story":
             case "artist_discovery": return "persona"
             case "album_story":
-            case "album_continuity": return "playlists"
+            case "album_continuity": return "disc"
             case "shared_producer":
             case "producer_recommendation":
             case "recording_story": return "control"
@@ -5106,7 +5106,7 @@ Item {
                                 const context = momentsPanel.detail.subject_context || {}
                                 return [
                                     {key: "artist", value: context.artist, icon: ""},
-                                    {key: "album", value: context.album, icon: "playlists"},
+                                    {key: "album", value: context.album, icon: "disc"},
                                     {key: "track_title", value: context.track_title, icon: "music"}
                                 ].filter(fact => !!fact.value)
                             }
