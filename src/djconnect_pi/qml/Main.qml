@@ -6767,6 +6767,7 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
+        readonly property bool hasSearchableMessages: displayedMessages.some(message => !message.privateCatalogue)
         property real messageClock: Date.now()
         Timer {
             interval: 60000
@@ -6790,7 +6791,7 @@ BrandWindow {
             const results = []
             if (query) {
                 for (let i = 0; i < messages.length; i++) {
-                    if (searchText(messages[i].text || "").includes(query))
+                    if (!messages[i].privateCatalogue && searchText(messages[i].text || "").includes(query))
                         results.push({row: i, messageId: messages[i].id || ""})
                 }
             }
@@ -7002,7 +7003,7 @@ BrandWindow {
                     tertiary: true
                     checkable: true
                     checked: askDjPanel.searchOpen
-                    enabled: askDjPanel.searchOpen || djconnect.askDjMessages.length > 0
+                    enabled: askDjPanel.searchOpen || askDjPanel.hasSearchableMessages
                     Accessible.name: actionLabel
                     ToolTip.visible: hovered
                     ToolTip.text: actionLabel
@@ -7255,7 +7256,7 @@ BrandWindow {
                                         id: answerBody
                                         objectName: "askDjMessageBody"
                                         readonly property string body: modelData.displayText ?? modelData.text ?? ""
-                                        readonly property string highlighted: askDjPanel.searchQuery
+                                        readonly property string highlighted: askDjPanel.searchQuery && !modelData.privateCatalogue
                                             ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
                                         text: highlighted || body
                                         textFormat: highlighted ? Text.StyledText : Text.PlainText
