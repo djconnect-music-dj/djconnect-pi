@@ -64,6 +64,10 @@ Item {
                 width: cross.cell; height: width
                 text: pad.translate(modelData.name)
                 Accessible.name: text
+                Keys.onSpacePressed: event => {
+                    event.accepted = pad.canFire
+                    if (event.accepted) pad.fire()
+                }
                 background: Rectangle {
                     anchors.centerIn: parent
                     width: key.center ? key.width * 0.72 : key.width - 4

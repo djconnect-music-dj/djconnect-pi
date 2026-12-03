@@ -102,6 +102,19 @@ try:
         assert not start_visibility, (width, name, start_visibility)
     assert not blanking, blanking
 
+    click(window, center(find(game, "gameSelect-asteroids")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    left_pad = find(pad, "gamePad-left")
+    left_pad.forceActiveFocus(Qt.TabFocusReason)
+    assert window.activeFocusItem() == left_pad
+    before = game.property("shipX")
+    QTest.keyClick(window, Qt.Key.Key_Left)
+    assert game.property("shipX") < before
+    after = game.property("shipX")
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("asteroidBulletActive") and game.property("shipX") == after
+
+    click(window, center(find(game, "gameSelect-pong")))
     for name, shot in (("asteroids", "asteroidBulletActive"), ("fly", "flyShotActive")):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert start.isVisible()
