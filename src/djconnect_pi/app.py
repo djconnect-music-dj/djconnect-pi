@@ -107,7 +107,7 @@ from .queue_projection import (
     queue_track_uri,
 )
 from .session_controller import SessionController
-from .session_current_reply import catalogue_caption
+from .session_current_reply import catalogue_caption, frozen_playback_offer
 from .session_history_view import (
     ask_dj_history_matches,
     contribution_question,
@@ -362,7 +362,7 @@ class DJConnectBackend(QObject):
     _toastReady = Signal(str, int, str)
     _updateCheckFinished = Signal(str)
     _askDjReady = Signal(object)
-    _askDjQuestionHistoryReady = Signal(object, object, str)
+    _askDjQuestionHistoryReady = Signal(object, object, str, object)
     _askDjActionFinished = Signal(object, object, str)
     _askDjFavoriteReady = Signal(object, object, str, str)
     _askDjContextReady = Signal(object, object, object)
@@ -430,6 +430,8 @@ class DJConnectBackend(QObject):
         self._queue_items: list[dict[str, object]] = []
         self._playlist_items: list[dict[str, object]] = []
         self._ask_dj_messages: list[dict[str, object]] = []
+        self._ask_dj_catalogue_reply = None
+        self._ask_dj_catalogue_generation = 0
         self._ask_dj_withdrawn_ids: set[str] = set()
         self._ask_dj_withdrawn_entries: set[tuple[str, str]] = set()
         self._ask_dj_history_open = None
@@ -640,6 +642,10 @@ class DJConnectBackend(QObject):
         self._askDjDeliveryReady.connect(self._apply_ask_dj_delivery)
         self._askDjRefreshReady.connect(self._apply_ask_dj_refresh_result)
         self._askDjClearReady.connect(self._apply_ask_dj_clear_result)
+        self._ask_dj_catalogue_timer = QTimer(self)
+        self._ask_dj_catalogue_timer.setSingleShot(True)
+        self._ask_dj_catalogue_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._ask_dj_catalogue_timer.timeout.connect(self._clear_ask_dj_catalogue_reply)
         self._askDjHelpReady.connect(self._apply_ask_dj_help)
         self._ask_dj_help_timer = QTimer(self)
         self._ask_dj_help_timer.setSingleShot(True)
@@ -868,7 +874,29 @@ class DJConnectBackend(QObject):
 
     @Property("QVariantList", notify=askDjChanged)
     def askDjMessages(self) -> list[dict[str, object]]:
-        return self._ask_dj_messages
+        live = self._current_ask_dj_catalogue_reply()
+        if live is None:
+            return self._ask_dj_messages
+        return [
+            {**message, "items": live["items"], "actions": live["actions"], "liveCatalogue": True}
+            if _matches_ask_dj_catalogue_reply(message, live) else message
+            for message in self._ask_dj_messages
+        ]
+
+    def _current_ask_dj_catalogue_reply(self):
+        receipt = self._ask_dj_catalogue_reply
+        if receipt and self._application_foreground and self._backend_available:
+            ticket, deadline, live = receipt
+            if ticket == self._private_read_context() and deadline > self._session_controller._clock.now():
+                return live
+        return None
+
+    def _clear_ask_dj_catalogue_reply(self, *, notify=True):
+        if self._ask_dj_catalogue_reply is not None:
+            self._ask_dj_catalogue_reply = None
+            self._ask_dj_catalogue_timer.stop()
+            if notify:
+                self.askDjChanged.emit()
 
     @Slot(result=float)
     def askDjHistoryClock(self) -> float:
@@ -903,6 +931,8 @@ class DJConnectBackend(QObject):
 
     @Slot()
     def cancelAskDjHistoryOpen(self):
+        self._ask_dj_catalogue_generation += 1
+        self._clear_ask_dj_catalogue_reply()
         self._ask_dj_history_open = None
         self._ask_dj_context_request = None
         self._ask_dj_context_page = None
@@ -2523,6 +2553,8 @@ class DJConnectBackend(QObject):
             if not foreground:
                 self.cancelPlaybackSeek()
                 self.closeAskDjHelp()
+                self._ask_dj_catalogue_generation += 1
+                self._clear_ask_dj_catalogue_reply()
                 if self._ask_dj_busy_question:
                     self._ask_dj_busy_question = None
                     self._ask_dj_delivery_key = ""
@@ -3728,6 +3760,7 @@ class DJConnectBackend(QObject):
             question_context["active_session_id"] = destination
         if selected is not None:
             question_context["selected_entry"] = selected
+        catalogue_generation = self._ask_dj_catalogue_generation
 
         def current():
             return (not self._shutting_down and self._application_foreground and not self._demo_mode
@@ -3739,6 +3772,7 @@ class DJConnectBackend(QObject):
 
         def send():
             accepted = False
+            response = None
             try:
                 if not current():
                     return
@@ -3778,16 +3812,17 @@ class DJConnectBackend(QObject):
                     self._toastReady.emit(self.tr_key("session_question_reference_unavailable"), 5000, "askdj")
                     return
                 try:
-                    transport.standalone_question(binding, text, message_id, owner, **question_context)
+                    response = transport.standalone_question(binding, text, message_id, owner, **question_context)
                 except SessionError as exc:
                     if exc.code != "operation_confirmed":
                         raise
                 accepted = True
                 if not current():
                     return
+                offer = _ask_dj_catalogue_offer(response, message_id, now=self._session_controller._clock.now())
                 history = transport.standalone_history(binding, owner)
                 if current():
-                    self._askDjQuestionHistoryReady.emit(ticket, history, message_id)
+                    self._askDjQuestionHistoryReady.emit(ticket, history, message_id, (catalogue_generation, offer))
             except SessionError as exc:
                 if ticket == self._private_read_context() and self._application_foreground:
                     if not accepted and selected is not None and exc.category == "reference_unavailable":
@@ -3814,6 +3849,7 @@ class DJConnectBackend(QObject):
             finally:
                 self._set_ask_dj_busy(False)
 
+        self._clear_ask_dj_catalogue_reply(notify=False)
         self._set_ask_dj_busy(True)
         self._question_executor.submit(execute)
         return True
@@ -3853,12 +3889,20 @@ class DJConnectBackend(QObject):
             for message in self._ask_dj_messages
         )
 
-    @Slot(object, object, str)
-    def _apply_ask_dj_question_history(self, ticket, history, message_id: str) -> None:
+    @Slot(object, object, str, object)
+    def _apply_ask_dj_question_history(self, ticket, history, message_id: str, catalogue_reply) -> None:
         if not self._application_foreground or ticket != self._private_read_context():
             return
         applied = self._apply_ask_dj_data(self._profile_read_result(history, ticket))
         if applied and self._ask_dj_has_answer(message_id):
+            generation, offer = catalogue_reply
+            if offer and generation == self._ask_dj_catalogue_generation and ticket == self._private_read_context():
+                deadline, live = offer
+                remaining = deadline - self._session_controller._clock.now()
+                if remaining > 0 and any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages):
+                    self._ask_dj_catalogue_reply = (ticket, deadline, live)
+                    self._ask_dj_catalogue_timer.start(math.ceil(remaining * 1000))
+                    self.askDjChanged.emit()
             self._apply_ask_dj_delivery(ticket, "")
         else:
             self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable", message_id)
@@ -3883,8 +3927,24 @@ class DJConnectBackend(QObject):
 
     @Slot(str, result=bool)
     def sendAskDjAction(self, action_payload: str) -> bool:
+        return self._send_ask_dj_action(action_payload)
+
+    @Slot(str, int, str, result=bool)
+    def playAskDjCatalogueChoice(self, message_key: str, action_index: int, payload: str) -> bool:
+        live = self._current_ask_dj_catalogue_reply()
+        if (not live or _ask_dj_message_action_key(live) != message_key
+                or not 0 <= action_index < len(live["actions"]) or live["actions"][action_index]["payload"] != payload):
+            return False
+
+        def current():
+            return (self._current_ask_dj_catalogue_reply() is live
+                    and any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages))
+
+        return current() and self._send_ask_dj_action(payload, source_current=current)
+
+    def _send_ask_dj_action(self, action_payload: str, *, source_current=None) -> bool:
         self._sync_config_from_disk()
-        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action():
+        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or (source_current and not source_current()):
             return False
         try:
             action = json.loads(action_payload)
@@ -3906,7 +3966,7 @@ class DJConnectBackend(QObject):
 
         def send_action() -> None:
             nonlocal notice_key
-            if not self._ask_dj_can_dispatch_action():
+            if not self._ask_dj_can_dispatch_action() or (source_current and not source_current()):
                 return
             if favorite_context is not None and favorite_context != self._ask_dj_favorite_context():
                 return
@@ -6059,9 +6119,13 @@ class DJConnectBackend(QObject):
                     index_by_key[key] = len(merged) - 1
         latest_messages = _sort_ask_dj_messages(merged)[-max(1, limit):]
         self._ask_dj_messages = _sort_ask_dj_messages_newest_first(latest_messages)
+        live = self._current_ask_dj_catalogue_reply()
+        if live and not any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages):
+            self._clear_ask_dj_catalogue_reply(notify=False)
         self.askDjChanged.emit()
 
     def _clear_ask_dj_cache(self, *, reset_revisions: bool = True) -> None:
+        self._clear_ask_dj_catalogue_reply(notify=False)
         self._ask_dj_messages = []
         self._ask_dj_context_page = None
         if reset_revisions:
@@ -6648,6 +6712,9 @@ class DJConnectBackend(QObject):
             self._about_music_request_time = elapsed_time()
             self._about_connection_request_time = self._about_music_request_time
         self._backend_available = value
+        if not value:
+            self._ask_dj_catalogue_generation += 1
+            self._clear_ask_dj_catalogue_reply()
         self.backendAvailableChanged.emit()
 
     def _persist_backend_summary(self) -> None:
@@ -7287,6 +7354,37 @@ def _ask_dj_message_content(item: dict[str, object]) -> tuple[dict[str, object],
         or ""
     ).strip()
     return assistant_payload, text, str(item.get("user_message") or "").strip()
+
+
+def _ask_dj_catalogue_offer(response, message_id, *, now):
+    if not isinstance(response, dict) or response.get("success") is not True:
+        return None
+    assistant = response.get("assistant_message")
+    if (not isinstance(assistant, dict) or assistant.get("text_source") != "qualified_catalog_result"
+            or assistant.get("role") != "assistant" or assistant.get("client_message_id") != message_id
+            or assistant.get("message_kind", "assistant") != "assistant"
+            or not isinstance(assistant.get("id"), str) or not assistant["id"]):
+        return None
+    wire_actions = assistant.get("playback_actions")
+    offer = frozen_playback_offer(response, wire_actions, now=now)
+    message = _ask_dj_message(assistant) if offer else None
+    if not message or not message["text"]:
+        return None
+    offered = response["result_set"]["items"]
+    identities = {(offer["result_id"], choice_id) for choice_id in offer["choices"]}
+    actions = [item for item in wire_actions[:51]
+               if isinstance(item, dict) and item in offered and _ask_dj_result_identity(item) in identities]
+    presentation = _ask_dj_message({**assistant, "playback_actions": actions, "confirmation_actions": []})
+    if not presentation or not presentation["actions"]:
+        return None
+    return offer["deadline"], {**message, "actions": presentation["actions"], "items": presentation["items"]}
+
+
+def _matches_ask_dj_catalogue_reply(archived, live):
+    return (archived.get("role") == "assistant" and archived.get("id") == live["id"]
+            and archived.get("messageKind") == "assistant"
+            and archived.get("client_message_id") == live["client_message_id"]
+            and archived.get("text") in (live["text"], live["displayText"]))
 
 
 def _ask_dj_message_is_empty(item: dict[str, object], text: str, user_text: str, track_insight: bool) -> bool:

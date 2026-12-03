@@ -921,6 +921,7 @@ class SessionTransport:
                     raise SessionError("uncertain")
             except SessionError:
                 raise SessionError("uncertain") from None
+        return result
 
     def question(self, binding, request):
         body = request["text"].strip() if isinstance(request.get("text"), str) else ""

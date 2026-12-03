@@ -6803,6 +6803,7 @@ BrandWindow {
             const action = message.actions[actionIndex]
             const accepted = action.isFollowup
                 ? djconnect.sendAskDjFollowupAction(pending.messageKey, actionIndex, payload)
+                : message.liveCatalogue ? djconnect.playAskDjCatalogueChoice(pending.messageKey, actionIndex, payload)
                 : djconnect.sendAskDjAction(payload)
             if (!accepted || !djconnect.askDjBusy || revision !== profileContextRevision
                     || !visible || root.screenBlanked || !hasStructuredAction(pending)) return

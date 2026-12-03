@@ -773,6 +773,75 @@ def test_ask_dj_send_is_not_queued_offline_or_with_an_incompatible_backend(tmp_p
     assert not backend.askDjBusy and backend.askDjMessages == []
 
 
+@pytest.mark.parametrize("change", [None, "other-caption", "other-request", "expired", "expired-at-tap", "closed", "updated"])
+def test_ask_dj_catalogue_choices_require_matching_profile_history_and_a_live_offer(tmp_path, change):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner", explicit_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    backend._run = Mock()
+    backend._send_ask_dj_action_worker = Mock(return_value={"success": True})
+    backend.djSession._clock = Mock(wraps=backend.djSession._clock)
+    backend.djSession._clock.now.return_value = 1000
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    reply = {}
+    track = {"kind": "track", "title": "Alive", "artist": "Pearl Jam", "uri": "spotify:track:fixture",
+             "command": "ask_dj_play_recommendation", "result_set_id": "catalogue", "action_id": "choice"}
+
+    def answer(_binding, _question, request_id, _owner, **_context):
+        reply.update(id="assistant", client_message_id=request_id, role="assistant",
+                     text="1 nummer gevonden.\n1. Alive — Pearl Jam", text_source="qualified_catalog_result",
+                     items=[track], playback_actions=[track])
+        return {"success": True, "assistant_message": reply, "result_set": {"schema_version": 1,
+                "result_set_id": "catalogue", "expires_in": 0 if change == "expired" else 60, "items": [track]}}
+
+    def history(_binding, _owner):
+        if change == "closed":
+            backend.cancelAskDjHistoryOpen()
+        return {"success": True, "history_scope": "profile", "owner_profile_id": "owner", "history_revision": 1,
+                "messages": [{"id": reply["id"], "role": "assistant",
+                    "client_message_id": "other" if change == "other-request" else reply["client_message_id"],
+                    "text": "Andere zoekopdracht" if change == "other-caption" else "1 nummer gevonden."}]}
+
+    transport.standalone_question = Mock(side_effect=answer)
+    transport.standalone_history = Mock(side_effect=history)
+    assert backend.sendAskDjQuestion("Wat heb je van Pearl Jam?")
+    backend._question_executor.submit.call_args.args[0]()
+    [visible] = backend.askDjMessages
+    assert not backend._ask_dj_messages[0]["actions"]
+    if change in {None, "expired-at-tap", "updated"}:
+        assert visible["text"] == "1 nummer gevonden."
+        [item] = visible["items"]
+        assert item["title"] == "Alive" and item["playbackActionIndex"] == 0
+        [action] = visible["actions"]
+        latest = history(None, None)
+        latest["history_revision"] = 2
+        assert backend._apply_ask_dj_data(latest)
+        assert backend.askDjMessages[0]["actions"] == [action]
+        assert not backend.playAskDjCatalogueChoice("id:other", 0, action["payload"])
+        assert backend.playAskDjCatalogueChoice("id:assistant", 0, action["payload"])
+        assert not backend.playAskDjCatalogueChoice("id:assistant", 0, action["payload"])
+        if change == "expired-at-tap":
+            backend.djSession._clock.now.return_value = 1060
+        if change == "updated":
+            latest["history_revision"] = 3
+            latest["messages"][0]["text"] = "Inmiddels gewijzigd."
+            assert backend._apply_ask_dj_data(latest)
+        backend._run.call_args.args[1]()
+        assert backend._send_ask_dj_action_worker.call_count == (0 if change else 1)
+        if not change:
+            assert backend._send_ask_dj_action_worker.call_args.args == (track,)
+        else:
+            assert not backend.askDjMessages[0]["actions"]
+    else:
+        assert not visible["items"] and not visible["actions"]
+        assert not backend.playAskDjCatalogueChoice("id:assistant", 0, json.dumps(track))
+    backend.shutdown()
+
+
 @pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
 def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()
