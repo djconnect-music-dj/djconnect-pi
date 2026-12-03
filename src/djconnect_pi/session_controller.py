@@ -1490,12 +1490,10 @@ class SessionController(QObject):
 
     def _current_reply_valid(self):
         try:
-            previous = self._current_reply.get("previous_track")
             return (self._composer_supported() and self._foreground
                 and self._current_reply_binding == self.transport.binding()
                 and (self._current_reply.get("reference") or self._active_conversation_scope() is not None)
-                and (not previous or bool(self._without_withdrawn_entries([previous])))
-                and reply_valid(self._current_reply, self._session, now=self._clock.now(), caps=self._caps))
+                and self._observed_reply_valid(self._current_reply))
         except SessionError:
             return False
 
@@ -1544,9 +1542,30 @@ class SessionController(QObject):
     def ask_dj_forecast_reply(self, response, receipt, request):
         return current_forecast_reply(response, receipt, request, self._session, self._caps, now=self._clock.now())
 
-    def ask_dj_forecast_reply_valid(self, reply):
+    def ask_dj_observed_reply_valid(self, reply):
         return (reply["session_id"] == self.ask_dj_session_destination()
+                and self._observed_reply_valid(reply))
+
+    def _observed_reply_valid(self, reply):
+        previous = reply.get("previous_track")
+        return ((not previous or bool(self._without_withdrawn_entries([previous])))
                 and reply_valid(reply, self._session, now=self._clock.now(), caps=self._caps))
+
+    def ask_dj_playback_anchor(self):
+        return session_playback(self._session).get("item_id")
+
+    def read_previous_track_entry(self, binding, response, receipt, session_id):
+        entry_id = previous_track_entry_id(response, receipt, session_id)
+        if not entry_id:
+            return {}
+        try:
+            opened = self.transport.open_entry(binding, session_id, entry_id)
+            opened_entry(opened, session_id, entry_id, now=self._clock.now())
+            return opened["entry"]
+        except SessionError as exc:
+            if exc.category in {"denied", "unpaired", "context_changed"}:
+                raise
+            return {}
 
     def ask_dj_context_entry(self, message_id, context_rows):
         if not message_id or not self._foreground:
@@ -3045,7 +3064,7 @@ class SessionController(QObject):
                     if not speaker_scope:
                         result["question_attempt"] = "refresh" if value.get("selected") else "review"
                     result["question_review_generation"] = review_generation
-                    playback_at_submission = session_playback(self._session).get("item_id")
+                    playback_at_submission = self.ask_dj_playback_anchor()
                     response = self.transport.question(binding, value)
                     receipt = accepted_question(response, binding, value)
                     result["question_accepted"] = True
@@ -3058,16 +3077,9 @@ class SessionController(QObject):
                     if question_epoch != self._question_epoch or not self._foreground:
                         raise SessionError("context_changed")
                     check_conversation_read()
-                    previous_entry = {}
-                    if not speaker_scope and (entry_id := previous_track_entry_id(response, receipt, value["session_id"])):
-                        try:
-                            opened = self.transport.open_entry(binding, value["session_id"], entry_id)
-                            opened_entry(opened, value["session_id"], entry_id, now=self._clock.now())
-                            previous_entry = opened["entry"]
-                        except SessionError as exc:
-                            if exc.category in {"denied", "unpaired", "context_changed"}:
-                                raise
-                        check_conversation_read()
+                    previous_entry = {} if speaker_scope else self.read_previous_track_entry(
+                        binding, response, receipt, value["session_id"])
+                    check_conversation_read()
                     fresh = active_session(self.transport.active(binding))
                     if fresh.get("session_id") != value["session_id"]:
                         raise SessionError("context_changed")
