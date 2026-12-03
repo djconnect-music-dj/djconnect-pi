@@ -102,6 +102,15 @@ try:
         assert not start_visibility, (width, name, start_visibility)
     assert not blanking, blanking
 
+    for name, shot in (("asteroids", "asteroidBulletActive"), ("fly", "flyShotActive")):
+        click(window, center(find(game, f"gameSelect-{name}")))
+        assert start.isVisible()
+        fire = center(find(pad, "gamePad-fire"))
+        click(window, fire)
+        assert game.property("playing") and not start.isVisible() and not game.property(shot)
+        click(window, fire)
+        assert game.property("playing") and game.property(shot)
+
     click(window, center(find(game, "gameSelect-pong")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
     for boundary, velocity in ((6, -2), (164, 2)):

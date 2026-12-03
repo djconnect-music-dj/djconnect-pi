@@ -299,7 +299,8 @@ Rectangle {
     }
 
     function fire() {
-        if (!fireControl || !startGame()) return
+        const wasPlaying = playing
+        if (!fireControl || !startGame() || !wasPlaying) return
         if (gameId === "asteroids" && !asteroidBulletActive) {
             asteroidBulletActive = true
             asteroidBulletY = 120
