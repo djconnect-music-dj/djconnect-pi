@@ -68,6 +68,15 @@ def test_photo_detail_uses_original_attribution_and_hides_the_managed_path(prepa
     assert "path" not in frame and "deadline" not in frame
 
 
+def test_requested_impression_can_show_a_later_photo_with_its_own_display_grant(prepared_photo):
+    photos = prepared_photo["moment"]["live_impression"]["photos"]
+    original = photos[0]
+    photos.insert(0, {**original, "photo_id": "unlicensed-photo"})
+    assert lease(prepared_photo)["photo_id"] == original["photo_id"]
+    photos.append(dict(original))
+    assert lease(prepared_photo) is None
+
+
 @pytest.mark.parametrize(("field", "value"), [
     ("media_revision", "b" * 64),
     ("url", "https://example.org/original"),
@@ -87,6 +96,8 @@ def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepar
     sid, mid = "session-a", "moment-a"
     now = timestamp("2026-11-30T10:01:00Z")
     impression = prepared_photo["moment"]["live_impression"]
+    [original] = impression["photos"]
+    impression["photos"].insert(0, {**original, "photo_id": "unlicensed-photo"})
     impression.update(schema_version=1, event={
         "event_id": "event-a", "artist": "Artist", "venue": "Hall", "city": "",
         "date": "2020", "date_precision": "year", "relationship": "same_artist",

@@ -20,16 +20,23 @@ PHOTO_FRAME_FIELDS = ("width", "height", "alt", "credit", "caption", "source_url
 
 
 def requested_photo_lease(result, session_id, moment_id, language, now, card_expiry):
-    photo = original_photo(result["moment"]["live_impression"], language)
-    return prepared_photo_lease(photo, result.get("session_media"), session_id, ("moment_id", moment_id),
-                                "active_flow", now, card_expiry)
+    return bundled_photo_lease(result["moment"]["live_impression"], language, result.get("session_media"),
+                               session_id, ("moment_id", moment_id), "active_flow", now, card_expiry)
+
+
+def impression_photos(impression):
+    photos = impression.get("photos") if isinstance(impression, dict) else None
+    return photos if isinstance(photos, list) and 1 <= len(photos) <= 3 else []
 
 
 def original_photo(impression, language):
-    photos = impression.get("photos") if isinstance(impression, dict) else None
-    if not isinstance(photos, list) or not 1 <= len(photos) <= 3 or not isinstance(photos[0], dict):
+    photos = impression_photos(impression)
+    return photo_projection(photos[0], language) if photos else None
+
+
+def photo_projection(photo, language):
+    if not isinstance(photo, dict):
         return None
-    photo = photos[0]
     photo_id = text(photo.get("photo_id"), 128)
     revision = text(photo.get("revision"), 64)
     source = safe_link(photo.get("source_url"))
@@ -46,6 +53,18 @@ def original_photo(impression, language):
     return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit,
             "caption": text(photo.get("caption"), 4096), "license": text(photo.get("license"), 512),
             "license_url": license_url}
+
+
+def bundled_photo_lease(impression, language, rows, session_id, target, audience, now, card_expiry):
+    photos = impression_photos(impression)
+    identities = [photo.get("photo_id") for photo in photos if isinstance(photo, dict)]
+    for candidate in photos:
+        photo = photo_projection(candidate, language)
+        if photo and identities.count(photo["photo_id"]) == 1:
+            lease = prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry)
+            if lease:
+                return lease
+    return None
 
 
 def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry):
@@ -128,9 +147,8 @@ def flow_photo_lease(session, language, now):
         if card["current"]:
             ends.append(timestamp(card["display_expires_at"]))
         deadline = min((value for value in ends if value is not None), default=float("inf"))
-        photo = original_photo(raw["live_impression"], language)
-        lease = prepared_photo_lease(photo, rows, sid, ("moment_id", mid), "current" if card["current"] else "active_flow",
-                                     now, deadline)
+        lease = bundled_photo_lease(raw["live_impression"], language, rows, sid, ("moment_id", mid),
+                                   "current" if card["current"] else "active_flow", now, deadline)
         if lease:
             return {**lease, "moment_id": mid}
     return None
