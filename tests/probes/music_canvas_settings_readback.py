@@ -261,6 +261,19 @@ panel = window.findChild(QObject, "sessionMusicCanvasPanel")
 assert panel.property("input") == geometry_input
 input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
 assert 0 <= input_y and input_y + geometry_input.height() <= geometry_scroll.height()
+QTest.keyClick(window, Qt.Key.Key_Tab)
+QTest.qWait(120)
+height_input = item_named("musicCanvasGeometryInput-height")
+assert panel.property("input") == height_input
+height_y = height_input.mapToItem(geometry_scroll, QPointF()).y()
+assert 0 <= height_y and height_y + height_input.height() <= geometry_scroll.height()
+digit = item_named("musicCanvasKeypad-4")
+click(digit, digit.width() / 2)
+assert height_input.property("text") == "4" and geometry_input.property("text") == "1920"
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(120)
+assert panel.property("input") is None and panel.property("opened")
+click(geometry_input, geometry_input.width() / 2)
 QTest.keyClick(window, Qt.Key.Key_Return)
 QTest.qWait(120)
 assert panel.property("input") is None

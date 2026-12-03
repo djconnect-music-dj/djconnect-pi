@@ -169,7 +169,20 @@ GlassSheet {
             Accessible.name: panel.tr(geometryRow.field)
             selectByMouse: true
             TapHandler { onTapped: panel.input = numberInput }
+            onActiveFocusChanged: {
+                if (activeFocus && panel.input) {
+                    panel.input = numberInput
+                } else if (panel.input === numberInput) {
+                    Qt.callLater(function() {
+                        if (!numberInput.activeFocus && panel.input === numberInput) panel.input = null
+                    })
+                }
+            }
             onAccepted: if (panel.input === numberInput) panel.input = null
+            Keys.onEscapePressed: event => {
+                event.accepted = panel.input === numberInput
+                if (event.accepted) panel.input = null
+            }
         }
     }
 
@@ -634,6 +647,7 @@ GlassSheet {
                 model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫", "✓"]
                 GlassButton {
                     required property string modelData
+                    objectName: "musicCanvasKeypad-" + modelData
                     Layout.fillWidth: true
                     implicitWidth: 44
                     implicitHeight: 46
