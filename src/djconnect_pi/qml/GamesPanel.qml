@@ -115,6 +115,7 @@ Rectangle {
     property color obstacleColor: "#9a6b3f"
     property real flyShotX: 58
     property bool flyShotActive: false
+    property int skyCrashTicks: 0
     property real pacmanX: 46
     property real pacmanY: 86
     property real pacmanDX: 1
@@ -165,6 +166,7 @@ Rectangle {
         asteroidBulletActive = false
         planeY = 86
         flyShotActive = false
+        skyCrashTicks = 0
         paddleMissTicks = 0
         hitPulseTicks = 0
         wallPulseTicks = 0
@@ -349,6 +351,12 @@ Rectangle {
             gameCanvas.requestPaint()
             return
         }
+        if (skyCrashTicks > 0) {
+            skyCrashTicks -= 1
+            if (skyCrashTicks === 0) resetObstacle()
+            gameCanvas.requestPaint()
+            return
+        }
         if (hitPulseTicks > 0) hitPulseTicks -= 1
         if (wallPulseTicks > 0) wallPulseTicks -= 1
         for (var s = 0; s < stars.length; s++) {
@@ -422,6 +430,7 @@ Rectangle {
                 }
             }
             if (obstacleX < 24) {
+                playSfx("collect")
                 setScore(score + 1)
                 resetObstacle()
             }
@@ -429,8 +438,9 @@ Rectangle {
                 showFlash()
                 addExplosion(48, planeY, "#ff5b5b")
                 playSfx("crash")
+                flyShotActive = false
                 setScore(0)
-                resetObstacle()
+                skyCrashTicks = 26
             }
         } else {
             if (deathTicks > 0) {

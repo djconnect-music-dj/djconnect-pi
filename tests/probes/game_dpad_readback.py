@@ -123,6 +123,25 @@ try:
     assert (game.property("ballX"), game.property("ballY")) == (160, 86)
     assert game.property("playing") and not start.isVisible()
 
+    click(window, center(find(game, "gameSelect-fly")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    game.setProperty("obstacleX", 25)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 1 and game.property("obstacleX") == 310
+    game.setProperty("obstacleX", 72)
+    game.setProperty("obstacleY", game.property("planeY"))
+    game.setProperty("flyShotActive", True)
+    game.setProperty("flyShotX", 270)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 0 and not game.property("flyShotActive")
+    for _ in range(25):
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert game.property("obstacleX") == 68
+        assert game.property("playing") and not start.isVisible()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("obstacleX") == 310
+    assert game.property("playing") and not start.isVisible()
+
     click(window, center(find(game, "gameSelect-pacman")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
     backend.setScreenTimeoutSeconds(1)

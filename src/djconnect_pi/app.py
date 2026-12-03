@@ -4746,6 +4746,7 @@ class DJConnectBackend(QObject):
             "start": (220, 90),
             "move": (180, 45),
             "fire": (760, 65),
+            "collect": (660, 60),
             "pellet": (520, 45),
             "power": (300, 110),
             "ghost": (880, 90),
