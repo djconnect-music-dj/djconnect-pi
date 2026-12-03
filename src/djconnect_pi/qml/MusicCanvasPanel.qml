@@ -71,28 +71,40 @@ GlassSheet {
             panel.expandedPresentationChoice = ""
             if (value !== selection) panel.controller.setChoice(setting, value)
         }
-        CanvasText { text: panel.tr(field.setting) }
-        GlassButton {
-            objectName: "musicCanvasChoice-" + field.setting
+        RowLayout {
             Layout.fillWidth: true
-            implicitHeight: panel.compact ? 54 : 62
-            font.pixelSize: panel.compact ? 18 : 23
-            tertiary: true
-            textAlignment: Text.AlignLeft
-            wrapText: true
-            text: field.selection ? panel.tr(field.setting + "_" + field.selection) : panel.tr(field.setting)
-            Accessible.name: panel.tr(field.setting)
-            Accessible.description: text
-            enabled: !!panel.state.can_edit
-            rightPadding: 48
-            onClicked: panel.expandedPresentationChoice = field.expanded ? "" : field.setting
-            FeatureIcon {
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                width: 24; height: 24
-                iconName: "chevron_right"
-                rotation: field.expanded ? -90 : 90
+            spacing: 12
+            CanvasText {
+                objectName: "musicCanvasChoiceLabel-" + field.setting
+                text: panel.tr(field.setting)
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
+                Accessible.ignored: true
+            }
+            GlassButton {
+                objectName: "musicCanvasChoice-" + field.setting
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 52
+                implicitHeight: Math.max(panel.compact ? 54 : 62, contentItem.implicitHeight + topPadding + bottomPadding)
+                font.pixelSize: panel.compact ? 18 : 23
+                tertiary: true
+                textAlignment: Text.AlignRight
+                wrapText: true
+                text: field.selection ? panel.tr(field.setting + "_" + field.selection) : ""
+                Accessible.name: panel.tr(field.setting)
+                Accessible.description: text
+                enabled: !!panel.state.can_edit
+                rightPadding: 48
+                onClicked: panel.expandedPresentationChoice = field.expanded ? "" : field.setting
+                FeatureIcon {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 24; height: 24
+                    iconName: "chevron_right"
+                    rotation: field.expanded ? -90 : 90
+                }
             }
         }
         Repeater {
@@ -177,6 +189,7 @@ GlassSheet {
 
         Flickable {
             id: scroller
+            objectName: "musicCanvasScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

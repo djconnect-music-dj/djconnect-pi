@@ -81,7 +81,21 @@ def item_named(name, parent=None):
 
 def click(item, x):
     assert item is not None and item.isVisible() and item.isEnabled()
-    point = item.mapToScene(QPointF(x, item.height() / 2)).toPoint()
+    center = QPointF(x, item.height() / 2)
+    scroll = item_named("musicCanvasScroll")
+    content = scroll.property("contentItem")
+    ancestor = item.parentItem()
+    while ancestor is not None and ancestor is not content:
+        ancestor = ancestor.parentItem()
+    if ancestor is content:
+        y = item.mapToItem(scroll, center).y()
+        if not 0 < y < scroll.height():
+            target = scroll.property("contentY") + y - scroll.height() / 2
+            origin = scroll.property("originY")
+            limit = origin + max(0, scroll.property("contentHeight") - scroll.height())
+            scroll.setProperty("contentY", min(limit, max(origin, target)))
+            QTest.qWait(120)
+    point = item.mapToScene(center).toPoint()
     assert 0 < point.y() < window.height()
     QTest.mouseClick(window, Qt.LeftButton, pos=point)
     QTest.qWait(120)
@@ -121,7 +135,13 @@ assert item_named("musicCanvasPreviewArea").isVisible() and item_named("musicCan
 click(settings, settings.width() - 12)
 assert fields.property("active")
 for setting in ("composition", "cadence", "matte", "matte_size", "frame_finish"):
-    assert item_named(f"musicCanvasChoice-{setting}").isVisible()
+    label = item_named(f"musicCanvasChoiceLabel-{setting}")
+    choice_button = item_named(f"musicCanvasChoice-{setting}")
+    assert label.isVisible() and choice_button.isVisible()
+    label_center = label.mapToScene(label.boundingRect().center())
+    choice_center = choice_button.mapToScene(choice_button.boundingRect().center())
+    assert label_center.x() + label.width() / 2 <= choice_center.x() - choice_button.width() / 2
+    assert abs(label_center.y() - choice_center.y()) <= 1
 assert item_named("musicCanvasTrackTitle").property("checked")
 click(settings, 12)
 assert not fields.property("active") and item_named("musicCanvasTrackTitle") is None
