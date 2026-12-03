@@ -6180,7 +6180,7 @@ Item {
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
         onSenderChanged: {
-            if (codeInput && ["confirm", "failed", "https_required", "uncertain"].includes(sender.status))
+            if (codeInput && ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status))
                 codeInput.clear()
         }
         onAboutToHide: {
@@ -6222,6 +6222,10 @@ Item {
                     const status = vibeCastPanel.sender.status
                     if (status === "loading") return screen.tr("loading")
                     if (screen.connectionOffline) return screen.tr("session_connection_offline")
+                    if (!vibeCastPanel.sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status))
+                        return screen.tr(vibeCastPanel.sender.display_active ? "vibecast_display_active" : "vibecast_screen_unavailable")
+                    if (status === "screen_unavailable")
+                        return screen.tr(vibeCastPanel.sender.has_share ? "vibecast_active" : "vibecast_ready")
                     if (status === "confirm" && vibeCastPanel.sender.has_share)
                         return screen.tr("vibecast_confirm_existing")
                     return screen.tr("vibecast_" + (status || "ready"))
@@ -6230,8 +6234,9 @@ Item {
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"
-                visible: ["ready", "active", "sharing", "stopped", "lookup_failed", "expired",
-                          "display_stopped", "share_changed"]
+                visible: !!vibeCastPanel.sender.can_select_screen &&
+                    ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
+                     "share_changed", "screen_unavailable"]
                     .includes(vibeCastPanel.sender.status)
                 enabled: !screen.connectionOffline
                 Layout.fillWidth: true
@@ -6346,7 +6351,7 @@ Item {
             GlassButton {
                 objectName: "sessionVibeCastApprove"
                 visible: vibeCastPanel.sender.status === "confirm"
-                enabled: !screen.connectionOffline
+                enabled: !screen.connectionOffline && !!vibeCastPanel.sender.can_select_screen
                 text: screen.tr("vibecast_approve"); primary: true
                 Layout.fillWidth: true
                 onClicked: screen.owner.approveVibeCast()

@@ -2717,6 +2717,13 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Esta sesión se está compartiendo. Introduce un código para añadir una pantalla.",
     ),
     "vibecast_display_active": ("VibeCast is active", "VibeCast is actief", "VibeCast ist aktiv", "VibeCast est actif", "VibeCast está activo"),
+    "vibecast_screen_unavailable": (
+        "A screen can’t be selected right now.",
+        "Je kunt nu geen scherm kiezen.",
+        "Momentan kann kein Bildschirm ausgewählt werden.",
+        "Vous ne pouvez pas sélectionner d’écran pour le moment.",
+        "Ahora no se puede seleccionar una pantalla.",
+    ),
     "vibecast_stopped": (
         "Sharing stopped. The DJ Session continues.",
         "Delen is gestopt. De DJ-sessie loopt door.",

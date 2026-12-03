@@ -3052,6 +3052,7 @@ def test_vibecast_legacy_receipt_cannot_disconnect_when_readback_upgrades_to_liv
     owner, backend, responses = vibecast_sender
     assert owner.openVibeCast()
     backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"]
     assert owner.resolveVibeCastCode("012345")
     backend.jobs.pop()()
     assert owner.approveVibeCast()
@@ -3094,6 +3095,38 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert owner.state["vibecast"]["status"] == "stopped"
     assert owner.state["session_id"] == "vibe-session"
     owner.transport.end.assert_not_called()
+
+
+@pytest.mark.parametrize("slot", ["live", "reserved", "unavailable", "missing"])
+def test_vibecast_does_not_offer_code_without_an_available_screen(vibecast_sender, slot):
+    owner, backend, responses = vibecast_sender
+    observation = attach_vibecast_observation(responses, slot="unavailable" if slot == "missing" else slot)
+    if slot == "missing":
+        del observation["screen_slot"]
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+    assert not backend.jobs
+
+
+@pytest.mark.parametrize("step", ["resolve", "approve"])
+def test_vibecast_revalidates_screen_availability_before_an_action(vibecast_sender, step):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"]
+    assert owner.resolveVibeCastCode("012345")
+    if step == "approve":
+        backend.jobs.pop()()
+        assert owner.approveVibeCast()
+    calls = owner.transport.display_owner.call_count
+    attach_vibecast_observation(responses, revision=2, slot="reserved")
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "screen_unavailable"
+    assert not owner.state["vibecast"]["can_select_screen"]
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list[calls:]] == ["context"]
 
 
 @pytest.mark.parametrize("transition", ["profile", "foreground", "session", "closed", "expired", "capability", "offline"])
@@ -3167,6 +3200,7 @@ def test_open_vibecast_passively_updates_live_display_without_consuming_confirma
     assert len(backend.jobs) == 1 and not sender.running
     backend.jobs.pop()()
     assert owner.state["vibecast"]["display_active"]
+    assert not owner.state["vibecast"]["can_select_screen"]
     assert sender.claim is confirmation and sender.status == "confirm"
     assert owner.transport.display_owner.call_args.args[1] == "context"
     assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
@@ -3176,6 +3210,7 @@ def test_open_vibecast_passively_updates_live_display_without_consuming_confirma
     sender.refresh_dialog_status()
     backend.jobs.pop()()
     assert not owner.state["vibecast"]["display_active"]
+    assert owner.state["vibecast"]["can_select_screen"]
     assert sender.claim is confirmation and sender.status == "confirm"
 
     clock[0] += 3

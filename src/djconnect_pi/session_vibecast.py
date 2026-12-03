@@ -28,6 +28,7 @@ class DisplayObservation:
     active: bool
     deadline: float
     stop_target: tuple[str, str, int] | None
+    slot: str | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,12 @@ class DisplayContext:
     def live_stop_target(self):
         observation = self.live_observation
         return observation.stop_target if observation and time.monotonic() < observation.deadline else None
+
+    def can_select_screen(self):
+        if not self.advertises_live_status:
+            return True
+        observation = self.live_observation
+        return bool(observation and observation.slot == "available" and time.monotonic() < observation.deadline)
 
 
 def display_entry_url(data):
@@ -119,6 +126,7 @@ def live_display_observation(data, share, deadline):
                            or len({row[0] for row in identities}) != len(identities)):
             return None
         slot = status.get("screen_slot")
+        state = None
         if slot is not None:
             if not isinstance(slot, dict) or type(slot.get("version")) is not int or slot["version"] != 1:
                 return None
@@ -134,7 +142,7 @@ def live_display_observation(data, share, deadline):
                 return None
     except SessionError:
         return None
-    return DisplayObservation(revision, bool(identities), deadline, identities[0] if len(identities) == 1 else None)
+    return DisplayObservation(revision, bool(identities), deadline, identities[0] if len(identities) == 1 else None, state)
 
 
 def display_owner_context(data, session_id, requested):
@@ -228,6 +236,8 @@ class VibeCastSender(QObject):
                           and not self.running and not self.owner._connection_offline
                           and time.monotonic() < self._active_display_until)
         can_stop_live = bool(current and display_active and self.context and self.context.live_stop_target())
+        can_select = bool(current and self.context and self.context.can_select_screen()
+                          and (self.status != "sharing" or self.context.advertises_live_status))
         return {
             "available": basis is not None,
             "open": current,
@@ -236,6 +246,7 @@ class VibeCastSender(QObject):
             "has_display": current and self.context is not None and self.context.can_disconnect(),
             "has_share": current and self.context is not None and self.context.share is not None,
             "display_active": display_active,
+            "can_select_screen": can_select,
             "can_stop_live_display": can_stop_live,
             "can_disconnect_display": can_stop_live or bool(
                 current and not self.owner._connection_offline and self.context
@@ -364,7 +375,9 @@ class VibeCastSender(QObject):
         if not self.visible or self.running or (action != "context" and self.owner._connection_offline):
             return False
         context, claim = self.context, self.claim
-        if action == "resolve" and (context is None or CODE.fullmatch(code) is None):
+        if action in {"resolve", "approve"} and not self.snapshot()["can_select_screen"]:
+            return False
+        if action == "resolve" and CODE.fullmatch(code) is None:
             return False
         if action == "approve" and (self.status != "confirm" or claim is None or time.monotonic() >= claim[1]):
             return False
@@ -438,6 +451,8 @@ class VibeCastSender(QObject):
         if fresh.entry_url != context.entry_url or fresh.issuer_epoch != context.issuer_epoch:
             raise SessionError("context_changed")
         if action == "resolve":
+            if not fresh.can_select_screen():
+                return "screen_unavailable", (fresh, None)
             if fresh == context and context.can_disconnect():
                 display_id, deadline = context.display_receipt
                 fresh = replace(fresh, display_receipt=(display_id, min(deadline, fresh.share_deadline)))
@@ -489,6 +504,8 @@ class VibeCastSender(QObject):
             return "expired", fresh
         if requested >= min(context.share_deadline, fresh.share_deadline):
             raise SessionError("unavailable")
+        if not fresh.can_select_screen():
+            return "screen_unavailable", fresh
         share = ({"mode": "create", "consent": True, "lifetime_seconds": SHARE_SECONDS}
                  if context.share is None else
                  {"mode": "existing", "share_id": context.share[0], "share_generation": context.share[1]})
@@ -504,7 +521,8 @@ class VibeCastSender(QObject):
         approved = (opaque(data, "share_id"), generation(data))
         if (context.share is None and approved[1] != 1) or (context.share is not None and approved != context.share):
             raise SessionError("context_changed")
-        return "sharing", replace(fresh, share=approved, share_deadline=deadline, display_receipt=(display_id, deadline))
+        return "sharing", replace(fresh, share=approved, share_deadline=deadline,
+                                   display_receipt=(display_id, deadline), live_observation=None)
 
     @Slot(object)
     def finish(self, reply):
