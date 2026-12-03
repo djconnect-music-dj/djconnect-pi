@@ -1384,13 +1384,16 @@ Item {
         searchInput.forceActiveFocus()
     }
     function restoreSearchControlFocus() {
-        if (historyViewOpen && !searchPanel.visible && toolbarSearch.visible && toolbarSearch.enabled)
+        if ((liveViewOpen || historyViewOpen) && !searchPanel.visible && toolbarSearch.visible && toolbarSearch.enabled)
             toolbarSearch.forceActiveFocus()
     }
     Shortcut {
         sequences: [StandardKey.Find]
-        enabled: screen.historyViewOpen && screen.searchAvailable
+        enabled: (screen.liveViewOpen || screen.historyViewOpen) && screen.searchAvailable
+            && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.visible)
+            && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.visible
+                || momentsPanel.visible || endConfirmation.visible || replyFeedbackPopup.visible)
         onActivated: {
             screen.syncSearchTarget()
             searchPanel.openTouchKeyboard = false
