@@ -69,6 +69,10 @@ ColumnLayout {
             required property var modelData
             readonly property string providerName: modelData.provider || ""
             readonly property var sourceUrls: modelData.links || []
+            readonly property string displayLicense: {
+                const license = modelData.license || ""
+                return license === "Spotify metadata display" || license === "public_page_short_reference" ? "" : license
+            }
             readonly property string linkLabel: {
                 if (providerName) return providerName
                 djconnect.translationVersion
@@ -93,8 +97,10 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
             Text {
-                visible: !!sourceRow.modelData.license
-                text: (sourceRow.providerName || sourceRow.sourceUrls.length ? "· " : "") + (sourceRow.modelData.license || "")
+                objectName: "sessionSourceLicense"
+                visible: !!sourceRow.displayLicense
+                text: sourceRow.displayLicense ? (sourceRow.providerName || sourceRow.sourceUrls.length ? "· " : "")
+                    + sourceRow.displayLicense : ""
                 width: Math.min(implicitWidth, sourceRow.width)
                 height: Math.max(implicitHeight, sourceRow.sourceUrls.length ? 44 : 0)
                 verticalAlignment: Text.AlignVCenter
