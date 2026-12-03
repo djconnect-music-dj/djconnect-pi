@@ -59,12 +59,12 @@ def test_original_photo_lease_never_outlives_the_requested_card(prepared_photo):
 
 def test_photo_detail_uses_original_attribution_and_hides_the_managed_path(prepared_photo):
     original = prepared_photo["moment"]["live_impression"]["photos"][0]
-    original.update(caption="An evening at the hall", license="CC BY-SA")
+    original.update(caption="An evening at the hall", license="CC BY-SA", author="Nora")
     frame = public_photo("pixels", lease(prepared_photo))
     assert frame["caption"] == original["caption"]
     assert frame["source_url"] == original["source_url"]
     assert frame["license"] == original["license"] and frame["license_url"] == original["license_url"]
-    assert frame["credit"] == original["credit"]
+    assert frame["credit"] == "Maker · Nora"
     assert "path" not in frame and "deadline" not in frame
 
 

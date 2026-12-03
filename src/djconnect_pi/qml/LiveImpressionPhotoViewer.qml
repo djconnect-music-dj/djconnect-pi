@@ -98,20 +98,10 @@ GlassPopup {
                     color: BrandTheme.colors.text
                     Layout.fillWidth: true
                 }
-                Text {
-                    objectName: "liveImpressionPhotoMaker"
-                    text: viewer.entitled ? (viewer.photo.credit || "") : ""
-                    visible: !!text
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 16
-                    color: BrandTheme.colors.muted
-                    Layout.fillWidth: true
-                }
                 GlassButton {
                     objectName: "liveImpressionPhotoSource"
                     visible: viewer.entitled && !!viewer.photo.source_url
-                    text: viewer.translate("live_impression_photo_source")
+                    text: viewer.photo.credit || viewer.translate("live_impression_photo_source")
                     wrapText: true
                     tertiary: true
                     Layout.fillWidth: true

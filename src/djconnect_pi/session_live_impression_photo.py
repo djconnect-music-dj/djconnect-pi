@@ -36,10 +36,13 @@ def original_photo(impression, language):
     alt_text = photo.get("alt_text")
     alt = text(alt_text.get(language), 4096) if isinstance(alt_text, dict) else ""
     credit = text(photo.get("credit"), 4096)
+    author = text(photo.get("author"), 640)
     license_url = safe_link(photo.get("license_url"))
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", photo_id) or not re.fullmatch(r"[a-f0-9]{64}", revision)
             or not source or not license_url or not alt or not credit):
         return None
+    if author and author != credit:
+        credit = f"{credit} · {author}"
     return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit,
             "caption": text(photo.get("caption"), 4096), "license": text(photo.get("license"), 512),
             "license_url": license_url}
