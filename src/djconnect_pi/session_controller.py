@@ -1537,6 +1537,13 @@ class SessionController(QObject):
             return self.runtimeHeader["session_id"]
         return ""
 
+    def ask_dj_forecast_reply(self, response, receipt, request):
+        return current_forecast_reply(response, receipt, request, self._session, self._caps, now=self._clock.now())
+
+    def ask_dj_forecast_reply_valid(self, reply):
+        return (reply["session_id"] == self.ask_dj_session_destination()
+                and reply_valid(reply, self._session, now=self._clock.now(), caps=self._caps))
+
     def ask_dj_context_entry(self, message_id, context_rows):
         if not message_id or not self._foreground:
             return {}

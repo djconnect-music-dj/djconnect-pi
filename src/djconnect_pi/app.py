@@ -683,6 +683,8 @@ class DJConnectBackend(QObject):
         self._track_insight_style = self._current_track_insight_style()
         self._session_controller.changed.connect(self._observe_track_insight_style)
         self._session_controller.changed.connect(self._invalidate_ask_dj_help_if_changed)
+        self._session_controller.changed.connect(
+            self._withdraw_stale_ask_dj_forecast, Qt.ConnectionType.QueuedConnection)
         self.sharedSettingsChanged.connect(self._observe_track_insight_style)
         self._sharedSettingsReady.connect(self._apply_shared_settings)
         self._shared_settings_timer = QTimer(self)
@@ -887,7 +889,7 @@ class DJConnectBackend(QObject):
         if live is None:
             return self._ask_dj_messages
         if live.get("privateCatalogue"):
-            return [live, *self._ask_dj_messages]
+            return [{key: value for key, value in live.items() if key != "forecastReply"}, *self._ask_dj_messages]
         return [
             {**message, "items": live["items"], "actions": live["actions"], "liveCatalogue": True}
             if _matches_ask_dj_catalogue_reply(message, live) else message
@@ -900,9 +902,17 @@ class DJConnectBackend(QObject):
             ticket, deadline, live = receipt
             session = live.get("catalogueSession")
             if (ticket == self._private_read_context() and (deadline is None or deadline > self._session_controller._clock.now())
-                    and (not live.get("privateCatalogue") or session == self._session_controller.ask_dj_session_destination())):
+                    and (not live.get("privateCatalogue") or session == self._session_controller.ask_dj_session_destination())
+                    and ("forecastReply" not in live
+                         or self._session_controller.ask_dj_forecast_reply_valid(live["forecastReply"]))):
                 return live
         return None
+
+    @Slot()
+    def _withdraw_stale_ask_dj_forecast(self):
+        receipt = self._ask_dj_catalogue_reply
+        if receipt and "forecastReply" in receipt[2] and self._current_ask_dj_catalogue_reply() is None:
+            self._clear_ask_dj_catalogue_reply()
 
     def _clear_ask_dj_catalogue_reply(self, *, notify=True):
         if self._ask_dj_catalogue_reply is not None:
@@ -3927,15 +3937,20 @@ class DJConnectBackend(QObject):
                     return
                 conversation = response.get("conversation") if isinstance(response, dict) else None
                 if isinstance(conversation, dict) and conversation.get("history_scope") == "private_ephemeral":
-                    reply, offer = current_catalogue_reply(response, conversation,
-                        {"text": text, "session_id": destination or "", "client_message_id": message_id},
-                        now=self._session_controller._clock.now())
+                    request = {"text": text, "session_id": destination or "", "client_message_id": message_id}
+                    controller = self._session_controller
+                    reply, offer = current_catalogue_reply(response, conversation, request, now=controller._clock.now())
+                    if not reply and question_context.get("active_session_id"):
+                        reply = controller.ask_dj_forecast_reply(response, conversation, request)
                     presentation = None
                     if reply:
                         live = _ask_dj_message({"role": "assistant", "id": "current-" + message_id,
                             "client_message_id": message_id, "text": reply["text"]})
                         if live:
-                            presentation = (offer.get("deadline"), {**live, "privateCatalogue": True,
+                            if forecast := reply.get("forecast_reference"):
+                                live["forecastReply"] = reply
+                            deadline = timestamp(forecast["valid_until"]) if forecast else offer.get("deadline")
+                            presentation = (deadline, {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
                                 "catalogueResultId": offer.get("result_id"),
                                 "actions": _private_catalogue_actions(offer) if offer else [],
@@ -4039,16 +4054,20 @@ class DJConnectBackend(QObject):
             self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable", message_id)
 
     def _install_ask_dj_catalogue_reply(self, ticket, deadline, live):
+        if "forecastReply" in live and (deadline is None
+                or not self._session_controller.ask_dj_forecast_reply_valid(live["forecastReply"])):
+            return False
         if deadline is None:
             self._ask_dj_catalogue_timer.stop()
             self._ask_dj_catalogue_reply = (ticket, None, live)
             return True
-        key = ticket, live["catalogueResultId"]
-        deadlines = self._ask_dj_catalogue_deadlines
-        deadline = min(deadline, deadlines.get(key, float("inf")))
-        if key not in deadlines and len(deadlines) == 32:
-            del deadlines[next(iter(deadlines))]
-        deadlines[key] = deadline
+        if result_id := live.get("catalogueResultId"):
+            key = ticket, result_id
+            deadlines = self._ask_dj_catalogue_deadlines
+            deadline = min(deadline, deadlines.get(key, float("inf")))
+            if key not in deadlines and len(deadlines) == 32:
+                del deadlines[next(iter(deadlines))]
+            deadlines[key] = deadline
         remaining = deadline - self._session_controller._clock.now()
         if remaining <= 0:
             return False
