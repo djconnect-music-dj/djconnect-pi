@@ -422,68 +422,6 @@ Item {
             origin: liveCard.musicOrigin
             translate: screen.tr
         }
-        LiveImpressionEvent {
-            visible: liveSources.ready && !!liveCard.impression.lead
-            impression: liveCard.impression
-            translate: screen.tr
-        }
-        LiveImpressionPhoto {
-            id: liveImpressionFrame
-            photo: liveSources.ready ? liveCard.impressionPhoto : ({})
-            namePrefix: liveCard.requestedResult ? "requestedLiveImpression" : "flowLiveImpression"
-            detailsLabel: screen.tr("live_impression_view_photo")
-            compact: screen.compact
-            lowMemory: screen.lowMemoryProfile
-            onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
-        }
-        BusyIndicator {
-            objectName: "liveImpressionPhotoProgress"
-            visible: liveSources.ready && liveCard.impressionPhoto.status === "loading"
-            running: visible
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 42
-            Layout.preferredHeight: 42
-            Accessible.name: screen.tr("live_impression_view_photo")
-        }
-        Text {
-            visible: liveSources.ready && liveCard.impressionPhoto.status === "unavailable"
-            text: screen.tr("live_impression_photo_unavailable")
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: BrandTheme.colors.muted
-            Layout.fillWidth: true
-        }
-        GlassButton {
-            objectName: "liveImpressionPhotoRetry"
-            visible: liveSources.ready && liveCard.impressionPhoto.status === "unavailable"
-                && !!liveCard.impressionPhoto.can_retry
-            text: screen.tr("live_impression_retry_photo")
-            tertiary: true
-            wrapText: true
-            onClicked: liveCard.chooseImpressionPhoto(impressionPhotoChoices.selection.photo_id)
-        }
-        RowLayout {
-            id: impressionPhotoChoices
-            objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotos" : "flowLiveImpressionPhotos"
-            readonly property var selection: liveCard.requestedResult ? momentsPanel.detail : liveCard.impressionPhoto
-            readonly property var photoIds: liveSources.ready ? selection.photo_ids || [] : []
-            visible: photoIds.length > 1
-            Layout.fillWidth: true
-            spacing: 6
-            Repeater {
-                model: impressionPhotoChoices.photoIds.length > 1 ? impressionPhotoChoices.photoIds : []
-                GlassButton {
-                    required property string modelData
-                    required property int index
-                    objectName: (liveCard.requestedResult ? "requestedLiveImpressionPhoto-" : "flowLiveImpressionPhoto-") + index
-                    Layout.fillWidth: true
-                    wrapText: true
-                    primary: modelData === impressionPhotoChoices.selection.photo_id
-                    text: screen.tr("live_impression_photo_choice").replace("%1", index + 1)
-                    onClicked: liveCard.chooseImpressionPhoto(modelData)
-                }
-            }
-        }
         ColumnLayout {
             objectName: "sessionMomentArtworkCard"
             visible: liveSources.ready && !!screen.owner.momentArtwork.source && modelData.current && screen.owner.momentArtwork.moment_id === modelData.moment_id && artworkSource.ready
@@ -517,72 +455,159 @@ Item {
             }
             SessionAttribution { id: artworkSource; requiresSpotify: true; spotifyURL: screen.owner.momentArtwork.source_url || ""; Layout.fillWidth: true }
         }
-        RowLayout {
-            visible: liveSources.ready
+        GridLayout {
+            id: impressionLayout
+            objectName: "sessionLiveImpressionLayout"
+            readonly property bool wide: width >= 700 && impressionArtwork.visible
+            columns: wide ? 2 : 1
+            columnSpacing: 20
+            rowSpacing: 16
             Layout.fillWidth: true
-            spacing: screen.compact ? 12 : 16
-            SessionConfirmationAvatar {
-                id: settingsConfirmationAvatar
-                objectName: modelData.current ? "sessionCurrentMomentIdentity" : "sessionConfirmationAvatar"
-                visible: modelData.settings_confirmation === true
-                mood: screen.state.mood || ""
-                momentsAvailable: modelData.current && screen.momentsMenuAvailable
-                momentsLabel: screen.tr("ask_moments_title")
-                onMomentsRequested: momentsPanel.openFrom(settingsConfirmationAvatar)
-            }
-            SessionConfirmationAvatar {
-                id: currentMomentAvatar
-                objectName: "sessionCurrentMomentIdentity"
-                visible: modelData.current && modelData.settings_confirmation !== true
-                mood: screen.state.mood || ""
-                momentsAvailable: screen.momentsMenuAvailable
-                momentsLabel: screen.tr("ask_moments_title")
-                onMomentsRequested: momentsPanel.openFrom(currentMomentAvatar)
-                Layout.preferredWidth: screen.compact ? 52 : 76
-                Layout.preferredHeight: Layout.preferredWidth
-                Layout.alignment: Qt.AlignTop
-            }
             ColumnLayout {
+                id: impressionArtwork
+                objectName: "sessionLiveImpressionArtworkColumn"
+                visible: liveSources.ready && !!liveCard.impression.lead && (!!liveCard.impressionPhoto.source
+                    || !!liveCard.impressionPhoto.status || impressionPhotoChoices.photoIds.length > 1)
                 Layout.fillWidth: true
+                Layout.maximumWidth: impressionLayout.wide ? Math.min(540, (impressionLayout.width - 20) / 2) : Infinity
+                Layout.alignment: Qt.AlignTop
+                spacing: 8
+                LiveImpressionPhoto {
+                    id: liveImpressionFrame
+                    photo: liveSources.ready ? liveCard.impressionPhoto : ({})
+                    namePrefix: liveCard.requestedResult ? "requestedLiveImpression" : "flowLiveImpression"
+                    detailsLabel: screen.tr("live_impression_view_photo")
+                    compact: screen.compact
+                    lowMemory: screen.lowMemoryProfile
+                    onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
+                }
+                BusyIndicator {
+                    objectName: "liveImpressionPhotoProgress"
+                    visible: liveSources.ready && liveCard.impressionPhoto.status === "loading"
+                    running: visible
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 42
+                    Layout.preferredHeight: 42
+                    Accessible.name: screen.tr("live_impression_view_photo")
+                }
                 Text {
-                    id: momentBody
-                    objectName: "sessionLiveMomentBody"
-                    visible: modelData.private_bulletin_headlines !== true
-                    text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
+                    visible: liveSources.ready && liveCard.impressionPhoto.status === "unavailable"
+                    text: screen.tr("live_impression_photo_unavailable")
                     textFormat: Text.PlainText
-                    color: BrandTheme.colors.text; font.pixelSize: 23
-                    wrapMode: Text.WordWrap; Layout.fillWidth: true
-                    TapHandler {
-                        enabled: liveCard.canAsk
-                        onTapped: screen.state.contribution_exploration ? liveCard.tellMore() : liveCard.askAbout()
+                    wrapMode: Text.Wrap
+                    color: BrandTheme.colors.muted
+                    Layout.fillWidth: true
+                }
+                GlassButton {
+                    objectName: "liveImpressionPhotoRetry"
+                    visible: liveSources.ready && liveCard.impressionPhoto.status === "unavailable"
+                        && !!liveCard.impressionPhoto.can_retry
+                    text: screen.tr("live_impression_retry_photo")
+                    tertiary: true
+                    wrapText: true
+                    onClicked: liveCard.chooseImpressionPhoto(impressionPhotoChoices.selection.photo_id)
+                }
+                RowLayout {
+                    id: impressionPhotoChoices
+                    objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotos" : "flowLiveImpressionPhotos"
+                    readonly property var selection: liveCard.requestedResult ? momentsPanel.detail : liveCard.impressionPhoto
+                    readonly property var photoIds: liveSources.ready ? selection.photo_ids || [] : []
+                    visible: photoIds.length > 1
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: impressionPhotoChoices.photoIds.length > 1 ? impressionPhotoChoices.photoIds : []
+                        GlassButton {
+                            required property string modelData
+                            required property int index
+                            objectName: (liveCard.requestedResult ? "requestedLiveImpressionPhoto-" : "flowLiveImpressionPhoto-") + index
+                            Layout.fillWidth: true
+                            wrapText: true
+                            primary: modelData === impressionPhotoChoices.selection.photo_id
+                            text: screen.tr("live_impression_photo_choice").replace("%1", index + 1)
+                            onClicked: liveCard.chooseImpressionPhoto(modelData)
+                        }
                     }
                 }
-                GlassButton {
-                    objectName: "sessionLiveImpressionExpand"
-                    visible: !!liveCard.impression.lead && liveCard.impression.lead !== modelData.body
-                    text: screen.tr(liveCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
-                    wrapText: true
-                    tertiary: true
-                    onClicked: liveCard.expandedImpressionId = liveCard.impressionExpanded ? "" : modelData.moment_id
+            }
+            ColumnLayout {
+                objectName: "sessionLiveImpressionNarrativeColumn"
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                spacing: 8
+                LiveImpressionEvent {
+                    visible: liveSources.ready && !!liveCard.impression.lead
+                    impression: liveCard.impression
+                    translate: screen.tr
                 }
-                GlassButton {
-                    objectName: "sessionMusicOriginDiscover"
-                    visible: liveCard.dialogueAvailable && !!liveCard.musicOrigin.can_discover_original
-                    enabled: liveCard.canAsk
-                    text: screen.tr("music_origin_discover")
-                    wrapText: true
+                RowLayout {
+                    visible: liveSources.ready
                     Layout.fillWidth: true
-                    tertiary: true
-                    onClicked: screen.discoverMusicOrigin(screen.state.session_id, modelData.moment_id,
-                                                          liveCard.requestedResult ? "requested" : "moment")
-                }
-                GlassButton {
-                    objectName: "sessionMomentTellMore"
-                    visible: liveCard.dialogueAvailable && screen.state.contribution_exploration
-                    enabled: liveCard.canAsk
-                    text: screen.tr("ask_dj_tell_more")
-                    tertiary: true
-                    onClicked: liveCard.tellMore()
+                    spacing: screen.compact ? 12 : 16
+                    SessionConfirmationAvatar {
+                        id: settingsConfirmationAvatar
+                        objectName: modelData.current ? "sessionCurrentMomentIdentity" : "sessionConfirmationAvatar"
+                        visible: modelData.settings_confirmation === true
+                        mood: screen.state.mood || ""
+                        momentsAvailable: modelData.current && screen.momentsMenuAvailable
+                        momentsLabel: screen.tr("ask_moments_title")
+                        onMomentsRequested: momentsPanel.openFrom(settingsConfirmationAvatar)
+                    }
+                    SessionConfirmationAvatar {
+                        id: currentMomentAvatar
+                        objectName: "sessionCurrentMomentIdentity"
+                        visible: modelData.current && modelData.settings_confirmation !== true
+                        mood: screen.state.mood || ""
+                        momentsAvailable: screen.momentsMenuAvailable
+                        momentsLabel: screen.tr("ask_moments_title")
+                        onMomentsRequested: momentsPanel.openFrom(currentMomentAvatar)
+                        Layout.preferredWidth: screen.compact ? 52 : 76
+                        Layout.preferredHeight: Layout.preferredWidth
+                        Layout.alignment: Qt.AlignTop
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            id: momentBody
+                            objectName: "sessionLiveMomentBody"
+                            visible: modelData.private_bulletin_headlines !== true
+                            text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
+                            textFormat: Text.PlainText
+                            color: BrandTheme.colors.text; font.pixelSize: 23
+                            wrapMode: Text.WordWrap; Layout.fillWidth: true
+                            TapHandler {
+                                enabled: liveCard.canAsk
+                                onTapped: screen.state.contribution_exploration ? liveCard.tellMore() : liveCard.askAbout()
+                            }
+                        }
+                        GlassButton {
+                            objectName: "sessionLiveImpressionExpand"
+                            visible: !!liveCard.impression.lead && liveCard.impression.lead !== modelData.body
+                            text: screen.tr(liveCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
+                            wrapText: true
+                            tertiary: true
+                            onClicked: liveCard.expandedImpressionId = liveCard.impressionExpanded ? "" : modelData.moment_id
+                        }
+                        GlassButton {
+                            objectName: "sessionMusicOriginDiscover"
+                            visible: liveCard.dialogueAvailable && !!liveCard.musicOrigin.can_discover_original
+                            enabled: liveCard.canAsk
+                            text: screen.tr("music_origin_discover")
+                            wrapText: true
+                            Layout.fillWidth: true
+                            tertiary: true
+                            onClicked: screen.discoverMusicOrigin(screen.state.session_id, modelData.moment_id,
+                                                                  liveCard.requestedResult ? "requested" : "moment")
+                        }
+                        GlassButton {
+                            objectName: "sessionMomentTellMore"
+                            visible: liveCard.dialogueAvailable && screen.state.contribution_exploration
+                            enabled: liveCard.canAsk
+                            text: screen.tr("ask_dj_tell_more")
+                            tertiary: true
+                            onClicked: liveCard.tellMore()
+                        }
+                    }
                 }
             }
         }
