@@ -15,6 +15,7 @@ PORTAL_I18N_KEYS = (
     "not_paired",
     "nothing_playing",
     "volume",
+    "session_volume_reduce",
     "output_device",
     "none",
     "refresh",
@@ -146,6 +147,7 @@ def index_html(version: str) -> bytes:
     .control-button.active {{ border-color:var(--brand-focus); background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
     .volume-head {{ display:flex; align-items:center; justify-content:space-between; color:var(--brand-accent); font-size:26px; font-weight:850; margin:18px 0 6px; }}
     .volume-controls {{ display:grid; grid-template-columns:56px 1fr 56px; gap:10px; align-items:center; }}
+    #volumeReduce {{ grid-column:1 / -1; }}
     button, select, input {{
       min-height:48px; border-radius:8px; border:1px solid var(--line);
       background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end));
@@ -218,7 +220,12 @@ def index_html(version: str) -> bytes:
       </div>
       <div class="grid" style="margin-top:14px">
         <div class="volume-head"><span data-i18n="volume">Volume</span><span id="volumePercent">—</span></div>
-        <div class="volume-controls"><button onclick="adjustVolume(-10)" disabled>-10</button><input id="volume" type="range" min="0" max="60" value="0" disabled><button onclick="adjustVolume(10)" disabled>+10</button></div>
+        <div class="volume-controls">
+          <button id="volumeDecrease" onclick="adjustVolume(-10)" disabled>-10</button>
+          <input id="volume" type="range" min="0" max="60" value="0" disabled>
+          <button id="volumeIncrease" onclick="adjustVolume(10)" disabled>+10</button>
+          <button id="volumeReduce" onclick="reduceVolume()" data-i18n="session_volume_reduce" hidden disabled></button>
+        </div>
         <label><span data-i18n="output_device">Uitvoerapparaat</span> <select id="outputs" onchange="selectOutput(this.value)"></select></label>
         <button id="refreshButton" onclick="refreshAll(true)" data-i18n="refresh">Verversen</button>
       </div>
@@ -527,7 +534,9 @@ gameSurface.addEventListener('pointerdown', event => {{
   else gameMove(0, y < game.pacY ? -1 : 1);
 }});
 const volumeSlider = document.getElementById('volume');
-const volumeButtons = volumeSlider.parentElement.querySelectorAll('button');
+const volumeDecrease = document.getElementById('volumeDecrease');
+const volumeIncrease = document.getElementById('volumeIncrease');
+const volumeReduce = document.getElementById('volumeReduce');
 let volumeDrag;
 function showVolume(percent) {{
   document.getElementById('volumePercent').textContent = `${{percent}}%`;
@@ -536,12 +545,15 @@ function reportedVolume() {{
   const volume = state.playback?.volume;
   return state.paired && Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
 }}
-function syncVolume() {{
-  const volume = reportedVolume();
+function syncVolume(volume = reportedVolume()) {{
   const available = volume !== null;
-  volumeSlider.disabled = !available;
-  for (const button of volumeButtons) button.disabled = !available;
-  if (!available && volumeDrag) volumeDrag.cancelled = true;
+  const aboveLimit = available && volume > 60;
+  volumeSlider.hidden = volumeDecrease.hidden = volumeIncrease.hidden = aboveLimit;
+  volumeSlider.disabled = !available || aboveLimit;
+  volumeDecrease.disabled = volumeSlider.disabled || volume === 0;
+  volumeIncrease.disabled = volumeSlider.disabled || volume === 60;
+  volumeReduce.hidden = volumeReduce.disabled = !aboveLimit;
+  if (volumeSlider.disabled && volumeDrag) volumeDrag.cancelled = true;
   volumeSlider.value = available ? Math.min(60, volume) : 0;
   if (available) showVolume(volume);
   else document.getElementById('volumePercent').textContent = '—';
@@ -578,6 +590,14 @@ volumeSlider.addEventListener('change', () => {{
 function adjustVolume(delta) {{
   const current = Number(volumeSlider.value);
   const value = Math.max(0, Math.min(60, current + delta));
+  if (!volumeSlider.disabled && value !== current) setVolume(value);
+}}
+function reduceVolume() {{
+  if (volumeReduce.disabled) return;
+  volumeReduce.disabled = true;
+  setVolume(60);
+}}
+function setVolume(value) {{
   volumeSlider.value = value;
   showVolume(value);
   cmd('set_volume', {{value}});
@@ -595,10 +615,11 @@ function render(data) {{
   document.getElementById('title').textContent = playback.title || t('nothing_playing');
   document.getElementById('artist').textContent = playback.artist || '';
   document.getElementById('art').src = playback.image_url || '';
-  if (volumeDrag && (reportedVolume() === null || volumeDrag.output !== volumeOutputKey(playback))) {{
+  const volume = reportedVolume();
+  if (volumeDrag && (volume === null || volume > 60 || volumeDrag.output !== volumeOutputKey(playback))) {{
     volumeDrag.cancelled = true;
   }}
-  if (!volumeDrag || volumeDrag.cancelled) syncVolume();
+  if (!volumeDrag || volumeDrag.cancelled) syncVolume(volume);
   document.getElementById('playButton').textContent = playback.is_playing ? '⏸' : '▶';
   document.getElementById('shuffleButton').classList.toggle('active', !!playback.shuffle);
   document.getElementById('repeatButton').classList.toggle('active', (playback.repeat_state || 'off') !== 'off');
