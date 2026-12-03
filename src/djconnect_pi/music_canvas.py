@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from re import fullmatch
+from time import monotonic
 from uuid import uuid4
 
 from PySide6.QtCore import (
@@ -41,6 +42,7 @@ FEATURES = {
     "frame_finish": "frame_matching_matte",
 }
 MAX_SELECTED_TARGETS = 16
+UNVERSIONED_PREVIEW_INTERVAL = 15
 
 
 def revision(value):
@@ -136,6 +138,7 @@ class MusicCanvas(QObject):
         self.preview_key = None
         self.preview_read = None
         self.preview_render = None
+        self.last_idle_preview = None
         self.shown_artwork_revision = None
         self.requested_previews = {}
         self.requested_previews_scope = None
@@ -312,6 +315,7 @@ class MusicCanvas(QObject):
 
     def clear_preview(self):
         self.shown_artwork_revision = None
+        self.last_idle_preview = None
         self.drop_preview_image()
 
     def drop_preview_image(self):
@@ -606,6 +610,12 @@ class MusicCanvas(QObject):
             return
         if key == self.preview_key and (key[2] is not None or self.preview_render is not None):
             return
+        if key[2] is None and not self.artwork_pending(target):
+            now = monotonic()
+            if (self.last_idle_preview and self.last_idle_preview[0] == key
+                    and now - self.last_idle_preview[1] < UNVERSIONED_PREVIEW_INTERVAL):
+                return
+            self.last_idle_preview = (key, now)
         body = {"target_id": target["id"]}
         expected_revision = self.unshown_artwork_revision(target)
         if expected_revision is not None:

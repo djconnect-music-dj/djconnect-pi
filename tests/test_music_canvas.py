@@ -201,6 +201,8 @@ def test_canvas_reserves_preview_only_for_an_explicit_offer_on_the_selected_targ
 @pytest.mark.parametrize("waiting_for", ["none", "revision", "server_request", "local_request"])
 def test_preview_failure_only_preserves_the_previous_image_during_replacement(canvas, monkeypatch, waiting_for):
     panel, owner = canvas
+    clock = [100.0]
+    monkeypatch.setattr("djconnect_pi.music_canvas.monotonic", lambda: clock[0])
     image = QUrl("data:image/jpeg;base64,AAAA")
     monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
     owner.document["manual_artwork_refresh"] = True
@@ -225,6 +227,7 @@ def test_preview_failure_only_preserves_the_previous_image_during_replacement(ca
         target["artwork_request_pending"] = False
     elif waiting_for == "revision":
         target["artwork_preview_revision"] = "a" * 64
+    clock[0] += 15
     panel.refresh()
     owner.flush()
 
@@ -234,11 +237,41 @@ def test_preview_failure_only_preserves_the_previous_image_during_replacement(ca
 
     owner.transport.music_canvas = owner.call
     target["artwork_request_pending"] = False
+    clock[0] += 15
     panel.refresh()
     owner.flush()
     panel.reportPreviewRendered(panel.previewSource, True)
     assert not panel.previewSource.isEmpty() and panel.state["target"]["can_request_artwork"]
     assert [kind for kind, _ in owner.calls].count("new_artwork") == (waiting_for == "local_request")
+
+
+def test_idle_canvas_preview_without_a_revision_uses_a_slower_poll(canvas, monkeypatch):
+    panel, owner = canvas
+    clock = [100.0]
+    monkeypatch.setattr("djconnect_pi.music_canvas.monotonic", lambda: clock[0])
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    target = owner.document["targets"][0]
+    target["preview_available"] = True
+    assert panel.select("tv")
+    owner.flush()
+    assert panel.previewSource == image
+
+    clock[0] += 6
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("read", {})
+    assert panel.previewSource == image
+
+    clock[0] += 9
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv"})
+
+    target["artwork_preview_revision"] = "a" * 64
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv", "preview_revision": "a" * 64})
 
 
 def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(canvas):
