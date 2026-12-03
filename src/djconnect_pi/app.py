@@ -656,7 +656,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_help_timer = QTimer(self)
         self._ask_dj_help_timer.setSingleShot(True)
         self._ask_dj_help_timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._ask_dj_help_timer.timeout.connect(self.closeAskDjHelp)
+        self._ask_dj_help_timer.timeout.connect(self._expire_ask_dj_help)
         for signal in (self.profileChanged, self.pairedChanged, self.languageChanged,
                        self.backendAvailableChanged, self.demoModeChanged, self.versionMismatchChanged,
                        self.settingsChanged):
@@ -1084,9 +1084,15 @@ class DJConnectBackend(QObject):
 
     @Property("QVariantList", notify=askDjHelpChanged)
     def askDjHelpSections(self) -> list:
-        if self._ask_dj_help_is_current(self._ask_dj_help_request):
+        request = self._ask_dj_help_request
+        if not self._ask_dj_help_context_matches(request):
+            return []
+        if elapsed_time() < request[1]:
             return self._ask_dj_help_sections
-        return []
+        return [
+            {**section, "examples": [{**example, "available": False} for example in section["examples"]]}
+            for section in self._ask_dj_help_sections
+        ]
 
     @Property(bool, notify=askDjHelpChanged)
     def askDjHelpBusy(self) -> bool:
@@ -3506,12 +3512,23 @@ class DJConnectBackend(QObject):
                 frozenset(key for key, value in (cfg.music_backend_capabilities or {}).items() if value is True),
                 subject, False)
 
-    def _ask_dj_help_is_current(self, request):
+    def _ask_dj_help_context_matches(self, request):
         return (request is not None and self._ask_dj_help_request is request
-                and elapsed_time() < request[1] and request[0] == self._ask_dj_help_context(request[2]))
+                and request[0] == self._ask_dj_help_context(request[2]))
+
+    def _ask_dj_help_is_current(self, request):
+        return self._ask_dj_help_context_matches(request) and elapsed_time() < request[1]
 
     def _invalidate_ask_dj_help_if_changed(self):
-        if self._ask_dj_help_request is not None and not self._ask_dj_help_is_current(self._ask_dj_help_request):
+        if self._ask_dj_help_request is not None and not self._ask_dj_help_context_matches(self._ask_dj_help_request):
+            self.closeAskDjHelp()
+
+    def _expire_ask_dj_help(self):
+        if self._ask_dj_help_context_matches(self._ask_dj_help_request):
+            self._ask_dj_help_busy = False
+            self._ask_dj_suggestions = []
+            self.askDjHelpChanged.emit()
+        else:
             self.closeAskDjHelp()
 
     @Slot()

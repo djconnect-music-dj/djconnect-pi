@@ -1144,7 +1144,7 @@ def test_ask_dj_followup_uses_question_transport_only_for_original_reply(tmp_pat
 
 
 @pytest.mark.parametrize("available_on_selection", [True, False])
-def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, available_on_selection):
+def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, monkeypatch, available_on_selection):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid",
@@ -1183,6 +1183,20 @@ def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, availabl
         selected.assert_called_once_with("Play [artist]", "[artist]", 7)
     else:
         selected.assert_not_called()
+
+    deadline = backend._ask_dj_help_request[1]
+    monkeypatch.setattr("djconnect_pi.app.elapsed_time", lambda: deadline + 0.1)
+    backend._ask_dj_help_timer.timeout.emit()
+    assert not backend.askDjHelpBusy and not backend.askDjSuggestions
+    expired = {entry["id"]: entry for section in backend.askDjHelpSections for entry in section["examples"]}
+    assert expired.keys() == published.keys()
+    assert not any(entry["available"] for entry in expired.values())
+    reads = backend._executor.submit.call_count
+    backend.selectAskDjHelp("play.artist", 9)
+    assert backend._executor.submit.call_count == reads
+    backend.cfg.language = "nl"
+    backend._invalidate_ask_dj_help_if_changed()
+    assert backend.askDjHelpSections == []
 
 
 @pytest.mark.parametrize("artist", ["An artist", "[artist]", ""])
