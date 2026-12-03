@@ -10,6 +10,7 @@ GlassCard {
     // A fill-width card must not infer its width from wrapped child content.
     implicitWidth: 640
     property var backend
+    property bool ownerConfirmed: false
     property bool busy: false
     property bool starting: false
     property bool advancedSettingsOpen: false
@@ -24,6 +25,10 @@ GlassCard {
     readonly property bool ready: backend.demoMode || (!!settings.available && !settings.active && !settings.selection_required &&
         !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy &&
         typeof settings.edit_token === "string" && settings.edit_token.length > 0)
+    readonly property bool canStart: backend.demoMode || (ownerConfirmed && backend.paired && backend.backendAvailable
+        && backend.musicBackendAvailable && !backend.versionMismatchVisible && !settings.active && !settings.selection_required
+        && !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy
+        && (!settings.error || settings.error === "offline"))
     signal startRequested(string mood)
     padding: compact ? 24 : 32 * ipadScale
     spacing: compact ? 18 : 29 * ipadScale
@@ -154,7 +159,7 @@ GlassCard {
         iconName: "session"
         primary: true
         busy: card.starting
-        enabled: card.ready && !card.busy && card.startMoodChoices.indexOf(card.startMood) >= 0
+        enabled: card.canStart && !card.busy && card.startMoodChoices.indexOf(card.startMood) >= 0
         background: Rectangle {
             radius: height / 2
             border.color: "#A6FFFFFF"

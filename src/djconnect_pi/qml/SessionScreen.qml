@@ -2484,6 +2484,8 @@ Item {
                 visible: screen.idleWelcome
                 Layout.fillWidth: true
                 backend: screen.backend
+                ownerConfirmed: !screen.state.profile_confirmation_required && !screen.state.owner_read_only
+                    && !screen.connectionOffline
                 busy: screen.owner.busy
                 starting: screen.owner.startingSession
                 onStartRequested: function(mood) { screen.owner.start(mood) }
