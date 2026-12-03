@@ -35,7 +35,7 @@ GlassCard {
     signal askAbout(string sessionId, string entryId)
     signal tellMore(string sessionId, string entryId)
     signal discoverOriginal(string sessionId, string entryId)
-    signal savedPhotoRequested(string sessionId, string entryId)
+    signal savedPhotoRequested(string sessionId, string entryId, string photoId)
     signal savedPhotoDetailsRequested(Item frame)
     signal entryArtworkRequested(string sessionId, string entryId)
     signal feedbackRequested(string sessionId, string entryId)
@@ -164,7 +164,7 @@ GlassCard {
     GlassButton {
         objectName: "sessionSavedImpressionPhotoAction"
         visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
-            && !!historyCard.impression.lead && !!((entry.live_impression || {}).photos || []).length
+            && !!historyCard.impression.lead && (entry.live_impression_photo_ids || []).length === 1
             && historyCard.savedPhoto.status !== "withdrawn"
         enabled: historyCard.savedPhoto.status !== "loading"
         text: historyCard.translate(historyCard.savedPhoto.status === "ready" ? "close"
@@ -172,7 +172,32 @@ GlassCard {
             : historyCard.savedPhoto.status === "unavailable" ? "live_impression_retry_photo" : "live_impression_view_photo")
         tertiary: true
         wrapText: true
-        onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id)
+        onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id, entry.live_impression_photo_ids[0])
+    }
+    RowLayout {
+        id: savedPhotoChoices
+        objectName: "sessionSavedImpressionPhotos"
+        readonly property var photoIds: historySources.ready && !historyCard.sourceWithdrawn && historyCard.savedPhotoAvailable
+            && !!historyCard.impression.lead ? entry.live_impression_photo_ids || [] : []
+        visible: photoIds.length > 1
+        Layout.fillWidth: true
+        spacing: 6
+        Repeater {
+            model: savedPhotoChoices.photoIds.length > 1 ? savedPhotoChoices.photoIds : []
+            GlassButton {
+                required property string modelData
+                required property int index
+                objectName: "historyLiveImpressionPhoto-" + index
+                readonly property bool selectedPhoto: modelData === historyCard.savedPhoto.photo_id
+                enabled: historyCard.savedPhoto.status !== "loading"
+                    && !(selectedPhoto && historyCard.savedPhoto.status === "withdrawn")
+                primary: selectedPhoto
+                Layout.fillWidth: true
+                wrapText: true
+                text: historyCard.translate("live_impression_photo_choice").replace("%1", index + 1)
+                onClicked: historyCard.savedPhotoRequested(entry.session_id, entry.entry_id, modelData)
+            }
+        }
     }
     Text {
         objectName: "sessionSavedImpressionPhotoStatus"

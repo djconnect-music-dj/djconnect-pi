@@ -8,7 +8,7 @@ from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
-from .live_impression import live_impression_event, live_impression_moment
+from .live_impression import impression_photo_ids, live_impression_event, live_impression_moment
 from .music_origin import music_origin, music_origin_moment
 from .session_projection import (
     history_page,
@@ -102,11 +102,13 @@ def presented_history(response):
         row["historical_playback"] = historical_playback(row)
         row.pop("music_announcement_display", None)
         row.pop("live_impression_display", None)
+        row.pop("live_impression_photo_ids", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_live_impression_v1"
                 and row.get("moment_type") == "live_impression"):
             event = live_impression_event(row.get("live_impression"))
             if event and (lead := text(row.get("summary"))):
                 row["live_impression_display"] = {**event, "lead": lead}
+                row["live_impression_photo_ids"] = impression_photo_ids(row.get("live_impression"))
         row.pop("music_origin_display", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_music_origin_v1"
                 and row.get("moment_type") == "music_origin"):

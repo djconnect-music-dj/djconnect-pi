@@ -6,6 +6,7 @@ from math import ceil
 from PySide6.QtCore import Slot
 
 from .i18n import normalize_language
+from .live_impression import impression_photo_ids, impression_photos
 from .session_artwork import PATH, fetch_artwork
 from .session_forecast_image import ForecastImages
 from .session_history_view import live_presentations
@@ -25,14 +26,15 @@ def requested_photo_leases(result, session_id, moment_id, language, now, card_ex
                                      session_id, ("moment_id", moment_id), "active_flow", now, card_expiry))
 
 
-def impression_photos(impression):
-    photos = impression.get("photos") if isinstance(impression, dict) else None
-    return photos if isinstance(photos, list) and 1 <= len(photos) <= 3 else []
-
-
-def original_photo(impression, language):
-    photos = impression_photos(impression)
-    return photo_projection(photos[0], language) if photos else None
+def original_photo(impression, language, photo_id=""):
+    identities = impression_photo_ids(impression)
+    if not photo_id:
+        photo_id = identities[0] if identities else ""
+    if photo_id not in identities:
+        return None
+    photo = next(item for item in impression_photos(impression)
+                 if isinstance(item, dict) and item.get("photo_id") == photo_id)
+    return photo_projection(photo, language)
 
 
 def photo_projection(photo, language):
@@ -58,10 +60,10 @@ def photo_projection(photo, language):
 
 def bundled_photo_leases(impression, language, rows, session_id, target, audience, now, card_expiry):
     photos = impression_photos(impression)
-    identities = [photo.get("photo_id") for photo in photos if isinstance(photo, dict)]
+    identities = impression_photo_ids(impression)
     for candidate in photos:
         photo = photo_projection(candidate, language)
-        if photo and identities.count(photo["photo_id"]) == 1:
+        if photo and photo["photo_id"] in identities:
             lease = prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry)
             if lease:
                 yield lease
@@ -263,7 +265,7 @@ class SavedImpressionImages(ForecastImages):
                 and type(impression.get("schema_version")) is int and impression["schema_version"] == 1
                 and type(impression.get("contract_version")) is int and impression["contract_version"] == 3)
 
-    def reference(self, session_id, entry_id, binding):
+    def reference(self, session_id, entry_id, binding, photo_id=""):
         if not self.available() or not private_binding_allowed(binding):
             return None
         runtime = self.owner._session
@@ -291,7 +293,7 @@ class SavedImpressionImages(ForecastImages):
             return None
         expiry = timestamp(entry.get("retained_until"))
         deadline = min(expiry, session_retained_until or expiry)
-        photo = original_photo(entry.get("live_impression"), normalize_language(binding.language))
+        photo = original_photo(entry.get("live_impression"), normalize_language(binding.language), photo_id)
         if photo and deadline > self.owner._clock.now():
             return {"session_id": session_id, "entry_id": entry_id, "retained_deadline": deadline, "photo": photo,
                     "view": self.view, "audience": "historical" if historical else "active_flow"}
@@ -312,15 +314,17 @@ class SavedImpressionImages(ForecastImages):
         try:
             original = self.desired["reference"]
             return ((self.asset_deadline is None or self.owner._clock.now() < self.asset_deadline)
-                    and self.reference(original["session_id"], original["entry_id"], self.binding) == original)
+                    and self.reference(original["session_id"], original["entry_id"], self.binding,
+                                       original["photo"]["photo_id"]) == original)
         except (SessionError, KeyError, TypeError, AttributeError, ValueError):
             return False
 
-    def select(self, session_id, entry_id):
+    def select(self, session_id, entry_id, photo_id=""):
         if self.closed or self.running:
             return False
         same_target = (self.desired and self.desired["reference"]["entry_id"] == entry_id
-                       and self.desired["session_id"] == session_id)
+                       and self.desired["session_id"] == session_id
+                       and (not photo_id or self.desired["reference"]["photo"]["photo_id"] == photo_id))
         if same_target and self._valid(self.generation):
             if self.withdrawn:
                 return False
@@ -329,7 +333,7 @@ class SavedImpressionImages(ForecastImages):
                 return True
         try:
             binding = self.owner.transport.binding()
-            reference = self.reference(session_id, entry_id, binding)
+            reference = self.reference(session_id, entry_id, binding, photo_id)
         except (SessionError, TypeError, AttributeError, ValueError):
             return False
         if not reference:
@@ -383,5 +387,5 @@ class SavedImpressionImages(ForecastImages):
             reference = self.desired["reference"]
             status = "withdrawn" if self.withdrawn else "ready" if photo else "loading" if self.running else "unavailable"
             return {**output, "session_id": reference["session_id"], "entry_id": reference["entry_id"],
-                    "status": status, **photo}
+                    "photo_id": reference["photo"]["photo_id"], "status": status, **photo}
         return output

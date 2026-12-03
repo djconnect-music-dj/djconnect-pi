@@ -631,8 +631,9 @@ class SessionController(QObject):
         self._retained_entry_artwork.set_view(view)
 
     @Slot(str, str, result=bool)
-    def showSavedImpressionPhoto(self, session_id, entry_id):
-        return self._saved_impression_images.select(session_id, entry_id)
+    @Slot(str, str, str, result=bool)
+    def showSavedImpressionPhoto(self, session_id, entry_id, photo_id=""):
+        return self._saved_impression_images.select(session_id, entry_id, photo_id)
 
     @Slot(bool)
     def setMomentArtworkVisible(self, visible):

@@ -96,8 +96,13 @@ def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audienc
     assert worker.reference("session-a", "entry-a", binding) is None
     owner._timeline["session"].update(read_only=True, lifecycle_status="ENDED")
     assert worker.reference("session-a", "entry-a", binding)["audience"] == "historical"
+    original = entry["live_impression"]["photos"][0]
+    entry["live_impression"]["photos"].append({**original, "photo_id": "photo-b"})
+    assert worker.reference("session-a", "entry-a", binding, "photo-b")["photo"]["photo_id"] == "photo-b"
+    assert worker.reference("session-a", "entry-a", binding, "foreign-photo") is None
     entry["state"] = "source_withdrawn"
     assert worker.reference("session-a", "entry-a", binding) is None
+    assert worker.reference("session-a", "entry-a", binding, "photo-b") is None
 
 
 @pytest.mark.parametrize(("retention", "history", "entry", "receipt", "expected"), [

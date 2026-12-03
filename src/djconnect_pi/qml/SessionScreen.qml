@@ -120,7 +120,7 @@ Item {
                 || artwork.revision === (entry.session_media || {}).revision) ? artwork : ({})
         onEntryArtworkRequested: (sessionId, entryId) =>
             screen.owner.prepareRetainedEntryArtwork(sourceView, sessionId, entryId)
-        onSavedPhotoRequested: (sessionId, entryId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId)
+        onSavedPhotoRequested: (sessionId, entryId, photoId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId, photoId)
         onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
     }
     property Item revealedFlowAction: null
