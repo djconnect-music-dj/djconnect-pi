@@ -634,7 +634,7 @@ def test_qml_music_dna_opt_in_submits_only_in_confirmation_sheet() -> None:
 def test_qml_stop_demo_button_returns_to_pairing_flow() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
 
-    assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("demo_mode")' in main_qml
+    assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")' in main_qml
     assert "djconnect.exitDemoMode()" in main_qml
     assert 'root.activeScreen = "now"' in main_qml
 

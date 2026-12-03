@@ -4107,16 +4107,42 @@ def test_backend_requests_temporary_wake_when_playback_resumes(tmp_path: Path) -
     assert wakes == [(10, True)]
 
 
-def test_backend_demo_mode_is_blocked_after_pairing(tmp_path: Path) -> None:
+def test_backend_demo_mode_preserves_pairing_and_reloads_after_exit(tmp_path: Path) -> None:
     ensure_app()
-    backend = DJConnectBackend(tmp_path / "config.json")
-    backend.cfg.paired = True
-    backend.cfg.device_token = "token"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._run = Mock()
+    backend.client.command = Mock()
+    backend._apply_ask_dj_data({"success": True, "messages": [{"id": "live", "role": "assistant", "text": "Live history"}]})
+    previous_scope = backend._private_read_context()
 
-    backend.enterDemoMode()
+    assert backend.enterDemoMode()
+    assert backend.demoMode and backend.paired and backend.title == "Midnight City"
+    assert all(row.get("id") != "live" for row in backend.askDjMessages)
+    response_path = tmp_path / "response.json"
+    backend.cfg.dj_response_file = str(response_path)
+    response_path.write_text('{"text": "Live DJ response"}', encoding="utf-8")
+    backend._poll_dj_response_event()
+    assert not backend.djResponseVisible and not response_path.exists()
+    backend.togglePlay()
+    backend.next()
+    backend.djSession.start("chill")
+    backend.pollSharedSettings()
+    backend.refresh()
+    backend._refresh_worker()
+    backend.client.command.assert_not_called()
+    backend._run.assert_not_called()
+    assert backend.djSession.state["session_id"] == "demo-session"
 
-    assert backend.demoMode is False
-    assert backend.title == backend.t("nothing_playing")
+    backend.exitDemoMode()
+    assert not backend.demoMode and backend.paired and backend.title == backend.t("nothing_playing")
+    assert backend.cfg.device_token == load_config(config_path).device_token == "fixture"
+    assert not backend.askDjMessages and not backend.djSession.state["session_id"]
+    assert backend.statusRefreshing and backend._run.call_count == 1
+    assert not backend._apply_ask_dj_data(backend._profile_read_result({"success": True}, previous_scope))
+    backend.shutdown()
 
 
 def test_backend_pairing_exits_demo_mode(tmp_path: Path) -> None:

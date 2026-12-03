@@ -3238,15 +3238,17 @@ BrandWindow {
                     }
                 }
                 PurpleButton {
-                    visible: !djconnect.paired
-                    text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("demo_mode")
+                    objectName: "settingsDemoMode"
+                    text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")
                     font.pixelSize: 24
                     Layout.fillWidth: true
+                    enabled: djconnect.demoMode || (!djconnect.busy && !djconnect.statusRefreshing
+                        && !djconnect.askDjBusy && !djconnect.sharedSettingsBusy
+                        && !djconnect.djSession.busy && !djconnect.djSession.questionBusy)
                     onClicked: {
                         if (djconnect.demoMode) {
                             root.leaveDemoMode()
-                        } else {
-                            djconnect.enterDemoMode()
+                        } else if (djconnect.enterDemoMode()) {
                             root.activeScreen = "now"
                         }
                     }

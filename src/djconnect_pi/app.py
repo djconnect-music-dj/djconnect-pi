@@ -2322,7 +2322,7 @@ class DJConnectBackend(QObject):
     @Slot(str)
     def pair(self, pair_code: str) -> None:
         if self._demo_mode:
-            self.exitDemoMode()
+            self._leave_demo_mode()
         code = pair_code.strip()
         if not code:
             self._set_status_text(self.tr_key("enter_pairing_code"))
@@ -3376,11 +3376,18 @@ class DJConnectBackend(QObject):
             return
         self._run("set_output", lambda: self._set_output_worker(value, previous))
 
-    @Slot()
-    def enterDemoMode(self) -> None:
-        if self.paired or self._demo_mode:
-            return
+    @Slot(result=bool)
+    def enterDemoMode(self) -> bool:
+        if (self._demo_mode or self._busy or self._refresh_pending or self._ask_dj_busy
+                or self._shared_settings_inflight or self.djSession.busy or self.djSession.questionBusy):
+            return False
         self._demo_mode = True
+        self._clear_profile_scoped_caches(preserve_session=True)
+        self.playback = Playback()
+        if self._dj_response_visible:
+            self._dj_response_visible = False
+            self._dj_response_text = ""
+            self.djResponseChanged.emit()
         self._queue_items = demo_queue_items()
         self._playlist_items = demo_playlist_items()
         self.playback.output_device = ""
@@ -3394,9 +3401,16 @@ class DJConnectBackend(QObject):
         _LOGGER.info("User entered local demo mode")
         self.showToastForContext(self.tr_key("demo_active"), "playback")
         self._set_status_text(self.tr_key("demo_active"))
+        return True
 
     @Slot()
     def exitDemoMode(self) -> None:
+        if self._demo_mode:
+            self._leave_demo_mode()
+            if self.paired:
+                self.refresh()
+
+    def _leave_demo_mode(self) -> None:
         if not self._demo_mode:
             return
         self._demo_mode = False
@@ -3405,9 +3419,9 @@ class DJConnectBackend(QObject):
         self._clear_profile_scoped_caches(preserve_session=True)
         self._queue_items = []
         self._playlist_items = []
+        self.playback = Playback()
         self.demoModeChanged.emit()
         self.mediaListsChanged.emit()
-        self.playback = Playback()
         self.favoriteChanged.emit()
         self.titleChanged.emit()
         self.artistChanged.emit()
@@ -3421,7 +3435,7 @@ class DJConnectBackend(QObject):
         self.outputDeviceChanged.emit()
         _LOGGER.info("User exited local demo mode")
         self.showToastForContext(self.tr_key("exit_demo"), "connectivity")
-        self._set_status_text(self.tr_key("ready_to_pair"))
+        self._set_status_text(self.tr_key("paired" if self.paired else "ready_to_pair"))
 
     @Slot()
     def quitApp(self) -> None:
@@ -4871,7 +4885,7 @@ class DJConnectBackend(QObject):
         self._pairingReady.emit(True, self.tr_key("paired"))
 
     def _refresh_worker(self, *, ticket=None, seek_scope=None) -> None:
-        if ticket is not None and ticket != self._private_read_context():
+        if self._demo_mode or (ticket is not None and ticket != self._private_read_context()):
             return
         version_context = self._version_recovery_context()
         started = time.monotonic()
@@ -5716,7 +5730,7 @@ class DJConnectBackend(QObject):
 
     def _forget_pairing(self) -> None:
         if self._demo_mode:
-            self.exitDemoMode()
+            self._leave_demo_mode()
         self._shared_settings_epoch += 1
         self._shared_settings_state = {}
         self.sharedSettingsChanged.emit()
@@ -6851,7 +6865,7 @@ class DJConnectBackend(QObject):
         except (OSError, json.JSONDecodeError) as exc:
             _LOGGER.warning("Failed to read local DJ response event file: %s", exc)
             return
-        if isinstance(data, dict):
+        if isinstance(data, dict) and not self._demo_mode:
             _LOGGER.info("Displaying DJ response from local API daemon event")
             self._show_dj_response(data)
 
