@@ -7,13 +7,14 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QImage
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_playback_control import reference
 
 
 def visible_item(parent, name):
@@ -148,7 +149,27 @@ try:
     )
     wait_until(overlay)
     assert not controls()
+    backend.cfg.music_backend_capabilities.update(supports_repeat=True, supports_shuffle=True)
+    backend.playback.output_device_id = "fixture-speaker"
+    owner._session["broadcast"]["playback"]["target_name"] = "Fixture speaker"
+    owner._playback_control.overlay_state = {
+        "context": (reference(owner), owner.transport.binding()),
+        "output_id": backend.outputDeviceId,
+        "repeat": "off",
+        "shuffle": False,
+    }
+    owner.changed.emit()
     reveal_controls()
+    repeat = wait_until(lambda: item("sessionPlaybackRepeat"))
+    QTest.mouseMove(window, repeat.mapToScene(repeat.boundingRect().center()).toPoint())
+    QTest.qWait(550)
+    tooltip = QQmlExpression(QQmlEngine.contextForObject(repeat), repeat, "ToolTip.visible ? ToolTip.text : ''")
+    assert tooltip.evaluate() == ("Herhaal uit. Tik voor Herhaal 1.", False)
+    shuffle = wait_until(lambda: item("sessionPlaybackShuffle"))
+    QTest.mouseMove(window, shuffle.mapToScene(shuffle.boundingRect().center()).toPoint())
+    QTest.qWait(550)
+    tooltip = QQmlExpression(QQmlEngine.contextForObject(shuffle), shuffle, "ToolTip.visible ? ToolTip.text : ''")
+    assert tooltip.evaluate() == ("Shuffle uit", False)
     toggle = item("trackArtworkControlsToggle")
     edge = toggle.mapToScene(QPointF(4, toggle.height() / 2)).toPoint()
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, edge)

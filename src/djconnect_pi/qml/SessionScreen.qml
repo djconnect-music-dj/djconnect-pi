@@ -4313,6 +4313,7 @@ Item {
         property int pressedEpoch: 0
         property bool waiting: false
         readonly property bool basicTransport: ["previous", "play", "pause", "next"].includes(commandName)
+        hoverEnabled: !!helpText
         iconName: commandName
         Accessible.name: screen.tr(accessibleLabelKey)
         ToolTip.text: helpText
