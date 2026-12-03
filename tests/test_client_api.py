@@ -175,6 +175,9 @@ def test_web_portal_has_local_games_with_sound_hooks() -> None:
     html = index_html("3.1.64").decode("utf-8")
 
     assert "id=\"gameCanvas\"" in html
+    assert "tabindex=\"0\"></canvas>" in html
+    assert "gameSurface.addEventListener('keydown'" in html
+    assert "document.addEventListener('keydown'" not in html
     assert "const gameDefs" in html
     assert "function sfx(kind)" in html
     assert "AudioContext" in html

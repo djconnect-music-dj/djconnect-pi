@@ -235,7 +235,7 @@ def index_html(version: str) -> bytes:
       <div class="game-wrap">
         <div id="gameTabs" class="game-tabs"></div>
         <div class="game-hud"><span id="gameName">Paddle Rally</span><span><span data-i18n="score">Score</span> <span id="gameScore">0</span> · <span data-i18n="high">Beste</span> <span id="gameHigh">0</span></span></div>
-        <canvas id="gameCanvas" width="320" height="170"></canvas>
+        <canvas id="gameCanvas" width="320" height="170" tabindex="0"></canvas>
         <div id="gameControls" class="game-controls"></div>
         <div id="gameHelp" class="sub"></div>
       </div>
@@ -489,8 +489,32 @@ function renderGameShell() {{
   document.getElementById('gameControls').innerHTML=dirs.map(d=>`<button onclick="gameMove(${{d[1]}},${{d[2]}})">${{d[0]}}</button>`).join('')+(game.id==='asteroids'||game.id==='fly'?`<button onclick="gameFire()">${{t('fire')}}</button>`:'')+`<button onclick="gameReset()">${{t('reset')}}</button>`;
   drawGame();
 }}
-document.addEventListener('keydown', e=>{{ if(e.key==='ArrowUp')gameMove(0,-1); else if(e.key==='ArrowDown')gameMove(0,1); else if(e.key==='ArrowLeft')gameMove(-1,0); else if(e.key==='ArrowRight')gameMove(1,0); else if(e.key===' ')gameFire(); }});
-document.addEventListener('pointerdown', e=>{{ if(e.target&&e.target.id==='gameCanvas'){{const r=e.target.getBoundingClientRect(); const gx=(e.clientX-r.left)/r.width*320, gy=(e.clientY-r.top)/r.height*170; if(game.id==='pong')game.paddleY=Math.max(42,Math.min(126,gy)); else if(game.id==='asteroids')game.shipX=Math.max(24,Math.min(296,gx)); else if(game.id==='fly')game.planeY=Math.max(52,Math.min(138,gy)); else gameMove(Math.abs(gx-game.pacX)>Math.abs(gy-game.pacY)?(gx<game.pacX?-1:1):0,Math.abs(gx-game.pacX)>Math.abs(gy-game.pacY)?0:(gy<game.pacY?-1:1)); }}}});
+const gameSurface = document.getElementById('gameCanvas');
+gameSurface.addEventListener('keydown', event => {{
+  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+  const key = event.key;
+  if ((key === 'ArrowUp' || key === 'ArrowDown') && game.id !== 'asteroids') {{
+    gameMove(0, key === 'ArrowUp' ? -1 : 1);
+  }} else if ((key === 'ArrowLeft' || key === 'ArrowRight') && (game.id === 'asteroids' || game.id === 'pacman')) {{
+    gameMove(key === 'ArrowLeft' ? -1 : 1, 0);
+  }} else if (key === ' ' && (game.id === 'asteroids' || game.id === 'fly')) {{
+    gameFire();
+  }} else {{
+    return;
+  }}
+  event.preventDefault();
+}});
+gameSurface.addEventListener('pointerdown', event => {{
+  gameSurface.focus({{preventScroll: true}});
+  const rect = gameSurface.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width * 320;
+  const y = (event.clientY - rect.top) / rect.height * 170;
+  if (game.id === 'pong') game.paddleY = Math.max(42, Math.min(126, y));
+  else if (game.id === 'asteroids') game.shipX = Math.max(24, Math.min(296, x));
+  else if (game.id === 'fly') game.planeY = Math.max(52, Math.min(138, y));
+  else if (Math.abs(x - game.pacX) > Math.abs(y - game.pacY)) gameMove(x < game.pacX ? -1 : 1, 0);
+  else gameMove(0, y < game.pacY ? -1 : 1);
+}});
 function adjustVolume(delta) {{
   const current = Number(document.getElementById('volume').value || 0);
   const value = Math.max(0, Math.min(60, current + delta));
