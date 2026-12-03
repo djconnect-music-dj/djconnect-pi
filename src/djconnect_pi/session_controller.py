@@ -1403,8 +1403,8 @@ class SessionController(QObject):
         self._expire()
         cfg = self.backend.cfg
         if (not self._forecast_visible or not self._view_active or not self._foreground
-                or not cfg.paired or not cfg.device_token or self.backend.demoMode or self._running
-                or self.busy or self._question_running
+                or not cfg.paired or not cfg.device_token or self.backend.demoMode or self._connection_offline
+                or self._running or self.busy or self._question_running
                 or effective_session_refresh_seconds(cfg) <= _FORECAST_REFRESH_LEAD_SECONDS):
             return
         forecast = self._forecast
