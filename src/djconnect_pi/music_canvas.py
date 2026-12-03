@@ -219,7 +219,8 @@ class MusicCanvas(QObject):
             style["matte"] = "frame"
         item = self.project_target(target)
         item.update({
-            "screen": target["screen"], "style": style,
+            "screen": {key: value for key, value in target["screen"].items() if value is not None},
+            "style": style,
             "preview_available": target.get("preview_available") is True,
             "presentation_available": "presentation_overrides" in prefs,
             "per_screen": snapshot.get("per_screen_composition_and_cadence") is True,
@@ -229,7 +230,7 @@ class MusicCanvas(QObject):
             "can_request_artwork": self.can_request_artwork(target),
             "artwork_pending": self.artwork_pending(target),
             "needs_setup": target["state"] in {"discovered", "needs_setup", "canvas_manual_takeover"}
-                or not {"width", "height", "orientation"} <= target["screen"].keys(),
+                or item["needs_geometry"],
             "remote_cleanup": target.get("remote_cleanup") is True,
             "forgetting": target.get("forgetting") is True,
             "allow_remaining": self.cleanup_failed == target["id"],

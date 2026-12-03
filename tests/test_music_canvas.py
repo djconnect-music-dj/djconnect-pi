@@ -802,6 +802,23 @@ def test_setup_sends_only_missing_fields_and_requires_core_admin(canvas):
     assert all(kind != "forget" for kind, _ in owner.calls)
 
 
+def test_setup_accepts_null_geometry_fields_but_preserves_known_dimensions(canvas):
+    panel, owner = canvas
+    target = owner.document["targets"][1]
+    target.update(state="ready", screen={"width": 1200, "height": None, "orientation": None})
+    panel.refresh()
+    owner.flush()
+    assert panel.select("frame")
+    owner.flush()
+    assert panel.state["target"]["needs_setup"]
+    assert panel.state["target"]["screen"] == {"width": 1200}
+
+    panel.setup("900", "1600", "portrait")
+    owner.flush()
+    payload, = [payload for kind, payload in owner.calls if kind == "setup"]
+    assert payload["screen"] == {"height": 1600, "orientation": "portrait"}
+
+
 def test_canvas_transport_sends_exact_paired_identity_and_never_follows_a_redirect(monkeypatch):
     records = []
     response = SimpleNamespace(status_code=307, headers={}, close=lambda: None)
