@@ -6411,6 +6411,8 @@ Item {
                     else saveRejected = true
                 }
                 requestedValue = null
+            } else if (!editToken && settings.available) {
+                editToken = settings.edit_token || ""
             } else if (editToken !== (settings.edit_token || "")) close()
         }
         function voiceOptionAllowed(option) {
@@ -6442,6 +6444,7 @@ Item {
         width: Math.min(screen.width - 24, 560); padding: 22
         modal: true; dim: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: if (!editToken && !settings.available) checkSettings(false)
         onClosed: {
             settingsAction = ""
             requestedValue = null
