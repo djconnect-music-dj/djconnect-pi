@@ -334,6 +334,11 @@ Item {
         readonly property var impressionPhoto: requestedResult && screen.requestedMoments
             ? screen.requestedMoments.photo
             : (screen.flowImpressionPhoto || {}).moment_id === modelData.moment_id ? screen.flowImpressionPhoto : ({})
+        function chooseImpressionPhoto(photoId) {
+            if (requestedResult)
+                screen.requestedMoments.selectPhoto(modelData.moment_id, momentsPanel.detail.generation, photoId)
+            else screen.owner.selectFlowImpressionPhoto(screen.state.session_id, modelData.moment_id, photoId)
+        }
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
@@ -431,6 +436,32 @@ Item {
             lowMemory: screen.lowMemoryProfile
             onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
         }
+        BusyIndicator {
+            objectName: "liveImpressionPhotoProgress"
+            visible: liveSources.ready && liveCard.impressionPhoto.status === "loading"
+            running: visible
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 42
+            Layout.preferredHeight: 42
+            Accessible.name: screen.tr("live_impression_view_photo")
+        }
+        Text {
+            visible: liveSources.ready && liveCard.impressionPhoto.status === "unavailable"
+            text: screen.tr("live_impression_photo_unavailable")
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: BrandTheme.colors.muted
+            Layout.fillWidth: true
+        }
+        GlassButton {
+            objectName: "liveImpressionPhotoRetry"
+            visible: liveSources.ready && liveCard.impressionPhoto.status === "unavailable"
+                && !!liveCard.impressionPhoto.can_retry
+            text: screen.tr("live_impression_retry_photo")
+            tertiary: true
+            wrapText: true
+            onClicked: liveCard.chooseImpressionPhoto(impressionPhotoChoices.selection.photo_id)
+        }
         RowLayout {
             id: impressionPhotoChoices
             objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotos" : "flowLiveImpressionPhotos"
@@ -449,12 +480,7 @@ Item {
                     wrapText: true
                     primary: modelData === impressionPhotoChoices.selection.photo_id
                     text: screen.tr("live_impression_photo_choice").replace("%1", index + 1)
-                    onClicked: {
-                        if (liveCard.requestedResult)
-                            screen.requestedMoments.selectPhoto(liveCard.modelData.moment_id,
-                                                               momentsPanel.detail.generation, modelData)
-                        else screen.owner.selectFlowImpressionPhoto(screen.state.session_id, liveCard.modelData.moment_id, modelData)
-                    }
+                    onClicked: liveCard.chooseImpressionPhoto(modelData)
                 }
             }
         }

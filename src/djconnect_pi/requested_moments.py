@@ -233,7 +233,7 @@ class RequestedMoments(QObject):
                 or photo_id not in self._available_photo_ids()):
             return
         lease = next(lease for lease in self._photo_leases if lease["photo_id"] == photo_id)
-        self._photos.show(self._scope[0], lease)
+        self._photos.show(self._scope[0], lease, retry=True)
         self.changed.emit()
 
     @Property("QVariantMap", notify=photoChanged)

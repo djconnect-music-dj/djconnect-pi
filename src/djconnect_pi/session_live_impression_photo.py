@@ -159,9 +159,13 @@ def flow_photo_leases(session, language, now):
 
 
 class ImpressionImages(ForecastImages):
-    def show(self, binding=None, lease=None):
+    def show(self, binding=None, lease=None, *, retry=False):
         self.visible = bool(binding and lease and private_binding_allowed(binding))
         if self.visible:
+            if (retry and (binding, lease) == (self.binding, self.desired)
+                    and self.attempted and not self.running and not self.public and self.attempts < 32):
+                self.attempted = False
+                self.changed.emit()
             self._set_lease(binding, lease)
         else:
             self._set_lease(None, None)
@@ -171,6 +175,21 @@ class ImpressionImages(ForecastImages):
 
     def public_pixels(self, pixels):
         return public_photo(pixels, self.desired)
+
+    def snapshot(self):
+        pixels = super().snapshot()
+        if pixels or not self._valid(self.generation):
+            return pixels
+        can_retry = self.attempt_session != self._attempt_bucket() or self.attempts < 32
+        return {"status": "loading" if self.running or (not self.attempted and can_retry) else "unavailable",
+                "can_retry": can_retry}
+
+    @Slot(object)
+    def _finish(self, result):
+        generation, pixels = result
+        super()._finish(result)
+        if not pixels and self._valid(generation):
+            self.changed.emit()
 
 
 class FlowImpressionImages(ImpressionImages):
@@ -229,7 +248,7 @@ class FlowImpressionImages(ImpressionImages):
         now = self.owner._clock.now()
         for lease in self.options:
             if lease["photo_id"] == photo_id and now < lease["deadline"]:
-                self._set_lease(self.binding, lease)
+                self.show(self.binding, lease, retry=True)
                 return
 
     def public_pixels(self, pixels):

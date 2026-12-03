@@ -658,7 +658,7 @@ def test_requested_impression_switches_only_between_current_prepared_photos(cont
     card.selectPhoto("moment-a", generation, "foreign-photo")
     show.assert_not_called()
     card.selectPhoto("moment-a", generation, "second")
-    show.assert_called_once_with(binding, second)
+    show.assert_called_once_with(binding, second, retry=True)
     second["deadline"] = 0
     assert card.presentation["photo_ids"] == ["first"]
     card.selectPhoto("moment-a", generation, "second")
@@ -684,6 +684,12 @@ def test_flow_impression_retains_the_selected_photo_only_while_admitted(controll
     owner.selectFlowImpressionPhoto("session-a", "moment-a", "second")
     images.sync()
     assert owner.flowImpressionPhoto["photo_id"] == "second"
+    assert owner.flowImpressionPhoto["status"] == "loading"
+    images.attempted = True
+    images._finish((images.generation, None))
+    assert owner.flowImpressionPhoto["status"] == "unavailable"
+    owner.selectFlowImpressionPhoto("session-a", "moment-a", "second")
+    assert owner.flowImpressionPhoto["status"] == "loading"
 
     owner._clock.now.return_value = 120
     options.return_value = (first,)
