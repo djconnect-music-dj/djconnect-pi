@@ -33,11 +33,12 @@ from .session_current_reply import (
     current_catalogue_reply,
     current_forecast_reply,
     current_previous_track_reply,
+    current_queue_reply,
     current_reply,
     forecast_queue_notice,
-    forecast_queue_offer,
     frozen_playback_offer,
     moment_reference,
+    observed_queue_offer,
     previous_track_observation,
     previous_track_reference,
     refresh_moment_reference,
@@ -1648,7 +1649,7 @@ class SessionController(QObject):
                 return {}
         return {"entry_id": entry_id, "choices": [dict(choice) for choice in offer["choices"].values()],
                 "sending": self._reply_playback_busy, "output": offer["output"],
-                **({"queue_source_url": offer["queue_source_url"]}
+                **({"queue_source_url": offer["queue_source_url"], "show_queue_heading": offer["show_queue_heading"]}
                    if offer.get("queue_source_url") and not offer["output"] else {})}
 
     def _remember_reply_playback(self, offer, binding):
@@ -3111,9 +3112,11 @@ class SessionController(QObject):
                         if not reply and not speaker_scope:
                             reply = current_forecast_reply(response, receipt, value, fresh, self._caps,
                                                            now=self._clock.now(), language=binding.language)
+                            now = self._clock.now()
+                            if not reply:
+                                reply = current_queue_reply(response, receipt, value, binding.resolved_profile_id, now=now)
                             if reply:
-                                now = self._clock.now()
-                                offer = forecast_queue_offer(response, reply, binding.resolved_profile_id, now=now)
+                                offer = observed_queue_offer(response, reply, binding.resolved_profile_id, now=now)
                                 if notice := forecast_queue_notice(response, reply, binding.resolved_profile_id, now=now):
                                     reply["queue_notice"] = notice
                         if not reply and previous_entry is not None and playback_at_submission == session_playback(fresh).get("item_id"):

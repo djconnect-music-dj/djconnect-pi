@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_notice, forecast_queue_offer, reply_valid
+from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_notice, observed_queue_offer, reply_valid
 from djconnect_pi.session_forecast import ForecastReceiver, projection
 from djconnect_pi.session_projection import session_playback, timestamp
 
@@ -116,14 +116,14 @@ def test_forecast_queue_choices_use_only_the_owned_observation_through_its_deadl
     }
     reply = {"reply_id": "forecast-reply", "forecast_reference": {}}
 
-    offer = forecast_queue_offer(response, reply, "owner", now=now)
+    offer = observed_queue_offer(response, reply, "owner", now=now)
 
     assert offer["deadline"] == now + 20
     assert list(offer["choices"]) == ["occurrence-1", "occurrence-3"]
-    assert not forecast_queue_offer(response, reply, "other-owner", now=now)
-    assert not forecast_queue_offer(response, reply, "owner", now=now + 20)
+    assert not observed_queue_offer(response, reply, "other-owner", now=now)
+    assert not observed_queue_offer(response, reply, "owner", now=now + 20)
     response["result_set"]["items"] = actions[:1]
-    assert not forecast_queue_offer(response, reply, "owner", now=now)
+    assert not observed_queue_offer(response, reply, "owner", now=now)
 
 
 @pytest.mark.parametrize(("state", "key"), [

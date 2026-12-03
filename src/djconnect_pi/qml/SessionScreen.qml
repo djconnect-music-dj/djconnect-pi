@@ -3347,7 +3347,7 @@ Item {
                     Text {
                         objectName: "sessionCurrentReplyQueue"
                         visible: currentReplySources.ready && currentReplyQueueSource.ready
-                            && !!currentReplyCard.playbackOffer.queue_source_url && currentReplyCard.playbackChoices.length > 0
+                            && currentReplyCard.playbackOffer.show_queue_heading === true && currentReplyCard.playbackChoices.length > 0
                         text: screen.tr("session_forecast_reply_queue")
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.muted

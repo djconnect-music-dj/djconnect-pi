@@ -112,10 +112,11 @@ from .session_current_reply import (
     catalogue_caption,
     current_catalogue_reply,
     current_previous_track_reply,
+    current_queue_reply,
     forecast_queue_notice,
-    forecast_queue_offer,
     frozen_playback_offer,
     is_forecast_observation,
+    observed_queue_offer,
 )
 from .session_history_view import (
     accepted_question,
@@ -3989,6 +3990,8 @@ class DJConnectBackend(QObject):
                         if current():
                             reply = controller.ask_dj_forecast_reply(response, conversation, request, session=fresh)
                     if not reply and not from_archive:
+                        reply = current_queue_reply(response, conversation, request, owner, now=controller._clock.now())
+                    if not reply and not from_archive:
                         entry = controller.read_previous_track_entry(binding, response, conversation, request["session_id"])
                         if entry is not None and current():
                             fresh = active_session(transport.active(binding, isolated=True))
@@ -3996,9 +3999,9 @@ class DJConnectBackend(QObject):
                                 reply = current_previous_track_reply(response, conversation, request, fresh, entry,
                                                                      now=controller._clock.now())
                     queue_notice = {}
-                    if "forecast_reference" in reply:
+                    if "forecast_reference" in reply or "queue_reference" in reply:
                         now = controller._clock.now()
-                        offer = forecast_queue_offer(response, reply, owner, now=now)
+                        offer = observed_queue_offer(response, reply, owner, now=now)
                         queue_notice = forecast_queue_notice(response, reply, owner, now=now)
                     presentation = None
                     if reply:
@@ -4007,11 +4010,15 @@ class DJConnectBackend(QObject):
                         if live:
                             deadline = offer.get("deadline")
                             forecast, previous = reply.get("forecast_reference"), reply.get("previous_track")
-                            if "forecast_reference" in reply or previous:
+                            if queue := reply.get("queue_reference"):
+                                live["privateObservation"] = reply
+                                deadline = queue["deadline"]
+                            elif "forecast_reference" in reply or previous:
                                 live["privateObservation"] = reply
                                 deadline = previous["deadline"] if previous else timestamp((forecast or {}).get("valid_until"))
                             if offer.get("queue_source_url"):
-                                live.update(choiceDeadline=offer["deadline"], queueSourceUrl=offer["queue_source_url"])
+                                live.update(choiceDeadline=offer["deadline"], queueSourceUrl=offer["queue_source_url"],
+                                            showQueueHeading=offer["show_queue_heading"])
                             elif queue_notice:
                                 live.update(choiceDeadline=queue_notice["deadline"], queueNoticeKey=queue_notice["key"])
                             presentation = (deadline, {**live, "privateCatalogue": True,

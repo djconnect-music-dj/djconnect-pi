@@ -7251,7 +7251,7 @@ BrandWindow {
                                 }
                                 Text {
                                     objectName: "askDjForecastQueue"
-                                    visible: queueAttribution.visible && queueAttribution.ready
+                                    visible: modelData.showQueueHeading === true && queueAttribution.visible && queueAttribution.ready
                                     text: root.tr("session_forecast_reply_queue")
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.muted

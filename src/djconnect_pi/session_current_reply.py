@@ -238,9 +238,9 @@ def current_forecast_reply(response, receipt, request, session, caps, *, now, la
     }
 
 
-def _forecast_queue_observation(response, reply, owner_id, now):
+def _queue_observation(response, owner_id, now):
     queue = response.get("queue_observation")
-    if ("forecast_reference" not in reply or not owner_id or not isinstance(queue, dict)
+    if (not owner_id or not isinstance(queue, dict)
             or type(queue.get("schema_version")) is not int or queue["schema_version"] != 1
             or queue.get("owner_profile_id") != owner_id or queue.get("coverage") != "bounded_provider_snapshot"):
         return "", None
@@ -251,8 +251,8 @@ def _forecast_queue_observation(response, reply, owner_id, now):
 
 
 def forecast_queue_notice(response, reply, owner_id, *, now):
-    state, deadline = _forecast_queue_observation(response, reply, owner_id, now)
-    if response.get("items") != [] or response.get("playback_actions") != []:
+    state, deadline = _queue_observation(response, owner_id, now)
+    if "forecast_reference" not in reply or response.get("items") != [] or response.get("playback_actions") != []:
         return {}
     keys = {"known_empty": "session_forecast_queue_empty",
             "unavailable": "session_forecast_queue_unavailable",
@@ -260,10 +260,11 @@ def forecast_queue_notice(response, reply, owner_id, *, now):
     return {"key": keys[state], "deadline": deadline} if state in keys else {}
 
 
-def forecast_queue_offer(response, reply, owner_id, *, now):
-    state, expires = _forecast_queue_observation(response, reply, owner_id, now)
+def observed_queue_offer(response, reply, owner_id, *, now):
+    state, expires = _queue_observation(response, owner_id, now)
     actions, result = response.get("playback_actions"), response.get("result_set")
-    if (state not in ("present", "partial") or not isinstance(actions, list) or not 1 <= len(actions) <= 12
+    if (("forecast_reference" not in reply and "queue_reference" not in reply)
+            or state not in ("present", "partial") or not isinstance(actions, list) or not 1 <= len(actions) <= 12
             or response.get("items") != actions or not isinstance(result, dict) or result.get("items") != actions):
         return {}
     previous_position = -1
@@ -281,7 +282,30 @@ def forecast_queue_offer(response, reply, owner_id, *, now):
     if len(offer.get("choices", {})) != len(actions):
         return {}
     return {**offer, "deadline": min(offer["deadline"], expires), "reply_id": reply["reply_id"],
-            "queue_source_url": "https://open.spotify.com/track/" + actions[0]["uri"].rsplit(":", 1)[1]}
+            "queue_source_url": "https://open.spotify.com/track/" + actions[0]["uri"].rsplit(":", 1)[1],
+            "show_queue_heading": "forecast_reference" in reply}
+
+
+def current_queue_reply(response, receipt, request, owner_id, *, now):
+    intent = response.get("intent")
+    question, body = bounded_text(request.get("text"), 4000), bounded_text(response.get("text"))
+    generated = response.get("is_generated_text")
+    if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
+            or response.get("history_persisted") is not False or response.get("error") is not None
+            or response.get("text_source") not in (None, "core") or (generated is not None and generated is not False)
+            or response.get("action") != "none" or not isinstance(intent, dict)
+            or intent.get("intent") != "next_track_info" or intent.get("action") != "queue"
+            or not question.strip() or not body.strip()):
+        return {}
+    state, deadline = _queue_observation(response, owner_id, now)
+    if not state or state not in ("present", "partial", "known_empty", "unavailable", "unsupported"):
+        return {}
+    if state not in ("present", "partial") and (response.get("items") != [] or response.get("playback_actions") != []):
+        return {}
+    return {"text": body, "question_text": question, "reply_id": receipt["turn_id"],
+            "session_id": request["session_id"], "client_message_id": request["client_message_id"],
+            "queue_reference": {"deadline": deadline}, "display_sources": [],
+            "requires_spotify_attribution": False, "spotify_source_url": ""}
 
 
 def previous_track_observation(response, receipt):
@@ -355,6 +379,9 @@ def current_previous_track_reply(response, receipt, request, session, entry, *, 
 
 
 def reply_valid(reply, session, *, now, caps=None):
+    if "queue_reference" in reply:
+        return (now < reply["queue_reference"]["deadline"] and reply["session_id"] == session.get("session_id", "")
+                and (not reply["session_id"] or session.get("runtime_state") == "active"))
     if "previous_track" in reply:
         previous = reply["previous_track"]
         deadline = previous["deadline"]
