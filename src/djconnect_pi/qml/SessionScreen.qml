@@ -3420,7 +3420,7 @@ Item {
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                     selectionAvailable: screen.state.composer_available || (screen.state.standalone_saved_composer
                         && screen.backend.canAskAboutSavedEntry(modelData.session_id, modelData.entry_id))
-                    musicOriginDiscoveryAvailable: screen.state.composer_available && modelData.session_id === screen.state.session_id
+                    musicOriginDiscoveryAvailable: screen.state.composer_available
                     onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "timeline")
                     selectionBusy: screen.owner.busy || screen.owner.questionBusy || screen.backend.askDjBusy
                     explorationAvailable: screen.historyViewOpen

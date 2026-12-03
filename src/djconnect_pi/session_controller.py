@@ -1873,7 +1873,7 @@ class SessionController(QObject):
 
     @Slot(str, str, str, result=bool)
     def discoverMusicOrigin(self, session_id, contribution_id, source):
-        if session_id != self._session.get("session_id"):
+        if source != "timeline" and session_id != self._session.get("session_id"):
             return False
         question = translate(self.backend.cfg.language, "music_origin_discover_question")
         if source == "requested":
@@ -1887,6 +1887,8 @@ class SessionController(QObject):
             selection_source = ""
         elif source in ("flow", "timeline"):
             selected = {"kind": "selected_entry", "session_id": session_id, "entry_id": contribution_id}
+            if source == "timeline" and not self._entry_exploration_valid(selected, source):
+                return False
             row = self._entry_selection_row(selected, source)
             selection_source = source
         else:

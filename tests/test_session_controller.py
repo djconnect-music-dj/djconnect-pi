@@ -581,6 +581,17 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
     assert request["selected"] == {"kind": "selected_entry", "session_id": "session-a", "entry_id": "entry-a"}
     assert request["preserve_selection"] is True and request["selection_source"] == "flow"
     launch.reset_mock()
+    archived = {**owner._retained_flow[0], "session_id": "saved-session", "entry_id": "saved-entry",
+                "kind": "dj_moment", "text": "A retained Music Origin story"}
+    owner._timeline = {"session": {"session_id": "saved-session"}, "entries": [archived]}
+    owner.discoverMusicOrigin("saved-session", "saved-entry", "timeline")
+    action, request = launch.call_args.args
+    assert action == "question" and request["session_id"] == "session-a"
+    assert request["selected"] == {"kind": "selected_entry", "session_id": "saved-session", "entry_id": "saved-entry"}
+    assert request["selection_source"] == "timeline"
+    launch.reset_mock()
+    archived["state"] = "source_withdrawn"
+    assert not owner.discoverMusicOrigin("saved-session", "saved-entry", "timeline")
     owner._retained_flow[0]["state"] = "source_withdrawn"
     assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
     launch.assert_not_called()
