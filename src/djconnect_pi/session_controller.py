@@ -245,7 +245,8 @@ class SessionController(QObject):
         self._caps = {}
         self._music_canvas = MusicCanvas(self)
         self._requested_moments = RequestedMoments(self)
-        self._requested_moments.flowVisibilityChanged.connect(self.changed.emit)
+        # A scope change can close the Moment while QML is evaluating screenState.
+        self._requested_moments.flowVisibilityChanged.connect(self.changed.emit, Qt.ConnectionType.QueuedConnection)
         self._loaded = False
         self._history_loaded = False
         self._history_cursor = ""
