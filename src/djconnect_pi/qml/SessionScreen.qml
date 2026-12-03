@@ -6186,11 +6186,13 @@ Item {
         modal: true
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
+        property bool submittedLookup: false
         onSenderChanged: {
             if (codeInput && ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status))
                 codeInput.clear()
         }
         onAboutToHide: {
+            submittedLookup = false
             codeInput.clear()
             screen.owner.closeVibeCast()
         }
@@ -6226,7 +6228,9 @@ Item {
                 color: BrandTheme.colors.text
                 wrapMode: Text.WordWrap; textFormat: Text.PlainText
                 text: {
-                    const status = vibeCastPanel.sender.status
+                    const sender = vibeCastPanel.sender
+                    const staleLookup = sender.status === "lookup_failed" && (!vibeCastPanel.submittedLookup || !sender.can_select_screen)
+                    const status = staleLookup ? (sender.has_share ? "active" : "ready") : sender.status
                     if (status === "loading") return screen.tr("loading")
                     if (screen.connectionOffline) return screen.tr("session_connection_offline")
                     if (!vibeCastPanel.sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status))
@@ -6270,7 +6274,10 @@ Item {
                 validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,6}$/ }
                 inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText
                 onAccepted: lookupCode.clicked()
-                onTextChanged: if (length === maximumLength) Qt.callLater(focusLookup)
+                onTextChanged: {
+                    vibeCastPanel.submittedLookup = false
+                    if (length === maximumLength) Qt.callLater(focusLookup)
+                }
                 function focusLookup() {
                     if (visible && lookupCode.enabled) lookupCode.forceActiveFocus()
                 }
@@ -6369,7 +6376,9 @@ Item {
                 Layout.fillWidth: true
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat && enabled) clicked() }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat && enabled) clicked() }
-                onClicked: if (enabled) screen.owner.resolveVibeCastCode(codeInput.text)
+                onClicked: {
+                    if (enabled) vibeCastPanel.submittedLookup = screen.owner.resolveVibeCastCode(codeInput.text)
+                }
             }
             GlassButton {
                 objectName: "sessionVibeCastApprove"
