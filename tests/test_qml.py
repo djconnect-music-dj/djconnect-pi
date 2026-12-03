@@ -97,7 +97,7 @@ def test_qml_has_touch_games_panel() -> None:
     assert "Math.min(pacmanMaxX(), pacmanX + pacmanDX * 4)" in games_qml
     assert "property int ghostVulnerableTicks" in games_qml
     assert "ghostVulnerableTicks = 210" in games_qml
-    assert "for (var i = 0; i < pacmanPelletColumns * pacmanPelletRows; i++) pellets.push(i)" in games_qml
+    assert "for (var i = 0; i < pelletCount; i++) pellets.push(i)" in games_qml
     assert 'objectName: "gameCanvas"' in games_qml
     assert "Layout.minimumHeight: 120" in games_qml
     assert "setScore(score + 5)" in games_qml

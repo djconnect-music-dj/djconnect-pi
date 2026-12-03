@@ -199,12 +199,16 @@ Rectangle {
         pacmanY = 86
         pacmanDX = 1
         pacmanDY = 0
+        deathTicks = 0
+        refillPacmanBoard()
+    }
+
+    function refillPacmanBoard() {
         ghostX = 250
         ghostY = 86
         ghostVulnerableTicks = 0
-        deathTicks = 0
         pellets = []
-        for (var i = 0; i < pacmanPelletColumns * pacmanPelletRows; i++) pellets.push(i)
+        for (var i = 0; i < pelletCount; i++) pellets.push(i)
     }
 
     function pacmanPelletX(pellet) {
@@ -473,7 +477,7 @@ Rectangle {
                     break
                 }
             }
-            if (pellets.length === 0) resetPacman()
+            if (pellets.length === 0) refillPacmanBoard()
             if (Math.abs(ghostX - pacmanX) < 14 && Math.abs(ghostY - pacmanY) < 14) {
                 if (ghostVulnerableTicks > 0) {
                     setScore(score + 5)

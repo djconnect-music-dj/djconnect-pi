@@ -167,6 +167,23 @@ try:
 
     click(window, center(find(game, "gameSelect-pacman")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    last_pellet_x = game.property("pacmanPelletOriginX") + game.property("pacmanPelletSpacingX")
+    last_pellet_y = game.property("pacmanPelletOriginY")
+    assert game.setProperty("pellets", engine.evaluate("[1]"))
+    game.setProperty("pacmanX", last_pellet_x)
+    game.setProperty("pacmanY", last_pellet_y + 4)
+    game.setProperty("pacmanDX", 0)
+    game.setProperty("pacmanDY", -1)
+    game.setProperty("ghostX", 210)
+    game.setProperty("ghostVulnerableTicks", 20)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 1
+    assert game.property("pellets").property("length").toInt() == game.property("pelletCount")
+    assert game.property("pacmanX") == last_pellet_x and game.property("pacmanY") == last_pellet_y
+    assert (game.property("pacmanDX"), game.property("pacmanDY")) == (0, -1)
+    assert game.property("ghostX") == 250 and game.property("ghostVulnerableTicks") == 0
+    assert game.property("playing") and not start.isVisible()
+
     backend.setScreenTimeoutSeconds(1)
     for index in range(6):
         direction = -1 if index % 2 == 0 else 1
