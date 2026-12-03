@@ -93,6 +93,12 @@ def test_bulletin_links_preserve_producer_credit_only_during_admission():
     moment["content"] += " (edited)"
     requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
     assert not requested_card["private_bulletin_headlines"]
+    card, = live_presentations(data, now=0)
+    assert requested_card["bulletin_sources"] == card["bulletin_sources"] == [
+        {"url": source["url"], "label": "CBS", "accessible_label": f"CBS · {source['title']}",
+         "published_at": source["published_at"]}
+        for source in (first, second)
+    ]
     moment["sources"] = [first, first, second]
     with pytest.raises(SessionError, match="invalid"):
         admitted_card(requested, "s1", "dj_bulletin", deadline)

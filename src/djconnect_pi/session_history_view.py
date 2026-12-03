@@ -22,6 +22,9 @@ from .session_projection import (
 from .session_transport import SessionError, identifier
 
 
+PRIVATE_BULLETIN_FEED_TAGS = frozenset({"private_feed_headlines_v1", "private_feed_headline_v1"})
+
+
 def page_cursor(value):
     if value is None or value == "":
         return ""
@@ -419,12 +422,13 @@ def _bulletin_sources(references, private_headlines):
     by_url = {}
     for source in references:
         url = safe_link(source["url"])
-        headline = f"{source['provider']}: {source['title']}"
+        provider, title, license = source["provider"], source["title"], source["license"]
+        headline = f"{provider}: {title}"
+        credit = () if license in PRIVATE_BULLETIN_FEED_TAGS else (license,)
         by_url.setdefault(url, {
             "url": url,
-            "label": headline if private_headlines else " · ".join((source["provider"], source["license"])),
-            "accessible_label": headline if private_headlines
-                else " · ".join((source["provider"], source["title"], source["license"])),
+            "label": headline if private_headlines else " · ".join((provider, *credit)),
+            "accessible_label": headline if private_headlines else " · ".join((provider, title, *credit)),
             "published_at": source["published_at"],
         })
     return list(by_url.values())
@@ -460,7 +464,7 @@ def bulletin_display(raw, card, source_expires_at):
         return {}
     private_headlines = (
         visibility == "owner_only" and len(references) == 2
-        and all(source["license"] in {"private_feed_headlines_v1", "private_feed_headline_v1"} for source in references)
+        and all(source["license"] in PRIVATE_BULLETIN_FEED_TAGS for source in references)
         and card["body"] == "\n\n".join(f"{source['provider']}: {source['title']}" for source in references)
     )
     return {"flow_bulletin": True, "occurred_at": raw["created_at"],
