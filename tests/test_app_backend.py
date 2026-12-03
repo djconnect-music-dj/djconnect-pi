@@ -4747,6 +4747,27 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     assert backend.aboutConnectionMode == "ha_remote_address"
 
 
+def test_paired_websocket_status_survives_a_supplementary_https_timeout(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    origin = "https://fixture.invalid"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url=origin))
+    backend = DJConnectBackend(config_path)
+    backend.client.command = Mock(return_value=StatusObservation({"success": True}, origin, via_websocket=True))
+    backend.client.playback_from_status = Mock(return_value=Playback(title="Current track", output_device="Receiver",
+                                                                      output_devices=("Receiver",)))
+    backend.client.status = Mock(side_effect=requests.Timeout())
+
+    backend._refresh_worker()
+
+    assert backend.title == "Current track"
+    assert backend.aboutConnectionOrigin == origin
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+    backend.client.command.return_value = {"success": True}
+    with pytest.raises(requests.Timeout):
+        backend._refresh_worker()
+
+
 def test_ai_backend_status_uses_current_authenticated_device_status(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"

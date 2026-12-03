@@ -4993,7 +4993,13 @@ class DJConnectBackend(QObject):
         if self.paired:
             if ticket is not None and ticket != self._private_read_context():
                 return
-            status = self.client.status(playback, queue_items=self._queue_items)
+            try:
+                status = self.client.status(playback, queue_items=self._queue_items)
+            except (requests.ConnectionError, requests.Timeout):
+                if not (status_via_websocket and active_origin and data.get("success") is True):
+                    raise
+                _LOGGER.debug("Supplementary device status unavailable after authenticated WebSocket status")
+                status = {}
             compatible_status = compatible_status or confirms_ha_version(self.cfg.version, status)
             if isinstance(status, StatusObservation):
                 if not status_via_websocket:
