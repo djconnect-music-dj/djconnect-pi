@@ -370,6 +370,44 @@ with (
             for pool in pools:
                 pool.submit.reset_mock()
         wait_for_startup(w)
+        owner.invalidate()
+        b._set_busy(False)
+        b.cfg.paired = False
+        b.cfg.active_profile_id = b.cfg.explicit_profile_id = ""
+        b.pairedChanged.emit()
+        b.profileChanged.emit()
+        # Entering Demo wakes the display for its first seeded track.
+        with patch("subprocess.run"):
+            assert b.enterDemoMode()
+        w.setProperty("activeScreen", "session")
+        assert not w.property("vibeScapeAllowed")
+        for pool in pools:
+            pool.submit.reset_mock()
+        owner.start("groove")
+        QTest.qWait(120)
+        if profile == "pi5-arm64":
+            assert w.property("vibeScapeAllowed")
+            if w.property("trackArtworkOpen"):
+                w.setProperty("trackArtworkOpen", False)
+                QTest.qWait(120)
+            click(w, find(w.contentItem(), "sessionVibeScapeMode"))
+            assert find(w.contentItem(), "vibeScapeVisit")
+            assert w.property("vibeScapeOwner") == ""
+            owner.end("demo-session")
+            assert not w.property("vibeScapeRequested")
+            owner.start("groove")
+            QTest.qWait(120)
+            assert not w.property("vibeScapeRequested")
+            click(w, find(w.contentItem(), "sessionVibeScapeMode"))
+            assert find(w.contentItem(), "vibeScapeVisit")
+        else:
+            assert not w.property("vibeScapeAllowed")
+            assert not find(w.contentItem(), "sessionVibeScapeMode").isVisible()
+        b.exitDemoMode()
+        assert not w.property("vibeScapeRequested")
+        for pool in pools:
+            pool.submit.assert_not_called()
+        rows.append({"profile": profile, "case": "local-demo"})
         touch = QTest.createTouchDevice()
 
         def edge_swipe(second=None, window=w, device=touch):

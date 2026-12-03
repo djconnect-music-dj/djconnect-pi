@@ -17,7 +17,8 @@ BrandWindow {
 
     readonly property var sessionHeader: djconnect.djSession.runtimeHeader
     onSessionHeaderChanged: syncVibeScape()
-    readonly property string vibeScapeCurrentOwner: root.sessionHeader.owner_profile_id || djconnect.activeProfileId
+    readonly property string vibeScapeCurrentOwner: djconnect.demoMode ? ""
+        : root.sessionHeader.owner_profile_id || djconnect.activeProfileId
     readonly property int vibeScapeCurrentEpoch: root.sessionHeader.owner_epoch || 0
     property int vibeScapeVisitEpoch: 0
     onVibeScapeCurrentOwnerChanged: syncVibeScape()
@@ -27,13 +28,14 @@ BrandWindow {
     property string vibeScapeSession: ""
     property real vibeScapePickerTop: 64
     readonly property bool vibeScapeAllowed: wallProfile && visible && active && activeScreen === "session" &&
-        djconnect.paired && !djconnect.demoMode && vibeScapeCurrentOwner.length > 0 &&
-        !root.sessionHeader.profile_confirmation_required && !root.sessionHeader.owner_read_only && root.sessionHeader.runtime_state === "active" &&
-        root.sessionHeader.session_id.length > 0
+        root.sessionHeader.runtime_state === "active" && (djconnect.demoMode
+            ? root.sessionHeader.session_id === "demo-session"
+            : djconnect.paired && vibeScapeCurrentOwner.length > 0 && root.sessionHeader.session_id.length > 0 &&
+                !root.sessionHeader.profile_confirmation_required && !root.sessionHeader.owner_read_only)
     onVibeScapeAllowedChanged: if (!vibeScapeAllowed) closeVibeScape()
     function closeVibeScape() { vibeScapeLoader.active = false }
     function syncVibeScape() {
-        if (vibeScapeLoader.active && (!vibeScapeAllowed || !djconnect.paired ||
+        if (vibeScapeLoader.active && (!vibeScapeAllowed ||
                 vibeScapeOwner !== vibeScapeCurrentOwner || vibeScapeVisitEpoch !== vibeScapeCurrentEpoch ||
                 vibeScapeSession !== root.sessionHeader.session_id)) closeVibeScape()
     }
@@ -50,7 +52,11 @@ BrandWindow {
         target: djconnect
         function onProfileChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptIn.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
         function onPairedChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptIn.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
-        function onDemoModeChanged() { musicDnaOptIn.close(); root.closeMusicDnaConfirmation() }
+        function onDemoModeChanged() {
+            root.closeVibeScape()
+            musicDnaOptIn.close()
+            root.closeMusicDnaConfirmation()
+        }
         function onMusicDnaChanged() {
             if (root.musicDnaConfirmationRevision !== djconnect.musicDnaContextRevision)
                 root.closeMusicDnaConfirmation()
@@ -8445,6 +8451,7 @@ BrandWindow {
             pollingAllowed: root.active && !root.screenBlanked && !root.splashVisible && !vibeScapeLoader.active
                 && !djconnect.logsVisible && !djconnect.versionMismatchVisible
             vibeScapeActive: vibeScapeLoader.active
+            vibeScapeAvailable: root.vibeScapeAllowed
             trackArtworkOverlayOpen: root.trackArtworkOpen
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"

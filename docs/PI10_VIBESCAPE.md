@@ -2,10 +2,11 @@
 
 The sole Pi worktree implements a renderer-local VibeScape visit for the
 `pi5-arm64` profile only. It opens above the mounted Session/Flow navigation
-from an explicit tap during a paired, owner-resolved active Session. The compact
-Pi has neither an entry nor a renderer instance. Exit, background, navigation,
-Session/Profile replacement, pairing loss and ending withdraw the visit; a
-return to an earlier context does not reopen it. No scene/touch/seed/dynamics
+from an explicit tap during a paired, owner-resolved active Session or an active
+local Demo Session. The compact Pi has neither an entry nor a renderer instance.
+Exit, background, navigation, Session/Profile replacement, pairing loss in a
+paired Session and ending withdraw the visit. Returning to an earlier context
+does not reopen it. No scene/touch/seed/dynamics
 state is persisted. Normal screen brightness still applies. The visit temporarily
 holds logical idle blanking and automatic return-to-now, restoring their normal
 timers on exit without changing configuration.

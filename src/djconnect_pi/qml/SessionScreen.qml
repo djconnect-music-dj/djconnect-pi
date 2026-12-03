@@ -10,6 +10,7 @@ Item {
     objectName: "djSessionScreen"
     property bool pollingAllowed: true
     property bool vibeScapeActive: false
+    property bool vibeScapeAvailable: false
     property bool trackArtworkOverlayOpen: false
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
     property Item trackInsightMoodSurface: null
@@ -1837,8 +1838,7 @@ Item {
         translate: screen.tr
         mood: screen.state.mood
         forecastAvailable: screen.state.forecast_supported
-        vibeScapeAvailable: screen.backend.releaseProfile === "pi5-arm64" && screen.state.runtime_state === "active"
-            && !screen.state.profile_confirmation_required && !screen.state.owner_read_only
+        vibeScapeAvailable: screen.vibeScapeAvailable
         showingForecast: screen.showForecast
         visible: !screen.historical && (forecastAvailable || vibeScapeAvailable)
         anchors.horizontalCenter: parent.horizontalCenter
