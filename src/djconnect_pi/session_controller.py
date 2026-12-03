@@ -209,6 +209,7 @@ class SessionController(QObject):
         self._flow_read_failed = False
         self._flow_confirmed_empty = False
         self._flow_retry_earlier = False
+        self._flow_started_at = ""
         self._flow_window = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
@@ -483,8 +484,11 @@ class SessionController(QObject):
             or self.backend.demoMode or self._history_binding_current(self._saved_timeline_binding))
         playback = self._demo_playback() if self.backend.demoMode else session_playback(session)
         retained_scope = self._retained_conversation_scope()
+        started_at = text(session.get("started_at"), 64)
+        if timestamp(started_at) is None and not revoked and retained_scope:
+            started_at = self._flow_started_at
         return {**header,
-            "started_at": text(session.get("started_at"), 64),
+            "started_at": started_at,
             "playback": playback,
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
             "flow_read_failed": active_history and self._flow_read_failed,
@@ -2928,6 +2932,7 @@ class SessionController(QObject):
         flow_window = self._flow_window
         expanded_rows = self._retained_flow
         incomplete_flow_limit = self._incomplete_flow_limit
+        flow_started_at = self._flow_started_at
         recovery = self._unconfirmed_question
         recovery_scope = recovery["scope"] if recovery else None
         recovery_request_id = recovery["request_id"] if recovery else ""
@@ -2951,7 +2956,7 @@ class SessionController(QObject):
                     retained = [row for row in expanded_rows if (timestamp(row.get("retained_until")) or 0) > now]
                     return {"flow_read_failed": True, "flow_window": existing, "retained_flow": retained,
                             "conversation": conversation_entries({"entries": retained}),
-                            "incomplete_flow_limit": incomplete_flow_limit}
+                            "incomplete_flow_limit": incomplete_flow_limit, "flow_started_at": flow_started_at}
                 # A confirmed Runtime can render without the retained Flow window.
                 return {"flow_read_failed": True}
             window = (binding, sid, limit)
@@ -3976,6 +3981,7 @@ class SessionController(QObject):
             self.flowExpansionAboutToChange.emit()
         self._flow_read_failed = read_failed
         self._flow_confirmed_empty = result.get("flow_confirmed_empty") is True
+        self._flow_started_at = result.get("flow_started_at", "")
         incoming_window = result.get("flow_window")
         keep_earlier_retry = incoming_window and incoming_window == self._flow_window and self._flow_retry_earlier
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)
@@ -4011,6 +4017,7 @@ class SessionController(QObject):
         # Withdrawal rows may identify the request on the wire, but presentation
         # strips that identifier and keeps the body unavailable.
         recovery_observed = recovery_id and _conversation_request_observed(page["entries"], recovery_id)
+        started_at = text(page["session"].get("started_at"), 64)
         def projection(entries):
             bounded_tail = (page.get("window") == "tail"
                     and page.get("coverage") == "bounded_saved_entry_window"
@@ -4018,6 +4025,7 @@ class SessionController(QObject):
                     and page.get("next_cursor") is None)
             return {"retained_flow": entries, "conversation": conversation_entries({"entries": entries}),
                     "flow_revision": page["revision"],
+                    "flow_started_at": started_at if timestamp(started_at) is not None else "",
                     "flow_confirmed_empty": bounded_tail and not entries and page.get("scan_complete") is True,
                     "incomplete_flow_limit": limit if bounded_tail and page.get("scan_complete") is False else 0,
                     "question_recovery_readback": recovery_id if recovery_observed else ""}

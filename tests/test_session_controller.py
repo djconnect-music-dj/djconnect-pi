@@ -1117,6 +1117,41 @@ def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller)
     assert not owner.screenState["flow_confirmed_empty"]
 
 
+def test_flow_start_time_uses_only_the_current_session_header_as_fallback(controller):
+    owner, backend = controller
+    active = {"session_id": "session-a", "runtime_state": "active",
+              "broadcast": {"session": {"session_id": "session-a"}}}
+    owner.transport.active.return_value = {"success": True, "session": active}
+    start = "2026-11-09T00:00:00Z"
+    owner.transport.timeline = Mock(return_value={
+        "success": True, "schema_version": 2, "history_contract_version": 2,
+        "session": {"session_id": "session-a", "started_at": start}, "revision": "confirmed", "entries": [],
+    })
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["started_at"] == start
+
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["started_at"] == start
+
+    runtime_start = "2026-11-09T01:00:00Z"
+    owner.transport.active.return_value = {"success": True, "session": {**active, "started_at": runtime_start}}
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["started_at"] == runtime_start
+
+    owner.transport.active.return_value = {"success": True, "session": {
+        "session_id": "session-b", "runtime_state": "active", "broadcast": {"session": {"session_id": "session-b"}},
+    }}
+    owner.transport.timeline.side_effect = None  # The response still has the first session's header.
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["session_id"] == "session-b"
+    assert not owner.screenState["started_at"]
+
+
 def test_automatic_refresh_keeps_controls_available_and_drops_superseded_read(controller):
     owner, backend = controller
     owner.refresh()
