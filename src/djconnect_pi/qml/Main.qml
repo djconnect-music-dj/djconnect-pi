@@ -8539,7 +8539,21 @@ BrandWindow {
         AppBackground {}
         ModalBlocker {}
 
+        Flickable {
+            id: pairingScroll
+            objectName: "pairingScroll"
+            anchors.fill: parent
+            clip: true
+            contentWidth: width
+            contentHeight: Math.max(height, pairingContent.implicitHeight + 40)
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+        }
+
         ColumnLayout {
+            id: pairingContent
+            parent: pairingScroll.contentItem
             anchors.centerIn: parent
             width: Math.min(parent.width - 40, 640)
             spacing: 14
@@ -8712,6 +8726,7 @@ BrandWindow {
 
             PurpleButton {
                 id: startDemoButton
+                objectName: "pairingStartDemo"
                 primary: true
                 text: root.tr("start_demo_mode")
                 font.pixelSize: 22
