@@ -64,19 +64,36 @@ Rectangle {
             font.bold: true; font.pixelSize: Math.max(12, card.width * 0.047)
             Layout.fillWidth: true
         }
-        Image {
-            id: art
+        Rectangle {
+            id: artworkFrame
+            objectName: "trackInsightShareArtworkFrame"
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: card.width * (card.story ? 0.45 : 0.32)
             Layout.preferredHeight: Layout.preferredWidth
-            source: card.artworkUrl
-            asynchronous: true
-            fillMode: Image.PreserveAspectCrop
+            readonly property real inset: Math.max(3, width * 0.07)
+            radius: width * 0.14
+            border.color: "#52ffffff"
+            border.width: 1
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#40ffffff" }
+                GradientStop { position: 0.55; color: "#18ffffff" }
+                GradientStop { position: 1; color: "#30000000" }
+            }
+            Image {
+                id: art
+                objectName: "trackInsightShareArtwork"
+                anchors.fill: parent
+                anchors.margins: artworkFrame.inset
+                source: card.artworkUrl
+                asynchronous: true
+                fillMode: Image.PreserveAspectCrop
+                clip: true
+            }
 
             FeatureIcon {
                 visible: art.status !== Image.Ready
-                anchors.centerIn: parent
-                width: parent.width * 0.7; height: width
+                anchors.centerIn: art
+                width: art.width * 0.65; height: width
                 iconName: "trackInsight"; iconColor: BrandTheme.colors.purple
             }
         }
@@ -102,7 +119,8 @@ Rectangle {
             spacing: card.width * 0.03
             Rectangle {
                 visible: !!card.genre
-                Layout.preferredWidth: Math.min(genreLabel.implicitWidth + 12, parent.width * (card.vibe ? 0.47 : 1))
+                Layout.preferredWidth: Math.min(genreLabel.implicitWidth + 12,
+                                                (card.width - 2 * card.contentPadding) * (card.vibe ? 0.47 : 1))
                 Layout.preferredHeight: genreLabel.implicitHeight + 6
                 radius: height / 2
                 color: BrandTheme.alpha(BrandTheme.colors.actionBlue, "30")
