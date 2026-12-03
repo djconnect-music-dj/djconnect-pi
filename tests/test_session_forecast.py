@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from djconnect_pi.session_current_reply import current_forecast_reply, reply_valid
+from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_offer, reply_valid
 from djconnect_pi.session_forecast import ForecastReceiver, projection
 from djconnect_pi.session_projection import session_playback
 
@@ -99,6 +99,31 @@ def test_current_ask_dj_forecast_requires_confirmed_absence_outside_a_session():
     assert not current_forecast_reply(response, receipt, request, session(frame), CAPS, now=now, language="nl")
     response.pop("session_forecast")
     assert not current_forecast_reply(response, receipt, request, {}, CAPS, now=now, language="nl")
+
+
+def test_forecast_queue_choices_use_only_the_owned_observation_through_its_deadline():
+    now = datetime(2026, 12, 3, 18, tzinfo=UTC).timestamp()
+    uri = "spotify:track:0000000000000000000001"
+    actions = [{"id": f"queue:{position}:{uri}", "kind": "track", "uri": uri, "title": "Repeat",
+                "queue_position": position, "result_set_id": "queue-offer", "action_id": f"occurrence-{position}"}
+               for position in (1, 3)]
+    response = {
+        "result_set": {"schema_version": 1, "result_set_id": "queue-offer", "expires_in": 60, "items": actions},
+        "items": actions, "playback_actions": actions,
+        "queue_observation": {"schema_version": 1, "state": "partial", "owner_profile_id": "owner",
+                              "coverage": "bounded_provider_snapshot", "as_of": "2026-12-03T18:00:00Z",
+                              "valid_until": "2026-12-03T18:00:20Z"},
+    }
+    reply = {"reply_id": "forecast-reply", "forecast_reference": {}}
+
+    offer = forecast_queue_offer(response, reply, "owner", now=now)
+
+    assert offer["deadline"] == now + 20
+    assert list(offer["choices"]) == ["occurrence-1", "occurrence-3"]
+    assert not forecast_queue_offer(response, reply, "other-owner", now=now)
+    assert not forecast_queue_offer(response, reply, "owner", now=now + 20)
+    response["result_set"]["items"] = actions[:1]
+    assert not forecast_queue_offer(response, reply, "owner", now=now)
 
 
 @pytest.mark.parametrize('frame', FRAMES)

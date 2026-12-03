@@ -2204,6 +2204,9 @@ _SESSION_FORECAST_TRANSLATIONS = {
         "Es gibt keine aktive DJ-Session mit einem Horizont.", "Aucune session DJ active n’a d’horizon.",
         "No hay una sesión DJ activa con horizonte.",
     ),
+    "session_forecast_reply_queue": (
+        "Reported queue", "Gemelde wachtrij", "Gemeldete Warteschlange", "File d’attente signalée", "Cola comunicada",
+    ),
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
     ),

@@ -3334,6 +3334,23 @@ Item {
                     }
                     SessionAttribution { id: currentReplySources; sources: screen.state.current_reply.display_sources || []; requiresSpotify: screen.state.current_reply.requires_spotify_attribution || false; spotifyURL: screen.state.current_reply.spotify_source_url || ""; Layout.fillWidth: true }
                     Text {
+                        objectName: "sessionCurrentReplyQueue"
+                        visible: currentReplySources.ready && currentReplyQueueSource.ready
+                            && !!currentReplyCard.playbackOffer.queue_source_url && currentReplyCard.playbackChoices.length > 0
+                        text: screen.tr("session_forecast_reply_queue")
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 18
+                        Layout.fillWidth: true
+                    }
+                    SessionAttribution {
+                        id: currentReplyQueueSource
+                        visible: !!currentReplyCard.playbackOffer.queue_source_url && currentReplyCard.playbackChoices.length > 0
+                        requiresSpotify: visible
+                        spotifyURL: currentReplyCard.playbackOffer.queue_source_url || ""
+                        Layout.fillWidth: true
+                    }
+                    Text {
                         objectName: "sessionCurrentReplyChooseOutput"
                         visible: currentReplySources.ready && currentReplyCard.playbackOffer.output === true
                             && currentReplyCard.playbackChoices.length > 0
@@ -3346,7 +3363,7 @@ Item {
                     }
                     Repeater {
                         id: currentReplyChoices
-                        model: currentReplySources.ready ? currentReplyCard.playbackChoices : []
+                        model: currentReplySources.ready && currentReplyQueueSource.ready ? currentReplyCard.playbackChoices : []
                         GlassButton {
                             required property var modelData
                             objectName: "sessionCurrentReplyPlayChoice"

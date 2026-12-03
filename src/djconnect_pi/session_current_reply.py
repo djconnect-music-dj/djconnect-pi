@@ -1,6 +1,7 @@
 """Current Ask DJ reply projections backed by the direct response."""
 import hashlib
 import json
+import re
 
 from .i18n import translate
 from .session_forecast import projection as forecast_projection
@@ -235,6 +236,37 @@ def current_forecast_reply(response, receipt, request, session, caps, *, now, la
         "forecast_reference": forecast, "display_sources": [],
         "requires_spotify_attribution": bool(source_url), "spotify_source_url": source_url,
     }
+
+
+def forecast_queue_offer(response, reply, owner_id, *, now):
+    queue, actions = response.get("queue_observation"), response.get("playback_actions")
+    result = response.get("result_set")
+    if ("forecast_reference" not in reply or not owner_id or not isinstance(queue, dict)
+            or type(queue.get("schema_version")) is not int or queue["schema_version"] != 1
+            or queue.get("owner_profile_id") != owner_id or queue.get("state") not in ("present", "partial")
+            or queue.get("coverage") != "bounded_provider_snapshot"
+            or not isinstance(actions, list) or not 1 <= len(actions) <= 12 or response.get("items") != actions
+            or not isinstance(result, dict) or result.get("items") != actions):
+        return {}
+    observed, expires = timestamp(queue.get("as_of")), timestamp(queue.get("valid_until"))
+    if observed is None or expires is None or not observed <= now < expires or expires - observed > 60:
+        return {}
+    previous_position = -1
+    for action in actions:
+        position = action.get("queue_position") if isinstance(action, dict) else None
+        if type(position) is not int or not previous_position < position < 12:
+            return {}
+        uri = action.get("uri")
+        if (action.get("kind") != "track" or not isinstance(uri, str)
+                or not re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", uri)
+                or action.get("id") != f"queue:{position}:{uri}"):
+            return {}
+        previous_position = position
+    offer = frozen_playback_offer(response, actions, now=now)
+    if len(offer.get("choices", {})) != len(actions):
+        return {}
+    return {**offer, "deadline": min(offer["deadline"], expires), "reply_id": reply["reply_id"],
+            "queue_source_url": "https://open.spotify.com/track/" + actions[0]["uri"].rsplit(":", 1)[1]}
 
 
 def previous_track_observation(response, receipt):

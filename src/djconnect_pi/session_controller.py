@@ -34,6 +34,7 @@ from .session_current_reply import (
     current_forecast_reply,
     current_previous_track_reply,
     current_reply,
+    forecast_queue_offer,
     frozen_playback_offer,
     moment_reference,
     previous_track_observation,
@@ -1642,7 +1643,9 @@ class SessionController(QObject):
                     or entry.get("text") not in (offer["text"], offer["caption"])):
                 return {}
         return {"entry_id": entry_id, "choices": [dict(choice) for choice in offer["choices"].values()],
-                "sending": self._reply_playback_busy, "output": offer["output"]}
+                "sending": self._reply_playback_busy, "output": offer["output"],
+                **({"queue_source_url": offer["queue_source_url"]}
+                   if offer.get("queue_source_url") and not offer["output"] else {})}
 
     def _remember_reply_playback(self, offer, binding):
         result_id = offer["result_id"]
@@ -3104,6 +3107,8 @@ class SessionController(QObject):
                         if not reply and not speaker_scope:
                             reply = current_forecast_reply(response, receipt, value, fresh, self._caps,
                                                            now=self._clock.now(), language=binding.language)
+                            if reply:
+                                offer = forecast_queue_offer(response, reply, binding.resolved_profile_id, now=self._clock.now())
                         if not reply and previous_entry is not None and playback_at_submission == session_playback(fresh).get("item_id"):
                             reply = current_previous_track_reply(response, receipt, value, fresh, previous_entry,
                                                                  now=self._clock.now())
