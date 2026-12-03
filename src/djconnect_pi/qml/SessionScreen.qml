@@ -2307,6 +2307,7 @@ Item {
         }
         PullToRefresh {
             objectName: "sessionFlowPullToRefresh"
+            readonly property bool flowRefreshAllowed: screen.liveViewOpen && !!screen.state.session_id
             readonly property string savedSessionId: (screen.state.timeline.session || {}).session_id || ""
             readonly property bool currentHistoryCanRecover: screen.currentHistory && !!screen.state.session_id
                 && ["offline", "unavailable", "conflict"].includes(screen.state.error)
@@ -2317,7 +2318,7 @@ Item {
             onHistoryRefreshAllowedChanged: armed = false
             onSavedSessionIdChanged: armed = false
             flickable: historyScroll.contentItem
-            canRefresh: historyScroll.visible && (screen.liveViewOpen || historyRefreshAllowed) && screen.backend.paired
+            canRefresh: historyScroll.visible && (flowRefreshAllowed || historyRefreshAllowed) && screen.backend.paired
                 && !screen.backend.demoMode && !screen.owner.busy && !screen.owner.refreshing
                 && !searchPanel.visible && !screen.searchRefreshPending
             onRefreshRequested: {
