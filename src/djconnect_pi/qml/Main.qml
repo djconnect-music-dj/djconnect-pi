@@ -4396,9 +4396,21 @@ BrandWindow {
             spacing: 12
 
             AppPageToolbar {
+                id: trackInsightToolbar
                 title: root.playbackScreenTitle("track_insight")
-                showLeading: !trackInsightPanel.hasLiveSession || trackInsightPanel.canChooseSessionMood
+                readonly property bool showsMoodControl: !trackInsightPanel.hasLiveSession || trackInsightPanel.canChooseSessionMood
+                showLeading: trackInsightPanel.canShareInsight || showsMoodControl
                 leading: [
+                    GlassButton {
+                        objectName: "trackInsightShareOpen"
+                        iconName: "share"; tertiary: true; implicitWidth: 52
+                        visible: trackInsightPanel.canShareInsight
+                        Accessible.name: root.tr("track_insight_share")
+                        ToolTip.text: Accessible.name
+                        ToolTip.visible: hovered
+                        hoverEnabled: true
+                        onClicked: insightSharePopup.open()
+                    },
                     GlassButton {
                         id: trackInsightMoodButton
                         objectName: trackInsightPanel.hasLiveSession ? "trackInsightSessionMoodToggle" : "trackInsightVisualMoodToggle"
@@ -4406,6 +4418,7 @@ BrandWindow {
                             : "mood_" + trackInsightPanel.visualMood
                         tertiary: true
                         implicitWidth: 52
+                        visible: trackInsightToolbar.showsMoodControl
                         enabled: trackInsightPanel.canChooseVisualMood || trackInsightPanel.canChooseSessionMood
                         Accessible.name: trackInsightPanel.hasLiveSession ? sharedSessionScreen.toolbarChoiceLabel("mood")
                             : root.tr("shared_field_mood")
@@ -4436,15 +4449,6 @@ BrandWindow {
                     loading: djconnect.trackInsightLoading
                     enabled: trackInsightPanel.canRequestAnalysis
                     onClicked: djconnect.refreshTrackInsight()
-                }
-                GlassButton {
-                    objectName: "trackInsightShareOpen"
-                    iconName: "share"; tertiary: true
-                    visible: trackInsightPanel.canShareInsight
-                    Accessible.name: root.tr("track_insight_share")
-                    ToolTip.text: Accessible.name
-                    ToolTip.visible: hovered
-                    onClicked: insightSharePopup.open()
                 }
             }
 
