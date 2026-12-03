@@ -959,6 +959,10 @@ BrandWindow {
         property bool primary: false
         property bool active: false
         property bool waiting: false
+        hoverEnabled: true
+        ToolTip.text: Accessible.name
+        ToolTip.visible: hovered && !!ToolTip.text
+        ToolTip.delay: 500
 
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -1866,7 +1870,14 @@ BrandWindow {
         return root.tr(mode === "track" ? "repeat_one" : mode === "context" ? "repeat_context" : "repeat_off")
     }
 
-    component PlaybackSeekStepButton: GlassButton {
+    component PlaybackActionButton: GlassButton {
+        hoverEnabled: true
+        ToolTip.text: Accessible.name
+        ToolTip.visible: hovered && !!ToolTip.text
+        ToolTip.delay: 500
+    }
+
+    component PlaybackSeekStepButton: PlaybackActionButton {
         id: stepButton
         required property int offsetMs
         property bool showInSurface: true
@@ -2176,7 +2187,7 @@ BrandWindow {
                         Layout.fillWidth: true
                         offsetMs: -15000
                     }
-                    GlassButton {
+                    PlaybackActionButton {
                         objectName: "nowPreviousTrack"
                         Layout.fillWidth: true
                         iconName: "previous"
@@ -2184,7 +2195,7 @@ BrandWindow {
                         enabled: nowPanel.playbackActionsAvailable
                         onClicked: djconnect.previous()
                     }
-                    GlassButton {
+                    PlaybackActionButton {
                         objectName: "nowTogglePlayback"
                         Layout.fillWidth: true
                         iconName: djconnect.playing ? "pause" : "play"
@@ -2193,7 +2204,7 @@ BrandWindow {
                         enabled: nowPanel.playbackActionsAvailable
                         onClicked: djconnect.togglePlay()
                     }
-                    GlassButton {
+                    PlaybackActionButton {
                         objectName: "nowNextTrack"
                         Layout.fillWidth: true
                         iconName: "next"
@@ -2365,12 +2376,14 @@ BrandWindow {
                 IconButton {
                     objectName: "controlPreviousTrack"
                     iconName: "previous"
+                    Accessible.name: root.tr("session_playback_previous_track")
                     onClicked: djconnect.previous()
                 }
 
                 IconButton {
                     objectName: "controlTogglePlayback"
                     iconName: djconnect.playing ? "pause" : "play"
+                    Accessible.name: root.tr(djconnect.playing ? "pause" : "play")
                     primary: true
                     onClicked: djconnect.togglePlay()
                 }
@@ -2378,6 +2391,7 @@ BrandWindow {
                 IconButton {
                     objectName: "controlNextTrack"
                     iconName: "next"
+                    Accessible.name: root.tr("session_playback_next_track")
                     onClicked: djconnect.next()
                 }
             }
@@ -2747,13 +2761,11 @@ BrandWindow {
 
                 IconButton {
                     objectName: "playbackControlShuffle"
-                    hoverEnabled: true
                     iconName: "shuffle"
                     active: djconnect.shuffle
                     Accessible.name: root.tr("shuffle")
                     Accessible.description: root.playbackShuffleLabel
                     ToolTip.text: root.playbackShuffleLabel
-                    ToolTip.visible: hovered
                     enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsShuffle)
                     onClicked: djconnect.toggleShuffle()
                 }
@@ -2775,13 +2787,11 @@ BrandWindow {
 
                 IconButton {
                     objectName: "playbackControlRepeat"
-                    hoverEnabled: true
                     iconName: djconnect.repeat === "track" ? "repeatOne" : djconnect.repeat === "context" ? "repeat" : "repeatOff"
                     active: djconnect.repeat !== "off"
                     Accessible.name: root.tr("repeat")
                     Accessible.description: root.playbackRepeatLabel
                     ToolTip.text: root.playbackRepeatHelp
-                    ToolTip.visible: hovered
                     enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsRepeat)
                     onClicked: djconnect.cycleRepeat()
                 }
