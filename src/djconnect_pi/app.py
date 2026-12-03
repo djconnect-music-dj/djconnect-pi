@@ -8133,28 +8133,23 @@ def _track_insight_items(data: dict[str, object]) -> list[dict[str, object]]:
                 "musicDna": True,
             }
         )
-    if isinstance(analysis, dict) and not _track_insight_unmeasured(analysis):
-        for key, title in (("energy", "Energy"), ("danceability", "Danceability"), ("intensity", "Intensity"), ("confidence", "Confidence")):
+    if (isinstance(analysis, dict) and not _track_insight_unmeasured(analysis)
+            and not bounded_text(analysis.get("basis"), 128).strip() and not data.get("verifiedCredit")):
+        for key, title in (("energy", "Energy"), ("danceability", "Danceability"), ("intensity", "Intensity")):
             raw = analysis.get(key)
-            if raw not in (None, ""):
-                value = _metric_percent(raw)
-                items.append(
-                    {
-                        "title": title,
-                        "subtitle": "",
-                        "value": value,
-                        "time": "",
-                        "kind": "track_insight_metric",
-                        "source": "",
-                        "confidence": "",
-                        "imageUrl": "",
-                        "trackInsightMetric": True,
-                        "musicDna": False,
-                    }
-                )
-                if (key != "confidence" and not bounded_text(analysis.get("basis"), 128).strip()
-                        and not data.get("verifiedCredit") and type(raw) in (int, float) and 0 <= raw <= 1):
-                    items[-1]["shareFraction"] = float(raw)
+            if type(raw) in (int, float) and 0 <= raw <= 1:
+                percent = round(raw * 100)
+                share = {"shareFraction": float(raw)}
+            elif type(raw) is int and 1 < raw <= 100:
+                # The older response expressed metrics as whole percentages.
+                percent, share = raw, {}
+            else:
+                continue
+            items.append({
+                "title": title, "subtitle": "", "value": f"{percent}%", "time": "",
+                "kind": "track_insight_metric", "source": "", "confidence": "", "imageUrl": "",
+                "trackInsightMetric": True, "musicDna": False, **share,
+            })
     if isinstance(music_dna, dict):
         traits = _string_list(music_dna.get("traits") or music_dna.get("signals"))
         for trait in traits[:4]:
@@ -8215,16 +8210,6 @@ def _string_list(value: object) -> list[str]:
         if text:
             result.append(text)
     return result[:8]
-
-
-def _metric_percent(value: object) -> str:
-    if isinstance(value, (int, float)):
-        numeric = float(value)
-        if 0.0 <= numeric <= 1.0:
-            return f"{round(numeric * 100)}%"
-        if 1.0 < numeric <= 100.0:
-            return f"{round(numeric)}%"
-    return str(value).strip()
 
 
 def _ask_dj_actions(playback_actions: object, confirmation_actions: object) -> list[dict[str, object]]:

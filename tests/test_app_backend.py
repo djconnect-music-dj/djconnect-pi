@@ -2191,8 +2191,7 @@ def test_track_insight_direct_and_wrapped_response_decode_same_contract() -> Non
         assert message["trackInsight"] is True
         assert message["trackInsightData"]["track"]["title"] == "Strobe"
         assert message["trackInsightData"]["visual_profile"]["motion_style"] == "slow_pulse"
-        assert message["items"][0]["title"] == "Confidence"
-        assert message["items"][0]["value"] == "77%"
+        assert message["items"] == []
         titles = [section["title"] for section in message["analysis"]["sections"]]
         assert "Summary" in titles
         assert "Genre" in titles
@@ -2253,7 +2252,7 @@ def test_track_insight_uses_explicit_unmeasured_basis_without_inventing_metrics(
     assert not backend.trackInsightVisualizer
     payload["analysis"].update(basis="other_basis_v1", measured_audio=True)
     backend._apply_track_insight_data(payload)
-    assert backend.trackInsightItems and not backend.trackInsightShareMeters
+    assert not backend.trackInsightItems and not backend.trackInsightShareMeters
     backend._clear_track_insight()
     assert not backend.trackInsightAudioNotice
 
@@ -2277,6 +2276,9 @@ def test_track_insight_visualizer_decodes_backend_visualisation_payload(tmp_path
     )
 
     visualizer = backend.trackInsightVisualizer
+    assert [(item["title"], item["value"]) for item in backend.trackInsightItems] == [
+        ("Energy", "82%"), ("Intensity", "0%"),
+    ]
     assert [(item["title"], item["shareFraction"]) for item in backend.trackInsightShareMeters] == [
         ("Energy", 0.82), ("Intensity", 0.0),
     ]
