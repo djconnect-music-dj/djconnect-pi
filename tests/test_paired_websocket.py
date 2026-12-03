@@ -157,8 +157,10 @@ def test_horizon_prefers_the_paired_socket_with_an_exact_read_payload(connection
     http.request.assert_not_called()
 
 
-def test_after_send_loss_reconciles_original_without_https_fallback(connection, monkeypatch):
+@pytest.mark.parametrize("command", ["next", "set_current_track_favorite"])
+def test_after_send_loss_reconciles_original_without_https_fallback(connection, monkeypatch, command):
     cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], command])
     mutation = Socket([websocket.WebSocketConnectionClosedException()])
     def receipt(phase):
         def response(frame):
@@ -175,12 +177,41 @@ def test_after_send_loss_reconciles_original_without_https_fallback(connection, 
     client = HAClient(cfg)
     client.active_session_id = lambda: "active"
     with pytest.raises(DJConnectError):
-        client.command("next")
+        client.command(command, **({"value": False} if command == "set_current_track_favorite" else {}))
     sent, status = mutation.sent[1], recovery.sent[1]
     assert sent["type"] == EXECUTE and sent["payload"]["session_id"] == "active"
+    assert sent["payload"]["command"] == command
     assert status == {**{k: sent[k] for k in ("contract_version", "operation_id", "operation_epoch")},
                       "id": 1, "type": STATUS}
     assert recovery.sent[2] == {**status, "id": 2}
+    https.assert_not_called()
+
+
+def test_favorites_use_the_paired_session_and_preserve_playback_readback(connection, monkeypatch):
+    cfg, _, connect = connection
+    commands = ["save_current_track", "set_current_track_favorite"]
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], *commands])
+    https = Mock(side_effect=AssertionError("HTTPS must not carry a qualified paired action"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter, active_session_id=lambda: "active")
+
+    def confirmed(frame):
+        return result({"success": True, "playback": {"favorite_status": frame["payload"].get("value", True)},
+            "operation_receipt": {"contract_version": 1, "operation_id": frame["operation_id"],
+                                  "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    saved, removed = Socket([confirmed]), Socket([confirmed])
+    connect.side_effect = [saved, removed]
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    assert client.command("save_current_track")["playback"]["favorite_status"] is True
+    assert transport.playback_favorite(transport.binding(), False)["playback"]["favorite_status"] is False
+    for socket, command in zip((saved, removed), commands, strict=True):
+        sent = socket.sent[1]
+        assert sent["type"] == EXECUTE and sent["operation"] == "command"
+        assert sent["payload"]["session_id"] == "active" and sent["payload"]["command"] == command
+    assert removed.sent[1]["payload"]["value"] is False
     https.assert_not_called()
 
 

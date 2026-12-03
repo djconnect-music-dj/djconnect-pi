@@ -30,6 +30,7 @@ READ_COMMANDS = frozenset({"status", "devices", "queue", "playlists", "search_tr
                            "search_albums", "search_playlists", "search_media"})
 WRITE_COMMANDS = frozenset({"play", "play_uris", "pause", "next", "previous", "set_output",
                             "set_volume", "volume_delta", "set_shuffle", "set_repeat", "seek_relative",
+                            "save_current_track", "set_current_track_favorite",
                             "ask_dj_play_recommendation", "ask_dj_play_recommendation_on_output",
                             "ask_dj_play_request_on_output", "ask_dj_followup_response"})
 READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "session/broadcast/recover",
