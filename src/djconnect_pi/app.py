@@ -5110,15 +5110,21 @@ class DJConnectBackend(QObject):
     @Slot()
     @Slot(bool)
     def loadQueue(self, manual: bool = False) -> None:
-        if not self._demo_mode:
-            self._start_media_list_load("queue", self._load_queue_worker, manual=manual)
+        if self._demo_mode:
+            if manual:
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "queue")
+            return
+        self._start_media_list_load("queue", self._load_queue_worker, manual=manual)
 
     @Slot()
     @Slot(bool)
     def loadPlaylists(self, manual: bool = False) -> None:
         if self._demo_mode:
-            self._playlist_items = demo_playlist_items()
-            self.mediaListsChanged.emit()
+            if manual:
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "playlists")
+            else:
+                self._playlist_items = demo_playlist_items()
+                self.mediaListsChanged.emit()
             return
         self._start_media_list_load("playlists", self._load_playlists_worker, manual=manual)
 

@@ -2276,6 +2276,11 @@ _SESSION_FORECAST_TRANSLATIONS = {
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
     ),
+    "demo_media_refresh": (
+        "Demo mode uses sample data.", "Demomodus gebruikt voorbeeldgegevens.",
+        "Der Demomodus verwendet Beispieldaten.", "Le mode démo utilise des données d’exemple.",
+        "El modo demo usa datos de ejemplo.",
+    ),
     "demo_horizon_notice": (
         "Demo · Sample Horizon", "Demo · Voorbeeld van Horizon", "Demo · Horizon-Beispiel",
         "Démo · Exemple Horizon", "Demo · Ejemplo de Horizon",
