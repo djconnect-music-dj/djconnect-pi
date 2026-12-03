@@ -6025,6 +6025,19 @@ BrandWindow {
         readonly property bool showProfile: hasProfileState && djconnect.musicDnaEnabled
         readonly property bool hasProfileContent: djconnect.musicDnaSections.length > 0
             || djconnect.musicDnaSummary.length > 0
+        readonly property bool canOfferOptIn: visible && root.activeScreen === "musicdna"
+            && root.active && !root.screenBlanked && !root.splashVisible
+            && (djconnect.demoMode || (djconnect.paired && !djconnect.versionMismatchVisible))
+            && djconnect.musicDnaLoaded && djconnect.musicDnaConsentKnown
+            && !djconnect.musicDnaBusy && !djconnect.musicDiscoveryBusy && !djconnect.musicDnaError
+        onCanOfferOptInChanged: if (canOfferOptIn) Qt.callLater(offerOptIn)
+        Component.onCompleted: if (canOfferOptIn) Qt.callLater(offerOptIn)
+
+        function offerOptIn() {
+            if (canOfferOptIn && !musicDnaOptIn.visible
+                    && djconnect.offerMusicDnaOptIn(djconnect.musicDnaContextRevision))
+                root.openMusicDnaPrompt(false)
+        }
 
         function refreshProfile() {
             musicDnaRecovery.attempt = 0
@@ -9159,8 +9172,10 @@ BrandWindow {
             activationPending = false
             const error = (discoveryConsent && djconnect.musicDiscoveryError) || djconnect.musicDnaError
             if (djconnect.musicDnaConsentKnown && djconnect.musicDnaEnabled
-                    && (!discoveryConsent || !djconnect.musicDiscoveryError)) close()
-            else activationError = error || root.tr("music_dna_profile_unavailable")
+                    && (!discoveryConsent || !djconnect.musicDiscoveryError)) {
+                if (!discoveryConsent) djconnect.rememberMusicDnaOptIn(profileRevision)
+                close()
+            } else activationError = error || root.tr("music_dna_profile_unavailable")
         }
 
         contentItem: ScrollView {
@@ -9263,8 +9278,10 @@ BrandWindow {
                         tertiary: true
                         Layout.fillWidth: true
                         onClicked: {
-                            if (musicDnaOptIn.currentProfile && musicDnaOptIn.discoveryConsent)
-                                djconnect.rejectMusicDiscoveryConsent()
+                            if (musicDnaOptIn.currentProfile) {
+                                if (musicDnaOptIn.discoveryConsent) djconnect.rejectMusicDiscoveryConsent()
+                                else djconnect.rememberMusicDnaOptIn(musicDnaOptIn.profileRevision)
+                            }
                             musicDnaOptIn.close()
                         }
                     }

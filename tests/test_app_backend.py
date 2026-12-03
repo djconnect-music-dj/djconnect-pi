@@ -1526,6 +1526,31 @@ def test_music_dna_parser_accepts_disabled_profile() -> None:
     assert parsed == {"enabled": False, "summary": "", "sections": []}
 
 
+def test_music_dna_first_offer_requires_current_confirmation_and_keeps_demo_separate(tmp_path: Path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    try:
+        backend.cfg.paired = True
+        revision = backend.musicDnaContextRevision
+        assert not backend.offerMusicDnaOptIn(revision)
+
+        backend._apply_music_dna_data({"success": True, "enabled": False, "profile": {}})
+        assert backend.offerMusicDnaOptIn(revision)
+        backend.rememberMusicDnaOptIn(revision + 1)
+        assert backend.offerMusicDnaOptIn(revision)
+        backend.rememberMusicDnaOptIn(revision)
+        assert not backend.offerMusicDnaOptIn(revision)
+
+        backend._demo_mode = True
+        assert backend.offerMusicDnaOptIn(revision)
+        backend.setMusicDnaEnabled(True, revision)
+        assert not backend.offerMusicDnaOptIn(revision)
+        persisted = load_config(backend.config_path)
+        assert persisted.music_dna_opt_in_seen and persisted.demo_music_dna_opt_in_seen
+    finally:
+        backend.shutdown()
+
+
 def test_music_dna_updated_at_prefers_profile_date_and_clears_on_failed_read(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

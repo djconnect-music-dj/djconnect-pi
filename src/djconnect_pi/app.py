@@ -1185,6 +1185,30 @@ class DJConnectBackend(QObject):
     def musicDnaConsentKnown(self) -> bool:
         return self._music_dna_consent_known
 
+    def _music_dna_opt_in_setting(self) -> str:
+        return "demo_music_dna_opt_in_seen" if self._demo_mode else "music_dna_opt_in_seen"
+
+    @Slot(int, result=bool)
+    def offerMusicDnaOptIn(self, revision: int) -> bool:
+        if (revision != self._music_dna_context_revision or not (self._demo_mode or self.cfg.paired)
+                or not self._music_dna_loaded or not self._music_dna_consent_known
+                or self._music_dna_error or self._music_dna_busy
+                or getattr(self.cfg, self._music_dna_opt_in_setting())):
+            return False
+        if self._music_dna_enabled:
+            self.rememberMusicDnaOptIn(revision)
+            return False
+        return True
+
+    @Slot(int)
+    def rememberMusicDnaOptIn(self, revision: int) -> None:
+        if revision != self._music_dna_context_revision or not (self._demo_mode or self.cfg.paired):
+            return
+        key = self._music_dna_opt_in_setting()
+        if not getattr(self.cfg, key):
+            setattr(self.cfg, key, True)
+            save_config(self.config_path, self.cfg)
+
     @Property(int, notify=musicDnaChanged)
     def musicDnaContextRevision(self) -> int:
         return self._music_dna_context_revision
