@@ -3949,9 +3949,9 @@ class DJConnectBackend(QObject):
                     reply, offer = current_catalogue_reply(response, conversation, request, now=controller._clock.now())
                     if not reply and question_context.get("active_session_id"):
                         reply = controller.ask_dj_forecast_reply(response, conversation, request)
-                    if not reply and not from_archive and (playback_at_submission or not destination):
+                    if not reply and not from_archive:
                         entry = controller.read_previous_track_entry(binding, response, conversation, request["session_id"])
-                        if entry and current():
+                        if entry is not None and current():
                             fresh = active_session(transport.active(binding, isolated=True))
                             if playback_at_submission == session_playback(fresh).get("item_id"):
                                 reply = current_previous_track_reply(response, conversation, request, fresh, entry,
@@ -4070,8 +4070,7 @@ class DJConnectBackend(QObject):
             self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable", message_id)
 
     def _install_ask_dj_catalogue_reply(self, ticket, deadline, live):
-        if "privateObservation" in live and (deadline is None
-                or not self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"])):
+        if "privateObservation" in live and not self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"]):
             return False
         if deadline is None:
             self._ask_dj_catalogue_timer.stop()

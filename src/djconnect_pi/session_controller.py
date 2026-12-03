@@ -36,6 +36,7 @@ from .session_current_reply import (
     current_reply,
     frozen_playback_offer,
     moment_reference,
+    previous_track_observation,
     previous_track_reference,
     refresh_moment_reference,
     reply_playback_offer,
@@ -1547,26 +1548,29 @@ class SessionController(QObject):
                 and self._observed_reply_valid(reply))
 
     def _observed_reply_valid(self, reply):
-        previous = reply.get("previous_track")
-        return ((not previous or bool(self._without_withdrawn_entries([previous])))
+        previous = reply.get("previous_track", {})
+        return ((not previous.get("entry_id") or bool(self._without_withdrawn_entries([previous])))
                 and reply_valid(reply, self._session, now=self._clock.now(), caps=self._caps))
 
     def ask_dj_playback_anchor(self):
         return session_playback(self._session).get("item_id")
 
     def read_previous_track_entry(self, binding, response, receipt, session_id):
-        reference = previous_track_reference(response, receipt, session_id)
-        if not reference:
+        observation = previous_track_observation(response, receipt)
+        if observation.get("state") == "unknown":
             return {}
+        reference = previous_track_reference(observation, session_id)
+        if not reference:
+            return None
         source_session_id, entry_id = reference
         try:
             opened = self.transport.open_entry(binding, source_session_id, entry_id)
             opened_entry(opened, source_session_id, entry_id, now=self._clock.now())
-            return opened["entry"] if opened["read_only"] == (not session_id) else {}
+            return opened["entry"] if opened["read_only"] == (not session_id) else None
         except SessionError as exc:
             if exc.category in {"denied", "unpaired", "context_changed"}:
                 raise
-            return {}
+            return None
 
     def ask_dj_context_entry(self, message_id, context_rows):
         if not message_id or not self._foreground:
@@ -3078,7 +3082,7 @@ class SessionController(QObject):
                     if question_epoch != self._question_epoch or not self._foreground:
                         raise SessionError("context_changed")
                     check_conversation_read()
-                    previous_entry = {} if speaker_scope else self.read_previous_track_entry(
+                    previous_entry = None if speaker_scope else self.read_previous_track_entry(
                         binding, response, receipt, value["session_id"])
                     check_conversation_read()
                     fresh = active_session(self.transport.active(binding))
@@ -3098,7 +3102,7 @@ class SessionController(QObject):
                             response, receipt, value, now=self._clock.now())
                         if not reply and not speaker_scope:
                             reply = current_forecast_reply(response, receipt, value, fresh, self._caps, now=self._clock.now())
-                        if not reply and previous_entry and playback_at_submission == session_playback(fresh).get("item_id"):
+                        if not reply and previous_entry is not None and playback_at_submission == session_playback(fresh).get("item_id"):
                             reply = current_previous_track_reply(response, receipt, value, fresh, previous_entry,
                                                                  now=self._clock.now())
                         result["current_reply"] = reply

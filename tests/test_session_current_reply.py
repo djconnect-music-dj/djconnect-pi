@@ -8,10 +8,32 @@ import pytest
 from test_session_composer import setup_composer
 from test_session_controller import clock_fixture
 
-from djconnect_pi.session_current_reply import current_reply, moment_reference
+from djconnect_pi.session_current_reply import current_previous_track_reply, current_reply, moment_reference, reply_valid
 from djconnect_pi.session_projection import timestamp
 
 pytest_plugins = ["test_session_controller"]
+
+
+def test_unknown_previous_track_is_a_current_answer_without_a_source():
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "is_generated_text": False, "action": "none", "text": "No previous recording could be identified.",
+        "intent": {"intent": "previous_track_information"}, "items": [], "playback_actions": [], "sources": [],
+        "previous_observation": {"schema_version": 1, "state": "unknown", "coverage": "partial",
+                                 "basis": "stage1_distinct_accepted_observations",
+                                 "as_of": "2026-12-03T18:00:00Z", "references": []},
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "previous-reply"}
+    request = {"session_id": "", "text": "What was the previous track?", "client_message_id": "previous-question"}
+    now = timestamp(response["previous_observation"]["as_of"])
+
+    reply = current_previous_track_reply(response, receipt, request, {}, {}, now=now)
+
+    assert reply["text"] == response["text"] and not reply["display_sources"]
+    assert reply_valid(reply, {}, now=now)
+    assert not reply_valid(reply, {"session_id": "new-session", "runtime_state": "opening"}, now=now)
+    response["previous_observation"]["references"] = [{"session_id": "saved", "entry_id": "unexpected"}]
+    assert not current_previous_track_reply(response, receipt, request, {}, {}, now=now)
 
 
 def setup_reply(owner):
