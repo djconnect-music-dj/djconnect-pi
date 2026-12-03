@@ -7,6 +7,7 @@ Canvas {
         property color iconColor: BrandTheme.colors.text
         property real strokeWidth: 2.4
         property bool heroGradient: false
+        property var gradientColors: []
         property real whiteSweep: -1
         property string outputType: ""
         readonly property string outputGlyph: {
@@ -36,6 +37,7 @@ Canvas {
         onIconColorChanged: requestPaint()
         onStrokeWidthChanged: requestPaint()
         onHeroGradientChanged: requestPaint()
+        onGradientColorsChanged: requestPaint()
         onWhiteSweepChanged: requestPaint()
         onPaint: {
             const iconName = menuIcon.iconName === "output_device" ? outputGlyph : menuIcon.iconName
@@ -90,10 +92,11 @@ Canvas {
             ctx.clearRect(0, 0, w, h)
             ctx.strokeStyle = menuIcon.iconColor
             ctx.fillStyle = menuIcon.iconColor
-            if (heroGradient) {
+            const stops = gradientColors.length > 1 ? gradientColors : heroGradient ? ["#1F73FF", "#D638F5"] : []
+            if (stops.length) {
                 var colors = ctx.createLinearGradient(0, 0, w, h)
-                colors.addColorStop(0, "#1F73FF")
-                colors.addColorStop(1, "#D638F5")
+                for (let index = 0; index < stops.length; index++)
+                    colors.addColorStop(index / (stops.length - 1), stops[index])
                 ctx.strokeStyle = colors
                 ctx.fillStyle = colors
             }

@@ -4790,7 +4790,7 @@ Item {
                                 Layout.minimumWidth: 0
                                 Layout.preferredWidth: momentChoices.minimumCardWidth
                                 Layout.alignment: Qt.AlignTop
-                                implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
+                                implicitHeight: Math.max(68, contentItem.implicitHeight + topPadding + bottomPadding)
                                 enabled: modelData.available && !screen.connectionOffline
                                 opacity: 1
                                 text: modelData.title
@@ -4801,11 +4801,15 @@ Item {
                                     FeatureIcon {
                                         objectName: "requestedMomentChoiceIcon"
                                         iconName: momentsPanel.choiceIcon(momentChoice.modelData.type_id)
-                                        iconColor: momentChoice.enabled
-                                            ? MoodTheme.moodColor(screen.state.mood || "default", "focus")
-                                            : BrandTheme.colors.muted
-                                        Layout.preferredWidth: 30
-                                        Layout.preferredHeight: 30
+                                        iconColor: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
+                                        gradientColors: momentChoice.enabled ? [
+                                            MoodTheme.moodColor(screen.state.mood, "gradientStart"),
+                                            MoodTheme.moodColor(screen.state.mood, "gradientMid"),
+                                            MoodTheme.moodColor(screen.state.mood, "gradientEnd")
+                                        ] : []
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredWidth: 32
+                                        Layout.preferredHeight: 32
                                         Accessible.ignored: true
                                     }
                                     ColumnLayout {
