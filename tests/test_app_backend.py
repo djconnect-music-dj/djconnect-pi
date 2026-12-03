@@ -2200,6 +2200,31 @@ def test_track_insight_direct_and_wrapped_response_decode_same_contract() -> Non
         assert "Mood context" in titles
 
 
+def test_track_insight_omits_empty_sections_and_formats_structured_similar_tracks(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._apply_track_insight_data({
+        "track": {"title": "Fixture"},
+        "analysis": {
+            "similar_tracks": [
+                {"title": "First track", "artist": "Artist A", "reason": "Similar arrangement"},
+                {"title": "Second track", "artist": "Artist B"},
+                {"title": "Uncredited track"}, {"text": "Legacy track credit"}, None,
+            ],
+            "sections": [
+                {"id": "missing", "title": "Empty section"},
+                {"id": "present", "title": "Listening notes", "details": ["Listen for the bass"]},
+            ],
+        },
+    })
+    sections = {section["id"]: section for section in backend.trackInsightSections}
+    assert set(sections) == {"similar_tracks", "present"}
+    assert sections["similar_tracks"]["details"] == [
+        "First track - Artist A: Similar arrangement", "Second track - Artist B", "Legacy track credit",
+    ]
+    assert sections["present"]["details"] == ["Listen for the bass"]
+
+
 def test_track_insight_uses_explicit_unmeasured_basis_without_inventing_metrics(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

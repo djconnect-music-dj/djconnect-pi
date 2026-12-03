@@ -7866,7 +7866,8 @@ def _track_insight_analysis_sections(analysis: dict[str, object], track: object)
     why = _string_list(analysis.get("why_it_fits") or analysis.get("whyItFits") or analysis.get("reasons"))
     if why:
         sections.append(_track_insight_section("why_it_fits", "music_dna", "Why it fits you", details=why))
-    return [*sections, *_ask_dj_analysis_sections(analysis.get("sections"))]
+    return sections + [section for section in _ask_dj_analysis_sections(analysis.get("sections"))
+                       if section["body"] or section["details"]]
 
 
 def _track_insight_primary_sections(analysis: dict[str, object], track: object) -> list[dict[str, object]]:
@@ -7887,11 +7888,26 @@ def _track_insight_primary_sections(analysis: dict[str, object], track: object) 
 
 
 def _track_insight_detail_section(analysis: dict[str, object], key: str, title: str) -> dict[str, object] | None:
-    details = _string_list(analysis.get(key))
-    body = str(analysis.get(key) or "").strip() if not details else ""
+    raw = analysis.get(key)
+    if key == "similar_tracks" and isinstance(raw, list):
+        details = [label for item in raw if (label := _track_insight_similar_track_label(item))][:8]
+    else:
+        details = _string_list(raw)
+    body = bounded_text(raw).strip() if not details else ""
     if not body and not details:
         return None
     return _track_insight_section(key, key, title, body=body, details=details)
+
+
+def _track_insight_similar_track_label(item: object) -> str:
+    if isinstance(item, dict):
+        title = bounded_text(item.get("title"), 512).strip()
+        artist = bounded_text(item.get("artist"), 512).strip()
+        if title and artist:
+            reason = bounded_text(item.get("reason"), 512).strip()
+            return f"{title} - {artist}: {reason}" if reason else f"{title} - {artist}"
+        item = item.get("text")
+    return bounded_text(item, 1024).strip()
 
 
 def _track_insight_context_sections(mood_context: object, music_dna: object) -> list[dict[str, object]]:
