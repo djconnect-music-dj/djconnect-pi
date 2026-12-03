@@ -899,7 +899,7 @@ class DJConnectBackend(QObject):
             ticket, deadline, live = receipt
             session = live.get("catalogueSession")
             if (ticket == self._private_read_context() and deadline > self._session_controller._clock.now()
-                    and (not session or session == self._session_controller.ask_dj_session_destination())):
+                    and (not live.get("privateCatalogue") or session == self._session_controller.ask_dj_session_destination())):
                 return live
         return None
 
@@ -3936,7 +3936,7 @@ class DJConnectBackend(QObject):
                         if live:
                             presentation = (offer["deadline"], {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
-                                "actions": _private_catalogue_actions(offer) if destination else [],
+                                "actions": _private_catalogue_actions(offer),
                                 "liveCatalogue": True,
                                 "catalogueSources": reply["display_sources"],
                                 "requiresSpotifyAttribution": reply["requires_spotify_attribution"],
@@ -4086,8 +4086,8 @@ class DJConnectBackend(QObject):
         return current() and self._send_ask_dj_action(payload, source_current=current)
 
     def _play_private_ask_dj_catalogue_choice(self, live, payload, current):
-        session_id = live["catalogueSession"]
-        if not session_id or self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or not current():
+        session_id = live["catalogueSession"] or None
+        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or not current():
             return False
         transport = self._session_controller.transport
         try:

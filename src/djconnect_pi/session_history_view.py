@@ -501,7 +501,8 @@ def spotify_source(subject):
 def accepted_question(response, binding, request):
     """Validate acceptance only; never turn transient media/actions into retained rights."""
     conversation = response.get("conversation")
-    expected = {"session_id": request["session_id"]}
+    session_id = request["session_id"]
+    expected = {} if session_id is None else {"session_id": session_id}
     selected = request.get("selected") or {}
     if selected:
         key = "entry_id" if selected["kind"] == "selected_entry" else "moment_id"

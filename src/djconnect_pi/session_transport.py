@@ -1000,9 +1000,10 @@ class SessionTransport:
             "language": locale_for_language(binding.language), "audio_response": "never"}, timeout=(8, 120))
 
     def play_reply_choice(self, binding, session_id, message_id, result_id, action_id):
+        context = {} if session_id is None else {"session_id": identifier(session_id)}
         return self._request(binding, "POST", "ask_dj/message", {
             "text": "Play", "client_message_id": identifier(message_id),
-            "conversation_context": {"session_id": identifier(session_id)},
+            "conversation_context": context,
             "conversation_scope": "profile", "language": locale_for_language(binding.language),
             "audio_response": "never", "choice_action": {
                 "result_set_id": identifier(result_id), "action_id": identifier(action_id), "operation": "play",

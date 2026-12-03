@@ -896,7 +896,8 @@ def test_ask_dj_catalogue_choices_require_matching_profile_history_and_a_live_of
 
 
 @pytest.mark.parametrize("session_id", ["", "active-session"])
-def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, session_id):
+@pytest.mark.parametrize("session_changes", [False, True])
+def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, session_id, session_changes):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
@@ -929,35 +930,43 @@ def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, sessi
     [visible] = backend.askDjMessages
     assert visible["text"] == "Filtered recordings" and visible["privateCatalogue"]
     assert not visible["contextEligible"] and not backend._ask_dj_messages
-    if session_id:
-        speaker = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
-                   "device_id": "speaker-a", "title": "Living room",
-                   "result_set_id": "speakers", "action_id": "first-output"}
+    speaker = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
+               "device_id": "speaker-a", "title": "Living room",
+               "result_set_id": "speakers", "action_id": "first-output"}
 
-        def play(_binding, _session, request_id, result_id, action_id):
-            receipt = answer(None, None, request_id, "owner")
-            if (result_id, action_id) == ("catalogue", "choice"):
-                return {**receipt, "action": "select_output", "playback_actions": [speaker], "result_set": {
-                    "schema_version": 1, "result_set_id": "speakers", "expires_in": 45, "items": [speaker]}}
-            assert (result_id, action_id) == ("speakers", "first-output")
-            return {**receipt, "action": "play", "selected_action_id": action_id}
+    def play(_binding, _session, request_id, result_id, action_id):
+        assert _session == (session_id or None)
+        receipt = answer(None, None, request_id, "owner")
+        if (result_id, action_id) == ("catalogue", "choice"):
+            return {**receipt, "action": "select_output", "playback_actions": [speaker], "result_set": {
+                "schema_version": 1, "result_set_id": "speakers", "expires_in": 45, "items": [speaker]}}
+        assert (result_id, action_id) == ("speakers", "first-output")
+        return {**receipt, "action": "play", "selected_action_id": action_id}
 
-        transport.play_reply_choice = Mock(side_effect=play)
-        key = "id:" + visible["id"]
-        [choice] = visible["actions"]
-        assert not backend.playAskDjCatalogueChoice("id:other", 0, choice["payload"])
-        assert backend.playAskDjCatalogueChoice(key, 0, choice["payload"])
-        args = backend._run.call_args
+    transport.play_reply_choice = Mock(side_effect=play)
+    key = "id:" + visible["id"]
+    [choice] = visible["actions"]
+    assert not backend.playAskDjCatalogueChoice("id:other", 0, choice["payload"])
+    assert backend.playAskDjCatalogueChoice(key, 0, choice["payload"])
+    args = backend._run.call_args
+    if session_changes:
+        backend.djSession.ask_dj_session_destination.return_value = "successor-session"
         args.args[1]()
         args.kwargs["done"]()
-        [output] = backend.askDjMessages[0]["actions"]
-        assert output["isOutput"] and output["outputName"] == "Living room"
-        assert backend.playAskDjCatalogueChoice(key, 0, output["payload"])
-        args = backend._run.call_args
-        args.args[1]()
-        args.kwargs["done"]()
-        assert transport.play_reply_choice.call_count == 2
-        assert not backend.askDjMessages[0]["actions"]
+        transport.play_reply_choice.assert_not_called()
+        assert not backend.askDjMessages
+        backend.shutdown()
+        return
+    args.args[1]()
+    args.kwargs["done"]()
+    [output] = backend.askDjMessages[0]["actions"]
+    assert output["isOutput"] and output["outputName"] == "Living room"
+    assert backend.playAskDjCatalogueChoice(key, 0, output["payload"])
+    args = backend._run.call_args
+    args.args[1]()
+    args.kwargs["done"]()
+    assert transport.play_reply_choice.call_count == 2
+    assert not backend.askDjMessages[0]["actions"]
     backend.cancelAskDjHistoryOpen()
     assert not backend.askDjMessages
     backend.shutdown()
