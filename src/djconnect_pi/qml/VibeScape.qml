@@ -13,11 +13,16 @@ Rectangle {
     required property string playbackItemId
     required property real pickerTop
     required property string mood
+    property string persona: ""
     property bool reduceMotion: GlassStyle.reduceMotion
     property bool shaderFailed: false
     readonly property bool renderable: GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
     property real phase: 0
     property real dynamics: 0.5
+    readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
+    readonly property real baselineMotion: ({
+        home_dj: 0.30, radio_dj: 0.24, club_dj: 0.20, festival_dj: 0.26
+    })[persona] * atmosphere || 0.12
     property real touchClock: 0
     property var touches: []
     property bool controlsVisible: true
@@ -71,6 +76,7 @@ Rectangle {
     }
     onAdmittedChanged: if (!admitted) { touches = []; closeRequested() }
     onMoodChanged: touches = []
+    onPersonaChanged: touches = []
     onPlaybackItemIdChanged: touches = []
     onReduceMotionChanged: if (reduceMotion) touches = []
     onControlsEngagedChanged: {
@@ -84,7 +90,7 @@ Rectangle {
         onTriggered: {
             // Bounded local animation clock, independent of track progress/beat.
             scene.touchClock += 0.033
-            scene.phase += 0.033 * (scene.mood === "chill" ? 0.18 : 0.30) * (0.04 + 3.84*scene.dynamics*scene.dynamics)
+            scene.phase += 0.033 * scene.baselineMotion * (0.04 + 3.84*scene.dynamics*scene.dynamics)
             if (scene.touches.length && scene.touchClock-scene.touches[scene.touches.length-1].at > 2.6) scene.touches = []
         }
     }

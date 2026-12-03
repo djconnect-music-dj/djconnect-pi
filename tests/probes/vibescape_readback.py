@@ -263,6 +263,18 @@ with (
             QTest.qWait(30)
             assert find(w.contentItem(), "vibeScapeVisit") is not None
             broadcast = owner._session["broadcast"]
+            assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            owner._session.update(dj_persona="radio_dj", persona_revision=2)
+            broadcast["session"].update(dj_persona="club_dj", persona_revision=1)
+            owner.changed.emit()
+            assert visit.property("persona") == "radio_dj" and visit.property("baselineMotion") == 0.24
+            broadcast["session"]["persona_revision"] = 2
+            owner.changed.emit()
+            assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            broadcast["session"]["persona_revision"] = 3
+            owner.changed.emit()
+            assert visit.property("persona") == "club_dj" and visit.property("baselineMotion") == 0.20
+            assert find(w.contentItem(), "vibeScapeVisit") is visit
             broadcast["playback"] = {
                 "item_id": "first-track", "state": "playing", "title": "Fixture track",
                 "updated_at": "2026-11-30T15:00:00Z",

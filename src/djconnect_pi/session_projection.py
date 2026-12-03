@@ -200,6 +200,28 @@ def active_session(response):
     return session
 
 
+def confirmed_session_persona(session, *, demo=False):
+    if session.get("runtime_state") != "active" or not session.get("session_id"):
+        return ""
+    allowed = ("home_dj", "radio_dj", "club_dj", "festival_dj")
+    if demo:
+        value = session.get("dj_persona")
+        return value if value in allowed else ""
+    broadcast = session.get("broadcast")
+    nested = broadcast.get("session") if isinstance(broadcast, dict) else None
+    candidates = {}
+    for row in (session, nested):
+        if not isinstance(row, dict) or row.get("session_id") != session["session_id"]:
+            continue
+        value, revision = row.get("dj_persona"), row.get("persona_revision")
+        if value in allowed and type(revision) is int and revision >= 0:
+            candidates.setdefault(revision, set()).add(value)
+    if not candidates:
+        return ""
+    latest = candidates[max(candidates)]
+    return next(iter(latest)) if len(latest) == 1 else ""
+
+
 def session_current_idle(session, *, now=None, withdrawn=False):
     """The compact listening header when no automatic contribution can be shown."""
     if not session or session.get("runtime_state") != "active":
