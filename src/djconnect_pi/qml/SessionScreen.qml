@@ -5006,7 +5006,8 @@ Item {
                         spacing: 10
                         BusyIndicator {
                             objectName: "requestedMomentProgress"
-                            visible: momentsPanel.pending && !momentsPanel.detail.outcome_unknown
+                            visible: momentsPanel.detail.state === "loading"
+                                || (momentsPanel.pending && !momentsPanel.detail.outcome_unknown)
                             running: visible
                             Layout.preferredWidth: 30
                             Layout.preferredHeight: 30
@@ -5083,6 +5084,7 @@ Item {
                 visible: !!momentsPanel.detail.can_check_status
                 enabled: !momentsPanel.detail.checking_status
                 busy: !!momentsPanel.detail.checking_status
+                opacity: enabled || busy ? 1 : 0.4
                 text: screen.tr("ask_moments_check_status")
                 Layout.fillWidth: true
                 onClicked: screen.requestedMoments.checkStatus()
