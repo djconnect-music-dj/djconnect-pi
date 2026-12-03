@@ -936,6 +936,20 @@ def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/vibecast_lookup_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"vibecast-{width}.json")],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/game_dpad_readback.py"
     for width in (720, 1200):

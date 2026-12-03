@@ -6188,7 +6188,8 @@ Item {
         readonly property var sender: screen.state.vibecast
         property bool submittedLookup: false
         onSenderChanged: {
-            if (codeInput && ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status))
+            if (codeInput && (sender.display_active
+                    || ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status)))
                 codeInput.clear()
         }
         onAboutToHide: {
