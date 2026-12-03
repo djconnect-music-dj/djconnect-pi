@@ -2471,6 +2471,8 @@ Item {
                 GlassButton {
                     objectName: "sessionFlowReconnect"
                     enabled: !screen.owner.busy && !screen.owner.connectionReadInFlight
+                    busy: screen.connectionRetrying
+                    opacity: enabled || busy ? 1 : 0.4
                     iconName: "refresh"
                     text: screen.tr("session_connection_retry")
                     onClicked: screen.owner.refresh(true)
@@ -5992,6 +5994,8 @@ Item {
                 visible: !screen.historical && screen.backend.paired && !screen.backend.demoMode
                     && !screen.pairingRecoveryNeeded && (screen.connectionOffline || (screen.idleWelcome && !screen.compact))
                 enabled: !screen.owner.busy && !screen.owner.connectionReadInFlight
+                busy: screen.connectionRetrying
+                opacity: enabled || busy ? 1 : 0.4
                 iconName: "refresh"
                 text: screen.tr(screen.connectionOffline ? "session_connection_retry" : "refresh")
                 Layout.fillWidth: true
