@@ -117,8 +117,13 @@ def current_reply(response, binding, request, session, *, now):
         raise SessionError("invalid")
     assistant = response.get("assistant_message")
     body = response.get("text")
-    if (response.get("error") is not None or not isinstance(assistant, dict) or assistant.get("role") != "assistant"
-            or not isinstance(body, str) or not body.strip() or len(body) > 32768 or assistant.get("text") != body
+    # Current Core leaves private replies at the root and omits the archive row.
+    # Older Core versions may include a duplicate, which must agree with the root.
+    if "assistant_message" in response and (
+        not isinstance(assistant, dict) or assistant.get("role") != "assistant" or assistant.get("text") != body
+    ):
+        raise SessionError("invalid")
+    if (response.get("error") is not None or not isinstance(body, str) or not body.strip() or len(body) > 32768
             or response.get("is_generated_text") is not True or response.get("text_source") != "generated"
             or response.get("model_processing_basis") != "qualified_dialogue_v1"
             or receipt.get("model_source_basis") != "cc0_normalized_fields_v1"):

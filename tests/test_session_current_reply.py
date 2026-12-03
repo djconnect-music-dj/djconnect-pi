@@ -34,9 +34,16 @@ def send(owner, backend):
     backend.jobs.pop()()
 
 
-def test_selected_live_credit_renders_current_text_without_history_read_or_media(controller):
+@pytest.mark.parametrize("root_only", [False, True])
+def test_selected_live_credit_renders_current_text_without_history_read_or_media(controller, root_only):
     owner, backend = controller
-    _, fixture, _ = setup_reply(owner)
+    _, fixture, answer = setup_reply(owner)
+    if root_only:
+        def direct_response(binding, request):
+            return {key: value for key, value in answer(binding, request).items()
+                    if key not in {"assistant_message", "user_message", "messages"}}
+
+        owner.transport.question.side_effect = direct_response
     before = owner.transport.timeline.call_count
     send(owner, backend)
     reply = owner.state["current_reply"]
