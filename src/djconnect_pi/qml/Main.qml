@@ -1857,6 +1857,14 @@ BrandWindow {
     readonly property bool playbackModeActionsAvailable: compactPlaybackActionsAvailable
         && !djconnect.busy && !djconnect.playbackModePending && !djconnect.pendingOutputChoiceName.length
         && (djconnect.demoMode || djconnect.musicBackendAvailable)
+    readonly property string playbackShuffleLabel: root.tr(djconnect.shuffle ? "shuffle_on" : "shuffle_off")
+    readonly property string playbackRepeatLabel: repeatLabel(djconnect.repeat)
+    readonly property string playbackRepeatHelp: root.tr("session_repeat_help")
+        .replace("%1", playbackRepeatLabel).replace("%2", repeatLabel(djconnect.nextPlaybackRepeatMode))
+
+    function repeatLabel(mode) {
+        return root.tr(mode === "track" ? "repeat_one" : mode === "context" ? "repeat_context" : "repeat_off")
+    }
 
     component PlaybackSeekStepButton: GlassButton {
         id: stepButton
@@ -2206,28 +2214,27 @@ BrandWindow {
                 visible: djconnect.demoMode || djconnect.musicBackendSupportsShuffle || djconnect.musicBackendSupportsRepeat
                 GlassButton {
                     objectName: "nowShuffle"
-                    readonly property string modeLabel: root.tr(djconnect.shuffle ? "shuffle_on" : "shuffle_off")
+                    hoverEnabled: true
                     iconName: "shuffle"
                     visible: djconnect.demoMode || djconnect.musicBackendSupportsShuffle
                     checked: djconnect.shuffle
                     enabled: root.playbackModeActionsAvailable
                     Accessible.name: root.tr("shuffle")
-                    Accessible.description: modeLabel
-                    ToolTip.text: modeLabel
+                    Accessible.description: root.playbackShuffleLabel
+                    ToolTip.text: root.playbackShuffleLabel
                     ToolTip.visible: hovered
                     onClicked: djconnect.toggleShuffle()
                 }
                 GlassButton {
                     objectName: "nowRepeat"
-                    readonly property string modeLabel: root.tr(djconnect.repeat === "track" ? "repeat_one"
-                        : djconnect.repeat === "context" ? "repeat_context" : "repeat_off")
+                    hoverEnabled: true
                     iconName: djconnect.repeat === "track" ? "repeat_one" : "repeat"
                     visible: djconnect.demoMode || djconnect.musicBackendSupportsRepeat
                     checked: djconnect.repeat !== "off"
                     enabled: root.playbackModeActionsAvailable
                     Accessible.name: root.tr("repeat")
-                    Accessible.description: modeLabel
-                    ToolTip.text: modeLabel
+                    Accessible.description: root.playbackRepeatLabel
+                    ToolTip.text: root.playbackRepeatHelp
                     ToolTip.visible: hovered
                     onClicked: djconnect.cycleRepeat()
                 }
@@ -2740,8 +2747,13 @@ BrandWindow {
 
                 IconButton {
                     objectName: "playbackControlShuffle"
+                    hoverEnabled: true
                     iconName: "shuffle"
                     active: djconnect.shuffle
+                    Accessible.name: root.tr("shuffle")
+                    Accessible.description: root.playbackShuffleLabel
+                    ToolTip.text: root.playbackShuffleLabel
+                    ToolTip.visible: hovered
                     enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsShuffle)
                     onClicked: djconnect.toggleShuffle()
                 }
@@ -2763,8 +2775,13 @@ BrandWindow {
 
                 IconButton {
                     objectName: "playbackControlRepeat"
+                    hoverEnabled: true
                     iconName: djconnect.repeat === "track" ? "repeatOne" : djconnect.repeat === "context" ? "repeat" : "repeatOff"
                     active: djconnect.repeat !== "off"
+                    Accessible.name: root.tr("repeat")
+                    Accessible.description: root.playbackRepeatLabel
+                    ToolTip.text: root.playbackRepeatHelp
+                    ToolTip.visible: hovered
                     enabled: root.playbackModeActionsAvailable && (djconnect.demoMode || djconnect.musicBackendSupportsRepeat)
                     onClicked: djconnect.cycleRepeat()
                 }

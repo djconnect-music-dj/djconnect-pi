@@ -1559,6 +1559,10 @@ class DJConnectBackend(QObject):
             return str(self._pending_playback_mode[2])
         return self.playback.repeat
 
+    @Property(str, notify=repeatChanged)
+    def nextPlaybackRepeatMode(self) -> str:
+        return REPEAT_NEXT.get(self.repeat, "off")
+
     @Property(bool, notify=playbackModePendingChanged)
     def playbackModePending(self) -> bool:
         return self._pending_playback_mode is not None
