@@ -3657,6 +3657,22 @@ def test_queue_parser_compacts_adjacent_duplicates_and_keeps_later_repeats() -> 
     assert [item["index"] for item in queue] == [4, 5, 6]
 
 
+def test_queue_compacts_alternate_artwork_without_losing_playback_positions():
+    track = {"title": "Repeat", "uri": "spotify:track:fixture", "index": 4}
+    artwork = "https://example.test/first.jpg"
+    later_artwork = "https://example.test/second.jpg"
+    rows = parse_queue_items({"queue": [
+        track, {**track, "image_url": artwork}, {**track, "image_url": later_artwork},
+        {**track, "index": 5, "image_url": later_artwork},
+        {"title": "Another", "uri": "spotify:track:another", "index": 6},
+        {**track, "index": 7},
+    ]})
+
+    assert [row["imageUrl"] for row in rows] == [artwork, later_artwork, "", ""]
+    assert [row["sourceIndex"] for row in rows] == [0, 3, 4, 5]
+    assert [media_item_payload("play_context_at", row)["value"]["index"] for row in rows] == [4, 5, 6, 7]
+
+
 def test_queue_parser_keeps_consecutive_repeats_with_distinct_positions():
     track = {"title": "Repeat", "uri": "spotify:track:fixture"}
     queue = parse_queue_items({"queue": [{**track, "index": index} for index in (4, 5, 6)]})
