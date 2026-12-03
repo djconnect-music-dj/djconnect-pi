@@ -9,6 +9,7 @@ GlassSurface {
     property bool canChoose: false
     property bool expanded: false
     property string refreshContext: ""
+    property real suggestionsOffset: 0
     signal refreshRequested()
     signal closeRequested()
     signal exampleChosen(string entryId)
@@ -17,9 +18,26 @@ GlassSurface {
     function refreshCurrentContext() {
         if (visible && refreshContext) refreshRequested()
     }
-    onRefreshContextChanged: if (refreshContext) Qt.callLater(refreshCurrentContext)
-    onVisibleChanged: if (!visible) expanded = false
-    onExpandedChanged: if (answers && answers.contentItem) answers.contentItem.contentY = answers.contentItem.originY
+    onRefreshContextChanged: {
+        suggestionsOffset = 0
+        if (refreshContext) Qt.callLater(refreshCurrentContext)
+    }
+    onVisibleChanged: if (!visible) {
+        suggestionsOffset = 0
+        expanded = false
+    }
+    function showCatalogue() {
+        const view = answers.contentItem
+        suggestionsOffset = Math.max(0, view.contentY - view.originY)
+        expanded = true
+        view.contentY = view.originY
+    }
+    function restoreSuggestionsReading() {
+        if (!visible || expanded) return
+        const view = answers.contentItem
+        const limit = Math.max(0, view.contentHeight - view.height)
+        view.contentY = view.originY + Math.min(suggestionsOffset, limit)
+    }
     radius: 22; elevated: true
 
     ColumnLayout {
@@ -32,7 +50,10 @@ GlassSurface {
                 visible: panel.expanded
                 iconName: "back"; tertiary: true
                 Accessible.name: panel.tr("ask_dj_suggestions")
-                onClicked: panel.expanded = false
+                onClicked: {
+                    panel.expanded = false
+                    Qt.callLater(panel.restoreSuggestionsReading)
+                }
             }
             Text {
                 text: panel.tr(panel.expanded ? "ask_dj_example_questions" : "ask_dj_suggestions")
@@ -65,6 +86,7 @@ GlassSurface {
         }
         ScrollView {
             id: answers
+            objectName: "askDjHelpScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -130,7 +152,7 @@ GlassSurface {
             text: panel.tr("more")
             tertiary: true
             Layout.alignment: Qt.AlignRight
-            onClicked: panel.expanded = true
+            onClicked: panel.showCatalogue()
         }
     }
 }
