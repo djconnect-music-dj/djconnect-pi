@@ -25,8 +25,9 @@ GlassCard {
     readonly property bool ready: backend.demoMode || (!!settings.available && !settings.active && !settings.selection_required &&
         !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy &&
         typeof settings.edit_token === "string" && settings.edit_token.length > 0)
-    readonly property bool canStart: backend.demoMode || (ownerConfirmed && backend.paired && backend.backendAvailable
-        && backend.musicBackendAvailable && !backend.versionMismatchVisible && !settings.active && !settings.selection_required
+    readonly property bool playbackConnected: backend.paired && backend.backendAvailable && backend.musicBackendAvailable
+    readonly property bool canStart: backend.demoMode || (ownerConfirmed && playbackConnected
+        && !backend.versionMismatchVisible && !settings.active && !settings.selection_required
         && !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy
         && (!settings.error || settings.error === "offline"))
     signal startRequested(string mood)
@@ -160,6 +161,7 @@ GlassCard {
         primary: true
         busy: card.starting
         enabled: card.canStart && !card.busy && card.startMoodChoices.indexOf(card.startMood) >= 0
+        opacity: enabled || busy ? 1 : 0.4
         background: Rectangle {
             radius: height / 2
             border.color: "#A6FFFFFF"
@@ -171,6 +173,16 @@ GlassCard {
             }
         }
         onClicked: card.startRequested(card.startMood)
+    }
+    Text {
+        objectName: "sessionStartConnectionRequired"
+        visible: !card.backend.demoMode && !card.playbackConnected
+        text: card.tr("session_start_connection_required")
+        textFormat: Text.PlainText
+        color: BrandTheme.colors.muted
+        font.pixelSize: card.compact ? 17 : 16 * card.ipadScale
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
     }
     GlassCard {
         Layout.fillWidth: true
