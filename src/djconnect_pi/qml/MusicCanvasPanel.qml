@@ -211,11 +211,12 @@ GlassSheet {
                 Accessible.name: panel.tr("working")
             }
             GlassButton {
+                objectName: "musicCanvasHideKeypad"
                 visible: keypad.visible
-                iconName: "close"
+                iconName: "chevron_down"
                 implicitWidth: 52
-                Accessible.name: panel.tr("done")
-                onClicked: panel.close()
+                Accessible.name: panel.translate ? panel.translate("keyboard_hide") : ""
+                onClicked: panel.input = null
             }
         }
 

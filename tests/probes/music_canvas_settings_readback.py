@@ -274,6 +274,11 @@ QTest.keyClick(window, Qt.Key.Key_Escape)
 QTest.qWait(120)
 assert panel.property("input") is None and panel.property("opened")
 click(geometry_input, geometry_input.width() / 2)
+hide_keypad = item_named("musicCanvasHideKeypad")
+click(hide_keypad, hide_keypad.width() / 2)
+assert panel.property("input") is None and panel.property("opened")
+assert height_input.property("text") == "4" and geometry_input.property("text") == "1920"
+click(geometry_input, geometry_input.width() / 2)
 QTest.keyClick(window, Qt.Key.Key_Return)
 QTest.qWait(120)
 assert panel.property("input") is None
