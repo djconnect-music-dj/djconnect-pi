@@ -218,7 +218,7 @@ def index_html(version: str) -> bytes:
       </div>
       <div class="grid" style="margin-top:14px">
         <div class="volume-head"><span data-i18n="volume">Volume</span><span id="volumePercent">0%</span></div>
-        <div class="volume-controls"><button onclick="adjustVolume(-10)">-10</button><input id="volume" type="range" min="0" max="60" value="30" onchange="cmd('set_volume',{{value:Number(this.value)}})"><button onclick="adjustVolume(10)">+10</button></div>
+        <div class="volume-controls"><button onclick="adjustVolume(-10)">-10</button><input id="volume" type="range" min="0" max="60" value="30" oninput="showVolume(this.value)" onchange="cmd('set_volume',{{value:Number(this.value)}})"><button onclick="adjustVolume(10)">+10</button></div>
         <label><span data-i18n="output_device">Uitvoerapparaat</span> <select id="outputs" onchange="selectOutput(this.value)"></select></label>
         <button id="refreshButton" onclick="refreshAll(true)" data-i18n="refresh">Verversen</button>
       </div>
@@ -526,11 +526,14 @@ gameSurface.addEventListener('pointerdown', event => {{
   else if (Math.abs(x - game.pacX) > Math.abs(y - game.pacY)) gameMove(x < game.pacX ? -1 : 1, 0);
   else gameMove(0, y < game.pacY ? -1 : 1);
 }});
+function showVolume(percent) {{
+  document.getElementById('volumePercent').textContent = `${{percent}}%`;
+}}
 function adjustVolume(delta) {{
   const current = Number(document.getElementById('volume').value || 0);
   const value = Math.max(0, Math.min(60, current + delta));
   document.getElementById('volume').value = value;
-  document.getElementById('volumePercent').textContent = `${{Math.round(value / 60 * 100)}}%`;
+  showVolume(value);
   cmd('set_volume', {{value}});
 }}
 function diagnosticsHtml(item) {{
@@ -546,9 +549,9 @@ function render(data) {{
   document.getElementById('title').textContent = playback.title || t('nothing_playing');
   document.getElementById('artist').textContent = playback.artist || '';
   document.getElementById('art').src = playback.image_url || '';
-  const volume = Math.min(60, playback.volume ?? 30);
-  document.getElementById('volume').value = volume;
-  document.getElementById('volumePercent').textContent = `${{Math.round(volume / 60 * 100)}}%`;
+  const volume = playback.volume ?? 30;
+  document.getElementById('volume').value = Math.min(60, volume);
+  showVolume(volume);
   document.getElementById('playButton').textContent = playback.is_playing ? '⏸' : '▶';
   document.getElementById('shuffleButton').classList.toggle('active', !!playback.shuffle);
   document.getElementById('repeatButton').classList.toggle('active', (playback.repeat_state || 'off') !== 'off');
