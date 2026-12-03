@@ -13,7 +13,10 @@ Rectangle {
     required property string playbackItemId
     required property real pickerTop
     required property string mood
+    property var personaObservation: ({persona: "", revision: -1})
     property string persona: ""
+    property double personaRevision: -1
+    property bool personaConflict: false
     property bool reduceMotion: GlassStyle.reduceMotion
     property bool shaderFailed: false
     readonly property bool renderable: GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
@@ -56,6 +59,18 @@ Rectangle {
     }
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function colorVector(value, w) { var c = Qt.color(value); return Qt.vector4d(c.r,c.g,c.b,w) }
+    function syncPersona() {
+        const observation = personaObservation
+        if (observation.revision < personaRevision) return
+        if (observation.revision < 0 || observation.revision > personaRevision) {
+            personaRevision = observation.revision
+            personaConflict = observation.revision >= 0 && !observation.persona
+            persona = observation.persona
+        } else if (!personaConflict && persona !== observation.persona) {
+            personaConflict = true
+            persona = ""
+        }
+    }
     function dynamicsMultiplier(range) {
         const value = Number.isFinite(dynamics) && dynamics >= 0 && dynamics <= 1 ? dynamics : 0.5
         const lowerHalf = value <= 0.5
@@ -91,13 +106,17 @@ Rectangle {
     onAdmittedChanged: if (!admitted) { touches = []; closeRequested() }
     onMoodChanged: touches = []
     onPersonaChanged: touches = []
+    onPersonaObservationChanged: syncPersona()
     onPlaybackItemIdChanged: touches = []
     onReduceMotionChanged: if (reduceMotion) touches = []
     onControlsEngagedChanged: {
         if (controlsEngaged) controlsTimeout.stop()
         else if (controlsVisible) controlsTimeout.restart()
     }
-    Component.onCompleted: showControls()
+    Component.onCompleted: {
+        syncPersona()
+        showControls()
+    }
     Timer {
         interval: 33; repeat: true
         running: scene.visible && scene.admitted && scene.renderable && !scene.reduceMotion

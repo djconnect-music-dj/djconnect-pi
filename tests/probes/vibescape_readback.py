@@ -271,7 +271,14 @@ with (
             broadcast["session"]["persona_revision"] = 2
             owner.changed.emit()
             assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            broadcast["session"].update(dj_persona="radio_dj", persona_revision=2)
+            owner.changed.emit()
+            assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            broadcast["session"]["dj_persona"] = "club_dj"
             broadcast["session"]["persona_revision"] = 3
+            owner.changed.emit()
+            assert visit.property("persona") == "club_dj" and visit.property("baselineMotion") == 0.20
+            broadcast["session"]["persona_revision"] = 1
             owner.changed.emit()
             assert visit.property("persona") == "club_dj" and visit.property("baselineMotion") == 0.20
             assert find(w.contentItem(), "vibeScapeVisit") is visit

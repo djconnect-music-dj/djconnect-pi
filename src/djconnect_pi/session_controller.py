@@ -64,11 +64,11 @@ from .session_playback_artwork import PlaybackArtwork
 from .session_playback_control import PlaybackControl
 from .session_projection import (
     active_session,
-    confirmed_session_persona,
     history_page,
     moment_insight_palette,
     requested_moment_provenance,
     session_current_idle,
+    session_persona_observation,
     session_playback,
     text,
     timestamp,
@@ -363,7 +363,7 @@ class SessionController(QObject):
             "forecast_supported": (session.get("session_id") == "demo-session" and session.get("runtime_state") == "active")
                 if self.backend.demoMode else not revoked and forecast_supported(session, self._caps),
             "mood": session.get("selected_mood", ""),
-            "vibescape_persona": confirmed_session_persona(session, demo=self.backend.demoMode),
+            "vibescape_persona": session_persona_observation(session, demo=self.backend.demoMode),
             "profile_confirmation_required": not (bool(session_profile_id(self.backend.cfg)) or bootstrap),
         }, session, revoked
 

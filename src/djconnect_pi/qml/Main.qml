@@ -93,7 +93,7 @@ BrandWindow {
         sourceComponent: VibeScape {
             backend: djconnect; admitted: root.vibeScapeAllowed
             mood: root.appearanceMood
-            persona: root.sessionHeader.vibescape_persona
+            personaObservation: root.sessionHeader.vibescape_persona
             pickerTop: root.vibeScapePickerTop
             forecastAvailable: root.sessionHeader.forecast_supported
             playbackItemId: (sharedSessionScreen.state.playback || {}).item_id || ""
