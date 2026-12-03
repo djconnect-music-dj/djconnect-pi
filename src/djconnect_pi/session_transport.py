@@ -30,6 +30,8 @@ from .paired_websocket import (
 from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"
+AI_COSTS_ROUTE = "ai/usage/costs"
+AI_COST_CHANNELS = ("ask_dj", "tts", "stt", "music_canvas", "dj_session", "other")
 # Pi resource ceilings, not producer wire limits or display permissions. History
 # allows 50 x 32768-character escaped Unicode bodies (~19 MiB) plus metadata.
 JSON_CONTROL_BYTES = 2 * 1024 * 1024
@@ -49,6 +51,8 @@ CANVAS_FIELDS = {
 
 
 def response_budget(route: str) -> int:
+    if route == AI_COSTS_ROUTE:
+        return 16 * 1024
     if route == HELP_ROUTE:
         return HELP_RESPONSE_BYTES
     if route in {"session/history", "ask_dj/history"} or (route.startswith("session/history/") and route != "session/history/open"):
@@ -274,6 +278,13 @@ class SessionTransport:
     ) -> dict | HelpObservation | bytes:
         if binding != self.binding():
             raise SessionError("context_changed")
+        ai_costs = route == AI_COSTS_ROUTE
+        if ai_costs:
+            if (method != "GET" or payload is not None or not binding.profile_id
+                    or binding.profile_id != binding.resolved_profile_id
+                    or not binding.device_id or not binding.token or binding.private_session):
+                raise SessionError("denied")
+            isolated = True
         canvas_preview = canvas and route == "music_canvas/preview"
         if private_probe:
             if (method != "GET" or route != "ask_dj/history"
@@ -358,7 +369,9 @@ class SessionTransport:
         body = {**identity, **(payload or {})}
         if canvas_preview:
             headers["Accept"] = "image/jpeg"
-        if help_request is not None:
+        if ai_costs:
+            body = {}
+        elif help_request is not None:
             body = help_request.query()
         if display_owner or hybrid_moments:
             body = {"contract_version": 1, "identity": {"device_id": binding.device_id,
@@ -403,7 +416,7 @@ class SessionTransport:
                         raise SessionError("expired")
                     if response.status_code == 429:
                         raise SessionError("rate_limited")
-                if help_request is not None and response.status_code != 200:
+                if (help_request is not None or ai_costs) and response.status_code != 200:
                     raise SessionError("unavailable")
                 if optional_capabilities and method == "GET" and route == "capabilities" and response.status_code == 404:
                     return {}
@@ -496,7 +509,7 @@ class SessionTransport:
                     raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
                 direct_insight = method == "POST" and route == "track_insight" and response.status_code == 200
-                if response.status_code >= 400 or data.get("success", direct_insight) is not True:
+                if response.status_code >= 400 or data.get("success", direct_insight or ai_costs) is not True:
                     raise SessionError("unavailable" if method == "GET" or response.status_code >= 400 else "uncertain")
                 # Parsing creates a fresh exclusively owned tree; no second deep-copy allocation.
                 return data
@@ -504,6 +517,25 @@ class SessionTransport:
             if binding != self.binding():
                 raise SessionError("context_changed") from None
             raise SessionError("offline" if method == "GET" else "uncertain") from None
+
+    def ai_costs(self, binding):
+        data = self._request(binding, "GET", AI_COSTS_ROUTE, timeout=(4, 8))
+        rows = data.get("channels")
+        if (data.get("profile_id") != binding.profile_id or data.get("currency") != "EUR"
+                or type(data.get("window_days")) is not int or data["window_days"] != 30
+                or not isinstance(rows, list) or len(rows) > 32):
+            raise SessionError("invalid")
+        channels = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                raise SessionError("invalid")
+            channel, amount, partial = row.get("id"), row.get("estimated_cost_eur"), row.get("partial", False)
+            if (not isinstance(channel, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", channel)
+                    or channel in channels or type(partial) is not bool
+                    or (amount is not None and (type(amount) not in (int, float) or not 0 <= amount < 1e15))):
+                raise SessionError("invalid")
+            channels[channel] = {"channel": channel, "amount": amount, "partial": partial}
+        return [channels[channel] for channel in AI_COST_CHANNELS if channel in channels]
 
     def private_scope_owner(self, binding):
         """Existing Apple/Core Profile conversation read; discard all message bodies.

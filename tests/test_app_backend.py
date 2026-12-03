@@ -4388,6 +4388,33 @@ def test_about_music_availability_requires_current_paired_status(tmp_path):
     assert backend.aboutMusicAvailability == "unconfirmed"
 
 
+def test_about_ai_costs_withdraws_old_profile_and_closed_results(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend._executor = Mock()
+    backend._set_backend_available(True)
+    backend.setAboutAiCostsVisible(True)
+    old = backend._about_ai_costs_ticket
+    assert old is not None and backend.aboutAiCosts == {"state": "loading", "rows": []}
+
+    backend.cfg.active_profile_id = "profile-b"
+    backend.profileChanged.emit()
+    new = backend._about_ai_costs_ticket
+    assert new is not None and new is not old
+    rows = [{"channel": "ask_dj", "amount": 1.01, "partial": False}]
+    backend._apply_about_ai_costs(old, rows)
+    assert backend.aboutAiCosts == {"state": "loading", "rows": []}
+    backend._apply_about_ai_costs(new, rows)
+    assert backend.aboutAiCosts == {"state": "ready", "rows": rows}
+
+    backend.setAboutAiCostsVisible(False)
+    backend._apply_about_ai_costs(new, rows)
+    assert backend.aboutAiCosts == {"state": "unavailable", "rows": []}
+
+
 def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"

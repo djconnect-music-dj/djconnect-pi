@@ -3435,3 +3435,100 @@ _MUSIC_CANVAS_TRANSLATIONS = {
 for _key, _values in _MUSIC_CANVAS_TRANSLATIONS.items():
     for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
         TRANSLATIONS[_locale][_key] = _value
+
+_AI_COSTS_TRANSLATIONS = {
+    "ai_costs_title": (
+        "AI costs",
+        "AI-kosten",
+        "KI-Kosten",
+        "Coûts de l’IA",
+        "Costes de IA",
+    ),
+    "ai_costs_period": (
+        "Estimated costs over the last 30 days.",
+        "Geschatte kosten van de afgelopen 30 dagen.",
+        "Geschätzte Kosten der letzten 30 Tage.",
+        "Coûts estimés des 30 derniers jours.",
+        "Costes estimados de los últimos 30 días.",
+    ),
+    "ai_costs_loading": (
+        "Loading AI costs…",
+        "AI-kosten laden…",
+        "KI-Kosten werden geladen…",
+        "Chargement des coûts de l’IA…",
+        "Cargando los costes de IA…",
+    ),
+    "ai_costs_unavailable": (
+        "AI costs are currently unavailable.",
+        "AI-kosten zijn momenteel niet beschikbaar.",
+        "Die KI-Kosten sind derzeit nicht verfügbar.",
+        "Les coûts de l’IA sont actuellement indisponibles.",
+        "Los costes de IA no están disponibles en este momento.",
+    ),
+    "ai_costs_empty": (
+        "No costs recorded yet.",
+        "Er zijn nog geen kosten geregistreerd.",
+        "Bisher sind keine Kosten erfasst.",
+        "Aucun coût enregistré pour le moment.",
+        "Aún no se han registrado costes.",
+    ),
+    "ai_costs_unknown": (
+        "Unknown",
+        "Onbekend",
+        "Unbekannt",
+        "Inconnu",
+        "Desconocido",
+    ),
+    "ai_costs_partial": (
+        "%1 (partial)",
+        "%1 (gedeeltelijk)",
+        "%1 (teilweise)",
+        "%1 (partiel)",
+        "%1 (parcial)",
+    ),
+    "ai_costs_ask_dj": (
+        "Ask DJ",
+        "Ask DJ",
+        "Ask DJ",
+        "Ask DJ",
+        "Ask DJ",
+    ),
+    "ai_costs_tts": (
+        "Speech synthesis",
+        "Spraakuitvoer",
+        "Sprachausgabe",
+        "Synthèse vocale",
+        "Síntesis de voz",
+    ),
+    "ai_costs_stt": (
+        "Speech recognition",
+        "Spraakherkenning",
+        "Spracherkennung",
+        "Reconnaissance vocale",
+        "Reconocimiento de voz",
+    ),
+    "ai_costs_music_canvas": (
+        "Music Canvas",
+        "Music Canvas",
+        "Music Canvas",
+        "Music Canvas",
+        "Music Canvas",
+    ),
+    "ai_costs_dj_session": (
+        "DJ session contributions",
+        "Bijdragen aan DJ-sessies",
+        "Beiträge zur DJ-Session",
+        "Contributions à la session DJ",
+        "Contribuciones a la sesión DJ",
+    ),
+    "ai_costs_other": (
+        "Other AI features",
+        "Andere AI-functies",
+        "Weitere KI-Funktionen",
+        "Autres fonctions d’IA",
+        "Otras funciones de IA",
+    ),
+}
+for _key, _values in _AI_COSTS_TRANSLATIONS.items():
+    for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
+        TRANSLATIONS[_locale][_key] = _value

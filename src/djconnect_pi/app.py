@@ -252,6 +252,7 @@ class DJConnectBackend(QObject):
     statusTextChanged = Signal()
     backendAvailableChanged = Signal()
     aboutMusicAvailabilityChanged = Signal()
+    aboutAiCostsChanged = Signal()
     aboutConnectionOriginChanged = Signal()
     connectionTypeChanged = Signal()
     titleChanged = Signal()
@@ -355,6 +356,7 @@ class DJConnectBackend(QObject):
     _controlOutputsFinished = Signal(object, object, bool)
     _backendAvailableReady = Signal(bool)
     _aboutMusicAvailabilityReady = Signal(object, object, float)
+    _aboutAiCostsReady = Signal(object, object)
     _aboutConnectionReady = Signal(object, str, float, bool)
     _toastReady = Signal(str, int, str)
     _updateCheckFinished = Signal(str)
@@ -524,6 +526,11 @@ class DJConnectBackend(QObject):
         self._update_check_running = False
         self._update_check_status = ""
         self._about_music_availability = None
+        self._about_ai_costs_visible = False
+        self._about_ai_costs_scope = None
+        self._about_ai_costs_state = "unavailable"
+        self._about_ai_costs_rows = []
+        self._about_ai_costs_ticket = None
         self._about_connection_origin = None
         self._about_connection_request_time = 0.0
         self._about_music_request_time = 0.0
@@ -612,6 +619,7 @@ class DJConnectBackend(QObject):
         self._controlOutputsFinished.connect(self._finish_control_outputs)
         self._backendAvailableReady.connect(self._set_backend_available)
         self._aboutMusicAvailabilityReady.connect(self._apply_about_music_availability)
+        self._aboutAiCostsReady.connect(self._apply_about_ai_costs)
         self._aboutConnectionReady.connect(self._apply_about_connection_origin)
         for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged,
                        self.versionMismatchChanged, self.backendAvailableChanged, self.settingsChanged):
@@ -1677,6 +1685,61 @@ class DJConnectBackend(QObject):
             self._about_connection_origin = None
             self.aboutConnectionOriginChanged.emit()
         self.aboutMusicAvailabilityChanged.emit()
+        self._refresh_about_ai_costs()
+
+    @Property("QVariantMap", notify=aboutAiCostsChanged)
+    def aboutAiCosts(self):
+        return {"state": self._about_ai_costs_state, "rows": self._about_ai_costs_rows}
+
+    @Slot(bool)
+    def setAboutAiCostsVisible(self, visible):
+        self._about_ai_costs_visible = visible
+        self._refresh_about_ai_costs()
+
+    def _current_about_ai_costs_scope(self):
+        if (self._about_ai_costs_visible and self._application_foreground and not self._demo_mode
+                and self.paired and self.cfg.ha_url and self._backend_available and not self._version_mismatch_visible
+                and not self._shutting_down):
+            return self._private_read_context()
+        return None
+
+    def _refresh_about_ai_costs(self):
+        scope = self._current_about_ai_costs_scope()
+        if scope == self._about_ai_costs_scope:
+            return
+        self._about_ai_costs_scope = scope
+        self._about_ai_costs_rows = []
+        self._about_ai_costs_state = "unavailable"
+        self._about_ai_costs_ticket = None
+        if scope is not None:
+            transport = self._session_controller.transport
+            binding = transport.binding()
+            if binding.profile_id and binding.profile_id == binding.resolved_profile_id and not binding.private_session:
+                ticket = self._about_ai_costs_ticket = object()
+                self._about_ai_costs_state = "loading"
+
+                def read():
+                    try:
+                        rows = transport.ai_costs(binding)
+                    except SessionError:
+                        rows = None
+                    self._aboutAiCostsReady.emit(ticket, rows)
+
+                self._executor.submit(read)
+        self.aboutAiCostsChanged.emit()
+
+    @Slot(object, object)
+    def _apply_about_ai_costs(self, ticket, rows):
+        if (ticket is not self._about_ai_costs_ticket
+                or self._about_ai_costs_scope != self._current_about_ai_costs_scope()):
+            return
+        self._about_ai_costs_ticket = None
+        self._about_ai_costs_rows = rows or []
+        if rows is None:
+            self._about_ai_costs_state = "unavailable"
+        else:
+            self._about_ai_costs_state = "ready" if rows else "empty"
+        self.aboutAiCostsChanged.emit()
 
     @Slot(object, object, float)
     def _apply_about_music_availability(self, scope, available, started):
@@ -2467,6 +2530,7 @@ class DJConnectBackend(QObject):
                 self._track_insight_revision += 1
                 self._clear_track_insight()
         self._session_controller.setForeground(foreground)
+        self._refresh_about_ai_costs()
         self._sync_compact_playback_progress()
         self._invalidate_output_choice()
         self._invalidate_playback_mode()
@@ -6053,6 +6117,7 @@ class DJConnectBackend(QObject):
         self.closeAskDjHelp()
         self._clear_profile_scoped_caches(preserve_session=True)
         self._invalidate_shared_settings_if_context_changed()
+        self._refresh_about_ai_costs()
         timer = getattr(self, "_settings_reconcile_timer", None)
         if timer is not None:
             timer.start()

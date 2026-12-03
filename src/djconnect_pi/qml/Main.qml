@@ -9626,6 +9626,8 @@ BrandWindow {
         color: BrandTheme.colors.background
         visible: root.aboutOpen
         z: 22
+        readonly property bool aiCostsVisible: visible && root.active && !root.screenBlanked
+        onAiCostsVisibleChanged: djconnect.setAboutAiCostsVisible(aiCostsVisible)
         onVisibleChanged: {
             if (visible && aboutScroll.contentItem) {
                 aboutScroll.contentItem.contentY = 0
@@ -9855,6 +9857,62 @@ BrandWindow {
                         }
                     }
                 }
+                }
+
+                GlassCard {
+                    id: aboutAiCostsCard
+                    objectName: "aboutAiCosts"
+                    Layout.fillWidth: true
+                    readonly property var costs: djconnect.aboutAiCosts
+
+                    Text {
+                        text: root.tr("ai_costs_title")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 20
+                        font.bold: true
+                    }
+                    Text {
+                        text: root.tr("ai_costs_period")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 18
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                    }
+                    Text {
+                        visible: aboutAiCostsCard.costs.state !== "ready"
+                        text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
+                        color: BrandTheme.colors.text
+                        font.pixelSize: 18
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                    }
+                    Repeater {
+                        model: aboutAiCostsCard.costs.state === "ready" ? aboutAiCostsCard.costs.rows : []
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Text {
+                                text: root.tr("ai_costs_" + modelData.channel)
+                                color: BrandTheme.colors.text
+                                font.pixelSize: 18
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                            }
+                            Text {
+                                readonly property var amount: modelData.amount
+                                text: {
+                                    if (typeof amount !== "number") return root.tr("ai_costs_unknown")
+                                    const value = Number(amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
+                                    return modelData.partial ? root.tr("ai_costs_partial").replace("%1", value) : value
+                                }
+                                color: BrandTheme.colors.text
+                                font.pixelSize: 18
+                                Layout.maximumWidth: aboutScroll.availableWidth * 0.4
+                                horizontalAlignment: Text.AlignRight
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
                 }
 
                 GlassCard {

@@ -44,6 +44,36 @@ def test_read_is_pure_and_bound_to_device_and_explicit_profile(transport):
     assert "json" not in kwargs
 
 
+def test_ai_costs_are_read_only_and_require_the_same_profile(transport):
+    client, cfg, request, response = transport
+    with pytest.raises(SessionError, match="denied"):
+        client.ai_costs(client.binding())
+    request.assert_not_called()
+
+    cfg.explicit_profile_id = cfg.active_profile_id
+    binding = client.binding()
+    payload = {"profile_id": binding.profile_id, "currency": "EUR", "window_days": 30, "channels": [
+        {"id": "ask_dj", "estimated_cost_eur": 0.012, "partial": True},
+        {"id": "tts", "estimated_cost_eur": None, "partial": True},
+    ]}
+    response.json.return_value = payload
+    assert client.ai_costs(binding) == [
+        {"channel": "ask_dj", "amount": 0.012, "partial": True},
+        {"channel": "tts", "amount": None, "partial": True},
+    ]
+    assert request.call_args.args == ("GET", "http://fixture.invalid/api/djconnect/v1/ai/usage/costs")
+    sent = request.call_args.kwargs
+    assert sent["params"] == {} and "json" not in sent and sent["allow_redirects"] is False
+    assert sent["headers"]["X-DJConnect-Profile-ID"] == binding.profile_id
+    assert sent["headers"]["Cache-Control"] == "no-store"
+    response.json.return_value = {**payload, "profile_id": "different-owner"}
+    with pytest.raises(SessionError, match="invalid"):
+        client.ai_costs(binding)
+    cfg.active_profile_id = "different-owner"
+    with pytest.raises(SessionError, match="context_changed"):
+        client.ai_costs(binding)
+
+
 def test_track_insight_capability_probe_distinguishes_missing_route_from_failure(transport):
     client, _, request, response = transport
     binding = client.binding()
