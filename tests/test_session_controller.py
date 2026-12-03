@@ -2611,7 +2611,15 @@ def test_personal_scope_without_runtime_shows_creation_and_binds_explicit_start(
     assert owner.transport.start.call_args.args[0].profile_id == "profile-server"
 
 
-def test_session_started_requires_a_confirmed_local_start(controller):
+@pytest.mark.parametrize(("start_error", "read_error", "recovered", "expected_error"), [
+    ("", "", True, ""),
+    ("uncertain", "", True, ""),
+    ("uncertain", "", False, "uncertain"),
+    ("uncertain", "offline", False, "uncertain"),
+    ("uncertain", "denied", False, "denied"),
+    ("denied", "", False, "denied"),
+])
+def test_session_started_requires_a_confirmed_local_start(controller, start_error, read_error, recovered, expected_error):
     owner, backend = controller
     opened = Mock()
     owner.sessionStarted.connect(opened)
@@ -2626,7 +2634,20 @@ def test_session_started_requires_a_confirmed_local_start(controller):
     })
     owner.refresh(); backend.jobs.pop()()
     opened.assert_not_called()
+    owner.transport.active.reset_mock()
+    if start_error:
+        owner.transport.start.side_effect = SessionError(start_error)
+    if not recovered:
+        owner.transport.active.return_value = {"success": True, "session": None}
+    if read_error:
+        owner.transport.active.side_effect = SessionError(read_error)
     owner.start("groove"); backend.jobs.pop()()
+    owner.transport.start.assert_called_once()
+    assert owner.transport.active.call_count == (start_error != "denied")
+    assert owner.state["error"] == expected_error
+    if not recovered:
+        opened.assert_not_called()
+        return
     opened.assert_called_once_with("confirmed-start")
     owner.refresh(); backend.jobs.pop()()
     opened.assert_called_once_with("confirmed-start")

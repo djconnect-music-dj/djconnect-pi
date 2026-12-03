@@ -3319,13 +3319,30 @@ class SessionController(QObject):
                         result["timeline"]["_opened_from_ask_dj"] = True
                 else:
                     if action == "start":
-                        self.transport.start(binding, value)
+                        try:
+                            self.transport.start(binding, value)
+                        except SessionError as start_error:
+                            if start_error.category != "uncertain":
+                                raise
+                            # The original write may have succeeded. Confirm it through the current Session only.
+                            check_conversation_read()
+                            try:
+                                recovered = read_active()
+                            except SessionError as read_error:
+                                if read_error.category in {"denied", "unpaired", "context_changed"}:
+                                    raise
+                                raise start_error from None
+                            check_conversation_read()
+                            if recovered.get("runtime_state") != "active":
+                                raise
+                            result["session"] = recovered
                     elif action == "end":
                         self.transport.end(binding, value)
                     # A pure current read, never a write replay or optimistic local Session.
                     if action == "refresh":
                         check_conversation_read()
-                    result["session"] = read_active()
+                    if "session" not in result:
+                        result["session"] = read_active()
                     if action == "refresh":
                         check_conversation_read()
                     try:
