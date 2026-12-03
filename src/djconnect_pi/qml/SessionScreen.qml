@@ -4891,9 +4891,7 @@ Item {
                         readonly property string retention: card.retention || ""
                         readonly property bool hasBulletinHeadlines: card.private_bulletin_headlines === true
                         visible: text.length > 0
-                        text: retention === "retained" ? screen.tr("ask_moments_already_saved")
-                            : retention === "not_retained" && !hasBulletinHeadlines
-                                ? screen.tr("ask_moments_not_retained") : ""
+                        text: retention === "not_retained" && !hasBulletinHeadlines ? screen.tr("ask_moments_not_retained") : ""
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.muted
                         font.pixelSize: 17

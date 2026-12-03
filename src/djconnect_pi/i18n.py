@@ -2420,11 +2420,6 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
         "Moments sind hier noch nicht verfügbar.", "Les Moments ne sont pas encore disponibles ici.",
         "Los Moments aún no están disponibles aquí.",
     ),
-    "ask_moments_already_saved": (
-        "This Moment is already saved in your session.", "Dit Moment is al opgeslagen in je sessie.",
-        "Dieser Moment ist bereits in deiner Session gespeichert.",
-        "Ce Moment est déjà enregistré dans votre session.", "Este Moment ya está guardado en tu sesión.",
-    ),
     "ask_moments_not_retained": (
         "This Moment will not be saved.", "Dit Moment wordt niet opgeslagen.", "Dieser Moment wird nicht gespeichert.",
         "Ce Moment ne sera pas enregistré.", "Este Moment no se guardará.",
