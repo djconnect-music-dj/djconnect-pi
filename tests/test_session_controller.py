@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QObject, Signal
@@ -3818,6 +3818,14 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     assert len(owner.state["flow_rows"]) == min(50, entry_count)
     assert not owner.state["flow_more"] and not owner.state["timeline"]
     assert owner.state["flow_history_hint"] == (entry_count > 50)
+    with patch.object(owner, "openEntry", side_effect=lambda *_: owner._set_running(99, "open_entry")) as open_entry:
+        assert not owner.continueFlowHistory("wrong-session")
+        assert owner.continueFlowHistory("s") == (entry_count > 50)
+        if entry_count > 50:
+            open_entry.assert_called_once_with("s", f"entry-{entry_count + 1 - 50}")
+        else:
+            open_entry.assert_not_called()
+    owner._set_running()
     owner.expandFlow("s")
     assert not backend.jobs
     owner.refresh()

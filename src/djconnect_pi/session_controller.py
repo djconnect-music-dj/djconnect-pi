@@ -2368,6 +2368,21 @@ class SessionController(QObject):
                 and not self.backend.demoMode and not self._question_running):
             self._launch("refresh", session_id)
 
+    @Slot(str, result=bool)
+    def continueFlowHistory(self, session_id):
+        scope = self._retained_conversation_scope()
+        if not scope or scope[1] != session_id or self._incomplete_flow_limit != 50:
+            return False
+        now = self._clock.now()
+        rows = (item["contribution"] for item in reversed(self._flow_rows(session_id, False)) if not item["bulletin"])
+        oldest = next((row for row in rows if row["session_id"] == session_id
+                       and row.get("kind") != "dj_publication" and row.get("state") != "source_withdrawn"
+                       and (timestamp(row.get("retained_until")) or 0) > now), None)
+        if not oldest:
+            return False
+        self.openEntry(session_id, oldest["entry_id"])
+        return self._running_action == "open_entry"
+
     @Slot(str)
     def start(self, mood):
         self._launch("start", mood)
