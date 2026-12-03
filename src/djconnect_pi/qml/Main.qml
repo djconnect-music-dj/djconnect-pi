@@ -1934,6 +1934,7 @@ BrandWindow {
                     return Math.round(positionSlider.from + position * (positionSlider.to - positionSlider.from))
                 }
                 onPressed: function(mouse) {
+                    positionSlider.forceActiveFocus(Qt.MouseFocusReason)
                     lease = djconnect.beginPlaybackSeek()
                     draftMs = targetAt(mouse.x)
                 }
