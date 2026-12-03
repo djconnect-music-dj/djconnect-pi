@@ -46,7 +46,7 @@ Rectangle {
     function colorVector(value, w) { var c = Qt.color(value); return Qt.vector4d(c.r,c.g,c.b,w) }
     function touchVector(i) {
         var t = touches[i]
-        return t ? Qt.vector4d(t.x,t.y,touchClock-t.at,1) : Qt.vector4d(0,0,0,0)
+        return t ? Qt.vector4d(t.x, t.y, touchClock - t.at, t.strength) : Qt.vector4d(0,0,0,0)
     }
     function showControls() {
         controlsVisible = true
@@ -61,11 +61,12 @@ Rectangle {
         return modeStrip.contains(modeStrip.mapFromItem(scene, x, y))
             || (renderable && dynamicsCard.contains(dynamicsCard.mapFromItem(scene, x, y)))
     }
-    function impulse(x,y) {
+    function impulse(x, y, strength) {
         if (!admitted || reduceMotion) return
         var fresh = touches.filter(function(t) { return touchClock-t.at < 2.6 })
         if (fresh.length && touchClock-fresh[fresh.length-1].at < 0.08) return
-        fresh.push({x:(x/width*2-1)*width/height, y:1-y/height*2, at:touchClock})
+        fresh.push({x: (x / width * 2 - 1) * width / height, y: 1 - y / height * 2,
+                    at: touchClock, strength: strength})
         touches = fresh.slice(-4)
     }
     onAdmittedChanged: if (!admitted) { touches = []; closeRequested() }
@@ -120,16 +121,34 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         property bool pressOnControlArea: false
+        property bool trackingStroke: false
+        property point lastStrokePoint
+        readonly property real strokeSpacing: 8
+
+        function tryStroke(x, y) {
+            if (Math.hypot(x - lastStrokePoint.x, y - lastStrokePoint.y) < strokeSpacing) return
+            trackingStroke = true
+            if (pressOnControlArea || scene.inControlArea(x, y)) return
+            lastStrokePoint = Qt.point(x, y)
+            scene.impulse(x, y, 0.8)
+        }
+
         onPressed: mouse => {
             pressOnControlArea = scene.inControlArea(mouse.x, mouse.y)
-            if (!pressOnControlArea) scene.impulse(mouse.x, mouse.y)
+            trackingStroke = false
+            lastStrokePoint = Qt.point(mouse.x, mouse.y)
         }
         onPositionChanged: mouse => {
-            if (pressed && !pressOnControlArea && !scene.inControlArea(mouse.x, mouse.y))
-                scene.impulse(mouse.x, mouse.y)
+            if (pressed) tryStroke(mouse.x, mouse.y)
         }
-        onClicked: mouse => {
-            if (pressOnControlArea && scene.inControlArea(mouse.x, mouse.y)) scene.showControls()
+        onReleased: mouse => {
+            tryStroke(mouse.x, mouse.y)
+            if (trackingStroke) return
+            if (pressOnControlArea) {
+                if (scene.inControlArea(mouse.x, mouse.y)) scene.showControls()
+            } else if (!scene.inControlArea(mouse.x, mouse.y)) {
+                scene.impulse(mouse.x, mouse.y, 2.4)
+            }
         }
     }
     Text {

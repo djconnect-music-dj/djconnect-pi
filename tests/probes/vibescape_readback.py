@@ -206,10 +206,24 @@ with (
             assert not visit.property("controlsVisible") and not strip.isEnabled()
             QTest.qWait(240)
             assert not strip.isVisible() and strip.opacity() == 0
-            canvas_point = QPoint(w.width() // 2, w.height() // 2)
+            canvas_point = QPoint(w.width() // 2, 300)
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
             QTest.qWait(50)
             assert not visit.property("controlsVisible")
+            strength = QQmlExpression(QQmlEngine.contextForObject(visit), visit, "touches[0]?.strength || 0")
+            assert strength.evaluate() == (2.4, False)
+            visit.setProperty("touches", [])
+            QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
+            assert strength.evaluate() == (0, False)
+            stroke_end = canvas_point + QPoint(40, 0)
+            QTest.mouseMove(w, stroke_end)
+            QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, stroke_end)
+            assert strength.evaluate() == (0.8, False)
+            visit.setProperty("touches", [])
+            QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, control_point)
+            QTest.mouseMove(w, canvas_point)
+            QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
+            assert strength.evaluate() == (0, False) and not visit.property("controlsVisible")
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, control_point)
             QTest.qWait(50)
             assert visit.property("controlsVisible") and strip.isVisible() and strip.isEnabled()
@@ -257,7 +271,7 @@ with (
             composition = visit.property("composition")
             touches = QQmlExpression(QQmlEngine.contextForObject(visit), visit, "touches.length")
             assert visit.setProperty("dynamics", 0.62)
-            visit.impulse(80, 180)
+            visit.impulse(80, 180, 2.4)
             broadcast["playback"]["updated_at"] = "2026-11-30T15:00:01Z"
             owner.changed.emit()
             assert touches.evaluate() == (1, False)
@@ -275,7 +289,7 @@ with (
                 assert touches.evaluate() == (0, False)
                 assert visit.property("composition") == composition
                 assert visit.property("dynamics") == 0.62
-                visit.impulse(80, 180)
+                visit.impulse(80, 180, 2.4)
             assert visit.setProperty("dynamics", 0.5)
             assert visit.setProperty("touches", [])
             if "--mesa-dynamics" in sys.argv:
