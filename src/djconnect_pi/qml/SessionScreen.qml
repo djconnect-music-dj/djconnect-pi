@@ -513,7 +513,7 @@ Item {
                 GlassButton {
                     objectName: "sessionMusicOriginDiscover"
                     visible: !liveCard.requestedResult && liveCard.dialogueAvailable
-                        && !!liveCard.musicOrigin.has_original
+                        && !!liveCard.musicOrigin.can_discover_original
                     enabled: liveCard.canAsk
                     text: screen.tr("music_origin_discover")
                     wrapText: true

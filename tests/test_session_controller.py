@@ -554,7 +554,8 @@ def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_r
     assert owner.transport.moments_action.call_args.args[3] != operation
 
 
-def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch):
+@pytest.mark.parametrize("direction", ["current_to_related", "related_to_current"])
+def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch, direction):
     owner, _ = controller
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
     owner._retained_flow = [{
@@ -562,7 +563,7 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
         "music_origin_display": music_origin({
             "schema_version": 1,
             "subject": {"title": "Current song", "artist": "Current artist"},
-            "relation": {"kind": "cover", "direction": "current_to_related", "uncertainty": "likely",
+            "relation": {"kind": "cover", "direction": direction, "uncertainty": "likely",
                          "target": {"kind": "recording", "title": "Original song", "artist": "Original artist"}},
         }),
     }]
@@ -576,7 +577,7 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
     assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
     action, request = launch.call_args.args
     assert action == "question"
-    assert request["text"] == "Wat kun je vertellen over Original song — Original artist?"
+    assert request["text"] == "Vertel me over de originele opname"
     assert request["selected"] == {"kind": "selected_entry", "session_id": "session-a", "entry_id": "entry-a"}
     assert request["preserve_selection"] is True and request["selection_source"] == "flow"
     launch.reset_mock()

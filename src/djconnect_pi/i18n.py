@@ -2429,7 +2429,13 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "music_origin_influence_current_to_related": ("may draw influence from", "is beïnvloed door", "ist beeinflusst von", "est influencé par", "está influida por"),
     "music_origin_influence_related_to_current": ("influenced", "beïnvloedde", "beeinflusste", "a influencé", "influyó en"),
     "music_origin_discover": ("Explore the original", "Ontdek het origineel", "Original entdecken", "Découvrir l’original", "Descubrir el original"),
-    "music_origin_discover_question": ("What can you tell me about {target}?", "Wat kun je vertellen over {target}?", "Was kannst du mir über {target} erzählen?", "Que pouvez-vous me dire sur {target} ?", "¿Qué puedes contarme sobre {target}?"),
+    "music_origin_discover_question": (
+        "Tell me about the original recording",
+        "Vertel me over de originele opname",
+        "Erzähl mir von der Originalaufnahme",
+        "Parle-moi de l’enregistrement original",
+        "Háblame de la grabación original",
+    ),
     "ask_moments_title": ("Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments"),
     "ask_moments_loading_choices": (
         "Loading available Moments…", "Beschikbare Moments ophalen…", "Verfügbare Moments werden geladen…",

@@ -39,7 +39,7 @@ def music_origin(value):
         "subject_title": subject["title"], "subject_artist": subject["artist"],
         "target_title": target["title"], "target_artist": target["artist"],
         "relation_key": relation_key, "uncertainty": uncertainty,
-        "has_original": direction == "current_to_related" and kind in _ORIGINAL_RELATIONS,
+        "can_discover_original": kind in _ORIGINAL_RELATIONS,
     }
 
 

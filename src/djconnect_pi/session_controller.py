@@ -1887,10 +1887,9 @@ class SessionController(QObject):
         else:
             return False
         origin = (row or {}).get("music_origin_display", {})
-        if not origin.get("has_original"):
+        if not origin.get("can_discover_original"):
             return False
-        target = " — ".join(value for value in (origin["target_title"], origin["target_artist"]) if value)
-        question = translate(self.backend.cfg.language, "music_origin_discover_question", target=target)
+        question = translate(self.backend.cfg.language, "music_origin_discover_question")
         return self._explore_contribution(selected, selection_source=selection_source, question=question)
 
     def _explore_entry(self, session_id, entry_id, source):

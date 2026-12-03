@@ -335,7 +335,7 @@ GlassCard {
     }
     GlassButton {
         objectName: "sessionRetainedMusicOriginDiscover"
-        visible: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.has_original
+        visible: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.can_discover_original
         enabled: !historyCard.selectionBusy
         text: historyCard.translate("music_origin_discover")
         wrapText: true

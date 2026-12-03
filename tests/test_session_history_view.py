@@ -108,7 +108,7 @@ def test_music_origin_labels_same_title_covers_without_claiming_direction(music_
     result = music_origin(music_origin_payload)
     assert result["relation_key"] == "music_origin_cover_related_version"
     assert result["uncertainty"] == "possible"
-    assert result["has_original"] is (direction == "current_to_related")
+    assert result["can_discover_original"] is True
 
     relation["target"]["title"] = "Different recording title"
     assert music_origin(music_origin_payload)["relation_key"] == f"music_origin_cover_{direction}"
@@ -137,7 +137,7 @@ def test_music_origin_requested_card_and_history_share_the_typed_projection(musi
     assert retained["music_origin_display"] == card["music_origin_display"]
     assert card["music_origin_display"]["relation_key"] == "music_origin_sample_related_to_current"
     assert card["music_origin_display"]["uncertainty"] == "possible"
-    assert card["music_origin_display"]["has_original"] is False
+    assert card["music_origin_display"]["can_discover_original"] is True
     assert history_page(page, session_id=session_id, now=now)["entries"][0]["current_display_allowed"] is False
 
     music_origin_payload["relation"].update(kind="media_use", target={"kind": "media", "title": "Film", "artist": ""})
@@ -149,7 +149,7 @@ def test_music_origin_requested_card_and_history_share_the_typed_projection(musi
     music_origin_payload["relation"]["direction"] = "current_to_related"
     card, _ = admitted_card(response, session_id, "music_origin", now)
     assert card["music_origin_display"]["relation_key"] == "music_origin_media_use_current_to_related"
-    assert card["music_origin_display"]["has_original"] is False
+    assert card["music_origin_display"]["can_discover_original"] is False
 
 
 def test_live_impression_history_keeps_original_narrative_when_event_cannot_be_displayed():
