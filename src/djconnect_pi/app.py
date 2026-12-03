@@ -8377,10 +8377,14 @@ def _image_url_from(item: dict[str, object]) -> str:
 
 
 def _queue_image_url_from(item: dict[str, object]) -> str:
-    for key in ("album_image_url", "image_url", "thumbnail_url", "imageUrl", "thumbnailUrl"):
-        value = item.get(key)
-        if value:
-            return str(value)
+    for key in (
+        "album_image_url", "albumImageUrl", "album_art_url", "albumArtUrl",
+        "media_image_url", "mediaImageUrl", "image_url", "imageUrl",
+        "thumbnail_url", "thumbnailUrl", "entity_picture",
+    ):
+        url = _image_url_value(item.get(key))
+        if url:
+            return url
     return _image_url_from(item)
 
 

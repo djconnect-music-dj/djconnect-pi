@@ -3512,6 +3512,22 @@ def test_queue_parser_keeps_provider_artist_lists_and_album_aliases() -> None:
     ]
 
 
+def test_queue_artwork_prefers_album_cover_and_skips_unusable_aliases() -> None:
+    rows = parse_queue_items({"queue": [
+        {"title": "First", "albumArtUrl": "https://example.test/cover.jpg",
+         "image_url": "https://example.test/generic.jpg"},
+        {"title": "Second", "album_image_url": {"name": "unavailable"},
+         "image_url": " ", "mediaImageUrl": "https://example.test/alternate.jpg"},
+        {"title": "Third", "album_image_url": {"url": "https://example.test/nested.jpg"}},
+    ]})
+
+    assert [row["imageUrl"] for row in rows] == [
+        "https://example.test/cover.jpg",
+        "https://example.test/alternate.jpg",
+        "https://example.test/nested.jpg",
+    ]
+
+
 def test_queue_parser_keeps_title_only_rows_without_inventing_playback_targets() -> None:
     queue = parse_queue_items({"queue": [
         "Spoken introduction", "spotify:track:title-only", None, " ",
