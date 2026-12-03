@@ -180,6 +180,7 @@ class VibeCastSender(QObject):
         self._active_display_until = 0
         self._status_epoch = 0
         self._status_running = False
+        self._refresh_after_disconnect = False
         self._status_last_started = -math.inf
         self.closed = False
         self._lock = Lock()
@@ -307,6 +308,7 @@ class VibeCastSender(QObject):
         self._receipt_timer.stop()
         self._dialog_status_timer.stop()
         self._share_timer.stop()
+        self._refresh_after_disconnect = False
         self.clear_toolbar()
         self.epoch += 1
         self.visible = False
@@ -360,8 +362,12 @@ class VibeCastSender(QObject):
         self.sync()
         scope = self._status_scope(dialog)
         now = time.monotonic()
-        if scope is None or self._status_running or now - self._status_last_started < DISPLAY_STATUS_SECONDS:
+        after_disconnect = dialog and self._refresh_after_disconnect
+        if (scope is None or self._status_running
+                or (not after_disconnect and now - self._status_last_started < DISPLAY_STATUS_SECONDS)):
             return
+        if after_disconnect:
+            self._refresh_after_disconnect = False
         binding, session_id, *_ = scope
         epoch = self._status_epoch
         self._status_running = True
@@ -403,6 +409,8 @@ class VibeCastSender(QObject):
                 self.context = context
                 self.schedule_share_countdown()
             self.owner.changed.emit()
+        if self._refresh_after_disconnect:
+            self.refresh_dialog_status()
 
     def shutdown(self):
         with self._lock:
@@ -603,6 +611,9 @@ class VibeCastSender(QObject):
             self.schedule_share_countdown()
             if self.context is None or not self.context.advertises_live_status:
                 self._dialog_status_timer.stop()
+            elif action == "disconnect_screen" and status == "display_stopped":
+                self._refresh_after_disconnect = True
+                self.refresh_dialog_status()
             elif not self._dialog_status_timer.isActive():
                 self._dialog_status_timer.start(DISPLAY_STATUS_SECONDS * 1000)
         self.owner.changed.emit()

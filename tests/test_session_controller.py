@@ -3018,8 +3018,6 @@ def test_vibecast_disconnects_a_reservation_and_waits_for_paired_screen_availabi
     })
     assert owner.state["vibecast"]["has_share"] and not owner.state["vibecast"]["can_select_screen"]
     attach_vibecast_observation(responses, revision=3, slot="available")
-    clock[0] += 3
-    owner._vibecast.refresh_dialog_status()
     backend.jobs.pop()()
     assert not owner.state["vibecast"]["can_select_screen"]
     attach_vibecast_observation(responses, revision=4, slot="available")
@@ -3028,6 +3026,39 @@ def test_vibecast_disconnects_a_reservation_and_waits_for_paired_screen_availabi
     backend.jobs.pop()()
     assert owner.state["vibecast"]["can_select_screen"] and not owner.state["vibecast"]["can_stop_screen"]
     owner.transport.end.assert_not_called()
+
+
+@pytest.mark.parametrize("status_in_flight", [False, True])
+def test_vibecast_checks_the_screen_immediately_after_a_confirmed_disconnect(vibecast_sender, monkeypatch, status_in_flight):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: 10.0)
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    attach_vibecast_observation(responses, revision=2)
+    owner._vibecast.refresh_dialog_status()
+    status_read = backend.jobs.pop()
+    if not status_in_flight:
+        status_read()
+
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=3)
+    responses["revoke"]["observation_revision"] = 4
+    backend.jobs.pop()()
+    if status_in_flight:
+        assert not backend.jobs
+        status_read()
+    assert len(backend.jobs) == 1
+    assert not owner.state["vibecast"]["can_select_screen"]
+
+    attach_vibecast_observation(responses, revision=5, slot="available")
+    last_call_count = owner.transport.display_owner.call_count
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"]
+    assert owner.transport.display_owner.call_count == last_call_count + 1
+    assert owner.transport.display_owner.call_args.args[1] == "context"
+    assert not backend.jobs
 
 
 def test_vibecast_does_not_stop_a_reservation_that_connected_since_the_user_selected_it(vibecast_sender):
