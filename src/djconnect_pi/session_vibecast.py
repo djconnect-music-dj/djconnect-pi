@@ -17,6 +17,7 @@ OPAQUE = re.compile(r"[A-Za-z0-9_-]{43}")
 SHARE_SECONDS = 4 * 60 * 60
 # Bound the readback to the iPad's observation interval as well as the share deadline.
 DISPLAY_STATUS_SECONDS = 3
+REMOTE_ACTIONS = ("remote_party", "remote_mode", "remote_dynamics")
 DISPLAY_PATH = "/djconnect/vibecast/display"
 HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 DISPLAY_URL = re.compile(rf"https://((?:{HOST_LABEL}\.)+[a-z]{{2,63}}){DISPLAY_PATH}")
@@ -33,6 +34,15 @@ class DisplayObservation:
 
 
 @dataclass(frozen=True)
+class VibeCastRemote:
+    mode: str
+    dynamics: float
+    information: bool
+    requests: str
+    max_pending: int
+
+
+@dataclass(frozen=True)
 class DisplayContext:
     entry_url: str
     issuer_epoch: str
@@ -41,6 +51,8 @@ class DisplayContext:
     display_receipt: tuple[str, float] | None = field(default=None, compare=False)
     live_observation: DisplayObservation | None = field(default=None, compare=False)
     advertises_live_status: bool = field(default=False, compare=False)
+    advertises_remote: bool = field(default=False, compare=False)
+    remote: VibeCastRemote | None = field(default=None, compare=False)
 
     def can_disconnect(self):
         return self.display_receipt is not None and time.monotonic() < self.display_receipt[1]
@@ -157,8 +169,27 @@ def display_owner_context(data, session_id, requested):
         share = (opaque(data, "share_id"), generation(data))
         deadline = requested + duration(data, "expires_in", 28800)
     observation = live_display_observation(data, share, min(deadline, requested + DISPLAY_STATUS_SECONDS))
+    view = data.get("view")
+    advertises_remote = bool(share and type(data.get("live")) is bool and isinstance(view, dict)
+                             and view.get("mode") in ("flow", "vibescape"))
     return DisplayContext(display_entry_url(data), opaque(data, "issuer_epoch"), share, deadline,
-                          live_observation=observation, advertises_live_status="live_display_status" in data)
+                          live_observation=observation, advertises_live_status="live_display_status" in data,
+                          advertises_remote=advertises_remote)
+
+
+def vibecast_remote(data):
+    policy, view = data.get("policy"), data.get("view")
+    if (data.get("success") is not True or type(data.get("contract_version")) is not int
+            or data["contract_version"] != 1 or not isinstance(policy, dict) or not isinstance(view, dict)):
+        raise SessionError("invalid")
+    mode, dynamics = view.get("mode"), view.get("dynamics")
+    information, requests, max_pending = policy.get("information"), policy.get("requests"), policy.get("max_pending")
+    if (mode not in ("flow", "vibescape") or type(dynamics) not in (int, float) or not 0 <= dynamics <= 1
+            or type(information) is not bool or type(policy.get("screen_focus")) is not bool
+            or requests not in ("disabled", "review", "auto_queue")
+            or type(max_pending) is not int or not 1 <= max_pending <= 10):
+        raise SessionError("invalid")
+    return VibeCastRemote(mode, float(dynamics), information, requests, max_pending)
 
 
 class VibeCastSender(QObject):
@@ -171,6 +202,7 @@ class VibeCastSender(QObject):
         self.visible = False
         self.running = False
         self.status = ""
+        self.remote_notice = ""
         self.epoch = 0
         self.scope = None
         self.context = None
@@ -251,6 +283,7 @@ class VibeCastSender(QObject):
                           and (observation.revision == revision if observation else revision is None)
                           and (self.status != "sharing" or self.context.advertises_live_status))
         remaining = self.share_seconds_left() if current else 0
+        remote = self.context.remote if remaining > 0 else None
         return {
             "available": basis is not None,
             "open": current,
@@ -261,6 +294,11 @@ class VibeCastSender(QObject):
             "share_remaining": (format_duration_minutes(self.owner.backend.cfg.language, int(remaining // 60))
                                 if remaining > 0 else ""),
             "display_active": display_active,
+            "remote": {"party": remote.information, "mode": remote.mode, "dynamics": remote.dynamics}
+                if remote is not None else {},
+            "remote_notice": self.remote_notice if current else "",
+            "can_edit_remote": bool(remote is not None and not self.running and self.status != "confirm"
+                                    and self.owner._view_active and not self.owner._connection_offline),
             "can_select_screen": can_select,
             "can_stop_screen": can_stop_screen,
             "can_disconnect_display": can_stop_screen or bool(
@@ -314,6 +352,7 @@ class VibeCastSender(QObject):
         self.visible = False
         self.scope = self.context = self.claim = None
         self.status = ""
+        self.remote_notice = ""
 
     def _clear_display_status(self):
         self._display_status_timer.stop()
@@ -358,6 +397,18 @@ class VibeCastSender(QObject):
             delay = min(remaining, DISPLAY_STATUS_SECONDS) if remaining > 0 else DISPLAY_STATUS_SECONDS
             self._dialog_status_timer.start(math.ceil(delay * 1000))
 
+    def observe_remote(self, context, binding, session_id, current):
+        if not context.advertises_remote or time.monotonic() >= context.share_deadline or not current():
+            return context
+        try:
+            remote = vibecast_remote(self.owner.transport.vibecast_owner(
+                binding, "context", session_id, context.share[0], timeout=(1, 2)))
+            if current() and time.monotonic() < context.share_deadline:
+                return replace(context, remote=remote)
+        except SessionError:
+            pass
+        return context
+
     def _refresh_status(self, *, dialog):
         self.sync()
         scope = self._status_scope(dialog)
@@ -373,14 +424,19 @@ class VibeCastSender(QObject):
         self._status_running = True
         self._status_last_started = now
 
+        def current():
+            return self._status_scope(dialog) == scope and self._status_epoch == epoch
+
         def worker():
             context = None
             requested = None
-            if self._status_scope(dialog) == scope and self._status_epoch == epoch:
+            if current():
                 try:
                     requested = time.monotonic()
                     data = self.owner.transport.display_owner(binding, "context", {"session_id": session_id}, timeout=(1, 2))
                     context = display_owner_context(data, session_id, requested)
+                    if dialog:
+                        context = self.observe_remote(context, binding, session_id, current)
                 except SessionError:
                     pass
             with self._lock:
@@ -394,6 +450,7 @@ class VibeCastSender(QObject):
         self._status_running = False
         scope, epoch, dialog, requested, context = reply
         if self._status_scope(dialog) == scope and self._status_epoch == epoch:
+            remote_observed = context is not None and context.remote is not None
             if requested is not None:
                 self._status_last_started = requested
             if dialog:
@@ -404,9 +461,13 @@ class VibeCastSender(QObject):
                     live = context.live_observation
                     live = replace(live, deadline=min(live.deadline, self.context.share_deadline))
                     context = replace(self.context, live_observation=live,
+                                      advertises_remote=context.advertises_remote,
+                                      remote=context.remote or (self.context.remote if context.advertises_remote else None),
                                       share_deadline=min(context.share_deadline, self.context.share_deadline))
             if self._apply_display_status(context, show_active=True) and dialog:
                 self.context = context
+                if remote_observed and self.remote_notice == "uncertain":
+                    self.remote_notice = ""
                 self.schedule_share_countdown()
             self.owner.changed.emit()
         if self._refresh_after_disconnect:
@@ -422,6 +483,9 @@ class VibeCastSender(QObject):
         if not self.visible or self.running or (action != "context" and self.owner._connection_offline):
             return False
         context, claim = self.context, self.claim
+        remote_action = action in REMOTE_ACTIONS
+        if remote_action and not self.snapshot()["can_edit_remote"]:
+            return False
         if action in {"resolve", "approve"} and not self.snapshot()["can_select_screen"]:
             return False
         if action == "resolve" and CODE.fullmatch(code) is None:
@@ -441,11 +505,15 @@ class VibeCastSender(QObject):
         self._status_epoch += 1
         scope, epoch = self.scope, self.epoch
         self.running = True
-        self.status = "loading"
+        if remote_action:
+            self.remote_notice = ""
+        else:
+            self.status = "loading"
         self.owner.changed.emit()
 
         def current():
             return (self.visible and self.epoch == epoch and self.basis() == scope
+                    and (not remote_action or self.owner._view_active)
                     and (action == "context" or not self.owner._connection_offline))
 
         def worker():
@@ -464,6 +532,8 @@ class VibeCastSender(QObject):
             except SessionError as exc:
                 if write_attempted:
                     status = "uncertain"
+                elif remote_action and exc.category == "context_changed":
+                    status = "share_changed"
                 elif exc.category == "https_required":
                     status = "https_required"
             with self._lock:
@@ -492,9 +562,12 @@ class VibeCastSender(QObject):
             return display_owner_context(data, session_id, requested)
 
         if action == "context":
-            fresh = fresh_context()
+            fresh = self.observe_remote(fresh_context(), binding, session_id, current)
             return ("active" if fresh.share is not None else "ready"), fresh
         fresh = fresh_context()
+        if action in REMOTE_ACTIONS:
+            return self.change_remote(action, code, context, fresh, fresh_context, binding, session_id, current,
+                                      mark_write_attempt)
         if fresh.entry_url != context.entry_url or fresh.issuer_epoch != context.issuer_epoch:
             raise SessionError("context_changed")
         revision = self.observed_revision(context)
@@ -574,11 +647,63 @@ class VibeCastSender(QObject):
         return "sharing", replace(fresh, share=approved, share_deadline=deadline,
                                    display_receipt=(display_id, deadline), live_observation=None)
 
+    def change_remote(self, action, value, original, fresh, fresh_context, binding, session_id, current,
+                      mark_write_attempt):
+        if fresh != original or time.monotonic() >= min(original.share_deadline, fresh.share_deadline):
+            raise SessionError("context_changed")
+        before = self.observe_remote(fresh, binding, session_id, current)
+        remote = before.remote
+        if remote is None:
+            raise SessionError("unavailable")
+        store = self.owner.transport.vibecast_owner
+        if action == "remote_party":
+            requests = "auto_queue" if value else "disabled"
+            matches = lambda state: state.information is value and state.requests == requests
+            route = "configure"
+            change = {"policy": {"information": value, "requests": requests,
+                                 "max_pending": remote.max_pending, "screen_focus": False}}
+        else:
+            mode = value if action == "remote_mode" else remote.mode
+            change = {"mode": mode}
+            if action == "remote_dynamics":
+                if mode != "vibescape":
+                    raise SessionError("context_changed")
+                change["dynamics"] = value
+            matches = lambda state: state.mode == mode and ("dynamics" not in change or state.dynamics == value)
+            route = "presentation"
+        if matches(remote):
+            return "", before
+        if not current() or time.monotonic() >= min(original.share_deadline, before.share_deadline):
+            raise SessionError("context_changed")
+        mark_write_attempt(None)
+        receipt = store(binding, route, session_id, fresh.share[0], **change)
+        if (receipt.get("success") is not True or type(receipt.get("contract_version")) is not int
+                or receipt["contract_version"] != 1):
+            raise SessionError("uncertain")
+        after = fresh_context()
+        if after != original:
+            raise SessionError("context_changed")
+        after = self.observe_remote(after, binding, session_id, current)
+        if after.remote is None or not matches(after.remote):
+            raise SessionError("uncertain")
+        return "", after
+
     @Slot(object)
     def finish(self, reply):
         epoch, action, status, result, stop_revision_floor = reply
         self.running = False
         self.sync()
+        if action in REMOTE_ACTIONS:
+            if self.visible and self.epoch == epoch and self.context is not None and self.owner._view_active:
+                self.remote_notice = status
+                if result is not None and result == self.context:
+                    self.context = replace(self.context, remote=result.remote,
+                                           share_deadline=min(result.share_deadline, self.context.share_deadline))
+                elif status in ("uncertain", "share_changed"):
+                    self.context = replace(self.context, remote=None)
+                self.refresh_dialog_status()
+            self.owner.changed.emit()
+            return
         if self.visible and self.epoch == epoch:
             previous = self.context
             if stop_revision_floor is not None:
@@ -595,6 +720,8 @@ class VibeCastSender(QObject):
                     display_id, deadline = self.context.display_receipt
                     result = replace(result, display_receipt=(display_id, min(deadline, result.share_deadline)))
                 self.context = result
+            if previous != self.context or (action == "context" and result is not None and result.remote is not None):
+                self.remote_notice = ""
             if self.context is not None and self.context.can_disconnect():
                 remaining = math.ceil((self.context.display_receipt[1] - time.monotonic()) * 1000)
                 self._receipt_timer.start(max(0, remaining))

@@ -359,6 +359,12 @@ class SessionTransport:
                     {"session_id", "share_id", "display_id"},
                     {"session_id", "share_id", "display_id", "issuer_epoch", "connection_generation"},
                 ),
+                "participation/owner/context": ({"session_id", "share_id"},),
+                "participation/owner/configure": ({"session_id", "share_id", "policy"},),
+                "participation/owner/presentation": (
+                    {"session_id", "share_id", "mode"},
+                    {"session_id", "share_id", "mode", "dynamics"},
+                ),
             }
             if method != "POST" or not isinstance(payload, dict) or set(payload) not in shapes.get(route, ()):
                 raise SessionError("invalid")
@@ -620,6 +626,28 @@ class SessionTransport:
         if binding.ha_url.startswith("http://"):
             raise SessionError("https_required")
         return self._request(binding, "POST", "display/owner/" + action, payload, display_owner=True, timeout=timeout)
+
+    def vibecast_owner(self, binding, action, session_id, share_id, *, timeout=None, **change):
+        if binding.ha_url.startswith("http://"):
+            raise SessionError("https_required")
+        if not isinstance(share_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}", share_id) is None:
+            raise SessionError("invalid")
+        if action == "configure":
+            policy = change.get("policy")
+            if (not isinstance(policy, dict) or set(policy) != {"information", "requests", "max_pending", "screen_focus"}
+                    or type(policy["information"]) is not bool or policy["screen_focus"] is not False
+                    or policy["requests"] != ("auto_queue" if policy["information"] else "disabled")
+                    or type(policy["max_pending"]) is not int or not 1 <= policy["max_pending"] <= 10):
+                raise SessionError("invalid")
+        elif action == "presentation":
+            dynamics = change.get("dynamics", 0)
+            if change.get("mode") not in ("flow", "vibescape") or type(dynamics) not in (int, float) or not 0 <= dynamics <= 1:
+                raise SessionError("invalid")
+        elif action != "context":
+            raise SessionError("invalid")
+        return self._request(binding, "POST", "participation/owner/" + action,
+                             {"session_id": identifier(session_id), "share_id": share_id, **change},
+                             display_owner=True, timeout=timeout)
 
     def capabilities(self, binding, *, isolated=False):
         return self._request(binding, "GET", "capabilities", isolated=isolated)

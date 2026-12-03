@@ -3109,6 +3109,94 @@ def set_vibecast_runtime_fixture(owner, backend):
     owner.transport.capabilities.return_value = {"success": True, **owner._caps}
 
 
+def test_vibecast_remote_changes_party_for_the_confirmed_share(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+    policy = {"information": False, "requests": "disabled", "max_pending": 4, "screen_focus": False}
+
+    def exchange(binding, action, session_id, share_id, *, timeout=None, **change):
+        assert binding == owner.transport.binding()
+        assert session_id == owner._session["session_id"] and share_id == "s" * 43
+        if action == "configure":
+            policy.update(change["policy"])
+        return {"success": True, "contract_version": 1, "policy": policy.copy(),
+                "view": {"mode": "flow", "dynamics": 0.4}}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"] == {"party": False, "mode": "flow", "dynamics": 0.4}
+
+    assert owner.setVibeCastParty(True)
+    backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"]["party"] is True
+    assert owner.state["vibecast"]["remote_notice"] == ""
+    assert [call.args[1] for call in owner.transport.vibecast_owner.call_args_list] == [
+        "context", "context", "configure", "context",
+    ]
+    assert policy == {"information": True, "requests": "auto_queue", "max_pending": 4, "screen_focus": False}
+
+
+def test_vibecast_remote_writes_view_and_dynamics_only_after_confirming_the_share(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+    view = {"mode": "flow", "dynamics": 0.4}
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "presentation":
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.setVibeCastView("vibescape")
+    backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"]["mode"] == "vibescape"
+    assert owner.setVibeCastDynamics(0.82)
+    while backend.jobs:
+        backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"]["dynamics"] == 0.82
+    writes = [call.kwargs for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "presentation"]
+    assert writes == [{"mode": "vibescape"}, {"mode": "vibescape", "dynamics": 0.82}]
+
+
+@pytest.mark.parametrize("failure", ["share_replaced", "timeout"])
+def test_vibecast_remote_withdraws_controls_without_replaying_a_write(vibecast_sender, failure):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "configure":
+            raise SessionError("uncertain")
+        return {"success": True, "contract_version": 1, "view": {"mode": "flow", "dynamics": 0.4}, "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.setVibeCastParty(True)
+    if failure == "share_replaced":
+        responses["context"].update(share_id="n" * 43, share_generation=2)
+    backend.jobs.pop(0)()
+    assert not owner.state["vibecast"]["can_edit_remote"]
+    assert owner.state["vibecast"]["remote"] == {}
+    expected = "share_changed" if failure == "share_replaced" else "uncertain"
+    assert owner.state["vibecast"]["remote_notice"] == expected
+    assert not owner.setVibeCastParty(True)
+    writes = [call for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "configure"]
+    assert len(writes) == (0 if failure == "share_replaced" else 1)
+
+
 def test_vibecast_toolbar_reuses_runtime_refresh_and_keeps_readback_out_of_the_dialog(vibecast_sender, monkeypatch):
     owner, backend, responses = vibecast_sender
     set_vibecast_runtime_fixture(owner, backend)

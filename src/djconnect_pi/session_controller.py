@@ -819,6 +819,18 @@ class SessionController(QObject):
     def disconnectVibeCastDisplay(self):
         return self._vibecast.action("disconnect")
 
+    @Slot(bool, result=bool)
+    def setVibeCastParty(self, enabled):
+        return self._vibecast.action("remote_party", enabled)
+
+    @Slot(str, result=bool)
+    def setVibeCastView(self, mode):
+        return mode in ("flow", "vibescape") and self._vibecast.action("remote_mode", mode)
+
+    @Slot(float, result=bool)
+    def setVibeCastDynamics(self, value):
+        return 0 <= value <= 1 and self._vibecast.action("remote_dynamics", value)
+
     @Slot()
     def refreshVibeCast(self):
         self._vibecast.action("context")

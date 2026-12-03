@@ -2895,6 +2895,20 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Esta sesión se está compartiendo. Introduce un código para añadir una pantalla.",
     ),
     "vibecast_display_active": ("VibeCast is active", "VibeCast is actief", "VibeCast ist aktiv", "VibeCast est actif", "VibeCast está activo"),
+    "vibecast_remote_control": ("Remote control", "Afstandsbediening", "Fernbedienung", "Télécommande", "Control remoto"),
+    "vibecast_remote_back": ("Back", "Terug", "Zurück", "Retour", "Volver"),
+    "vibecast_party_mode": ("Party Mode", "Partymodus", "Partymodus", "Mode fête", "Modo fiesta"),
+    "vibecast_remote_tv_view": ("TV view", "TV-weergave", "TV-Ansicht", "Vue TV", "Vista de TV"),
+    "vibecast_remote_failed": (
+        "The display setting could not be changed.", "De scherminstelling kon niet worden gewijzigd.",
+        "Die Bildschirmeinstellung konnte nicht geändert werden.", "Le réglage de l’écran n’a pas pu être modifié.",
+        "No se pudo cambiar el ajuste de la pantalla.",
+    ),
+    "vibecast_remote_uncertain": (
+        "The display setting is being checked.", "De scherminstelling wordt gecontroleerd.",
+        "Die Bildschirmeinstellung wird geprüft.", "Le réglage de l’écran est en cours de vérification.",
+        "Se está comprobando el ajuste de la pantalla.",
+    ),
     "vibecast_share_remaining": (
         "%1 of sharing time left", "%1 resterend", "%1 verbleibende Freigabezeit",
         "%1 de partage restant", "%1 de uso compartido restante",

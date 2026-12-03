@@ -6605,14 +6605,18 @@ Item {
         modal: true
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
+        readonly property var remote: sender.remote || ({})
         property bool submittedLookup: false
+        property bool remoteOpen: false
         onSenderChanged: {
+            if (!sender.has_share) remoteOpen = false
             if (codeInput && (sender.display_active
                     || ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status)))
                 codeInput.clear()
         }
         onAboutToHide: {
             submittedLookup = false
+            remoteOpen = false
             codeInput.clear()
             screen.owner.closeVibeCast()
         }
@@ -6687,7 +6691,7 @@ Item {
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"
-                visible: !!vibeCastPanel.sender.can_select_screen
+                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.can_select_screen
                     && ((vibeCastPanel.submittedLookup && vibeCastPanel.sender.busy)
                         || ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
                             "share_changed", "screen_unavailable"].includes(vibeCastPanel.sender.status))
@@ -6814,7 +6818,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastApprove"
-                visible: vibeCastPanel.sender.status === "confirm"
+                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.status === "confirm"
                 enabled: !screen.connectionOffline && !!vibeCastPanel.sender.can_select_screen
                 text: screen.tr("vibecast_approve"); primary: true
                 iconName: "vibecast"
@@ -6824,7 +6828,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastDisconnect"
-                visible: vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
+                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
                     && vibeCastPanel.sender.status !== "confirm"
                 text: screen.tr(vibeCastPanel.sender.can_stop_screen
                     ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
@@ -6833,15 +6837,114 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastStop"
-                visible: vibeCastPanel.sender.has_share
+                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.has_share
                 enabled: !vibeCastPanel.sender.busy && !screen.connectionOffline
                 text: screen.tr("vibecast_stop_all")
                 tint: BrandTheme.colors.danger
                 Layout.fillWidth: true
                 onClicked: screen.owner.stopVibeCast()
             }
+            GlassButton {
+                objectName: "sessionVibeCastRemoteOpen"
+                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
+                    && vibeCastPanel.sender.status !== "confirm"
+                enabled: !vibeCastPanel.sender.busy
+                text: screen.tr("vibecast_remote_control")
+                Layout.fillWidth: true
+                onClicked: vibeCastPanel.remoteOpen = true
+            }
+            ColumnLayout {
+                visible: vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
+                enabled: !!vibeCastPanel.sender.can_edit_remote
+                Layout.fillWidth: true
+                Switch {
+                    objectName: "sessionVibeCastPartyMode"
+                    text: screen.tr("vibecast_party_mode")
+                    checked: vibeCastPanel.remote.party === true
+                    Layout.fillWidth: true
+                    onClicked: {
+                        const enabledParty = checked
+                        checked = Qt.binding(() => vibeCastPanel.remote.party === true)
+                        screen.owner.setVibeCastParty(enabledParty)
+                    }
+                }
+                Text {
+                    text: screen.tr("vibecast_remote_tv_view")
+                    color: BrandTheme.colors.text
+                    font.pixelSize: 18
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    GlassButton {
+                        objectName: "sessionVibeCastRemoteFlow"
+                        text: screen.tr("session_flow")
+                        checked: vibeCastPanel.remote.mode === "flow"
+                        Layout.fillWidth: true
+                        onClicked: if (!checked) screen.owner.setVibeCastView("flow")
+                    }
+                    GlassButton {
+                        objectName: "sessionVibeCastRemoteVibeScape"
+                        text: "VibeScape"
+                        checked: vibeCastPanel.remote.mode === "vibescape"
+                        Layout.fillWidth: true
+                        onClicked: if (!checked) screen.owner.setVibeCastView("vibescape")
+                    }
+                }
+                Text {
+                    visible: remoteDynamics.visible
+                    text: screen.tr("vibescape_dynamics")
+                    color: BrandTheme.colors.text
+                    font.pixelSize: 18
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                Slider {
+                    id: remoteDynamics
+                    objectName: "sessionVibeCastRemoteDynamics"
+                    readonly property real confirmedValue: Number.isFinite(vibeCastPanel.remote.dynamics)
+                        ? vibeCastPanel.remote.dynamics : 0
+                    visible: vibeCastPanel.remote.mode === "vibescape"
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 1
+                    stepSize: 0.01
+                    Accessible.name: screen.tr("vibescape_dynamics")
+                    Component.onCompleted: value = confirmedValue
+                    onConfirmedValueChanged: if (!pressed) value = confirmedValue
+                    onPressedChanged: if (!pressed) submit()
+                    onMoved: if (!pressed) submit()
+                    function submit() {
+                        const desired = value
+                        value = confirmedValue
+                        if (visible && enabled && Math.abs(desired - confirmedValue) >= 0.005)
+                            screen.owner.setVibeCastDynamics(desired)
+                    }
+                }
+            }
+            Text {
+                objectName: "sessionVibeCastRemoteNotice"
+                visible: vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.remote_notice
+                text: {
+                    if (!visible) return ""
+                    const notice = vibeCastPanel.sender.remote_notice
+                    if (notice === "share_changed") return screen.tr("vibecast_share_changed")
+                    return screen.tr(notice === "uncertain" ? "vibecast_remote_uncertain" : "vibecast_remote_failed")
+                }
+                color: BrandTheme.colors.warning
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             RowLayout {
                 Layout.fillWidth: true
+                GlassButton {
+                    objectName: "sessionVibeCastRemoteBack"
+                    visible: vibeCastPanel.remoteOpen
+                    text: screen.tr("vibecast_remote_back")
+                    Layout.fillWidth: true
+                    onClicked: vibeCastPanel.remoteOpen = false
+                }
                 GlassButton {
                     objectName: "sessionVibeCastRefresh"
                     text: screen.tr("refresh")

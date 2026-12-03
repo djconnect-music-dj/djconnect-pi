@@ -816,6 +816,35 @@ def test_display_owner_uses_closed_device_identity_and_never_retries(transport):
     request.assert_called_once()
 
 
+@pytest.mark.parametrize("action,change", [
+    ("context", {}),
+    ("configure", {"policy": {"information": True, "requests": "auto_queue", "max_pending": 3, "screen_focus": False}}),
+    ("presentation", {"mode": "vibescape", "dynamics": 0.4}),
+])
+def test_vibecast_remote_uses_the_paired_owner_identity(transport, action, change):
+    client, cfg, request, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    response.json.return_value = {"success": True, "contract_version": 1}
+    client.vibecast_owner(client.binding(), action, "session", "s" * 43, **change)
+    request.assert_called_once()
+    args, kwargs = request.call_args
+    assert args == ("POST", "https://fixture.invalid/api/djconnect/v1/participation/owner/" + action)
+    assert kwargs["json"] == {
+        "contract_version": 1, "identity": {"device_id": cfg.device_id, "client_type": "raspberry_pi"},
+        "session_id": "session", "share_id": "s" * 43, **change,
+    }
+    assert not kwargs["allow_redirects"] and "X-DJConnect-Profile-ID" not in kwargs["headers"]
+
+
+def test_vibecast_remote_rejects_bad_dynamics_on_the_https_owner_route(transport):
+    client, cfg, request, _ = transport
+    cfg.ha_url = "https://fixture.invalid"
+    with pytest.raises(SessionError, match="invalid"):
+        client.vibecast_owner(client.binding(), "presentation", "session", "s" * 43,
+                              mode="vibescape", dynamics=True)
+    request.assert_not_called()
+
+
 @pytest.mark.parametrize("target", [
     {},
     {"display_id": "d" * 43},
