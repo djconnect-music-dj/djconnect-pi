@@ -306,6 +306,8 @@ GlassSheet {
                             objectName: "musicCanvasScreenSettings"
                             Layout.fillWidth: true
                             text: screenRow.modelData.name
+                            selectionFill: screenToggle.selectedInSnapshot
+                                ? BrandTheme.alpha(BrandTheme.colors.actionAccent, "32") : "transparent"
                             implicitHeight: Math.max(panel.compact ? 58 : 68,
                                                      contentItem.implicitHeight + topPadding + bottomPadding)
                             Accessible.name: (panel.translate ? panel.translate("settings") : "") + " · " + text

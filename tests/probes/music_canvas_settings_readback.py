@@ -27,6 +27,7 @@ Window {{
     property bool refreshing: false
     property bool detailsAvailable: true
     property bool setupRequired: false
+    property bool capacityFixture: false
     property string submittedOrientation: ""
     property string submittedWidth: ""
     property string submittedHeight: ""
@@ -45,8 +46,10 @@ Window {{
         property string screenName: "Televisie in de lange familiekamer naast de keuken"
         property var state: ({{loaded: fixture.loaded, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
             can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
+            selection_full: fixture.capacityFixture && fixture.screenEnabled,
             selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName,
-                status: "ready", show_setup_hint: true}}],
+                status: "ready", show_setup_hint: true}}].concat(fixture.capacityFixture
+                    ? [{{id: "extra", name: "Extra", status: "ready"}}] : []),
             can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
             can_manage: fixture.setupRequired, can_edit_geometry: fixture.setupRequired,
             notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
@@ -127,11 +130,26 @@ window.setProperty("loaded", True)
 QTest.qWait(120)
 toggle = item_named("musicCanvasScreenToggle")
 assert toggle.isVisible() and not toggle.property("checked")
+assert item_named("musicCanvasScreenSettings").property("selectionFill").alpha() == 0
 assert item_named("musicCanvasScreenName").property("text") == "Televisie in de lange familiekamer naast de keuken"
 assert item_named("musicCanvasScreenState").property("text") == "canvas_state_ready"
 click(toggle, toggle.width() / 2)
 assert item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 1
 assert not window.property("screenId")
+screen_settings = item_named("musicCanvasScreenSettings")
+assert screen_settings.property("selectionFill").alpha() > 0
+window.setProperty("capacityFixture", True)
+QTest.qWait(120)
+toggle = item_named("musicCanvasScreenToggle")
+toggle_rows = [item_named("musicCanvasScreenToggle", row) for row in toggle.parentItem().parentItem().childItems()]
+extra_toggle, = [item for item in toggle_rows if item is not None and item != toggle]
+assert toggle.isEnabled() and not extra_toggle.isEnabled()
+assert item_named("musicCanvasSelectionFull").isVisible()
+click(toggle, toggle.width() / 2)
+assert extra_toggle.isEnabled() and not item_named("musicCanvasSelectionFull").isVisible()
+click(toggle, toggle.width() / 2)
+window.setProperty("capacityFixture", False)
+window.setProperty("screenToggles", 1)
 screen_settings = item_named("musicCanvasScreenSettings")
 setup_hint = item_named("musicCanvasScreenSetupHint", screen_settings)
 assert setup_hint.isVisible() and setup_hint.property("text") == "canvas_switchbot_ha_setup"
