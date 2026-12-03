@@ -2722,7 +2722,7 @@ class SessionController(QObject):
         if (self._search.get("next_cursor") and self._search.get("_pages", 1) < 5
                 and len(self._search.get("matches", ())) < 100):
             self._launch("search_more", {"session_id": self._search["session_id"],
-                "query": self._search["query"], "pages": 5, "match_target": 100})
+                "query": self._search["query"], "pages": 5, "match_target": 100}, background=True)
 
     @Slot()
     def refreshSearch(self):

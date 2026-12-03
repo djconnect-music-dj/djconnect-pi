@@ -2291,6 +2291,7 @@ def test_search_prefetch_fills_one_bounded_window_without_repeating_prefixes(con
     backend.jobs.pop()()
 
     owner.prefetchSearch()
+    assert owner.searchBusy and not owner.busy
     backend.jobs.pop()()
 
     assert [call.kwargs["cursor"] for call in owner.transport.search.call_args_list] == [
@@ -2368,7 +2369,8 @@ def test_same_revision_history_poll_keeps_search_but_revision_change_withdraws_i
     assert owner.state['search']=={}
 
 
-def test_withdrawn_search_between_pages_stops_additional_private_reads(controller):
+@pytest.mark.parametrize("load_more", ["moreSearch", "prefetchSearch"])
+def test_withdrawn_search_between_pages_stops_additional_private_reads(controller, load_more):
     owner, backend = controller
     enable_search(owner)
     pages = search_pages()
@@ -2378,7 +2380,8 @@ def test_withdrawn_search_between_pages_stops_additional_private_reads(controlle
         owner.clearSearch()
         return pages[0]
     owner.transport.search = Mock(side_effect=withdraw_after_first)
-    owner.moreSearch();backend.jobs.pop()()
+    getattr(owner, load_more)()
+    backend.jobs.pop()()
     assert owner.transport.search.call_count==1 and not owner.state['search']
 
 
