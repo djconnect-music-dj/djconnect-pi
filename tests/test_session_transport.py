@@ -500,20 +500,6 @@ def test_question_timeout_is_uncertain_with_no_write_replay(transport):
     request.assert_called_once()
 
 
-def test_large_paired_session_read_keeps_the_websocket_error(transport):
-    client, _, request, _ = transport
-    client.paired_websocket = Mock()
-    client.paired_websocket.request.return_value = SimpleNamespace(
-        status=413, body={"success": False, "error": "projection_too_large"},
-    )
-
-    with pytest.raises(SessionError, match="^session_projection_too_large$"):
-        client.active(client.binding())
-
-    client.paired_websocket.request.assert_called_once()
-    request.assert_not_called()
-
-
 @pytest.mark.parametrize("session_id", ["active", None])
 def test_reply_playback_timeout_sends_one_exact_paired_choice_without_replay(transport, session_id):
     client, cfg, request, _ = transport

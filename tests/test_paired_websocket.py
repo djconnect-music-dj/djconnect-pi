@@ -130,6 +130,26 @@ def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connec
                              "payload": {"profile_id": "owner", "language": "nl-NL"}}
 
 
+def test_oversized_active_read_reports_the_paired_socket_limit_without_https_fallback(connection, monkeypatch):
+    cfg, _, connect = connection
+    socket = Socket([{
+        "type": "result", "id": 1, "connection_id": "connection", "success": False,
+        "status": 413, "error": {"code": "projection_too_large"},
+    }])
+    connect.return_value = socket
+    https = Mock()
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.request", https)
+    transport = SessionTransport(lambda: cfg, paired_websocket=PairedWebSocket(lambda: cfg))
+
+    with pytest.raises(SessionError, match="^session_projection_too_large$"):
+        transport.active(transport.binding())
+
+    connect.assert_called_once()
+    assert len(socket.sent) == 2  # Authenticate, then read the active Session.
+    assert socket.sent[1]["operation"] == "session/active"
+    https.assert_not_called()
+
+
 def test_existing_device_pairing_can_read_active_session_without_a_local_profile(connection):
     cfg, _, connect = connection
     cfg.explicit_profile_id = cfg.active_profile_id = ""
