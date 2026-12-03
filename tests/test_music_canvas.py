@@ -303,6 +303,28 @@ def test_canvas_older_snapshot_uses_the_original_deselect_patch(canvas):
     assert "presentation_overrides" not in owner.document["preferences"]
 
 
+def test_canvas_capacity_keeps_selected_screens_editable(canvas):
+    panel, owner = canvas
+    for index in range(15):
+        target = f"screen-{index}"
+        owner.document["targets"].append({"id": target, "name": target, "adapter": "samsung",
+                                           "state": "ready", "screen": {}})
+    selected = owner.document["preferences"]["selected_targets"]
+    selected.extend(f"screen-{index}" for index in range(14))
+    panel.refresh()
+    owner.flush()
+    assert panel.state["selection_full"]
+
+    panel.toggleTarget("screen-14")
+    assert not any(kind == "update" for kind, _ in owner.calls)
+    panel.toggleTarget("screen-0")
+    owner.flush()
+    assert not panel.state["selection_full"]
+    panel.toggleTarget("screen-14")
+    owner.flush()
+    assert panel.state["selection_full"] and "screen-14" in panel.state["selected"]
+
+
 def test_canvas_saves_legacy_intervals_atomically_for_all_screens_leaving_the_selection(canvas):
     panel, owner = canvas
     prefs = owner.document["preferences"]

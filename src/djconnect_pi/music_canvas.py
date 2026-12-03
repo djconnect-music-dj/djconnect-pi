@@ -40,6 +40,7 @@ FEATURES = {
     "matte_size": "per_screen_matte_size",
     "frame_finish": "frame_matching_matte",
 }
+MAX_SELECTED_TARGETS = 16
 
 
 def revision(value):
@@ -60,7 +61,7 @@ def validate_snapshot(data):
                 and data["contract_version"] == 1 and digest(data["binding"]) and revision(data["revision"])
                 and type(prefs["enabled"]) is bool
                 and type(targets) is list and len(ids) == len(targets) <= 64
-                and type(selected) is list and len(set(selected)) == len(selected) <= 16
+                and type(selected) is list and len(set(selected)) == len(selected) <= MAX_SELECTED_TARGETS
                 and set(selected) <= ids
                 and prefs["composition"] in CHOICES["composition"]
                 and prefs["matte"] in CHOICES["matte"][:3]
@@ -196,6 +197,7 @@ class MusicCanvas(QObject):
             item["show_setup_hint"] = item["adapter"] == "switchbot" and item["needs_geometry"] and not can_manage
         result.update({
             "selected": prefs["selected_targets"], "enabled": prefs["enabled"],
+            "selection_full": prefs["enabled"] and len(prefs["selected_targets"]) == MAX_SELECTED_TARGETS,
             "targets": targets,
             "detail_open": bool(self.target_id),
             "detail_target_id": self.target_id,
@@ -353,7 +355,7 @@ class MusicCanvas(QObject):
         targets = prefs["selected_targets"].copy() if prefs["enabled"] else []
         if target_id in targets:
             targets.remove(target_id)
-        elif len(targets) < 16:
+        elif len(targets) < MAX_SELECTED_TARGETS:
             targets.append(target_id)
         else:
             return

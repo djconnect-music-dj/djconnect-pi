@@ -3057,6 +3057,13 @@ _MUSIC_CANVAS_TRANSLATIONS = {
         "La modification n’est pas confirmée. Le dernier réglage confirmé reste affiché.",
         "El cambio no se ha confirmado. Se mantiene visible el último ajuste confirmado.",
     ),
+    "canvas_selection_full": (
+        "Deselect a screen before adding another.",
+        "Haal het vinkje bij een scherm weg om een ander toe te voegen.",
+        "Wähle einen Bildschirm ab, bevor du einen weiteren hinzufügst.",
+        "Désélectionnez un écran avant d’en ajouter un autre.",
+        "Deselecciona una pantalla antes de añadir otra.",
+    ),
     "canvas_choose_screens": (
         "Choose your screens",
         "Kies je schermen",

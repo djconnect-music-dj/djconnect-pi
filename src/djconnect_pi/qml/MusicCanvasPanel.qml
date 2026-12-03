@@ -253,6 +253,13 @@ GlassSheet {
                     text: panel.tr(panel.state.targets && panel.state.targets.length ? "choose_screens" : "no_screens")
                     font.bold: true
                 }
+                CanvasText {
+                    objectName: "musicCanvasSelectionFull"
+                    visible: !!panel.state.selection_full && !panel.state.detail_open
+                        && panel.state.targets.length > panel.state.selected.length
+                    text: panel.tr("selection_full")
+                    color: BrandTheme.colors.muted
+                }
                 Repeater {
                     model: panel.state.loaded && !panel.state.detail_open ? panel.state.targets : []
                     RowLayout {
@@ -267,8 +274,10 @@ GlassSheet {
                             Layout.topMargin: (screenSettings.implicitHeight - implicitHeight) / 2
                             padding: 8
                             checkable: true
-                            enabled: !!panel.state.can_edit
-                            checked: !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0
+                            readonly property bool selectedInSnapshot: !!panel.state.enabled
+                                && panel.state.selected.indexOf(screenRow.modelData.id) >= 0
+                            enabled: !!panel.state.can_edit && (selectedInSnapshot || !panel.state.selection_full)
+                            checked: selectedInSnapshot
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: panel.tr("enabled") + " · " + screenRow.modelData.name
                             contentItem: Item {
@@ -289,7 +298,7 @@ GlassSheet {
                             }
                             onClicked: {
                                 panel.controller.toggleTarget(screenRow.modelData.id)
-                                checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0)
+                                checked = Qt.binding(() => selectedInSnapshot)
                             }
                         }
                         GlassButton {
