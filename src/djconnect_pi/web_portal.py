@@ -554,15 +554,22 @@ function render(data) {{
   document.getElementById('repeatButton').classList.toggle('active', (playback.repeat_state || 'off') !== 'off');
   const outputs = document.getElementById('outputs');
   const selectedOutput = playback.output_device;
-  outputs.innerHTML = '';
-  const none = document.createElement('option');
-  none.value = ''; none.textContent = t('none'); none.selected = !selectedOutput;
-  outputs.appendChild(none);
-  for (const name of (playback.output_devices || [])) {{
-    const option = document.createElement('option');
-    option.value = name; option.textContent = name; option.selected = name === selectedOutput;
-    outputs.appendChild(option);
+  const outputNames = playback.output_devices || [];
+  const inventory = JSON.stringify([t('none'), outputNames]);
+  if (outputs.dataset.inventory !== inventory) {{
+    outputs.replaceChildren();
+    const none = document.createElement('option');
+    none.value = ''; none.textContent = t('none');
+    outputs.appendChild(none);
+    for (const name of outputNames) {{
+      const option = document.createElement('option');
+      option.value = name; option.textContent = name;
+      outputs.appendChild(option);
+    }}
+    outputs.dataset.inventory = inventory;
   }}
+  const confirmedOutput = outputNames.includes(selectedOutput) ? selectedOutput : '';
+  if (outputs.value !== confirmedOutput) outputs.value = confirmedOutput;
   renderMediaList('queue', data.queue || [], 'play_context_at', 'empty_queue');
   renderMediaList('playlists', data.playlists || [], 'start_playlist', 'empty_playlists');
   document.getElementById('language').value = data.settings?.language_follows_system ? 'system' : data.settings?.language || 'en';
