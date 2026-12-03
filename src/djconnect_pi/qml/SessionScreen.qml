@@ -3240,6 +3240,30 @@ Item {
                 readonly property var playbackOffer: screen.state.reply_playback || ({})
                 readonly property var playbackChoices: playbackOffer.entry_id === screen.state.current_reply.reply_id
                     ? playbackOffer.choices || [] : []
+                readonly property bool choosingOutput: playbackOffer.output === true && playbackChoices.length > 0
+                property string awaitingOutputForReply: ""
+                property real playbackChoiceScrollPosition: 0
+                onChoosingOutputChanged: if (choosingOutput && awaitingOutputForReply === playbackOffer.entry_id)
+                    currentReplyOutputPosition.restart()
+                Timer {
+                    id: currentReplyOutputPosition
+                    interval: 32
+                    onTriggered: {
+                        const flick = historyScroll.contentItem
+                        const choice = currentReplyChoices.itemAt(0)
+                        const follow = currentReplyCard.awaitingOutputForReply === currentReplyCard.playbackOffer.entry_id
+                        currentReplyCard.awaitingOutputForReply = ""
+                        if (!follow || !choice || !choice.visible || !screen.liveViewOpen || screen.showForecast
+                                || searchPanel.visible || flick.dragging || flick.moving
+                                || Math.abs(flick.contentY - currentReplyCard.playbackChoiceScrollPosition) > 40) return
+                        historyContent.ensurePolished()
+                        choice.ensurePolished()
+                        const bottom = flick.height - historyScroll.dockClearance
+                        const delta = choice.mapToItem(flick, 0, choice.height).y + 8 - bottom
+                        if (delta > 0) flick.contentY = Math.min(flick.contentY + delta,
+                            Math.max(0, flick.contentHeight - flick.height))
+                    }
+                }
                 GlassCard {
                     id: currentQuestionCard
                     objectName: "sessionCurrentQuestion"
@@ -3309,6 +3333,7 @@ Item {
                         Layout.fillWidth: true
                     }
                     Repeater {
+                        id: currentReplyChoices
                         model: currentReplySources.ready ? currentReplyCard.playbackChoices : []
                         GlassButton {
                             required property var modelData
@@ -3323,7 +3348,13 @@ Item {
                             enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
                                 && !currentReplyCard.playbackOffer.sending
                             opacity: enabled || busy ? 1 : 0.4
-                            onClicked: screen.owner.playReplyChoice(screen.state.current_reply.reply_id, modelData.id)
+                            onClicked: {
+                                const reply = screen.state.current_reply.reply_id
+                                if (screen.owner.playReplyChoice(reply, modelData.id) && !currentReplyCard.choosingOutput) {
+                                    currentReplyCard.awaitingOutputForReply = reply
+                                    currentReplyCard.playbackChoiceScrollPosition = historyScroll.contentItem.contentY
+                                }
+                            }
                         }
                     }
                 }
