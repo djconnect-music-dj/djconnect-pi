@@ -1531,7 +1531,8 @@ Item {
         choices.sessionId = state.session_id
         choices.profileId = scopeProfileId
         choices.field = field
-        choices.editToken = backend.sharedSettings.edit_token || ""
+        const settings = backend.sharedSettings
+        choices.editToken = settings.available ? settings.edit_token || "" : ""
         const anchor = button.mapToItem(choices.parent, button.width / 2, button.height)
         choices.x = Math.max(12, Math.min(anchor.x - choices.width / 2, choices.parent.width - choices.width - 12))
         choices.trackInsightTop = anchor.y + 8
@@ -6411,8 +6412,8 @@ Item {
                     else saveRejected = true
                 }
                 requestedValue = null
-            } else if (!editToken && settings.available) {
-                editToken = settings.edit_token || ""
+            } else if (!editToken) {
+                if (settings.available) editToken = settings.edit_token || ""
             } else if (editToken !== (settings.edit_token || "")) close()
         }
         function voiceOptionAllowed(option) {
@@ -6444,7 +6445,7 @@ Item {
         width: Math.min(screen.width - 24, 560); padding: 22
         modal: true; dim: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onOpened: if (!editToken && !settings.available) checkSettings(false)
+        onOpened: if (!settings.available) checkSettings(false)
         onClosed: {
             settingsAction = ""
             requestedValue = null
