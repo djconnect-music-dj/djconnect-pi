@@ -112,6 +112,7 @@ from .session_current_reply import (
     catalogue_caption,
     current_catalogue_reply,
     current_previous_track_reply,
+    forecast_queue_offer,
     frozen_playback_offer,
     is_forecast_observation,
 )
@@ -661,7 +662,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_catalogue_timer = QTimer(self)
         self._ask_dj_catalogue_timer.setSingleShot(True)
         self._ask_dj_catalogue_timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._ask_dj_catalogue_timer.timeout.connect(self._clear_ask_dj_catalogue_reply)
+        self._ask_dj_catalogue_timer.timeout.connect(self._expire_ask_dj_catalogue_reply)
         self._askDjHelpReady.connect(self._apply_ask_dj_help)
         self._ask_dj_help_timer = QTimer(self)
         self._ask_dj_help_timer.setSingleShot(True)
@@ -896,7 +897,8 @@ class DJConnectBackend(QObject):
         if live is None:
             return self._ask_dj_messages
         if live.get("privateCatalogue"):
-            return [{key: value for key, value in live.items() if key != "privateObservation"}, *self._ask_dj_messages]
+            return [{key: value for key, value in live.items() if key not in {"privateObservation", "choiceDeadline"}},
+                    *self._ask_dj_messages]
         return [
             {**message, "items": live["items"], "actions": live["actions"], "liveCatalogue": True}
             if _matches_ask_dj_catalogue_reply(message, live) else message
@@ -908,12 +910,42 @@ class DJConnectBackend(QObject):
         if receipt and self._application_foreground and self._backend_available:
             ticket, deadline, live = receipt
             session = live.get("catalogueSession")
-            if (ticket == self._private_read_context() and (deadline is None or deadline > self._session_controller._clock.now())
+            now = self._session_controller._clock.now()
+            if (ticket == self._private_read_context() and (deadline is None or deadline > now)
                     and (not live.get("privateCatalogue") or session == self._session_controller.ask_dj_session_destination())
                     and ("privateObservation" not in live
                          or self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"]))):
-                return live
+                choice_deadline = live.get("choiceDeadline")
+                return self._without_ask_dj_queue_choices(live) if choice_deadline is not None and choice_deadline <= now else live
         return None
+
+    @staticmethod
+    def _without_ask_dj_queue_choices(live):
+        body = {**live, "actions": [], "queueSourceUrl": "", "catalogueResultId": None}
+        body.pop("choiceDeadline", None)
+        return body
+
+    def _schedule_ask_dj_catalogue_expiry(self, deadline, live):
+        deadlines = [value for value in (deadline, live.get("choiceDeadline")) if value is not None]
+        if deadlines:
+            remaining = max(0, min(deadlines) - self._session_controller._clock.now())
+            self._ask_dj_catalogue_timer.start(min(math.ceil(remaining * 1000), 2_147_483_647))
+        else:
+            self._ask_dj_catalogue_timer.stop()
+
+    @Slot()
+    def _expire_ask_dj_catalogue_reply(self):
+        receipt = self._ask_dj_catalogue_reply
+        if not receipt:
+            return
+        live = self._current_ask_dj_catalogue_reply()
+        if live is None:
+            self._clear_ask_dj_catalogue_reply()
+            return
+        self._ask_dj_catalogue_reply = (receipt[0], receipt[1], live)
+        self._schedule_ask_dj_catalogue_expiry(receipt[1], live)
+        if live is not receipt[2]:
+            self.askDjChanged.emit()
 
     @Slot()
     def _withdraw_stale_ask_dj_observation(self):
@@ -3962,6 +3994,8 @@ class DJConnectBackend(QObject):
                             if playback_at_submission == session_playback(fresh).get("item_id"):
                                 reply = current_previous_track_reply(response, conversation, request, fresh, entry,
                                                                      now=controller._clock.now())
+                    if "forecast_reference" in reply:
+                        offer = forecast_queue_offer(response, reply, owner, now=controller._clock.now())
                     presentation = None
                     if reply:
                         live = _ask_dj_message({"role": "assistant", "id": "current-" + message_id,
@@ -3972,6 +4006,8 @@ class DJConnectBackend(QObject):
                             if "forecast_reference" in reply or previous:
                                 live["privateObservation"] = reply
                                 deadline = previous["deadline"] if previous else timestamp((forecast or {}).get("valid_until"))
+                            if offer.get("queue_source_url"):
+                                live.update(choiceDeadline=offer["deadline"], queueSourceUrl=offer["queue_source_url"])
                             presentation = (deadline, {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
                                 "catalogueResultId": offer.get("result_id"),
@@ -4078,22 +4114,26 @@ class DJConnectBackend(QObject):
     def _install_ask_dj_catalogue_reply(self, ticket, deadline, live):
         if "privateObservation" in live and not self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"]):
             return False
-        if deadline is None:
-            self._ask_dj_catalogue_timer.stop()
-            self._ask_dj_catalogue_reply = (ticket, None, live)
-            return True
-        if result_id := live.get("catalogueResultId"):
+        choice_deadline = live.get("choiceDeadline")
+        result_deadline = choice_deadline if choice_deadline is not None else deadline
+        result_id = live.get("catalogueResultId")
+        if result_id and result_deadline is not None:
             key = ticket, result_id
             deadlines = self._ask_dj_catalogue_deadlines
-            deadline = min(deadline, deadlines.get(key, float("inf")))
+            result_deadline = min(result_deadline, deadlines.get(key, float("inf")))
             if key not in deadlines and len(deadlines) == 32:
                 del deadlines[next(iter(deadlines))]
-            deadlines[key] = deadline
-        remaining = deadline - self._session_controller._clock.now()
-        if remaining <= 0:
+            deadlines[key] = result_deadline
+        now = self._session_controller._clock.now()
+        if choice_deadline is None:
+            deadline = result_deadline
+        else:
+            live = (self._without_ask_dj_queue_choices(live) if result_deadline <= now
+                    else {**live, "choiceDeadline": result_deadline})
+        if deadline is not None and deadline <= now:
             return False
         self._ask_dj_catalogue_reply = (ticket, deadline, live)
-        self._ask_dj_catalogue_timer.start(min(math.ceil(remaining * 1000), 2_147_483_647))
+        self._schedule_ask_dj_catalogue_expiry(deadline, live)
         return True
 
     @Slot(object, str, str)
@@ -4150,6 +4190,7 @@ class DJConnectBackend(QObject):
         result_id, action_id = identity
         command = object()
         ticket, deadline, _ = self._ask_dj_catalogue_reply
+        choice_deadline = live.get("choiceDeadline", deadline)
         generation = self._ask_dj_catalogue_generation
         notice = ""
 
@@ -4158,7 +4199,7 @@ class DJConnectBackend(QObject):
             if not current():
                 return
             message_id = "pi-play-" + uuid4().hex
-            next_actions, next_deadline, next_result = [], deadline, result_id
+            next_actions, next_deadline, next_result = [], choice_deadline, result_id
             try:
                 if binding != transport.binding():
                     return
@@ -4169,7 +4210,7 @@ class DJConnectBackend(QObject):
                         now=self._session_controller._clock.now(), output=True)
                     if offer and not _is_output_action(action) and offer["result_id"] != result_id:
                         next_actions = _private_catalogue_actions(offer)
-                        next_deadline = min(deadline, offer["deadline"])
+                        next_deadline = min(choice_deadline, offer["deadline"])
                         next_result = offer["result_id"]
                     else:
                         notice = "session_output_unavailable"
@@ -4180,8 +4221,13 @@ class DJConnectBackend(QObject):
             except SessionError as exc:
                 notice = "session_uncertain" if exc.category == "uncertain" else "ask_dj_action_rejected"
             if current():
+                updated = {**live, "actions": next_actions, "catalogueResultId": next_result}
+                if "choiceDeadline" in live:
+                    updated = ({**updated, "choiceDeadline": next_deadline, "queueSourceUrl": ""} if next_actions
+                               else self._without_ask_dj_queue_choices(updated))
+                    next_deadline = deadline
                 self._askDjQuestionHistoryReady.emit(ticket, None, live["client_message_id"],
-                    (generation, (next_deadline, {**live, "actions": next_actions, "catalogueResultId": next_result})))
+                    (generation, (next_deadline, updated)))
 
         self._ask_dj_action_request = command
         self._set_ask_dj_busy(True)

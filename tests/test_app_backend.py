@@ -1041,6 +1041,37 @@ def test_standalone_ask_dj_forecast_withdraws_without_entering_history(tmp_path,
         backend.shutdown()
 
 
+def test_standalone_horizon_queue_expires_before_the_answer(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    controller = backend.djSession
+    controller._clock = Mock(wraps=controller._clock)
+    controller._clock.now.return_value = 1000
+    controller.ask_dj_session_destination = Mock(return_value="session")
+    controller.ask_dj_observed_reply_valid = Mock(return_value=True)
+    live = {"id": "horizon", "text": "Horizon", "privateCatalogue": True, "privateObservation": {},
+            "catalogueSession": "session", "catalogueResultId": "queue", "choiceDeadline": 1010,
+            "queueSourceUrl": "https://open.spotify.com/track/0000000000000000000001",
+            "actions": [{"payload": "original-choice"}]}
+    try:
+        ticket = backend._private_read_context()
+        assert backend._install_ask_dj_catalogue_reply(ticket, 1060, live)
+        assert backend.askDjMessages[0]["actions"] == live["actions"]
+        assert backend._install_ask_dj_catalogue_reply(ticket, 1060, {**live, "choiceDeadline": 1040})
+        controller._clock.now.return_value = 1010
+        assert not backend.playAskDjCatalogueChoice("id:horizon", 0, "original-choice")
+        backend._ask_dj_catalogue_timer.timeout.emit()
+        [answer] = backend.askDjMessages
+        assert answer["text"] == "Horizon" and not answer["actions"] and not answer["queueSourceUrl"]
+        controller._clock.now.return_value = 1060
+        backend._ask_dj_catalogue_timer.timeout.emit()
+        assert not backend.askDjMessages
+    finally:
+        backend.shutdown()
+
+
 @pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
 def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()

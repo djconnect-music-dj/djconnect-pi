@@ -7239,6 +7239,22 @@ BrandWindow {
                                     spotifyURL: modelData.spotifySourceUrl || ""
                                     Layout.fillWidth: true
                                 }
+                                Text {
+                                    objectName: "askDjForecastQueue"
+                                    visible: queueAttribution.visible && queueAttribution.ready
+                                    text: root.tr("session_forecast_reply_queue")
+                                    textFormat: Text.PlainText
+                                    color: BrandTheme.colors.muted
+                                    font.pixelSize: 18
+                                    Layout.fillWidth: true
+                                }
+                                SessionAttribution {
+                                    id: queueAttribution
+                                    visible: catalogueAttribution.ready && !!modelData.queueSourceUrl
+                                    requiresSpotify: visible
+                                    spotifyURL: modelData.queueSourceUrl || ""
+                                    Layout.fillWidth: true
+                                }
 
                                 RowLayout {
                                     visible: !askDjPanel.historyOffline && !bubble.systemBubble
@@ -7919,7 +7935,7 @@ BrandWindow {
                                 }
 
                                 ColumnLayout {
-                                    visible: (!modelData.privateCatalogue || catalogueAttribution.ready)
+                                    visible: (!modelData.privateCatalogue || catalogueAttribution.ready) && queueAttribution.ready
                                         && (modelData.actions || []).some((action, index) =>
                                         !askDjMessage.inlineActionIndices.includes(index))
                                     Layout.fillWidth: true
