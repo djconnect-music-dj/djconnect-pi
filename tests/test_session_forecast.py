@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from djconnect_pi.session_current_reply import current_forecast_reply, reply_valid
 from djconnect_pi.session_forecast import ForecastReceiver, projection
 from djconnect_pi.session_projection import session_playback
 
@@ -30,6 +31,28 @@ def session(frame):
 def test_producer_fixture_provenance():
     assert hashlib.sha256(RAW).hexdigest() == json.loads((ROOT / 'forecast-provenance.json').read_text())['sha256']
     assert len(FRAMES) == 20
+
+
+def test_current_ask_dj_forecast_reply_uses_the_active_projection_until_it_changes():
+    frame = FRAMES[0]
+    current = session(frame)
+    now = frame["now"]
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+        "text": "Forecast plus the current queue",
+        "session_forecast": deepcopy(current["broadcast"]["session_forecast"]),
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
+    request = {"session_id": current["session_id"], "text": "Show the forecast", "client_message_id": "forecast-turn"}
+
+    reply = current_forecast_reply(response, receipt, request, current, CAPS, now=now)
+
+    assert reply["text"] == frame["projection"]["summary"]
+    assert reply_valid(reply, current, now=now, caps=CAPS)
+    current["broadcast"]["session_forecast"]["revision"] += 1
+    assert not reply_valid(reply, current, now=now, caps=CAPS)
+    assert not current_forecast_reply(response, receipt, request, current, CAPS, now=now)
 
 
 @pytest.mark.parametrize('frame', FRAMES)

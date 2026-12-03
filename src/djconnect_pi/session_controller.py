@@ -31,6 +31,7 @@ from .session_artwork_prepare import ArtworkPreparation
 from .session_content_delete_control import ContentDeleteControl
 from .session_current_reply import (
     current_catalogue_reply,
+    current_forecast_reply,
     current_reply,
     frozen_playback_offer,
     moment_reference,
@@ -1489,8 +1490,8 @@ class SessionController(QObject):
         try:
             return (self._composer_supported() and self._foreground
                 and self._current_reply_binding == self.transport.binding()
-                and ("catalogue_deadline" not in self._current_reply or self._active_conversation_scope() is not None)
-                and reply_valid(self._current_reply, self._session, now=self._clock.now()))
+                and (self._current_reply.get("reference") or self._active_conversation_scope() is not None)
+                and reply_valid(self._current_reply, self._session, now=self._clock.now(), caps=self._caps))
         except SessionError:
             return False
 
@@ -3060,7 +3061,11 @@ class SessionController(QObject):
                         result["private_response"] = True
                         reply, offer = ({}, {}) if speaker_scope else current_catalogue_reply(
                             response, receipt, value, now=self._clock.now())
-                        result["current_reply"] = reply or current_reply(response, binding, value, fresh, now=self._clock.now())
+                        if not reply and not speaker_scope:
+                            reply = current_forecast_reply(response, receipt, value, fresh, self._caps, now=self._clock.now())
+                        result["current_reply"] = reply
+                        if not result["current_reply"]:
+                            result["current_reply"] = current_reply(response, binding, value, fresh, now=self._clock.now())
                         if offer:
                             result["reply_playback"] = offer
                     else:

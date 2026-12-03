@@ -2,6 +2,7 @@
 import hashlib
 import json
 
+from .session_forecast import projection as forecast_projection
 from .session_history_view import accepted_question, live_presentations, sources, spotify_source
 from .session_projection import text as bounded_text, timestamp
 from .session_transport import SessionError
@@ -200,7 +201,32 @@ def current_catalogue_reply(response, receipt, request, *, now):
     return reply, {**offer, "reply_id": reply_id} if offer else {}
 
 
-def reply_valid(reply, session, *, now):
+def current_forecast_reply(response, receipt, request, session, caps, *, now):
+    intent, question = response.get("intent"), request.get("text")
+    if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
+            or response.get("history_persisted") is not False or response.get("error") is not None
+            or response.get("text_source") != "qualified_private_projection"
+            or response.get("is_generated_text") is not False or response.get("action") != "none"
+            or not isinstance(intent, dict) or intent.get("intent") != "session_forecast_information"
+            or not isinstance(question, str) or not question.strip() or len(question) > 4000):
+        return {}
+    forecast = forecast_projection(session, caps, now)
+    if (not forecast or forecast.get("state") not in ("ready", "limited") or not forecast.get("summary")
+            or response.get("session_forecast") != session["broadcast"].get("session_forecast")):
+        return {}
+    source_url = forecast["source_url"]
+    return {
+        "text": forecast["summary"], "question_text": question, "reply_id": receipt["turn_id"],
+        "session_id": request["session_id"], "client_message_id": request["client_message_id"],
+        "forecast_reference": forecast, "display_sources": [],
+        "requires_spotify_attribution": bool(source_url), "spotify_source_url": source_url,
+    }
+
+
+def reply_valid(reply, session, *, now, caps=None):
+    if "forecast_reference" in reply:
+        return (reply["session_id"] == session.get("session_id")
+                and reply["forecast_reference"] == forecast_projection(session, caps, now))
     if "catalogue_deadline" in reply:
         deadline = reply["catalogue_deadline"]
         return (reply["session_id"] == session.get("session_id") and session.get("runtime_state") == "active"
