@@ -3086,7 +3086,8 @@ class SessionController(QObject):
                         "client_message_id": value["client_message_id"], "turn_id": receipt["turn_id"],
                         "entry_ids": receipt["entry_ids"]}
                     if not speaker_scope:
-                        result["reply_playback"] = reply_playback_offer(response, receipt, value, now=self._clock.now())
+                        result["reply_playback"] = reply_playback_offer(response, receipt, value, binding.resolved_profile_id,
+                                                                        now=self._clock.now())
                     result["expected_session_id"] = value["session_id"]
                     if question_epoch != self._question_epoch or not self._foreground:
                         raise SessionError("context_changed")

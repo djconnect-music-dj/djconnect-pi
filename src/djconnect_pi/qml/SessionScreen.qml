@@ -3440,6 +3440,8 @@ Item {
                             playbackChoiceEnabled: !selectionBusy && !screen.owner.refreshing
                             playbackChoiceSending: playbackOffer.sending || ""
                             playbackChoiceIsOutput: playbackOffer.output === true
+                            playbackQueueSourceUrl: playbackOffer.entry_id === modelData.entry_id
+                                ? playbackOffer.queue_source_url || "" : ""
                             onPlaybackChoiceRequested: (entryId, actionId) => screen.chooseReplyPlayback(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
                                 if (draftAvailable && draftEnabled)

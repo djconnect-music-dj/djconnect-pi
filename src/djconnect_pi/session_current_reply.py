@@ -27,7 +27,7 @@ def catalogue_caption(text, items):
     return "\n".join(line for line in text.splitlines() if " ".join(line.split()) not in rows).strip()
 
 
-def reply_playback_offer(response, receipt, request, *, now):
+def reply_playback_offer(response, receipt, request, owner_id, *, now):
     assistant = response.get("assistant_message")
     if (response.get("error") is not None or len(receipt["entry_ids"]) != 2
             or receipt.get("history_scope") == "private_ephemeral"
@@ -39,7 +39,13 @@ def reply_playback_offer(response, receipt, request, *, now):
     if (not isinstance(origin, str) or not 1 <= len(origin.strip()) <= 128
             or not isinstance(body, str) or not 1 <= len(body) <= 32768 or not body.strip()):
         return {}
-    offer = frozen_playback_offer(response, assistant.get("playback_actions"), now=now)
+    if is_direct_queue_answer(response):
+        if body != response.get("text") or assistant.get("playback_actions") != response.get("playback_actions"):
+            return {}
+        offer = observed_queue_offer(response, {"queue_reference": True, "reply_id": receipt["turn_id"]}, owner_id, now=now)
+        offer.pop("reply_id", None)
+    else:
+        offer = frozen_playback_offer(response, assistant.get("playback_actions"), now=now)
     if not offer:
         return {}
     caption = (catalogue_caption(body, assistant.get("items"))

@@ -19,6 +19,7 @@ GlassCard {
     property bool playbackChoiceEnabled: false
     property string playbackChoiceSending: ""
     property bool playbackChoiceIsOutput: false
+    property string playbackQueueSourceUrl: ""
     function firstPlaybackChoice() { return retainedPlaybackChoices.itemAt(0) }
     property bool musicOriginDiscoveryAvailable: false
     property bool savedPhotoAvailable: false
@@ -302,9 +303,18 @@ GlassCard {
         font.pixelSize: 18
         Layout.fillWidth: true
     }
+    SessionAttribution {
+        id: playbackQueueSource
+        objectName: "sessionRetainedQueueAttribution"
+        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.playbackChoices.length > 0
+            && !!historyCard.playbackQueueSourceUrl
+        requiresSpotify: visible
+        spotifyURL: historyCard.playbackQueueSourceUrl
+        Layout.fillWidth: true
+    }
     Repeater {
         id: retainedPlaybackChoices
-        model: historySources.ready && !historyCard.sourceWithdrawn ? historyCard.playbackChoices : []
+        model: historySources.ready && playbackQueueSource.ready && !historyCard.sourceWithdrawn ? historyCard.playbackChoices : []
         GlassButton {
             required property var modelData
             objectName: "sessionReplyPlayChoice"
