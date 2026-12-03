@@ -393,7 +393,8 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "id: askDjClearButton" in ask_dj_block
     assert 'ToolTip.text: root.tr("ask_dj_clear_chat")' in ask_dj_block
     assert 'iconName: "trash"' in ask_dj_block
-    assert "enabled: !askDjPanel.historyOffline && !djconnect.askDjBusy && djconnect.askDjMessages.length > 0" in ask_dj_block
+    assert "visible: askDjPanel.hasSavedMessages" in ask_dj_block
+    assert "enabled: visible && !askDjPanel.historyOffline && !djconnect.askDjBusy" in ask_dj_block
     assert "root.askDjClearConfirmOpen = true" in ask_dj_block
     assert "id: askDjClearConfirmPanel" in main_qml
     assert "visible: root.askDjClearConfirmOpen" in main_qml
