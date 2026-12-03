@@ -6490,6 +6490,17 @@ BrandWindow {
             && !djconnect.versionMismatchVisible && !djconnect.backendAvailable
         property bool historyRecoveryPending: false
         onWaitingForHistoryConnectionChanged: if (waitingForHistoryConnection) historyRecoveryPending = true
+        readonly property bool historyForeground: root.active && !root.screenBlanked
+        onHistoryForegroundChanged: {
+            if (historyForeground) return
+            pendingStructuredAction = null
+            answerContext = null
+            feedbackMessageId = ""
+            closeHelp()
+            if (!visible || !djconnect.paired || djconnect.demoMode) return
+            historyRecoveryPending = true
+            djconnect.cancelAskDjHistoryOpen()
+        }
         readonly property bool structuredActionsReady: !historyOffline && !djconnect.demoMode && !djconnect.askDjHistoryDenied
             && !djconnect.askDjBusy && root.active && !root.screenBlanked
         readonly property bool questionActionsReady: !historyOffline && !djconnect.askDjBusy && !djconnect.askDjHistoryDenied
@@ -6497,7 +6508,7 @@ BrandWindow {
 
         Timer {
             // Wait for any interrupted read to finish before reloading the history and its session destination.
-            running: askDjPanel.historyRecoveryPending && askDjPanel.visible && root.active && !root.screenBlanked
+            running: askDjPanel.historyRecoveryPending && askDjPanel.visible && askDjPanel.historyForeground
                 && !askDjPanel.historyOffline && !djconnect.demoMode
                 && !djconnect.askDjBusy && !djconnect.askDjDestinationLoading
             interval: 1
@@ -6661,23 +6672,6 @@ BrandWindow {
         Connections {
             target: djconnect.djSession
             function onChanged() { askDjPanel.answerContextRevision += 1 }
-        }
-        Connections {
-            target: root
-            function onActiveChanged() {
-                if (root.active) return
-                askDjPanel.pendingStructuredAction = null
-                askDjPanel.answerContext = null
-                askDjPanel.feedbackMessageId = ""
-                askDjPanel.closeHelp()
-            }
-            function onScreenBlankedChanged() {
-                if (!root.screenBlanked) return
-                askDjPanel.pendingStructuredAction = null
-                askDjPanel.answerContext = null
-                askDjPanel.feedbackMessageId = ""
-                askDjPanel.closeHelp()
-            }
         }
 
         property bool searchOpen: false
