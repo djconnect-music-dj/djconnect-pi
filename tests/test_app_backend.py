@@ -271,18 +271,20 @@ def test_websocket_preference_change_withdraws_stale_about_transport(tmp_path, s
     set_preference(False)
     assert not backend.websocketFastPathEnabled and not backend.client.fast_path.cfg.websocket_fast_path_enabled
     assert backend._private_read_context() == owner and not backend.aboutConnectionTransport
-    assert not backend.aboutConnectionOrigin and backend.connectionType == backend.t("local_http_fallback")
+    assert not backend.aboutConnectionOrigin and backend.connectionType == backend.t("ha_connection_unconfirmed")
 
     backend._apply_about_connection_origin(owner, "", elapsed_time(), True)
     assert not backend.aboutConnectionTransport
     backend._apply_about_connection_origin(owner, "https://fixture.invalid", elapsed_time())
     assert backend.aboutConnectionTransport == "ha_transport_https"
+    assert backend.connectionType == backend.t("ha_transport_https")
     set_preference(True)
     backend._apply_about_connection_origin(owner, "https://fixture.invalid", started, True)
     assert backend.websocketFastPathEnabled and not backend.aboutConnectionTransport
     assert backend.connectionType == backend.t("ha_connection_unconfirmed")
     backend._apply_about_connection_origin(owner, "", elapsed_time(), True)
     assert backend.aboutConnectionTransport == "websocket_fast_path"
+    assert backend.connectionType == backend.t("websocket_fast_path")
 
 
 @pytest.mark.parametrize("disabled", [
@@ -4730,11 +4732,13 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     assert backend.aboutConnectionOrigin == "https://fixture.invalid"
     assert backend.aboutConnectionTransport == "ha_transport_https"
     assert backend.aboutConnectionMode == "ha_remote_address"
+    assert backend.connectionType == backend.t("ha_transport_https")
 
     for origin in ("http://homeassistant.local:8123", "http://192.168.1.15:8123", "https://[fd00::f1]"):
         backend.client.status.return_value = StatusObservation({"success": True}, origin)
         backend._refresh_worker()
         assert backend.aboutConnectionMode == "ha_local_address"
+        assert backend.connectionType == backend.t("ha_transport_http" if origin.startswith("http:") else "ha_transport_https")
 
 
 def test_ai_backend_status_uses_current_authenticated_device_status(tmp_path):

@@ -1698,12 +1698,7 @@ class DJConnectBackend(QObject):
     def connectionType(self) -> str:
         if not self.paired:
             return self.tr_key("not_connected_value")
-        if not self.cfg.websocket_fast_path_enabled:
-            return self.tr_key("local_http_fallback")
-        observation = self._current_about_connection()
-        if observation is None:
-            return self.tr_key("ha_connection_unconfirmed")
-        return self.tr_key("websocket_fast_path" if observation[2] else "local_http_fallback")
+        return self.tr_key(self.aboutConnectionTransport or "ha_connection_unconfirmed")
 
     @Property(str, notify=settingsChanged)
     def musicBackendName(self) -> str:
