@@ -6277,6 +6277,7 @@ def test_manual_media_list_refresh_reports_outcome(tmp_path, kind, outcome):
 
     refresh(True)
     assert not getattr(backend, failed_property)
+    assert backend.toastText == backend.t("refreshing") and backend.toastIcon == kind
     backend._executor.submit.call_args.args[0]()
 
     items = backend.queueItems if kind == "queue" else backend.playlistItems

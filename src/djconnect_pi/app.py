@@ -4853,6 +4853,8 @@ class DJConnectBackend(QObject):
         self._media_loads_in_flight.add(kind)
         self._media_list_load_failures.discard(kind)
         self.mediaActivityChanged.emit()
+        if manual:
+            self.showToastForContext(self.tr_key("refreshing"), kind)
         _LOGGER.info("User requested %s from touch UI", kind)
         context = self._private_read_context()
         failed = True
