@@ -3809,7 +3809,7 @@ BrandWindow {
         id: morePanel
         anchors.fill: parent
         color: "transparent"
-        visible: root.activeScreen === "more"
+        visible: root.activeScreen === "more" || root.activeScreen === "feedback"
         z: 16
 
         ModalBlocker {}
@@ -3825,6 +3825,7 @@ BrandWindow {
             PageToolbar { title: root.tr("more") }
 
             ScrollView {
+                objectName: "moreMenuScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth

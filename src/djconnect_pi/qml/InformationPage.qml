@@ -13,6 +13,67 @@ Item {
     signal back()
     function tr(key) { backend.translationVersion; return backend.t(key) }
 
+    function updateFeedbackPrompt() {
+        if (visible && feedback) feedbackPrompt.open()
+        else feedbackPrompt.close()
+    }
+
+    GlassPopup {
+        id: feedbackPrompt
+        objectName: "feedbackPrompt"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(page.width - 40, 620)
+        padding: 22
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        onAboutToShow: page.feedbackOpenFailed = false
+        onClosed: if (page.visible && page.feedback) page.back()
+        background: GlassSurface { elevated: true }
+        contentItem: ColumnLayout {
+            spacing: 16
+            AppBanner { detailText: page.tr("tagline") }
+            Text {
+                text: page.tr("feedback_share")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.text
+                font.pixelSize: 24
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Text {
+                text: page.tr("feedback_help")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 22
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            GlassButton {
+                objectName: "feedbackOpenIssue"
+                primary: true
+                text: page.tr("feedback_open")
+                iconName: "external_link"
+                Layout.fillWidth: true
+                onClicked: {
+                    page.feedbackOpenFailed = !page.backend.openFeedbackIssue()
+                    if (!page.feedbackOpenFailed) feedbackPrompt.close()
+                }
+            }
+            Text { objectName: "feedbackOpenError"; visible: page.feedbackOpenFailed; text: page.tr("feedback_unavailable"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            GlassButton {
+                objectName: "feedbackNotNow"
+                tertiary: true
+                text: page.tr("feedback_not_now")
+                Layout.fillWidth: true
+                onClicked: feedbackPrompt.close()
+            }
+        }
+    }
+
     component SelectableNotice: TextEdit {
         id: notice
         Layout.fillWidth: true
@@ -51,11 +112,12 @@ Item {
     }
 
     ColumnLayout {
+        visible: !page.feedback
         anchors.fill: parent
         anchors.margins: 24
         spacing: 20
         PageToolbar {
-            title: page.tr(page.feedback ? "feedback" : page.privacy ? "privacy" : "legal")
+            title: page.tr(page.privacy ? "privacy" : "legal")
             leading: [ GlassButton { objectName: "informationBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: page.tr("more"); onClicked: page.back() } ]
         }
         ScrollView {
@@ -68,31 +130,6 @@ Item {
                 width: scroll.availableWidth
                 spacing: 20
                 AppBanner { detailText: page.tr("tagline") }
-                GlassCard {
-                    visible: page.feedback
-                    Layout.fillWidth: true
-                    Text { text: page.tr("feedback_share"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 20; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Text { text: page.tr("feedback_help"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    GlassButton {
-                        objectName: "feedbackOpenIssue"
-                        primary: true
-                        text: page.tr("feedback_open")
-                        iconName: "external_link"
-                        Layout.fillWidth: true
-                        onClicked: {
-                            page.feedbackOpenFailed = !page.backend.openFeedbackIssue()
-                            if (!page.feedbackOpenFailed) page.back()
-                        }
-                    }
-                    Text { objectName: "feedbackOpenError"; visible: page.feedbackOpenFailed; text: page.tr("feedback_unavailable"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    GlassButton {
-                        objectName: "feedbackNotNow"
-                        tertiary: true
-                        text: page.tr("feedback_not_now")
-                        Layout.fillWidth: true
-                        onClicked: page.back()
-                    }
-                }
                 GlassCard {
                     visible: page.privacy && !page.feedback
                     Layout.fillWidth: true
@@ -153,11 +190,13 @@ Item {
         fontLicenseDisclosure.checked = false
         if (visible) scroll.contentItem.contentY = 0
         else noticeCopyMenu.close()
+        Qt.callLater(updateFeedbackPrompt)
     }
     onPrivacyChanged: noticeCopyMenu.close()
     onFeedbackChanged: {
         noticeCopyMenu.close()
         feedbackOpenFailed = false
         scroll.contentItem.contentY = 0
+        Qt.callLater(updateFeedbackPrompt)
     }
 }
