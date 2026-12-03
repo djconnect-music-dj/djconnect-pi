@@ -306,7 +306,8 @@ with (
             broadcast["playback"]["updated_at"] = "2026-11-30T15:00:01Z"
             owner.changed.emit()
             assert touches.evaluate() == (1, False)
-            for item in ("second-track", "", "second-track"):
+            assert visit.property("composition") == composition
+            for item, new_track in (("second-track", True), ("", False), ("second-track", False), ("third-track", True)):
                 assert touches.evaluate() == (1, False)
                 if item:
                     broadcast["playback"] = {
@@ -318,7 +319,9 @@ with (
                 owner.changed.emit()
                 assert find(w.contentItem(), "vibeScapeVisit") is visit
                 assert touches.evaluate() == (0, False)
-                assert visit.property("composition") == composition
+                updated_composition = visit.property("composition")
+                assert (updated_composition != composition) == new_track
+                composition = updated_composition
                 assert visit.property("dynamics") == 0.62
                 visit.impulse(80, 180, 2.4)
             assert visit.setProperty("dynamics", 0.5)

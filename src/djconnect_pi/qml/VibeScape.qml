@@ -39,7 +39,8 @@ Rectangle {
     readonly property bool controlsHovered: modeHover.hovered || dynamicsHover.hovered
     readonly property bool controlsEngaged: controlsHovered || modeStrip.keyboardFocus || dynamicsSlider.visualFocus
     readonly property var scenePalette: mood === "chill" ? ["#4DA3FF", "#7B61FF", "#D184FF"] : mood === "groove" ? ["#06C7AD", "#169BC8", "#10B981"] : mood === "energy" ? ["#DDFF00", "#00B8FF", "#39FF78"] : mood === "party" ? ["#FF287F", "#AA38F5", "#F43DCE"] : ["#3285FF", "#843DF5", "#CB27F5"]
-    property vector4d composition: Qt.vector4d(Math.random(), Math.random(), Math.random(), Math.random())
+    property string compositionItemId: ""
+    property vector4d composition: newComposition()
     signal closeRequested()
     signal flowRequested()
     signal forecastRequested()
@@ -59,6 +60,9 @@ Rectangle {
     }
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function colorVector(value, w) { var c = Qt.color(value); return Qt.vector4d(c.r,c.g,c.b,w) }
+    function newComposition() {
+        return Qt.vector4d(Math.random(), Math.random(), Math.random(), Math.random())
+    }
     function syncPersona() {
         const observation = personaObservation
         if (observation.revision < personaRevision) return
@@ -107,7 +111,13 @@ Rectangle {
     onMoodChanged: touches = []
     onPersonaChanged: touches = []
     onPersonaObservationChanged: syncPersona()
-    onPlaybackItemIdChanged: touches = []
+    onPlaybackItemIdChanged: {
+        touches = []
+        if (playbackItemId && playbackItemId !== compositionItemId) {
+            compositionItemId = playbackItemId
+            composition = newComposition()
+        }
+    }
     onReduceMotionChanged: if (reduceMotion) touches = []
     onControlsEngagedChanged: {
         if (controlsEngaged) controlsTimeout.stop()
