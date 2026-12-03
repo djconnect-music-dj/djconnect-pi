@@ -362,12 +362,16 @@ function saveLogLevel(level) {{
   const label = t('log_level_' + level.toLowerCase());
   return saveSettings(t('log_level_saved').replace('{{level}}', () => label));
 }}
+function escapeHtml(value) {{
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}}
 function itemHtml(item, command) {{
-  const art = item.imageUrl ? `<img class="thumb" src="${{item.imageUrl}}" alt="">` : `<div class="thumb">♪</div>`;
-  const title = item.title || '-';
-  const sub = item.subtitle || '';
+  const art = item.imageUrl ? `<img class="thumb" src="${{escapeHtml(item.imageUrl)}}" alt="">` : `<div class="thumb">♪</div>`;
+  const title = escapeHtml(item.title || '-');
+  const sub = escapeHtml(item.subtitle || '');
   const usable = !!item.uri;
-  const encoded = encodeURIComponent(JSON.stringify(item));
+  const encoded = encodeURIComponent(JSON.stringify(item)).replaceAll("'", '%27');
   const action = usable ? `playMedia('${{command}}','${{encoded}}')` : '';
   return `<div class="item" role="button" tabindex="0" ${{usable ? `onclick="${{action}}"` : 'aria-disabled="true" style="opacity:.45"'}}>${{art}}<div><div class="item-title">${{title}}</div><div class="item-sub">${{sub}}</div></div><button class="play" ${{usable ? `onclick="event.stopPropagation();${{action}}"` : 'disabled'}}>▶</button></div>`;
 }}
@@ -495,8 +499,8 @@ function adjustVolume(delta) {{
   cmd('set_volume', {{value}});
 }}
 function diagnosticsHtml(item) {{
-  const status = item.status || 'unknown';
-  return `<div class="diag"><div><div class="diag-name">${{item.name || '-'}}</div><div class="diag-detail">${{item.detail || ''}}</div></div><span class="chip ${{status}}">${{status}}</span></div>`;
+  const status = escapeHtml(item.status || 'unknown');
+  return `<div class="diag"><div><div class="diag-name">${{escapeHtml(item.name || '-')}}</div><div class="diag-detail">${{escapeHtml(item.detail || '')}}</div></div><span class="chip ${{status}}">${{status}}</span></div>`;
 }}
 function render(data) {{
   state = data;
@@ -531,7 +535,7 @@ function render(data) {{
   document.getElementById('brightness').value = data.settings?.screen_brightness_percent || 100;
   document.getElementById('timeout').value = String(data.settings?.screen_timeout_seconds ?? 120);
   document.getElementById('websocketFastPath').checked = data.settings?.websocket_fast_path_enabled !== false;
-  document.getElementById('about').innerHTML = Object.entries(data.about || {{}}).map(([k,v]) => `<div class="row"><span class="key">${{k}}</span><span class="value">${{v || '-'}}</span></div>`).join('');
+  document.getElementById('about').innerHTML = Object.entries(data.about || {{}}).map(([k,v]) => `<div class="row"><span class="key">${{escapeHtml(k)}}</span><span class="value">${{escapeHtml(v || '-')}}</span></div>`).join('');
   document.getElementById('diagnostics').innerHTML = (data.diagnostics || []).length ? data.diagnostics.map(diagnosticsHtml).join('') : `<div class="sub">${{t('no_diagnostics')}}</div>`;
   const logsOff = document.getElementById('logLevel').value === 'OFF';
   document.getElementById('logSection').hidden = logsOff;

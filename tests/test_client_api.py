@@ -136,7 +136,9 @@ def test_web_portal_renders_diagnostics_block() -> None:
 def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     html = index_html("3.1.64").decode("utf-8")
 
-    assert "encodeURIComponent(JSON.stringify(item))" in html
+    assert """encodeURIComponent(JSON.stringify(item)).replaceAll("'",'%27')""" in html
+    assert "escapeHtml(item.title || '-')" in html
+    assert "escapeHtml(item.subtitle || '')" in html
     assert "decodeURIComponent" in html
     assert "playMedia(command,encodedItem)" in html
     assert "function mediaPayload(command,item)" in html
