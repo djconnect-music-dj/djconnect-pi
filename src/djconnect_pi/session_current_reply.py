@@ -202,23 +202,34 @@ def current_catalogue_reply(response, receipt, request, *, now):
     return reply, {**offer, "reply_id": reply_id} if offer else {}
 
 
+def is_forecast_observation(response, receipt):
+    intent = response.get("intent")
+    return (receipt.get("history_scope") == "private_ephemeral" and receipt["entry_ids"] == []
+            and response.get("history_persisted") is False and response.get("error") is None
+            and response.get("text_source") == "qualified_private_projection"
+            and response.get("is_generated_text") is False and response.get("action") == "none"
+            and isinstance(intent, dict) and intent.get("intent") == "session_forecast_information"
+            and "session_forecast" in response)
+
+
 def current_forecast_reply(response, receipt, request, session, caps, *, now, language):
-    intent, question = response.get("intent"), request.get("text")
-    if (receipt.get("history_scope") != "private_ephemeral" or receipt["entry_ids"] != []
-            or response.get("history_persisted") is not False or response.get("error") is not None
-            or response.get("text_source") != "qualified_private_projection"
-            or response.get("is_generated_text") is not False or response.get("action") != "none"
-            or not isinstance(intent, dict) or intent.get("intent") != "session_forecast_information"
-            or not isinstance(question, str) or not question.strip() or len(question) > 4000):
+    question, session_id = bounded_text(request.get("text"), 4000), request["session_id"]
+    if not question.strip() or not is_forecast_observation(response, receipt):
         return {}
     forecast = forecast_projection(session, caps, now)
-    if (not forecast or forecast["state"] == "withdrawn" or session.get("session_id") != request["session_id"]
-            or response.get("session_forecast") != session["broadcast"].get("session_forecast")):
+    if session_id:
+        if (not forecast or forecast["state"] == "withdrawn" or session.get("session_id") != session_id
+                or response["session_forecast"] != session["broadcast"].get("session_forecast")):
+            return {}
+        summary = forecast.get("summary") or translate(language, "session_forecast_reply_unavailable")
+        source_url = forecast.get("source_url", "") if forecast.get("summary") else ""
+    elif session or response["session_forecast"] is not None:
         return {}
-    summary = forecast.get("summary")
-    source_url = forecast.get("source_url", "") if summary else ""
+    else:
+        summary = translate(language, "session_forecast_reply_no_session")
+        source_url = ""
     return {
-        "text": summary or translate(language, "session_forecast_reply_unavailable"),
+        "text": summary,
         "question_text": question, "reply_id": receipt["turn_id"],
         "session_id": request["session_id"], "client_message_id": request["client_message_id"],
         "forecast_reference": forecast, "display_sources": [],
@@ -304,8 +315,10 @@ def reply_valid(reply, session, *, now, caps=None):
                 and (not reply["session_id"] or session.get("runtime_state") == "active")
                 and previous["anchor"] == session_playback(session).get("item_id"))
     if "forecast_reference" in reply:
-        return (reply["session_id"] == session.get("session_id")
-                and reply["forecast_reference"] == forecast_projection(session, caps, now))
+        forecast = reply["forecast_reference"]
+        if forecast is None:
+            return not reply["session_id"] and not session
+        return reply["session_id"] == session.get("session_id") and forecast == forecast_projection(session, caps, now)
     if "catalogue_deadline" in reply:
         deadline = reply["catalogue_deadline"]
         return (reply["session_id"] == session.get("session_id") and session.get("runtime_state") == "active"

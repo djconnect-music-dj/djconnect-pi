@@ -113,6 +113,7 @@ from .session_current_reply import (
     current_catalogue_reply,
     current_previous_track_reply,
     frozen_playback_offer,
+    is_forecast_observation,
 )
 from .session_history_view import (
     accepted_question,
@@ -3949,6 +3950,11 @@ class DJConnectBackend(QObject):
                     reply, offer = current_catalogue_reply(response, conversation, request, now=controller._clock.now())
                     if not reply and question_context.get("active_session_id"):
                         reply = controller.ask_dj_forecast_reply(response, conversation, request)
+                    if (not reply and not destination and not from_archive and is_forecast_observation(response, conversation)
+                            and response["session_forecast"] is None):
+                        fresh = active_session(transport.active(binding, isolated=True))
+                        if current():
+                            reply = controller.ask_dj_forecast_reply(response, conversation, request, session=fresh)
                     if not reply and not from_archive:
                         entry = controller.read_previous_track_entry(binding, response, conversation, request["session_id"])
                         if entry is not None and current():
@@ -3963,9 +3969,9 @@ class DJConnectBackend(QObject):
                         if live:
                             deadline = offer.get("deadline")
                             forecast, previous = reply.get("forecast_reference"), reply.get("previous_track")
-                            if forecast or previous:
+                            if "forecast_reference" in reply or previous:
                                 live["privateObservation"] = reply
-                                deadline = previous["deadline"] if previous else timestamp(forecast.get("valid_until"))
+                                deadline = previous["deadline"] if previous else timestamp((forecast or {}).get("valid_until"))
                             presentation = (deadline, {**live, "privateCatalogue": True,
                                 "catalogueSession": destination or "",
                                 "catalogueResultId": offer.get("result_id"),

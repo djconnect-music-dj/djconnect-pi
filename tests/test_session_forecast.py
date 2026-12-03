@@ -80,6 +80,27 @@ def test_current_ask_dj_forecast_exports_no_unadmitted_queue_or_withdrawn_conten
         assert not reply_valid(reply, current, now=frame["now"], caps=CAPS)
 
 
+def test_current_ask_dj_forecast_requires_confirmed_absence_outside_a_session():
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+        "text": "No current session followed by queue prose", "session_forecast": None,
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
+    request = {"session_id": "", "text": "Show the forecast", "client_message_id": "forecast-turn"}
+    frame = FRAMES[0]
+    now = frame["now"]
+
+    reply = current_forecast_reply(response, receipt, request, {}, CAPS, now=now, language="nl")
+
+    assert reply["text"] == "Er is geen actieve DJ-sessie met een Horizon."
+    assert reply_valid(reply, {}, now=now, caps=CAPS)
+    assert not reply_valid(reply, session(frame), now=now, caps=CAPS)
+    assert not current_forecast_reply(response, receipt, request, session(frame), CAPS, now=now, language="nl")
+    response.pop("session_forecast")
+    assert not current_forecast_reply(response, receipt, request, {}, CAPS, now=now, language="nl")
+
+
 @pytest.mark.parametrize('frame', FRAMES)
 def test_exact_server_text_roles_and_links_survive_without_media(frame):
     value = projection(session(frame), CAPS, frame['now'])

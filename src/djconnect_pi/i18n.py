@@ -2199,6 +2199,11 @@ _SESSION_FORECAST_TRANSLATIONS = {
         "Für diese Session ist derzeit kein Horizont verfügbar.", "Aucun horizon n’est disponible pour cette session.",
         "No hay un horizonte actual para esta sesión.",
     ),
+    "session_forecast_reply_no_session": (
+        "There is no active DJ session with a Horizon.", "Er is geen actieve DJ-sessie met een Horizon.",
+        "Es gibt keine aktive DJ-Session mit einem Horizont.", "Aucune session DJ active n’a d’horizon.",
+        "No hay una sesión DJ activa con horizonte.",
+    ),
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
     ),

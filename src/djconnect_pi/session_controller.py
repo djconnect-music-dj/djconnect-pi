@@ -1540,8 +1540,8 @@ class SessionController(QObject):
             return self.runtimeHeader["session_id"]
         return ""
 
-    def ask_dj_forecast_reply(self, response, receipt, request):
-        return current_forecast_reply(response, receipt, request, self._session, self._caps,
+    def ask_dj_forecast_reply(self, response, receipt, request, *, session=None):
+        return current_forecast_reply(response, receipt, request, self._session if session is None else session, self._caps,
                                       now=self._clock.now(), language=self.backend.cfg.language)
 
     def ask_dj_observed_reply_valid(self, reply):
