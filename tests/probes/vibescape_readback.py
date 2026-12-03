@@ -347,6 +347,11 @@ with (
                 value = visit.property("dynamics")
                 assert 0.65 < value < 0.95, value
                 assert percent.property("text") == TRANSLATIONS["es"]["vibescape_dynamics_percent"].replace("%1", str(int(value * 100 + 0.5)))
+                mode = find(visit, "vibeScapeDynamicsMode")
+                assert mode.property("text") == TRANSLATIONS["es"]["vibescape_dynamics_manual"]
+                click(w, find(visit, "vibeScapeResetDynamics"))
+                assert visit.property("dynamics") == slider.property("value") == 0.5
+                assert mode.property("text") == TRANSLATIONS["es"]["vibescape_dynamics_default"]
                 b.setLanguage(lang)
                 QTest.qWait(30)
             else:

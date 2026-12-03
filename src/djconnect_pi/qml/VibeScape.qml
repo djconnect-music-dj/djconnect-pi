@@ -22,6 +22,7 @@ Rectangle {
     readonly property bool renderable: GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
     property real phase: 0
     property real dynamics: 0.5
+    property bool manualDynamics: false
     readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
     // The Pi shader uses the same relative speed and excursion endpoints as Apple.
     readonly property var motionProfile: ({
@@ -38,7 +39,7 @@ Rectangle {
     property bool controlsVisible: true
     readonly property bool controlsHovered: modeHover.hovered || dynamicsHover.hovered
     readonly property bool controlsEngaged: controlsHovered || modeStrip.keyboardFocus || dynamicsSlider.visualFocus
-        || helpButton.visualFocus || helpPanel.visible
+        || resetDynamics.visualFocus || helpButton.visualFocus || helpPanel.visible
     readonly property var scenePalette: mood === "chill" ? ["#4DA3FF", "#7B61FF", "#D184FF"] : mood === "groove" ? ["#06C7AD", "#169BC8", "#10B981"] : mood === "energy" ? ["#DDFF00", "#00B8FF", "#39FF78"] : mood === "party" ? ["#FF287F", "#AA38F5", "#F43DCE"] : ["#3285FF", "#843DF5", "#CB27F5"]
     property string compositionItemId: ""
     property vector4d composition: newComposition()
@@ -251,24 +252,53 @@ Rectangle {
                 iconName: "mood_energy"; iconColor: "white"
                 Layout.preferredWidth: 24; Layout.preferredHeight: 24
             }
-            Text {
-                id: dynamicsPercent
-                objectName: "vibeScapeDynamicsPercent"
-                text: scene.tr("vibescape_dynamics_percent").replace("%1", Math.round(scene.dynamics * 100))
-                color: "white"; font.pixelSize: 20; textFormat: Text.PlainText
-                Layout.preferredWidth: 68
+            ColumnLayout {
+                spacing: 2
+                Text {
+                    id: dynamicsPercent
+                    objectName: "vibeScapeDynamicsPercent"
+                    text: scene.tr("vibescape_dynamics_percent").replace("%1", Math.round(scene.dynamics * 100))
+                    color: "white"; font.pixelSize: 20; textFormat: Text.PlainText
+                }
+                Text {
+                    id: dynamicsMode
+                    objectName: "vibeScapeDynamicsMode"
+                    text: scene.tr(scene.manualDynamics ? "vibescape_dynamics_manual" : "vibescape_dynamics_default")
+                    color: BrandTheme.colors.muted; font.pixelSize: 14; textFormat: Text.PlainText
+                }
             }
             Slider {
                 id: dynamicsSlider; objectName: "vibeScapeDynamics"
                 KeyNavigation.priority: KeyNavigation.BeforeItem
-                KeyNavigation.tab: helpButton
+                KeyNavigation.tab: resetDynamics
                 KeyNavigation.backtab: modeStrip.lastModeControl
                 Layout.fillWidth: true; Layout.fillHeight: true
                 from: 0; to: 1; value: scene.dynamics
                 Accessible.name: scene.tr("vibescape_dynamics")
-                Accessible.description: dynamicsPercent.text
-                onMoved: { scene.dynamics = value; scene.showControls() }
+                Accessible.description: dynamicsPercent.text + " · " + dynamicsMode.text
+                onMoved: {
+                    scene.dynamics = value
+                    scene.manualDynamics = true
+                    scene.showControls()
+                }
                 onPressedChanged: scene.showControls()
+            }
+            GlassButton {
+                id: resetDynamics
+                objectName: "vibeScapeResetDynamics"
+                iconName: "refresh"
+                tertiary: true
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Accessible.name: scene.tr("vibescape_dynamics_reset")
+                KeyNavigation.priority: KeyNavigation.BeforeItem
+                KeyNavigation.tab: helpButton
+                KeyNavigation.backtab: dynamicsSlider
+                onClicked: {
+                    scene.dynamics = 0.5
+                    scene.manualDynamics = false
+                    scene.showControls()
+                }
             }
             GlassButton {
                 id: helpButton
@@ -280,7 +310,7 @@ Rectangle {
                 Accessible.name: scene.tr("vibescape_help")
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: modeStrip.firstTabControl
-                KeyNavigation.backtab: dynamicsSlider
+                KeyNavigation.backtab: resetDynamics
                 onClicked: helpPanel.open()
             }
         }

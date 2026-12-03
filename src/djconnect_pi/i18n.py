@@ -2678,6 +2678,12 @@ _VIBESCAPE_COPY = {
     "vibescape_title": ("VibeScape", "VibeScape", "VibeScape", "VibeScape", "VibeScape"),
     "vibescape_dynamics": ("Visual dynamics", "Visuele dynamiek", "Visuelle Dynamik", "Dynamique visuelle", "Dinámica visual"),
     "vibescape_dynamics_percent": ("%1%", "%1%", "%1\u00a0%", "%1\u202f%", "%1\u00a0%"),
+    "vibescape_dynamics_default": ("Default", "Standaard", "Standard", "Par défaut", "Por defecto"),
+    "vibescape_dynamics_manual": ("Manual", "Handmatig", "Manuell", "Manuel", "Manual"),
+    "vibescape_dynamics_reset": (
+        "Restore default dynamics", "Zet dynamiek terug op standaard", "Standarddynamik wiederherstellen",
+        "Rétablir la dynamique par défaut", "Restaurar la dinámica predeterminada",
+    ),
     "vibescape_help": ("VibeScape help", "Hulp bij VibeScape", "VibeScape-Hilfe", "Aide VibeScape", "Ayuda de VibeScape"),
     "vibescape_help_touch": (
         "Tap or drag across the canvas to move the visuals.",
