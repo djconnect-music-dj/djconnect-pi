@@ -228,7 +228,7 @@ def test_attribution_keeps_primary_previous_and_revision_urls_without_changing_p
     researched = next(row for row in rendered['entries'] if row.get('archive_basis') == 'public_artist_narration_v1')
     links = [link for source in researched['display_sources'] for link in source['links']]
     assert 'https://en.wikipedia.org/w/index.php?oldid=1' in links
-    assert 'https://en.wikipedia.org/wiki/Example' in links
+    assert 'https://en.wikipedia.org/wiki/Example' not in links
     assert any(urlsplit(link).hostname == 'musicbrainz.org' for link in links)
     assert sources({'source_attribution': {'provider':'MusicBrainz','license':'CC0-1.0',
         'url':'https://example.org/current','url_previous':'https://example.org/previous'}})[0]['links'] == ['https://example.org/current','https://example.org/previous']

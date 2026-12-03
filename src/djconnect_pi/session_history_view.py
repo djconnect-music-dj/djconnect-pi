@@ -34,8 +34,7 @@ def page_cursor(value):
 
 
 def sources(subject):
-    """Keep supplied attribution, including original revision and previous URLs."""
-    result = []
+    """Prefer the cited revision and retain distinct previous sources."""
     raw = []
     for key in ("source_attribution", "qualified_fact_attribution"):
         item = subject.get(key)
@@ -44,18 +43,28 @@ def sources(subject):
     extra = subject.get("sources", [])
     if not isinstance(extra, list) or len(extra) > 16:
         raise SessionError("invalid")
+    prepared = []
+    replaced = set()
     for item in raw + extra:
         if not isinstance(item, dict):
             raise SessionError("invalid")
         provider, license = text(item.get("provider"), 256), text(item.get("license"), 256)
-        links = []
+        links = {}
         for key in ("url", "revision_url", "url_previous"):
             if item.get(key):
                 value = safe_link(item[key])
                 if not value:
                     raise SessionError("invalid")
-                if value not in links:
-                    links.append(value)
+                links[key] = value
+        canonical, revision = links.get("url"), links.get("revision_url")
+        if canonical and revision and canonical != revision:
+            replaced.add(canonical)
+        prepared.append((provider, license, revision or canonical, links.get("url_previous")))
+    result = []
+    for provider, license, primary, previous in prepared:
+        links = list(dict.fromkeys(url for url in (primary, previous) if url and url not in replaced))
+        if not links and (primary or previous):
+            continue
         row = {"provider": provider, "license": license, "links": links}
         if row not in result:
             result.append(row)
