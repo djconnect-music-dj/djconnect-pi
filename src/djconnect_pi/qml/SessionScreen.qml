@@ -1653,6 +1653,7 @@ Item {
     Connections {
         target: historyScroll.contentItem
         readonly property string flowLoadContext: flowLoadOlder.visible && !screen.state.flow_read_failed
+            && !screen.state.flow_retry_earlier
             ? screen.composerContext + "|" + (screen.state.flow_history_hint ? "expanded" : "tail") : ""
         property string flowScrollContext: ""
         property real flowScrollStart: 0
@@ -3502,7 +3503,9 @@ Item {
                 id: flowLoadOlder
                 objectName: "sessionFlowLoadOlder"
                 visible: !screen.historical && !!screen.state.flow_more
-                text: screen.tr("session_more"); enabled: !screen.owner.busy && !screen.owner.questionBusy
+                text: screen.tr(screen.state.flow_retry_earlier ? "session_flow_retry_earlier" : "session_more")
+                wrapText: true
+                enabled: !screen.owner.busy && !screen.owner.questionBusy
                 onClicked: screen.owner.expandFlow(screen.state.session_id)
             }
             GlassButton {

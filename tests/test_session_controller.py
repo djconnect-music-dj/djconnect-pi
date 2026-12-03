@@ -3856,12 +3856,14 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     expected_count = entry_count if full_flow else min(50, entry_count)
     assert len(owner.state["flow_rows"]) == expected_count
     assert owner.state["flow_more"] == different_revision
+    assert owner.state["flow_retry_earlier"] == different_revision
     assert not owner.state["timeline"]
     assert not backend.jobs
     owner.refresh()
     backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {"limit": 50}
     assert len(owner.state["flow_rows"]) == expected_count
+    assert owner.state["flow_retry_earlier"] == different_revision
     expected_rows = owner.state["flow_rows"]
     expected_window = owner._flow_window
     owner.transport.timeline.side_effect = SessionError("offline")
@@ -3890,3 +3892,4 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     assert owner.state["session_id"] == "new" and not owner.state["flow_rows"]
     assert owner.state["flow_read_failed"] and owner._flow_window is None
     assert not owner.state["flow_history_hint"]
+    assert not owner.state["flow_retry_earlier"]

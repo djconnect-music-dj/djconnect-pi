@@ -208,6 +208,7 @@ class SessionController(QObject):
         self._retained_flow = []
         self._flow_read_failed = False
         self._flow_confirmed_empty = False
+        self._flow_retry_earlier = False
         self._flow_window = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
@@ -509,6 +510,7 @@ class SessionController(QObject):
             "standalone_exploration": not revoked and bool(self._standalone_exploration_question()),
             "standalone_saved_composer": not revoked and self._standalone_saved_composer(),
             "flow_more": active_history and self._can_expand_flow(),
+            "flow_retry_earlier": bool(retained_scope and self._can_expand_flow() and self._flow_retry_earlier),
             "flow_history_hint": active_history and self._incomplete_flow_limit == 50,
             **({
                 "flow_rows": self._flow_rows(header["session_id"], revoked),
@@ -2983,6 +2985,7 @@ class SessionController(QObject):
                                 window = (*window, revision, True)
                                 projection = {**projection, "retained_flow": older,
                                               "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
+                projection["flow_retry_earlier"] = len(window) == 3
             return {**projection, "flow_window": window, "flow_expanded": expanding or revalidating_expanded_flow}
         self._serial += 1
         serial = self._serial
@@ -3973,9 +3976,13 @@ class SessionController(QObject):
             self.flowExpansionAboutToChange.emit()
         self._flow_read_failed = read_failed
         self._flow_confirmed_empty = result.get("flow_confirmed_empty") is True
-        self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
-        self._flow_window = result.get("flow_window")
+        incoming_window = result.get("flow_window")
+        keep_earlier_retry = incoming_window and incoming_window == self._flow_window and self._flow_retry_earlier
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)
+        self._flow_retry_earlier = (self._incomplete_flow_limit == 50
+                and bool(result.get("flow_retry_earlier", keep_earlier_retry)))
+        self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
+        self._flow_window = incoming_window
         record = self._unconfirmed_question
         if (record and record.get("reference_unavailable") and self._flow_window
                 and self._flow_window[:2] == record["scope"]):
