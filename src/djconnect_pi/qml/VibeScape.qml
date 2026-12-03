@@ -37,7 +37,8 @@ Rectangle {
     property real touchClock: 0
     property var touches: []
     property bool controlsVisible: true
-    readonly property bool controlsHovered: modeHover.hovered || dynamicsHover.hovered
+    readonly property bool controlsHovered: sceneHover.hovered
+        && inControlArea(sceneHover.point.position.x, sceneHover.point.position.y)
     readonly property bool controlsEngaged: controlsHovered || modeStrip.keyboardFocus || dynamicsSlider.visualFocus
         || resetDynamics.visualFocus || helpButton.visualFocus || helpPanel.visible
     readonly property var scenePalette: mood === "chill" ? ["#4DA3FF", "#7B61FF", "#D184FF"] : mood === "groove" ? ["#06C7AD", "#169BC8", "#10B981"] : mood === "energy" ? ["#DDFF00", "#00B8FF", "#39FF78"] : mood === "party" ? ["#FF287F", "#AA38F5", "#F43DCE"] : ["#3285FF", "#843DF5", "#CB27F5"]
@@ -130,6 +131,16 @@ Rectangle {
         if (controlsEngaged) controlsTimeout.stop()
         else if (controlsVisible) controlsTimeout.restart()
     }
+    onControlsHoveredChanged: if (controlsHovered) hoverReveal.restart()
+    HoverHandler {
+        id: sceneHover
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    }
+    Timer {
+        id: hoverReveal
+        interval: 0
+        onTriggered: if (scene.controlsHovered && !canvasInput.pressed) scene.showControls()
+    }
     Component.onCompleted: {
         syncPersona()
         showControls()
@@ -176,6 +187,7 @@ Rectangle {
         }
     }
     MouseArea {
+        id: canvasInput
         anchors.fill: parent
         property bool pressOnControlArea: false
         property bool trackingStroke: false
@@ -233,7 +245,6 @@ Rectangle {
             enabled: !scene.reduceMotion
             NumberAnimation { duration: 240; easing.type: Easing.InOutQuad }
         }
-        HoverHandler { id: modeHover }
         onFlowRequested: scene.flowRequested()
         onForecastRequested: scene.forecastRequested()
         onVibeScapeRequested: scene.hideControls()
@@ -250,7 +261,6 @@ Rectangle {
             enabled: !scene.reduceMotion
             NumberAnimation { duration: 240; easing.type: Easing.InOutQuad }
         }
-        HoverHandler { id: dynamicsHover }
         RowLayout {
             anchors.fill: parent; anchors.margins: 12; spacing: 12
             FeatureIcon {
