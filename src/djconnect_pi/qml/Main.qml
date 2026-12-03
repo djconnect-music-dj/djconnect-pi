@@ -2031,8 +2031,8 @@ BrandWindow {
                 Layout.fillWidth: true
 
                 BusyIndicator {
-                    running: djconnect.busy
-                    visible: djconnect.busy
+                    running: visible
+                    visible: djconnect.busy && !djconnect.statusRefreshing
                     implicitWidth: 28
                     implicitHeight: 28
                 }
@@ -2045,6 +2045,9 @@ BrandWindow {
 
                 RefreshIconButton {
                     id: nowRefreshButton
+                    objectName: "nowRefreshButton"
+                    loading: djconnect.statusRefreshing
+                    enabled: !loading && !djconnect.busy
                     Layout.rightMargin: 0
                     onClicked: djconnect.manualRefresh()
                 }
@@ -2327,13 +2330,16 @@ BrandWindow {
                 Layout.fillWidth: true
 
                 BusyIndicator {
-                    running: djconnect.busy
-                    visible: djconnect.busy
+                    running: visible
+                    visible: djconnect.busy && !djconnect.statusRefreshing
                     implicitWidth: 30
                     implicitHeight: 30
                 }
 
                 RefreshIconButton {
+                    objectName: "controlRefreshButton"
+                    loading: djconnect.statusRefreshing
+                    enabled: !loading && !djconnect.busy
                     onClicked: djconnect.manualRefresh()
                 }
             }
