@@ -2653,6 +2653,24 @@ def test_session_started_requires_a_confirmed_local_start(controller, start_erro
     opened.assert_called_once_with("confirmed-start")
 
 
+def test_current_session_in_start_receipt_does_not_require_a_second_runtime_read(controller):
+    owner, backend = controller
+    owner.transport.start = Mock(return_value={"success": True, "session": {
+        "session_id": "acknowledged-start", "runtime_state": "active",
+        "broadcast": {"session": {"session_id": "acknowledged-start"}},
+    }})
+    owner.transport.capabilities.return_value = {"success": True, "capabilities": {}, "contract_versions": {}}
+    started = Mock()
+    owner.sessionStarted.connect(started)
+
+    owner.start("groove")
+    backend.jobs.pop()()
+
+    assert owner.state["session_id"] == "acknowledged-start"
+    started.assert_called_once_with("acknowledged-start")
+    owner.transport.active.assert_not_called()
+
+
 def test_personal_scope_second_read_imports_only_existing_typed_flow(controller):
     owner, backend = controller
     _personal_owner(owner, backend)

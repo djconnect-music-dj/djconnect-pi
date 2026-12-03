@@ -3320,7 +3320,7 @@ class SessionController(QObject):
                 else:
                     if action == "start":
                         try:
-                            self.transport.start(binding, value)
+                            start_reply = self.transport.start(binding, value)
                         except SessionError as start_error:
                             if start_error.category != "uncertain":
                                 raise
@@ -3336,6 +3336,17 @@ class SessionController(QObject):
                             if recovered.get("runtime_state") != "active":
                                 raise
                             result["session"] = recovered
+                        else:
+                            if isinstance(start_reply, dict) and start_reply.get("session") is not None:
+                                check_conversation_read()
+                                try:
+                                    started = active_session(start_reply)
+                                except SessionError:
+                                    # A fresh read can still recover older or incomplete acknowledgements.
+                                    pass
+                                else:
+                                    if started.get("runtime_state") == "active":
+                                        result["session"] = started
                     elif action == "end":
                         self.transport.end(binding, value)
                     # A pure current read, never a write replay or optimistic local Session.
