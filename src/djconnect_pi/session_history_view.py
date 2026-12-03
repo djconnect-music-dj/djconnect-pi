@@ -60,15 +60,16 @@ def sources(subject):
         if canonical and revision and canonical != revision:
             replaced.add(canonical)
         prepared.append((provider, license, revision or canonical, links.get("url_previous")))
-    result = []
+    groups = {}
     for provider, license, primary, previous in prepared:
-        links = list(dict.fromkeys(url for url in (primary, previous) if url and url not in replaced))
+        links = [url for url in (primary, previous) if url and url not in replaced]
         if not links and (primary or previous):
             continue
-        row = {"provider": provider, "license": license, "links": links}
-        if row not in result:
-            result.append(row)
-    return result
+        group = groups.setdefault((provider, license), {"provider": provider, "license": license, "links": []})
+        for url in links:
+            if url not in group["links"]:
+                group["links"].append(url)
+    return list(groups.values())
 
 
 def historical_playback(row):

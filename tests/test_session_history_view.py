@@ -234,6 +234,21 @@ def test_attribution_keeps_primary_previous_and_revision_urls_without_changing_p
         'url':'https://example.org/current','url_previous':'https://example.org/previous'}})[0]['links'] == ['https://example.org/current','https://example.org/previous']
 
 
+def test_sources_group_the_same_credit_without_losing_distinct_destinations():
+    credit = {"provider": "MusicBrainz", "license": "CC0-1.0"}
+    primary = "https://musicbrainz.org/recording/first"
+    previous = "https://musicbrainz.org/recording/previous"
+    display = sources({"source_attribution": {**credit, "url": primary}, "sources": [
+        {**credit, "url": previous},
+        {**credit, "url": primary},
+        {**credit, "license": "CC-BY-SA-4.0", "url": primary},
+    ]})
+    assert display == [
+        {**credit, "links": [primary, previous]},
+        {**credit, "license": "CC-BY-SA-4.0", "links": [primary]},
+    ]
+
+
 def test_search_decodes_exact_session_query_and_retained_entry_not_live_permission():
     data = search_fixture()
     parsed = search_page(data, data['session_id'], data['query'])
