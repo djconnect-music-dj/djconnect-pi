@@ -13,7 +13,7 @@ from unittest.mock import Mock, call, patch
 
 import pytest
 import requests
-from PySide6.QtCore import QCoreApplication, QTimer, QUrl
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QTimer, QUrl
 from shiboken6 import delete, isValid
 
 from djconnect_pi import __version__
@@ -97,6 +97,46 @@ def test_arcade_games_have_distinct_cues_with_the_same_length_and_channel_layout
         assert len(cue) == 880 * 2 and cue[:2] == cue[-2:] == b"\x00\x00"
         stereo = _game_sound_pcm(game, 430, 55, 16_000, channels=2)
         assert stereo == b"".join(cue[index:index + 2] * 2 for index in range(0, len(cue), 2))
+
+
+def test_arcade_audio_releases_finished_sounds_and_bounds_collision_bursts(tmp_path):
+    app = ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._audio_devices = Mock()
+    backend._audio_devices.audioOutputs.return_value = [object()]
+    device = Mock()
+    device.isNull.return_value = False
+    audio_format = Mock()
+    audio_format.sampleRate.return_value = 16_000
+    audio_format.channelCount.return_value = 1
+    multimedia = ModuleType("PySide6.QtMultimedia")
+    multimedia.QMediaDevices = Mock()
+    multimedia.QMediaDevices.defaultAudioOutput.return_value = device
+    multimedia.QAudioFormat = Mock(return_value=audio_format)
+    sinks = [Mock() for _ in range(7)]
+    multimedia.QAudioSink = Mock(side_effect=sinks)
+
+    with patch.dict(sys.modules, {multimedia.__name__: multimedia}), patch.object(QTimer, "singleShot") as schedule:
+        for _ in sinks:
+            backend.playGameSound("hit", "pong")
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert len(backend.findChildren(QBuffer)) == len(backend._game_sound_objects) == 4
+        for sink in sinks[:3]:
+            sink.stop.assert_called_once()
+            sink.deleteLater.assert_called_once()
+
+        schedule.call_args.args[-1]()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert len(backend.findChildren(QBuffer)) == 3
+
+        backend.shutdown()
+        for callback in schedule.call_args_list:
+            callback.args[-1]()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert not backend.findChildren(QBuffer) and not backend._game_sound_objects
+        for sink in sinks:
+            sink.stop.assert_called_once()
+            sink.deleteLater.assert_called_once()
 
 
 def test_backend_exposes_initial_config(tmp_path: Path) -> None:

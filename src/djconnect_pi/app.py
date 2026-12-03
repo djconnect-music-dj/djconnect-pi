@@ -154,6 +154,7 @@ LOG_LINE_RE = re.compile(
 LOG_LEVEL_SHORT = {"DEBUG": "DBG", "INFO": "INF", "WARNING": "WRN", "ERROR": "ERR", "CRITICAL": "ERR"}
 LOG_DISPLAY_MAX_BYTES = 80_000
 GAME_SOUND_SAMPLE_RATE = 16_000
+GAME_SOUND_MAX_ACTIVE = 4
 DISPLAY_WAKE_DEBOUNCE_SECONDS = 0.8
 MEDIA_ARTWORK_CACHE_LIMIT = 6
 MUSIC_DNA_IMPORT_MAX_BYTES = 8 * 1024 * 1024
@@ -4734,7 +4735,7 @@ class DJConnectBackend(QObject):
     @Slot(str)
     @Slot(str, str)
     def playGameSound(self, kind: str, game: str = "pong") -> None:
-        if not self.localAudioOutputAvailable:
+        if self._shutting_down or not self.localAudioOutputAvailable:
             return
         try:
             from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
@@ -4772,14 +4773,20 @@ class DJConnectBackend(QObject):
             data = _game_sound_pcm(game, frequency, duration_ms, audio_format.sampleRate(), audio_format.channelCount())
             if not data:
                 return
-            buffer = QBuffer(self)
-            buffer.setData(QByteArray(data))
-            buffer.open(QIODevice.ReadOnly)
+            if len(self._game_sound_objects) >= GAME_SOUND_MAX_ACTIVE:
+                self._cleanup_game_sound(*self._game_sound_objects[0])
             sink = QAudioSink(device, audio_format, self)
-            sink.setVolume(0.04)
-            sink.start(buffer)
+            buffer = QBuffer(self)
             self._game_sound_objects.append((sink, buffer))
-            QTimer.singleShot(duration_ms + 250, lambda: self._cleanup_game_sound(sink, buffer))
+            try:
+                buffer.setData(QByteArray(data))
+                buffer.open(QIODevice.ReadOnly)
+                sink.setVolume(0.04)
+                sink.start(buffer)
+                QTimer.singleShot(duration_ms + 250, self, lambda: self._cleanup_game_sound(sink, buffer))
+            except Exception:
+                self._cleanup_game_sound(sink, buffer)
+                raise
         except Exception as exc:  # noqa: BLE001 - optional game audio must not affect the renderer lifecycle
             _LOGGER.debug("Game sound skipped: %s", exc)
 
@@ -4791,12 +4798,13 @@ class DJConnectBackend(QObject):
     def _cleanup_game_sound(self, sink: object, buffer: QBuffer) -> None:
         if (sink, buffer) not in self._game_sound_objects:
             return
+        self._game_sound_objects.remove((sink, buffer))
         try:
-            if hasattr(sink, "stop"):
-                sink.stop()
-            buffer.close()
+            sink.stop()
         finally:
-            self._game_sound_objects = [(s, b) for s, b in self._game_sound_objects if s is not sink and b is not buffer]
+            buffer.close()
+            buffer.deleteLater()
+            sink.deleteLater()
 
     def _show_toast(self, text: str, duration_ms: int = 2000, context: str = "") -> None:
         text = text.strip()
@@ -6853,6 +6861,7 @@ class DJConnectBackend(QObject):
     def shutdown(self) -> None:
         self._shutting_down = True
         self.cancelTrackInsightClip()
+        self.stopGameSounds()
         self._game_settings.sync()
         self.closeAskDjHelp()
         self._edge_back_gesture.cancel()
