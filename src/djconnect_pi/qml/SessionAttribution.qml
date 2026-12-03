@@ -13,6 +13,17 @@ ColumnLayout {
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
     readonly property Item spotifyFocusTarget: spotifyLogo
     spacing: 4
+
+    function destinationLabel(url) {
+        const address = url.split("#")[0]
+        const queryTitle = address.match(/[?&]title=([^&]+)/)
+        const path = address.split("?")[0].replace(/^https?:\/\/[^/]+/i, "").replace(/\/+$/, "")
+        const segment = queryTitle ? queryTitle[1].replace(/\+/g, " ") : path.split("/").pop()
+        if (!segment) return url
+        let label = segment
+        try { label = decodeURIComponent(segment) } catch (error) { }
+        return label === "index.php" ? url : label.replace(/_/g, " ")
+    }
     Image {
         id: spotifyLogo
         source: "spotify-attribution.png"
@@ -82,10 +93,49 @@ ColumnLayout {
             spacing: 8
 
             SourceLink {
-                visible: sourceRow.sourceUrls.length > 0
+                visible: sourceRow.sourceUrls.length === 1
                 text: sourceRow.linkLabel
                 targetUrl: sourceRow.sourceUrls[0] || ""
                 width: Math.min(implicitWidth, sourceRow.width)
+            }
+            GlassButton {
+                id: sourceGroup
+                objectName: "sessionAttributionSourceGroup"
+                visible: sourceRow.sourceUrls.length > 1
+                text: sourceRow.linkLabel
+                iconName: "chevron_down"
+                tertiary: true
+                wrapText: true
+                width: Math.min(implicitWidth, sourceRow.width)
+                onClicked: sourceMenu.open()
+                onVisibleChanged: if (!visible) sourceMenu.close()
+
+                Menu {
+                    id: sourceMenu
+                    objectName: "sessionAttributionSourceMenu"
+                    margins: 8
+                    y: sourceGroup.height
+                    width: Math.min(attribution.width, 420)
+                    Instantiator {
+                        model: sourceRow.sourceUrls
+                        onObjectAdded: (index, item) => sourceMenu.insertItem(index, item)
+                        onObjectRemoved: (index, item) => sourceMenu.removeItem(item)
+                        MenuItem {
+                            id: destination
+                            required property string modelData
+                            objectName: "sessionAttributionSourceDestination"
+                            text: attribution.destinationLabel(modelData)
+                            Accessible.description: modelData
+                            contentItem: Text {
+                                text: destination.text
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                                color: destination.palette.text
+                            }
+                            onTriggered: Qt.openUrlExternally(modelData)
+                        }
+                    }
+                }
             }
             Text {
                 visible: !sourceRow.sourceUrls.length && text.length > 0
@@ -108,16 +158,6 @@ ColumnLayout {
                 color: BrandTheme.colors.muted
                 font.pixelSize: 16
                 wrapMode: Text.Wrap
-            }
-            Repeater {
-                model: sourceRow.sourceUrls.slice(1)
-                SourceLink {
-                    required property string modelData
-                    required property int index
-                    text: sourceRow.linkLabel + " (" + (index + 2) + ")"
-                    targetUrl: modelData
-                    width: Math.min(implicitWidth, sourceRow.width)
-                }
             }
         }
     }
