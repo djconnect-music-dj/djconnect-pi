@@ -150,7 +150,13 @@ Rectangle {
         nextAfterModes: dynamicsSlider.visible ? dynamicsSlider : null
         anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Math.min(Math.max(4, scene.pickerTop), Math.max(4, scene.height - height - 12))
-        visible: scene.controlsVisible
+        visible: scene.controlsVisible || opacity > 0
+        enabled: scene.controlsVisible
+        opacity: scene.controlsVisible ? 1 : 0
+        Behavior on opacity {
+            enabled: !scene.reduceMotion
+            NumberAnimation { duration: 240; easing.type: Easing.InOutQuad }
+        }
         HoverHandler { id: modeHover }
         onFlowRequested: scene.flowRequested()
         onForecastRequested: scene.forecastRequested()
@@ -160,7 +166,14 @@ Rectangle {
         id: dynamicsCard
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 72
-        visible: scene.controlsVisible && scene.renderable; elevated: true
+        visible: scene.renderable && (scene.controlsVisible || opacity > 0)
+        enabled: scene.controlsVisible
+        opacity: scene.controlsVisible ? 1 : 0
+        elevated: true
+        Behavior on opacity {
+            enabled: !scene.reduceMotion
+            NumberAnimation { duration: 240; easing.type: Easing.InOutQuad }
+        }
         HoverHandler { id: dynamicsHover }
         RowLayout {
             anchors.fill: parent; anchors.margins: 12; spacing: 12

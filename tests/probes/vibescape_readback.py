@@ -203,15 +203,19 @@ with (
                     assert not label.property("truncated") and mode.height() == 48
             control_point = strip.mapToScene(QPoint(210, 32)).toPoint()
             click(w, selected)
-            assert not visit.property("controlsVisible") and not strip.property("visible")
+            assert not visit.property("controlsVisible") and not strip.isEnabled()
+            QTest.qWait(240)
+            assert not strip.isVisible() and strip.opacity() == 0
             canvas_point = QPoint(w.width() // 2, w.height() // 2)
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
             QTest.qWait(50)
             assert not visit.property("controlsVisible")
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, control_point)
             QTest.qWait(50)
-            assert visit.property("controlsVisible") and strip.property("visible")
+            assert visit.property("controlsVisible") and strip.isVisible() and strip.isEnabled()
             assert w.property("vibeScapeRequested")  # The reveal tap must not choose an underlying mode.
+            QTest.qWait(240)
+            assert strip.opacity() == 1
             # Moving onto a visible control pauses the real timeout; leaving starts it again.
             QTest.mouseMove(w, canvas_point)
             QTest.mouseMove(w, control_point)
@@ -233,6 +237,12 @@ with (
             assert flow.property("activeFocus")
             QTest.keyClick(w, Qt.Key_Tab)
             assert horizon.property("activeFocus")
+            assert visit.setProperty("reduceMotion", True)
+            visit.hideControls()
+            assert not strip.isVisible() and strip.opacity() == 0
+            visit.showControls()
+            assert strip.isVisible() and strip.opacity() == 1
+            assert visit.setProperty("reduceMotion", False)
             assert not w.property("screenBlanked")
             assert owner._session["session_id"] == "original-session"
             b.temporaryWakeRequested.emit(10, True)  # Legacy requests may wake the screen without navigation.
