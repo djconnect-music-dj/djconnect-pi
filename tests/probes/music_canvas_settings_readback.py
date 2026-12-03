@@ -23,6 +23,7 @@ Window {{
     property string screenId: ""
     property bool screenEnabled: false
     property int screenToggles: 0
+    property bool loaded: false
     property bool refreshing: false
     property bool detailsAvailable: true
     property bool setupRequired: false
@@ -39,7 +40,7 @@ Window {{
         property bool opened: true
         property string previewSource: ""
         property string screenName: "Televisie in de lange familiekamer naast de keuken"
-        property var state: ({{loaded: true, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
+        property var state: ({{loaded: fixture.loaded, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
             can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
             selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName, status: "ready"}}],
             can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
@@ -113,6 +114,10 @@ def click(item, x):
     QTest.qWait(120)
 
 
+description = item_named("musicCanvasDescription")
+assert description.isVisible() and item_named("musicCanvasScreenToggle") is None
+window.setProperty("loaded", True)
+QTest.qWait(120)
 toggle = item_named("musicCanvasScreenToggle")
 assert toggle.isVisible() and not toggle.property("checked")
 assert item_named("musicCanvasScreenName").property("text") == "Televisie in de lange familiekamer naast de keuken"
@@ -123,6 +128,7 @@ assert not window.property("screenId")
 screen_settings = item_named("musicCanvasScreenSettings")
 click(screen_settings, screen_settings.width() - 12)
 assert window.property("screenId") == "first" and window.property("screenToggles") == 1
+assert not description.isVisible()
 
 name = item_named("musicCanvasTargetName")
 status = item_named("musicCanvasTargetStatus")

@@ -233,6 +233,12 @@ GlassSheet {
                     color: BrandTheme.colors.warning
                 }
 
+                CanvasText {
+                    objectName: "musicCanvasDescription"
+                    visible: !panel.state.detail_open
+                    text: panel.tr("description")
+                    color: BrandTheme.colors.muted
+                }
                 BusyIndicator {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredHeight: 42
@@ -240,11 +246,6 @@ GlassSheet {
                     running: !!panel.state.busy && !panel.state.loaded
                     visible: running
                     Accessible.name: panel.tr("working")
-                }
-                CanvasText {
-                    visible: !!panel.state.loaded && !panel.state.detail_open
-                    text: panel.tr("description")
-                    color: BrandTheme.colors.muted
                 }
                 CanvasText {
                     visible: !!panel.state.loaded && !panel.state.detail_open
