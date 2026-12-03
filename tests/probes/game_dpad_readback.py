@@ -1,4 +1,5 @@
 """Drive the real game controls through the application's activity catcher."""
+import math
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -121,6 +122,28 @@ try:
         assert game.property("playing") and not start.isVisible()
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert (game.property("ballX"), game.property("ballY")) == (160, 86)
+    assert game.property("playing") and not start.isVisible()
+
+    click(window, center(find(game, "gameSelect-asteroids")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    for score, bonus in ((7, 0), (8, 0.18), (16, 0.36), (24, 0.54), (80, 0.54)):
+        game.setProperty("score", score)
+        game.setProperty("asteroidY", 60)
+        game.setProperty("asteroidSpeed", 1.5)
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert math.isclose(game.property("asteroidY"), 61.5 + bonus)
+
+    game.setProperty("asteroidX", game.property("shipX"))
+    game.setProperty("asteroidY", 110)
+    assert QMetaObject.invokeMethod(game, "fire", Qt.DirectConnection)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 81 and not game.property("asteroidBulletActive")
+    assert game.property("asteroidY") == 42
+    assert 1.05 <= game.property("asteroidSpeed") <= 1.85
+    assert 10 <= game.property("asteroidSize") <= 18
+    game.setProperty("asteroidY", 150)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 0 and game.property("asteroidY") == 42
     assert game.property("playing") and not start.isVisible()
 
     click(window, center(find(game, "gameSelect-fly")))

@@ -101,8 +101,7 @@ Rectangle {
     property real ballVY: 2
     property real shipX: 160
     property real asteroidX: 80
-    property real asteroidY: 48
-    property real asteroidVX: 2
+    property real asteroidY: 42
     property real asteroidSpeed: 1.2
     property real asteroidSize: 9
     property int asteroidShape: 0
@@ -181,10 +180,9 @@ Rectangle {
 
     function resetAsteroid() {
         asteroidX = 40 + Math.random() * 240
-        asteroidY = 34
-        asteroidVX = 0
-        asteroidSpeed = 0.95 + Math.random() * 1.25 + Math.min(score / 30, 1.4)
-        asteroidSize = 6 + Math.random() * 7
+        asteroidY = 42
+        asteroidSpeed = 1.05 + Math.random() * 0.8
+        asteroidSize = 10 + Math.random() * 8
         asteroidShape = Math.floor(Math.random() * 3)
     }
 
@@ -397,7 +395,7 @@ Rectangle {
                 }
             }
         } else if (gameId === "asteroids") {
-            asteroidY += asteroidSpeed
+            asteroidY += asteroidSpeed + Math.min(Math.floor(score / 8), 3) * 0.18
             if (asteroidBulletActive) {
                 const hitRadius = Math.max(14, asteroidSize)
                 asteroidBulletY -= 8
