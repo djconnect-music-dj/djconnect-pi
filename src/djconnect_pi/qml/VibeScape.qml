@@ -38,6 +38,7 @@ Rectangle {
     property bool controlsVisible: true
     readonly property bool controlsHovered: modeHover.hovered || dynamicsHover.hovered
     readonly property bool controlsEngaged: controlsHovered || modeStrip.keyboardFocus || dynamicsSlider.visualFocus
+        || helpButton.visualFocus || helpPanel.visible
     readonly property var scenePalette: mood === "chill" ? ["#4DA3FF", "#7B61FF", "#D184FF"] : mood === "groove" ? ["#06C7AD", "#169BC8", "#10B981"] : mood === "energy" ? ["#DDFF00", "#00B8FF", "#39FF78"] : mood === "party" ? ["#FF287F", "#AA38F5", "#F43DCE"] : ["#3285FF", "#843DF5", "#CB27F5"]
     property string compositionItemId: ""
     property vector4d composition: newComposition()
@@ -52,7 +53,7 @@ Rectangle {
     function moveControlFocus(backward) {
         showControls()
         if (backward) {
-            var lastControl = dynamicsSlider.visible ? dynamicsSlider : modeStrip.lastModeControl
+            var lastControl = helpButton.visible ? helpButton : modeStrip.lastModeControl
             lastControl.forceActiveFocus(Qt.BacktabFocusReason)
         } else {
             modeStrip.firstTabControl.forceActiveFocus(Qt.TabFocusReason)
@@ -260,7 +261,7 @@ Rectangle {
             Slider {
                 id: dynamicsSlider; objectName: "vibeScapeDynamics"
                 KeyNavigation.priority: KeyNavigation.BeforeItem
-                KeyNavigation.tab: modeStrip.firstTabControl
+                KeyNavigation.tab: helpButton
                 KeyNavigation.backtab: modeStrip.lastModeControl
                 Layout.fillWidth: true; Layout.fillHeight: true
                 from: 0; to: 1; value: scene.dynamics
@@ -268,6 +269,56 @@ Rectangle {
                 Accessible.description: dynamicsPercent.text
                 onMoved: { scene.dynamics = value; scene.showControls() }
                 onPressedChanged: scene.showControls()
+            }
+            GlassButton {
+                id: helpButton
+                objectName: "vibeScapeHelpButton"
+                iconName: "info"
+                tertiary: true
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Accessible.name: scene.tr("vibescape_help")
+                KeyNavigation.priority: KeyNavigation.BeforeItem
+                KeyNavigation.tab: modeStrip.firstTabControl
+                KeyNavigation.backtab: dynamicsSlider
+                onClicked: helpPanel.open()
+            }
+        }
+    }
+    GlassPopup {
+        id: helpPanel
+        objectName: "vibeScapeHelpPanel"
+        anchors.centerIn: parent
+        width: Math.min(scene.width - 32, 500)
+        padding: 20
+        modal: true
+        focus: true
+        background: GlassSurface { elevated: true }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                text: scene.tr("vibescape_help")
+                color: BrandTheme.colors.text
+                font.bold: true
+                font.pixelSize: 24
+            }
+            Repeater {
+                model: ["vibescape_help_touch", "vibescape_help_dynamics", "vibescape_help_controls"]
+                Text {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    text: scene.tr(modelData)
+                    color: BrandTheme.colors.text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 18
+                }
+            }
+            GlassButton {
+                objectName: "vibeScapeCloseHelp"
+                Layout.fillWidth: true
+                text: scene.tr("close")
+                onClicked: helpPanel.close()
             }
         }
     }

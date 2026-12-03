@@ -243,7 +243,7 @@ with (
             assert visit.property("controlsVisible") and flow.property("activeFocus")
             QTest.qWait(3200)
             assert visit.property("controlsVisible") and flow.property("activeFocus")
-            final_control = find(visit, "vibeScapeDynamics") if "--mesa-dynamics" in sys.argv else selected
+            final_control = find(visit, "vibeScapeHelpButton") if "--mesa-dynamics" in sys.argv else selected
             QTest.keyClick(w, Qt.Key_Backtab)
             QTest.qWait(30)
             assert final_control.property("activeFocus"), w.activeFocusItem().objectName()
@@ -330,6 +330,11 @@ with (
                 assert visit.property("renderable") and find(visit, "vibeScapeShader")
                 slider = find(visit, "vibeScapeDynamics")
                 percent = find(visit, "vibeScapeDynamicsPercent")
+                click(w, find(visit, "vibeScapeHelpButton"))
+                close_help = find(w.contentItem(), "vibeScapeCloseHelp")
+                assert close_help.isVisible() and visit.property("controlsVisible")
+                click(w, close_help)
+                assert not close_help.isVisible() and visit.property("controlsVisible")
                 assert slider.property("visible") and slider.height() >= 44
                 assert visit.property("dynamics") == 0.5
                 for locale in ("en", "nl", "de", "fr", "es"):

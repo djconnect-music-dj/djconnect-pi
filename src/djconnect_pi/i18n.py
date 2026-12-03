@@ -2678,6 +2678,28 @@ _VIBESCAPE_COPY = {
     "vibescape_title": ("VibeScape", "VibeScape", "VibeScape", "VibeScape", "VibeScape"),
     "vibescape_dynamics": ("Visual dynamics", "Visuele dynamiek", "Visuelle Dynamik", "Dynamique visuelle", "Dinámica visual"),
     "vibescape_dynamics_percent": ("%1%", "%1%", "%1\u00a0%", "%1\u202f%", "%1\u00a0%"),
+    "vibescape_help": ("VibeScape help", "Hulp bij VibeScape", "VibeScape-Hilfe", "Aide VibeScape", "Ayuda de VibeScape"),
+    "vibescape_help_touch": (
+        "Tap or drag across the canvas to move the visuals.",
+        "Tik of veeg over het beeld om het te laten bewegen.",
+        "Tippe oder streiche über die Fläche, um die Visualisierung zu bewegen.",
+        "Touchez ou balayez l’image pour l’animer.",
+        "Toca o desliza sobre el lienzo para mover la imagen.",
+    ),
+    "vibescape_help_dynamics": (
+        "Use the slider to adjust how much the visuals move.",
+        "Gebruik de schuifregelaar om de hoeveelheid beweging aan te passen.",
+        "Stelle mit dem Schieberegler ein, wie stark sich das Bild bewegt.",
+        "Utilisez le curseur pour régler l’intensité du mouvement.",
+        "Usa el control deslizante para ajustar la intensidad del movimiento.",
+    ),
+    "vibescape_help_controls": (
+        "Tap near the top or bottom to show the controls again.",
+        "Tik boven of onder in beeld om de bediening weer te tonen.",
+        "Tippe oben oder unten auf das Bild, um die Bedienelemente wieder einzublenden.",
+        "Touchez le haut ou le bas de l’image pour réafficher les commandes.",
+        "Toca la parte superior o inferior de la imagen para volver a mostrar los controles.",
+    ),
     "vibescape_unavailable": ("VibeScape is unavailable on this display.", "VibeScape is niet beschikbaar op dit scherm.", "VibeScape ist auf diesem Bildschirm nicht verfügbar.", "VibeScape n’est pas disponible sur cet écran.", "VibeScape no está disponible en esta pantalla."),
 }
 for _key, _values in _VIBESCAPE_COPY.items():
