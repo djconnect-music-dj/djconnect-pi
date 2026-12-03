@@ -138,7 +138,11 @@ def test_flow_keeps_catalogue_playback_choices_with_the_archived_caption(control
     assert not owner.screenState["reply_playback"]
 
 
-def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(controller):
+@pytest.mark.parametrize(("outcome", "toast"), [
+    ("uncertain", "session_uncertain"),
+    ("rejected", "ask_dj_action_rejected"),
+])
+def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(controller, outcome, toast):
     owner, backend = controller
     entry = offer_reply_playback(owner, backend)
     choice = {"id": "track-1", "title": "Offered track"}
@@ -147,7 +151,7 @@ def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(
     assert owner.playReplyChoice(entry["entry_id"], choice["id"])
     assert owner.screenState["reply_playback"]["sending"] == choice["id"]
     assert not owner.playReplyChoice(entry["entry_id"], choice["id"])
-    owner.transport.play_reply_choice.side_effect = SessionError("uncertain")
+    owner.transport.play_reply_choice.side_effect = SessionError(outcome)
     backend.jobs.pop()()
     owner.transport.play_reply_choice.assert_called_once()
     binding, session_id, message_id, result_id, action_id = owner.transport.play_reply_choice.call_args.args
@@ -155,7 +159,7 @@ def test_flow_playback_choice_is_scoped_to_the_direct_reply_and_dispatched_once(
     assert (session_id, result_id, action_id) == ("s1", "set-1", "track-1")
     assert not owner.screenState["reply_playback"]
     assert not owner.playReplyChoice(entry["entry_id"], choice["id"])
-    backend.showToastForContext.assert_called_once_with("session_uncertain", "playback")
+    backend.showToastForContext.assert_called_once_with(toast, "playback")
 
 
 def test_flow_playback_choice_revalidates_the_answer_before_dispatch(controller):

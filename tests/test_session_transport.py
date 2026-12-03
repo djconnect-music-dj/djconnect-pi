@@ -493,6 +493,34 @@ def test_reply_playback_timeout_sends_one_exact_paired_choice_without_replay(tra
     }
 
 
+@pytest.mark.parametrize("websocket", [False, True])
+@pytest.mark.parametrize(("state", "action_id", "expected"), [
+    ("rejected", "chosen-item", "rejected"),
+    ("uncertain", "chosen-item", "uncertain"),
+    ("rejected", "unrelated-item", "uncertain"),
+])
+def test_reply_playback_preserves_the_matched_core_outcome(transport, websocket, state, action_id, expected):
+    client, _, request, response = transport
+    binding = client.binding()
+    payload = {
+        "success": False, "error": "output_unavailable", "owner_profile_id": binding.resolved_profile_id,
+        "client_message_id": "pi-play-fixture", "selected_action_id": action_id,
+        "action_outcome": {"state": state, "retry_automatically": False},
+    }
+    response.json.return_value = payload
+    if websocket:
+        client.paired_websocket = Mock()
+        client.paired_websocket.request.return_value = SimpleNamespace(status=200, body=payload)
+
+    with pytest.raises(SessionError, match=f"^{expected}$"):
+        client.play_reply_choice(binding, "active", "pi-play-fixture", "offered-set", "chosen-item")
+    if websocket:
+        client.paired_websocket.request.assert_called_once()
+        request.assert_not_called()
+    else:
+        request.assert_called_once()
+
+
 def test_malformed_success_body_after_question_is_an_uncertain_mutation(transport):
     client, _, request, response = transport
     response.json.return_value = []
