@@ -6362,11 +6362,11 @@ Item {
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"
-                visible: !!vibeCastPanel.sender.can_select_screen &&
-                    ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
-                     "share_changed", "screen_unavailable"]
-                    .includes(vibeCastPanel.sender.status)
-                enabled: !screen.connectionOffline
+                visible: !!vibeCastPanel.sender.can_select_screen
+                    && ((vibeCastPanel.submittedLookup && vibeCastPanel.sender.busy)
+                        || ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
+                            "share_changed", "screen_unavailable"].includes(vibeCastPanel.sender.status))
+                enabled: !screen.connectionOffline && !vibeCastPanel.sender.busy
                 Layout.fillWidth: true
                 Layout.preferredHeight: screen.compact ? 48 : 60
                 readonly property int cellGap: 6
