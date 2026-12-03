@@ -218,7 +218,7 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
             if command == "status":
                 return {"playback": {"title": "Song"}}
             if command == "devices":
-                return {"devices": [{"name": "Woonkamer"}, {"name": "Keuken"}]}
+                return {"devices": [{"name": "Woonkamer", "id": "speaker-1"}, {"name": "Keuken"}]}
             return {}
 
         def playback_from_status(self, data: dict[str, object]) -> object:
@@ -239,6 +239,9 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
     assert calls == ["status", "devices"]
     assert state["backend_available"] is True
     assert state["playback"]["output_devices"] == ["Woonkamer", "Keuken"]
+    assert state["playback"]["output_choices"] == [
+        {"name": "Woonkamer", "value": "speaker-1"}, {"name": "Keuken", "value": "Keuken"},
+    ]
     assert state["playback"]["output_device"] == ""
     assert state["playback"]["volume"] is None
 

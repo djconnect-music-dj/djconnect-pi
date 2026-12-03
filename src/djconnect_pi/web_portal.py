@@ -645,21 +645,27 @@ function render(data) {{
   repeat.setAttribute('aria-label', repeat.title);
   const outputs = document.getElementById('outputs');
   const selectedOutput = playback.output_device;
-  const outputNames = playback.output_devices || [];
-  const inventory = JSON.stringify([t('none'), outputNames]);
+  const choices = playback.output_choices?.length ? playback.output_choices
+    : (playback.output_devices || []).map(name => ({{name,value:name}}));
+  const matchingNames = choices.filter(choice => choice.name === selectedOutput);
+  const matchingId = choices.find(choice => choice.value === playback.output_device_id);
+  const confirmedOutput = matchingId?.value || (matchingNames.length === 1
+    && (!playback.output_device_id || matchingNames[0].value === selectedOutput) ? matchingNames[0].value : '');
+  const inventory = JSON.stringify([t('none'), choices]);
   if (outputs.dataset.inventory !== inventory) {{
     outputs.replaceChildren();
     const none = document.createElement('option');
     none.value = ''; none.textContent = t('none');
     outputs.appendChild(none);
-    for (const name of outputNames) {{
+    for (const choice of choices) {{
       const option = document.createElement('option');
-      option.value = name; option.textContent = name;
+      const duplicateName = choices.some(other => other.name === choice.name && other.value !== choice.value);
+      option.value = choice.value;
+      option.textContent = duplicateName ? choice.name + ' · ' + choice.value : choice.name;
       outputs.appendChild(option);
     }}
     outputs.dataset.inventory = inventory;
   }}
-  const confirmedOutput = outputNames.includes(selectedOutput) ? selectedOutput : '';
   if (outputs.value !== confirmedOutput) outputs.value = confirmedOutput;
   renderMediaList('queue', data.queue || [], 'play_context_at', 'empty_queue');
   renderMediaList('playlists', data.playlists || [], 'start_playlist', 'empty_playlists');

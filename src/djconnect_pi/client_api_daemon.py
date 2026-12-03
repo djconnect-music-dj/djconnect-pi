@@ -129,6 +129,7 @@ class ClientAPIDaemon:
                         devices_playback = client.playback_from_status(client.command("devices"))
                         if devices_playback.output_devices:
                             playback.output_devices = devices_playback.output_devices
+                            playback.output_device_details = devices_playback.output_device_details
                     except DJConnectError as exc:
                         _LOGGER.warning("Portal output devices refresh failed: %s", exc)
                 if "queue" in include:
@@ -163,6 +164,10 @@ class ClientAPIDaemon:
                 **_playback_payload(playback),
                 "volume": portal_volume,
                 "output_device_id": playback.output_device_id,
+                "output_choices": [
+                    {"name": output["name"], "value": output["value"]}
+                    for output in playback.output_device_details
+                ],
             },
             "queue": queue,
             "playlists": playlists,
