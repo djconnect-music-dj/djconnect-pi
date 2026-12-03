@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QUrl, Qt
+from PySide6.QtCore import QObject, QPointF, QUrl, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -247,6 +247,23 @@ assert fields.property("active")
 assert item_named("musicCanvasOption-composition-free") is None
 window.setProperty("setupRequired", True)
 QTest.qWait(120)
+geometry_input = item_named("musicCanvasGeometryInput-width")
+geometry_input.setProperty("text", "1920")
+geometry_scroll = item_named("musicCanvasScroll")
+origin = geometry_scroll.property("originY")
+input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
+target = geometry_scroll.property("contentY") + input_y - geometry_scroll.height() + geometry_input.height() + 14
+limit = origin + max(0, geometry_scroll.property("contentHeight") - geometry_scroll.height())
+geometry_scroll.setProperty("contentY", min(limit, max(origin, target)))
+QTest.qWait(100)
+click(geometry_input, geometry_input.width() / 2)
+panel = window.findChild(QObject, "sessionMusicCanvasPanel")
+assert panel.property("input") == geometry_input
+input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
+assert 0 <= input_y and input_y + geometry_input.height() <= geometry_scroll.height()
+QTest.keyClick(window, Qt.Key.Key_Return)
+QTest.qWait(120)
+assert panel.property("input") is None
 for field, value in (("width", "1920"), ("height", "1080")):
     geometry_label = item_named(f"musicCanvasGeometryLabel-{field}")
     geometry_input = item_named(f"musicCanvasGeometryInput-{field}")

@@ -24,6 +24,7 @@ GlassSheet {
     property string expandedChoice: ""
     property string screenOrientation: "portrait"
     property var input: null
+    onInputChanged: if (input) Qt.callLater(keepInputVisible)
     onTargetIdChanged: {
         presentationSettingsOpen = false
         expandedChoice = ""
@@ -34,6 +35,18 @@ GlassSheet {
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
     function showCanvas() { if (controller && controller.open()) open() }
     function status(key) { return tr("state_" + key) }
+    function keepInputVisible() {
+        if (!input || !input.visible || !keypad.visible || scroller.height <= 0) return
+        const margin = 10
+        const top = input.mapToItem(scroller, 0, 0).y
+        const bottom = top + input.height
+        const adjustment = top < margin ? top - margin
+            : Math.max(0, bottom - (scroller.height - margin))
+        if (adjustment === 0) return
+        const first = scroller.originY
+        const last = first + Math.max(0, scroller.contentHeight - scroller.height)
+        scroller.contentY = Math.max(first, Math.min(last, scroller.contentY + adjustment))
+    }
     function selectScreen(id) {
         if (!controller.select(id)) return
         widthInput.text = ""
@@ -156,6 +169,7 @@ GlassSheet {
             Accessible.name: panel.tr(geometryRow.field)
             selectByMouse: true
             TapHandler { onTapped: panel.input = numberInput }
+            onAccepted: if (panel.input === numberInput) panel.input = null
         }
     }
 
@@ -213,6 +227,7 @@ GlassSheet {
         Flickable {
             id: scroller
             objectName: "musicCanvasScroll"
+            onHeightChanged: if (panel.input) Qt.callLater(panel.keepInputVisible)
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
