@@ -9164,6 +9164,8 @@ BrandWindow {
         property int profileRevision: -1
         readonly property bool currentProfile: profileRevision === djconnect.musicDnaContextRevision
         readonly property bool requestBusy: discoveryConsent ? djconnect.musicDiscoveryBusy : djconnect.musicDnaBusy
+        readonly property bool verifyActivation: !discoveryConsent
+            && djconnect.musicDnaConsentKnown && djconnect.musicDnaEnabled
         property bool activationPending: false
         property string activationError: ""
         z: 86
@@ -9177,9 +9179,9 @@ BrandWindow {
         function finishActivation() {
             if (!activationPending || requestBusy || !currentProfile) return
             activationPending = false
-            const error = (discoveryConsent && djconnect.musicDiscoveryError) || djconnect.musicDnaError
-            if (djconnect.musicDnaConsentKnown && djconnect.musicDnaEnabled
-                    && (!discoveryConsent || !djconnect.musicDiscoveryError)) {
+            const error = discoveryConsent ? djconnect.musicDiscoveryError : djconnect.musicDnaError
+            if (djconnect.musicDnaConsentKnown && djconnect.musicDnaEnabled && !error
+                    && (discoveryConsent || djconnect.musicDnaLoaded)) {
                 if (!discoveryConsent) djconnect.rememberMusicDnaOptIn(profileRevision)
                 close()
             } else activationError = error || root.tr("music_dna_profile_unavailable")
@@ -9258,7 +9260,8 @@ BrandWindow {
                     GlassButton {
                         objectName: "musicDnaConfirmEnable"
                         primary: true
-                        text: root.tr("music_dna_opt_in_accept")
+                        text: root.tr(musicDnaOptIn.verifyActivation && musicDnaOptIn.activationError
+                            ? "retry" : "music_dna_opt_in_accept")
                         iconName: "discover"
                         busy: musicDnaOptIn.activationPending
                         Layout.fillWidth: true
@@ -9272,6 +9275,7 @@ BrandWindow {
                             const discoveryConsent = musicDnaOptIn.discoveryConsent
                             const revision = musicDnaOptIn.profileRevision
                             if (discoveryConsent) djconnect.acceptMusicDiscoveryConsent(revision)
+                            else if (musicDnaOptIn.verifyActivation) djconnect.loadMusicDna()
                             else djconnect.setMusicDnaEnabled(true, revision)
                             musicDnaOptIn.finishActivation()
                         }
