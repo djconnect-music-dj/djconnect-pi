@@ -243,6 +243,23 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
     assert state["playback"]["volume"] is None
 
 
+def test_client_api_daemon_portal_state_reports_system_language_mode(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    monkeypatch.setattr("djconnect_pi.config.locale.getlocale", lambda: ("fr_FR", "UTF-8"))
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+    save_config(config_path, Config(language_follows_system=True))
+    daemon = ClientAPIDaemon(config_path)
+
+    settings = daemon._portal_state(set())["settings"]
+    assert settings["language_follows_system"] is True
+    assert settings["language"] == "fr"
+
+    save_config(config_path, Config(language="de", language_follows_system=False))
+    settings = daemon._portal_state(set())["settings"]
+    assert settings["language_follows_system"] is False
+    assert settings["language"] == "de"
+
+
 def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path, monkeypatch) -> None:
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(ha_url="http://ha:8123", paired=True, device_token="token"))

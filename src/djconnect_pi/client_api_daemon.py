@@ -169,6 +169,7 @@ class ClientAPIDaemon:
             "logs": logs,
             "settings": {
                 "language": self.cfg.language,
+                "language_follows_system": self.cfg.language_follows_system,
                 "log_level": self.cfg.log_level,
                 "screen_brightness_percent": self.cfg.screen_brightness_percent,
                 "screen_timeout_seconds": self.cfg.screen_timeout_seconds,
