@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QUrl, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
@@ -25,6 +25,7 @@ Window {{
     property int screenToggles: 0
     property bool refreshing: false
     property bool detailsAvailable: true
+    property string targetStatus: "ready"
     property string composition: "central"
     property int writes: 0
     QtObject {{
@@ -38,7 +39,7 @@ Window {{
             selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName, status: "ready"}}],
             can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
             notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
-            id: fixture.screenId, name: screenName, status: "ready", adapter: "samsung",
+            id: fixture.screenId, name: screenName, status: fixture.targetStatus, adapter: "samsung",
             screen: {{width: 1920, height: 540}},
             preview_available: true, artwork_available: true, can_request_artwork: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
@@ -96,6 +97,22 @@ assert not window.property("screenId")
 screen_settings = item_named("musicCanvasScreenSettings")
 click(screen_settings, screen_settings.width() - 12)
 assert window.property("screenId") == "first" and window.property("screenToggles") == 1
+
+name = item_named("musicCanvasTargetName")
+status = item_named("musicCanvasTargetStatus")
+assert name.property("text") == "Televisie in de lange familiekamer naast de keuken"
+for label in (name, status):
+    alignment = QQmlExpression(QQmlEngine.contextForObject(label), label, "horizontalAlignment === Qt.AlignHCenter")
+    assert alignment.evaluate() == (True, False)
+assert status.property("text") == "canvas_state_ready"
+window.setProperty("targetStatus", "waiting_screen")
+QTest.qWait(120)
+assert status.property("text") == "canvas_state_waiting_screen"
+help_text = item_named("musicCanvasTargetStatusHelp")
+assert help_text.isVisible() and help_text.property("text") == "canvas_state_waiting_screen_help"
+window.setProperty("targetStatus", "ready")
+QTest.qWait(120)
+assert not help_text.isVisible()
 
 settings = item_named("musicCanvasPresentationSettings")
 fields = item_named("musicCanvasPresentationFields")

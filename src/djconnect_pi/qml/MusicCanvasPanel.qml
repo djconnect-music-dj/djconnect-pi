@@ -311,15 +311,24 @@ GlassSheet {
                     visible: !!panel.target.id
                     Layout.fillWidth: true
                     spacing: 12
-                    CanvasText {
-                        text: panel.target.name || ""
-                        font.bold: true
-                        font.pixelSize: panel.compact ? 22 : 30
-                    }
-                    CanvasText {
-                        objectName: "musicCanvasTargetStatus"
-                        text: panel.target.status ? panel.status(panel.target.status) : ""
-                        color: BrandTheme.colors.muted
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        CanvasText {
+                            objectName: "musicCanvasTargetName"
+                            text: panel.target.name || ""
+                            horizontalAlignment: Text.AlignHCenter
+                            font.bold: true
+                            font.pixelSize: panel.compact ? 22 : 30
+                            Accessible.role: Accessible.Heading
+                        }
+                        CanvasText {
+                            objectName: "musicCanvasTargetStatus"
+                            visible: text.length > 0
+                            text: panel.target.status ? panel.status(panel.target.status) : ""
+                            horizontalAlignment: Text.AlignHCenter
+                            color: BrandTheme.colors.muted
+                        }
                     }
                     CanvasText {
                         objectName: "musicCanvasTargetStatusHelp"
