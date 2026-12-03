@@ -1169,8 +1169,9 @@ BrandWindow {
         readonly property bool refreshAvailable: !loading && (playbackAvailable
             || (loadFailed && djconnect.paired && !djconnect.versionMismatchVisible))
         readonly property bool trackQueue: playCommand === "play_context_at"
+        readonly property var visibleItems: trackQueue && hasRepeatedQueuePlaceholder(items) ? [] : items
         readonly property string query: searchInput.text.trim()
-        readonly property var matches: filterItems(items, query)
+        readonly property var matches: filterItems(visibleItems, query)
         signal refreshRequested()
         signal profileReloadRequested()
 
@@ -1192,6 +1193,19 @@ BrandWindow {
             var album = (item.album || "").trim()
             if (!artist) return album
             return album && artist.toLowerCase() !== album.toLowerCase() ? artist + " • " + album : artist
+        }
+
+        function playableUri(item) {
+            return String(item.uri || "").trim()
+        }
+
+        function hasRepeatedQueuePlaceholder(items) {
+            if (items.length < 4) return false
+            const title = String(items[0].title || "").trim().toLowerCase()
+            const artist = String(items[0].artist || "").trim().toLowerCase()
+            return items.every(item => !playableUri(item)
+                && String(item.title || "").trim().toLowerCase() === title
+                && String(item.artist || "").trim().toLowerCase() === artist)
         }
 
         function filterItems(source, query) {
@@ -1408,7 +1422,7 @@ BrandWindow {
                     Accessible.name: actionLabel
                     ToolTip.visible: hovered
                     ToolTip.text: actionLabel
-                    enabled: panel.searching || panel.items.length > 0
+                    enabled: panel.searching || panel.visibleItems.length > 0
                     onClicked: {
                         if (panel.searching) panel.closeSearch()
                         else panel.openSearch(true)
@@ -1509,7 +1523,7 @@ BrandWindow {
                         required property int index
                         objectName: "mediaItemRow-" + index
                         readonly property bool starting: djconnect.mediaPlaybackBusy && panel.isPendingMediaItem(modelData)
-                        readonly property bool hasPlayableUri: String(modelData.uri || "").trim().length > 0
+                        readonly property bool hasPlayableUri: !!panel.playableUri(modelData)
                         width: mediaRows.width
                         implicitHeight: Math.max(panel.compact ? 86 : 100, contentItem.implicitHeight + 2 * verticalPadding)
                         topPadding: panel.compact ? 9 : 13
@@ -1625,7 +1639,7 @@ BrandWindow {
                     visible: panel.matches.length === 0
                     spacing: 14
                     FeatureIcon {
-                        iconName: panel.items.length > 0 ? "search" : panel.iconName
+                        iconName: panel.visibleItems.length > 0 ? "search" : panel.iconName
                         iconColor: BrandTheme.colors.muted
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredWidth: panel.compact ? 40 : 62
@@ -1633,10 +1647,10 @@ BrandWindow {
                     }
                     Text {
                         objectName: "mediaEmptyStateMessage"
-                        text: panel.items.length > 0 ? root.tr("media_no_matches")
+                        text: panel.visibleItems.length > 0 ? root.tr("media_no_matches")
                             : panel.loading ? root.tr("loading") : panel.loadFailed ? panel.loadErrorText : panel.emptyText
                         textFormat: Text.PlainText
-                        color: !panel.items.length && !panel.loading && panel.loadFailed
+                        color: !panel.visibleItems.length && !panel.loading && panel.loadFailed
                             ? BrandTheme.colors.warning : BrandTheme.colors.muted
                         font.pixelSize: panel.compact ? 20 : 24
                         horizontalAlignment: Text.AlignHCenter
@@ -1645,7 +1659,7 @@ BrandWindow {
                     }
                     GlassButton {
                         objectName: "mediaRetry"
-                        visible: !panel.items.length && panel.loadFailed && panel.refreshAvailable
+                        visible: !panel.visibleItems.length && panel.loadFailed && panel.refreshAvailable
                         text: panel.refreshLabel
                         iconName: "refresh"
                         Layout.alignment: Qt.AlignHCenter
