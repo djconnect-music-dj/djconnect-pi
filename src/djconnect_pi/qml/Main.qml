@@ -2100,7 +2100,9 @@ BrandWindow {
                     scale: djconnect.playing ? 1.0 : 0.96
                     clip: true
 
-                    Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    Behavior on scale {
+                        NumberAnimation { duration: GlassStyle.reduceMotion ? 0 : 280; easing.type: Easing.OutCubic }
+                    }
 
                     ArtworkPalette {
                         id: nowArtworkPalette
@@ -2113,6 +2115,7 @@ BrandWindow {
                         anchors.fill: parent
                         radius: artFrame.radius
                         visible: albumArt.opacity < 1
+                        playing: djconnect.hasTrackTitle && djconnect.playing
                     }
                     Image {
                         id: albumArt
