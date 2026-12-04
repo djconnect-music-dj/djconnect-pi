@@ -150,6 +150,30 @@ try:
     metadata = wait_until(lambda: item("sessionPlaybackMetadata"))
     assert 0 < cover.width() <= metadata.property("availableWidth") / 2
 
+    vinyl = wait_until(lambda: item("sessionPlaybackVinyl"))
+    record = visible_item(vinyl, "vinylRecord")
+    assert record is not None and record.property("rotation") == 0
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    wait_until(lambda: record.property("rotation") > 0, 1000)
+    backend.playback.is_playing = False
+    backend.playingChanged.emit()
+    paused_rotation = record.property("rotation")
+    QTest.qWait(150)
+    assert record.property("rotation") == paused_rotation
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    wait_until(lambda: record.property("rotation") > paused_rotation, 1000)
+    motion = QQmlExpression(QQmlEngine.contextForObject(record), record, "GlassStyle.reduceMotion = true")
+    assert motion.evaluate() == (True, False)
+    reduced_rotation = record.property("rotation")
+    QTest.qWait(150)
+    assert record.property("rotation") == reduced_rotation
+    backend.playback.is_playing = False
+    backend.playingChanged.emit()
+    motion.setExpression("GlassStyle.reduceMotion = false")
+    assert motion.evaluate() == (False, False)
+
     click(window, expand)
     assert window.property("trackArtworkOpen"), (
         expand.mapToScene(expand.boundingRect().center()), window.property("trackArtworkViewOpen"),
