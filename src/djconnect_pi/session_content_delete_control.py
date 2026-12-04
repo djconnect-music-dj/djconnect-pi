@@ -26,6 +26,7 @@ class ContentDeleteControl(QObject):
         self.owner = owner
         self.running = False
         self.visible = False
+        self.ask_dj_visible = False
         self.status = ""
         self.preview = None
         self.lease = 0
@@ -43,17 +44,27 @@ class ContentDeleteControl(QObject):
 
     def basis(self):
         owner = self.owner
-        if (self.closed or not self.visible or not owner._foreground or owner.backend.demoMode
-                or not supported(owner._caps) or not private_scope_allowed(owner)):
+        if (self.closed or not (self.visible or self.ask_dj_visible) or not owner._foreground
+                or owner.backend.demoMode or not supported(self.capabilities()) or not private_scope_allowed(owner)):
             return None
         binding = self.binding()
         if binding is None:
             return None
-        return binding, owner._owner_epoch, owner._view_epoch, owner._session.get("session_id", "")
+        view = (owner.backend.ask_dj_content_delete_view() if self.ask_dj_visible
+                else (owner._view_epoch, owner._session.get("session_id", "")))
+        return binding, owner._owner_epoch, view, self.ask_dj_visible
+
+    def capabilities(self):
+        return (self.owner.backend.ask_dj_content_delete_capabilities()
+                if self.ask_dj_visible else self.owner._caps)
 
     def admitted(self, selected, requested_card=None):
         kind, sid, identifier = selected
         owner = self.owner
+        if kind == "message":
+            return self.ask_dj_visible and owner.backend.ask_dj_content_delete_target(identifier) == selected
+        if self.ask_dj_visible:
+            return False
         if requested_card is not None:
             return owner.requestedMoments.current_card_target(sid, identifier) == requested_card
         if kind == "moment":
@@ -104,7 +115,8 @@ class ContentDeleteControl(QObject):
 
     def begin(self, kind, session_id, identifier, *, from_requested_card=False):
         basis = self.basis()
-        if basis is None or self.pending or self.owner.busy or self.owner.questionBusy or kind not in {"entry", "moment"}:
+        if (basis is None or self.pending or self.owner.busy or self.owner.questionBusy
+                or kind not in {"entry", "moment", "message"}):
             return False
         try:
             selected = target({"kind": kind, "session_id": session_id, "target_id": identifier})
@@ -128,7 +140,7 @@ class ContentDeleteControl(QObject):
             return False
         basis, preview, requested_card = self.preview
         try:
-            intent = ContentIntent.confirmed(preview, basis[1], self.owner._caps, now=self.owner._clock.now(), confirmed=True)
+            intent = ContentIntent.confirmed(preview, basis[1], self.capabilities(), now=self.owner._clock.now(), confirmed=True)
         except SessionError:
             self.cancel()
             return False

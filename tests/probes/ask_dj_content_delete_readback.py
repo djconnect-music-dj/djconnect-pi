@@ -1,0 +1,134 @@
+"""Exercise Ask DJ exchange deletion through a real swipe and confirmation."""
+
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi import session_content_delete
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+from test_session_content_delete import CAPS, preview
+from test_session_history_delete import NOW, OP
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width = int(sys.argv[1])
+config_path = Path(sys.argv[2])
+save_config(config_path, Config(
+    paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    active_profile_id="fixture", explicit_profile_id="fixture", active_profile_type="personal",
+    active_profile_privacy_mode="private", screen_timeout_seconds=30,
+    release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "askdj")
+window.requestActivate()
+
+
+def visible_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        match = visible_item(child, name)
+        if match is not None:
+            return match
+    return None
+
+
+
+
+
+def click(item):
+    assert item is not None and item.isVisible() and item.isEnabled()
+    position = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, position)
+
+
+def open_deletion(content):
+    body = visible_item(content, "askDjMessageBody")
+    assert body is not None
+    start = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
+    QTest.mouseMove(window, start)
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+    for step in range(1, 7):
+        QTest.mouseMove(window, start + QPoint(-17 * step, 0), 30)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start + QPoint(-102, 0))
+    QTest.qWait(90)
+    click(visible_item(content, "askDjDeleteMessage"))
+    backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(130)
+
+
+try:
+    QTest.qWait(240)
+    owner = backend.djSession
+    request = backend._ask_dj_context_request = object()
+    ticket = backend._private_read_context()
+    backend._apply_ask_dj_context_rows(ticket, request, ("", [], ""))
+    backend._ask_dj_history_loading = False
+    backend._set_ask_dj_busy(False)
+    backend._apply_ask_dj_delete_capabilities(ticket, request, CAPS)
+    owner._clock.now = Mock(return_value=NOW)
+    owner._session = {"session_id": "unrelated-active-session"}
+    session_content_delete.operation_id = lambda: OP
+    transport = owner.transport
+    transport.capabilities = Mock(return_value=CAPS)
+    target = {"kind": "message", "session_id": "", "target_id": "question"}
+    transport.prepare_content_delete = Mock(return_value=preview(
+        transport.binding(), target=target, unit={"kind": "exchange", "session_id": "", "target_id": "original"},
+        affected_entries=[], removed_message_ids=["question"], unavailable_message_ids=[],
+    ))
+    transport.delete_content = Mock()
+    backend._apply_ask_dj_data({
+        "success": True, "history_scope": "profile", "owner_profile_id": "fixture",
+        "messages": [{"id": "question", "role": "user", "text": "Een eerdere vraag", "session_turn": {"context": {}}}],
+    })
+    QTest.qWait(170)
+    content = window.contentItem()
+    assert owner.screenState["content_delete"]["available"]
+
+    open_deletion(content)
+    assert visible_item(content, "sessionContentDeleteConfirm") is not None
+    transport.delete_content.assert_not_called()
+    click(visible_item(content, "sessionContentDeleteClose"))
+    QTest.qWait(150)
+    assert owner.screenState["content_delete"]["lease"] == 0
+    assert [row["id"] for row in backend.askDjMessages] == ["question"]
+
+    open_deletion(content)
+    transport.prepare_content_delete.assert_called_with(transport.binding(), target)
+    assert transport.prepare_content_delete.call_count == 2
+    transport.delete_content.assert_not_called()
+    click(visible_item(content, "sessionContentDeleteConfirm"))
+    backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(140)
+    transport.delete_content.assert_called_once()
+    assert not backend.askDjMessages
+    assert owner.screenState["content_delete"]["status"] == "deleted"
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()
+    delete(backend)

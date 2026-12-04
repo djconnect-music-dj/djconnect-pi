@@ -172,6 +172,7 @@ class SessionController(QObject):
     timelineUpdated = Signal(str)
     timelinePositioned = Signal(str, float)
     selectionInvalidated = Signal()
+    contentWithdrawn = Signal(object)
     contextCleared = Signal()
     ownerScopeChanged = Signal()
     momentInsightChanged = Signal()
@@ -872,6 +873,13 @@ class SessionController(QObject):
             self._content_delete.cancel()
         self._visibility_notify.start()
 
+    @Slot(bool)
+    def setAskDjContentDeleteVisible(self, visible):
+        if self._content_delete.ask_dj_visible != visible:
+            self._content_delete.ask_dj_visible = visible
+            self._content_delete.cancel()
+            self._visibility_notify.start()
+
     @Slot(str, str, str, result=bool)
     def beginContentDelete(self, kind, session_id, identifier):
         return self._content_delete.begin(kind, session_id, identifier)
@@ -976,6 +984,8 @@ class SessionController(QObject):
         if self._current_reply and not self._current_reply_valid():
             self._current_reply = {}
             self._current_reply_binding = None
+        if preview.removed or preview.unavailable:
+            self.contentWithdrawn.emit(preview)
 
     def invalidateArchive(self):
         # Whole archive authority changes on erasure: no old cursor, selection,

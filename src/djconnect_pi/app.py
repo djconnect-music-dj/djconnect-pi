@@ -153,6 +153,7 @@ from .session_transport import (
     ASK_DJ_AGENT_UNAVAILABLE,
     SessionBinding,
     SessionError,
+    deletion_identifier,
     session_profile_id,
 )
 from .shared_settings import MOOD_VALUES, SettingsError
@@ -382,6 +383,7 @@ class DJConnectBackend(QObject):
     _askDjActionFinished = Signal(object, object, str)
     _askDjFavoriteReady = Signal(object, object, str, str)
     _askDjContextReady = Signal(object, object, object)
+    _askDjDeleteCapabilitiesReady = Signal(object, object, object)
     _askDjContextWithdrawn = Signal(object, object)
     _askDjRefreshReady = Signal(object)
     _askDjClearReady = Signal(object)
@@ -460,6 +462,8 @@ class DJConnectBackend(QObject):
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
         self._ask_dj_unconfirmed_question = ""
+        self._ask_dj_delete_capabilities = None
+        self._ask_dj_deleted_ids = set()
         self._ask_dj_clear_unconfirmed = False
         self._ask_dj_history_denied_context = None
         self._ask_dj_busy_question: _AskDjBusyQuestion | None = None
@@ -568,6 +572,7 @@ class DJConnectBackend(QObject):
         self._shared_settings.owner_context = self._session_controller.scope_context
         self._shared_owner_context = self._shared_settings.context()
         self._session_controller.ownerScopeChanged.connect(self._session_owner_changed)
+        self._session_controller.contentWithdrawn.connect(self._apply_ask_dj_content_withdrawal)
         self._session_controller.askDjEntryOpenFailed.connect(self._show_ask_dj_history_open_failed)
         self._control_volume_serial = 0
         self._playback_seek_epoch = 0
@@ -658,6 +663,7 @@ class DJConnectBackend(QObject):
         self._askDjActionFinished.connect(self._finish_ask_dj_action)
         self._askDjFavoriteReady.connect(self._apply_ask_dj_favorite_confirmation)
         self._askDjContextReady.connect(self._apply_ask_dj_context_rows)
+        self._askDjDeleteCapabilitiesReady.connect(self._apply_ask_dj_delete_capabilities)
         self._askDjContextWithdrawn.connect(self._apply_ask_dj_context_withdrawal)
         self._askDjUnsentDraftReady.connect(self._restore_unsent_ask_dj_draft)
         self._askDjBusyQuestionReady.connect(self._apply_ask_dj_busy_question)
@@ -986,6 +992,23 @@ class DJConnectBackend(QObject):
         if reference and (reference["session_id"], reference["entry_id"]) in self._ask_dj_withdrawn_entries:
             return {}
         return reference
+
+    def ask_dj_content_delete_capabilities(self):
+        stored = self._ask_dj_delete_capabilities
+        return (stored[1] if stored and stored[0] == self._private_read_context()
+                and self._application_foreground and self._backend_available and not self._version_mismatch_visible
+                and self.personalProfileExportAllowed and self.cfg.active_profile_privacy_mode == "private"
+                and not self.askDjHistoryDenied else {})
+
+    def ask_dj_content_delete_target(self, message_id):
+        if self._ask_dj_busy:
+            return None
+        row = next((message for message in self._ask_dj_messages if message.get("id") == message_id), {})
+        session_id = row.get("deletionSessionId")
+        return ("message", session_id, message_id) if isinstance(session_id, str) else None
+
+    def ask_dj_content_delete_view(self):
+        return self._ask_dj_context_request
 
     @Slot(str, str, str, result="QVariantMap")
     def askDjSelectedContributionPreview(self, message_id, session_id, entry_id):
@@ -5518,6 +5541,7 @@ class DJConnectBackend(QObject):
             caps = transport.capabilities(binding, isolated=True)
             if not current():
                 return
+            self._askDjDeleteCapabilitiesReady.emit(ticket, request, caps)
             if session._supports_history(caps) and session._supports_contextual_dialogue(caps):
                 active = active_session(transport.active(binding, isolated=True))
                 if not active:
@@ -5552,6 +5576,20 @@ class DJConnectBackend(QObject):
         self._ask_dj_destination_loading = False
         if ticket == self._private_read_context():
             self._ask_dj_context_page = (ticket, *result)
+        self.askDjChanged.emit()
+
+    @Slot(object, object, object)
+    def _apply_ask_dj_delete_capabilities(self, ticket, request, capabilities):
+        if (request is not None and request is self._ask_dj_context_request and ticket == self._private_read_context()
+                and self._application_foreground):
+            self._ask_dj_delete_capabilities = (ticket, capabilities)
+            self._session_controller.changed.emit()
+
+    @Slot(object)
+    def _apply_ask_dj_content_withdrawal(self, preview):
+        identifiers = set(preview.removed) | set(preview.unavailable)
+        self._ask_dj_deleted_ids.update(identifiers)
+        self._ask_dj_messages = [message for message in self._ask_dj_messages if message.get("id") not in identifiers]
         self.askDjChanged.emit()
 
     @Slot(object)
@@ -6473,6 +6511,8 @@ class DJConnectBackend(QObject):
         if trimmed_count > 0:
             self._ask_dj_messages = _sort_ask_dj_messages_newest_first(_sort_ask_dj_messages(self._ask_dj_messages)[trimmed_count:])
         messages = parse_ask_dj_messages(data)
+        for message in messages:
+            message["deletionSessionId"] = None
         if (data.get("history_scope") == "profile" and self.cfg.active_profile_id
                 and data.get("owner_profile_id") == self.cfg.active_profile_id
                 and self.personalProfileExportAllowed and self.cfg.active_profile_privacy_mode == "private"
@@ -6487,15 +6527,18 @@ class DJConnectBackend(QObject):
                 self._ask_dj_messages = [message for message in self._ask_dj_messages if message.get("id") not in withdrawn]
             now = self._session_controller._clock.now()
             for message in messages:
+                row = by_id.get(message.get("id"), {})
+                if message.get("role") in {"user", "assistant"} and message.get("messageKind") not in {"system", "status"}:
+                    message["deletionSessionId"] = _ask_dj_message_delete_session(row)
                 if message.get("role") == "assistant":
-                    row = by_id.get(message.get("id"), {})
                     message["contextEligible"] = (row.get("role") == "assistant"
                         and row.get("message_kind", "assistant") == "assistant")
                     message["historicalMatches"] = [
                         match for match in ask_dj_history_matches(row.get("historical_matches"), now=now)
                         if (match["session_id"], match["entry_id"]) not in self._ask_dj_withdrawn_entries
                     ]
-        messages = [message for message in messages if message.get("id") not in self._ask_dj_withdrawn_ids]
+        messages = [message for message in messages if message.get("id") not in self._ask_dj_withdrawn_ids
+                    and message.get("id") not in self._ask_dj_deleted_ids]
         if self._ask_dj_unconfirmed_question and any(
                 message.get("role") == "user" and message.get("client_message_id") == self._ask_dj_delivery_message_id
                 for message in messages):
@@ -6550,6 +6593,8 @@ class DJConnectBackend(QObject):
         if reset_revisions:
             self._ask_dj_context_request = None
             self._ask_dj_destination_loading = False
+            self._ask_dj_delete_capabilities = None
+            self._ask_dj_deleted_ids.clear()
         self._ask_dj_withdrawn_ids.clear()
         self._ask_dj_withdrawn_entries.clear()
         self._ask_dj_delivery_key = ""
@@ -7720,6 +7765,20 @@ def _contains_playback_payload(data: dict[str, object]) -> bool:
             "duration_ms",
         )
     )
+
+
+def _ask_dj_message_delete_session(row):
+    try:
+        deletion_identifier(row.get("id"), 200)
+        turn = row.get("session_turn")
+        if turn is None:
+            return ""
+        if not isinstance(turn, dict) or not isinstance(turn.get("context"), dict):
+            return None
+        session_id = turn["context"].get("session_id")
+        return "" if session_id is None or session_id == "" else deletion_identifier(session_id, 200)
+    except SessionError:
+        return None
 
 
 def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:

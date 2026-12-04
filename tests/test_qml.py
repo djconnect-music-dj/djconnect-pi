@@ -915,6 +915,23 @@ def test_qml_ask_dj_recovers_history_only_on_the_open_page(tmp_path: Path) -> No
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -> None:
+    directory = Path(__file__).parent
+    probe = directory / "probes/ask_dj_content_delete_readback.py"
+    python_paths = [str(directory), *filter(None, [os.environ.get("PYTHONPATH")])]
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"ask-dj-delete-{width}.json")],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(python_paths),
+                 "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/persona_reaction_readback.py"
     for width in (720, 1200):

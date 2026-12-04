@@ -6619,6 +6619,29 @@ BrandWindow {
         property bool helpOpen: false
         property int draftEditRevision: 0
         property string feedbackMessageId: ""
+        readonly property var deleteOwner: djconnect.djSession
+        readonly property var contentDeletion: deleteOwner.screenState.content_delete || ({})
+        readonly property bool messageDeletionVisible: visible && historyForeground && !historyOffline
+            && !root.aboutOpen && !djconnect.logsVisible
+        property var revealedFlowAction: null
+        onMessageDeletionVisibleChanged: {
+            deleteOwner.setAskDjContentDeleteVisible(messageDeletionVisible)
+            if (!messageDeletionVisible) askDjContentDeletePanel.close()
+        }
+        onContentDeletionChanged: {
+            if (askDjContentDeletePanel.opened && (!contentDeletion.status
+                    || (!contentDeletion.available && !contentDeletion.status_available)))
+                askDjContentDeletePanel.close()
+        }
+        Component.onDestruction: deleteOwner.setAskDjContentDeleteVisible(false)
+        ContentDeletePanel {
+            id: askDjContentDeletePanel
+            objectName: "askDjContentDeletePanel"
+            owner: askDjPanel.deleteOwner
+            translate: root.tr
+            deletion: askDjPanel.contentDeletion
+            compact: root.width < 900
+        }
         readonly property var feedbackAnswer: feedbackMessageId && !historyOffline ? djconnect.askDjMessages.find(message =>
             message.id === feedbackMessageId && message.role === "assistant" && message.text) : null
         onFeedbackAnswerChanged: if (!feedbackAnswer) Qt.callLater(function() {
@@ -6841,6 +6864,7 @@ BrandWindow {
             onTriggered: askDjPanel.messageClock = Date.now()
         }
         Component.onCompleted: {
+            deleteOwner.setAskDjContentDeleteVisible(messageDeletionVisible)
             updateMessages()
             if (visible && root.askDjHistoryReturnReading) historyReturnRestore.restart()
         }
@@ -7284,12 +7308,30 @@ BrandWindow {
 
                             selected: bubble.userBubble
 
+                            SessionFlowDelete {
+                                id: askDjDeleteMessage
+                                objectName: "askDjDeleteMessage"
+                                card: bubble
+                                dismissalSurface: askDjPanel
+                                scope: askDjPanel.profileContextRevision + "|" + bubble.messageId
+                                    + "|" + (modelData.deletionSessionId || "")
+                                allowed: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.available
+                                    && !bubble.systemBubble && typeof modelData.deletionSessionId === "string"
+                                enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
+                                actionLabel: root.tr("session_content_delete_action")
+                                onDeleteRequested: {
+                                    if (askDjPanel.deleteOwner.beginContentDelete("message", modelData.deletionSessionId, bubble.messageId))
+                                        askDjContentDeletePanel.open()
+                                }
+                            }
+
                             ColumnLayout {
                                 id: askDjBubbleContent
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.margins: bubble.bubblePadding
+                                anchors.rightMargin: bubble.bubblePadding + askDjDeleteMessage.revealWidth
                                 spacing: 8
 
                                 Text {
@@ -8483,6 +8525,15 @@ BrandWindow {
                             root.askDjPendingQuestion = text
                     }
                 }
+            }
+
+            GlassButton {
+                objectName: "askDjContentDeleteStatus"
+                visible: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.status_available
+                enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
+                text: root.tr("session_delete_status_action")
+                Layout.fillWidth: true
+                onClicked: if (askDjPanel.deleteOwner.checkContentDeleteStatus()) askDjContentDeletePanel.open()
             }
 
             AskDjExamples {

@@ -7112,62 +7112,13 @@ Item {
         }
     }
 
-    GlassPopup {
+    ContentDeletePanel {
         id: contentDeletePanel
         objectName: "sessionContentDeletePanel"
-        anchors.centerIn: parent
-        width: Math.min(screen.width - 40, 560); padding: 24; modal: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onAboutToHide: screen.owner.cancelContentDelete()
-        background: GlassSurface { elevated: true }
-        contentItem: ColumnLayout {
-            spacing: 14
-            Text {
-                Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                color: BrandTheme.colors.text; font.pixelSize: screen.compact ? 20 : 24
-                text: {
-                    var status = screen.contentDeletion.status
-                    if (status === "confirm") return screen.tr("session_content_delete_confirm")
-                    if (status === "deleted") return screen.tr("session_content_delete_complete")
-                    if (status === "pending") return screen.tr("session_delete_status_pending")
-                    if (status === "expired_unknown") return screen.tr("session_delete_status_expired")
-                    if (status === "unknown" || status === "uncertain") return screen.tr("session_content_delete_uncertain")
-                    return screen.tr(status === "loading" ? "loading" : "session_error")
-                }
-            }
-            Text {
-                visible: screen.contentDeletion.status === "confirm"
-                Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                color: BrandTheme.colors.muted; font.pixelSize: 17
-                text: !visible ? "" : screen.tr("session_content_delete_" + screen.contentDeletion.unit)
-                    + " · " + screen.tr("session_content_delete_expires").replace("%1",
-                        new Date(screen.contentDeletion.expires).toLocaleTimeString(Qt.locale(), Locale.ShortFormat))
-                    + "\n" + screen.tr("session_content_delete_scope")
-                    .replace("%1", screen.contentDeletion.remove_entries)
-                    .replace("%2", screen.contentDeletion.unavailable_entries)
-                    .replace("%3", screen.contentDeletion.remove_messages)
-                    .replace("%4", screen.contentDeletion.unavailable_messages)
-                    .replace("%5", screen.contentDeletion.moments)
-                    .replace("%6", screen.contentDeletion.fenced)
-            }
-            GlassButton {
-                objectName: "sessionContentDeleteConfirm"
-                Layout.fillWidth: true; visible: screen.contentDeletion.status === "confirm"
-                text: screen.tr("session_content_delete_action"); iconName: "trash"; primary: true; tint: BrandTheme.colors.danger
-                enabled: !screen.owner.busy && !screen.owner.questionBusy && screen.contentDeletion.lease > 0
-                onClicked: screen.owner.confirmContentDelete(screen.contentDeletion.lease)
-            }
-            GlassButton {
-                Layout.fillWidth: true; visible: !!screen.contentDeletion.status_available
-                text: screen.tr("session_delete_status_action"); enabled: !screen.owner.busy && !screen.owner.questionBusy
-                onClicked: screen.owner.checkContentDeleteStatus()
-            }
-            GlassButton {
-                Layout.fillWidth: true
-                text: screen.tr(screen.contentDeletion.status === "confirm" ? "cancel" : "close")
-                onClicked: contentDeletePanel.close()
-            }
-        }
+        owner: screen.owner
+        translate: screen.tr
+        deletion: screen.contentDeletion
+        compact: screen.compact
     }
     GlassPopup {
         id: archiveDeletePanel

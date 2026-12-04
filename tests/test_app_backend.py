@@ -1290,6 +1290,62 @@ def test_ask_dj_restores_a_draft_only_when_submission_rejects_profile_access(tmp
     backend.shutdown()
 
 
+@pytest.mark.parametrize("session_id", ["", "original-session"])
+def test_ask_dj_message_erasure_uses_the_original_scope_and_waits_for_confirmation(tmp_path, monkeypatch, session_id):
+    from test_session_content_delete import CAPS, preview
+    from test_session_history_delete import NOW, OP
+
+    from djconnect_pi import session_content_delete
+
+    ensure_app()
+    config = tmp_path / "config.json"
+    save_config(config, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                               active_profile_id="owner", explicit_profile_id="owner",
+                               active_profile_type="personal", active_profile_privacy_mode="private"))
+    backend = DJConnectBackend(config)
+    owner = backend.djSession
+    backend._session_executor.submit = Mock()
+    backend._set_backend_available(True)
+    monkeypatch.setattr(owner._clock, "now", lambda: NOW)
+    monkeypatch.setattr(session_content_delete, "operation_id", lambda: OP)
+    owner._session = {"session_id": "unrelated-active-session"}
+    request = backend._ask_dj_context_request = object()
+    backend._apply_ask_dj_delete_capabilities(backend._private_read_context(), request, CAPS)
+    question = {"id": "user-message", "role": "user", "text": "Question"}
+    answer = {"id": "dj-message", "role": "assistant", "text": "Answer"}
+    question["session_turn"] = answer["session_turn"] = {"context": {"session_id": session_id} if session_id else {}}
+    data = {"success": True, "history_scope": "profile", "owner_profile_id": "owner",
+            "messages": [question, answer, {"id": "other", "role": "assistant", "text": "Keep me"}]}
+    assert backend._apply_ask_dj_data(data)
+    transport = owner.transport
+    target = {"kind": "message", "session_id": session_id, "target_id": "dj-message"}
+    transport.capabilities = Mock(return_value=CAPS)
+    transport.prepare_content_delete = Mock(return_value=preview(
+        transport.binding(), target=target, unit={"kind": "exchange", "session_id": session_id, "target_id": "original"},
+        affected_entries=[], unavailable_message_ids=[],
+    ))
+    transport.delete_content = Mock(side_effect=SessionError("uncertain"))
+    transport.content_delete_status = Mock(return_value="completed")
+    owner.setAskDjContentDeleteVisible(True)
+
+    assert not owner.beginContentDelete("message", "unrelated-active-session", "dj-message")
+    assert owner.beginContentDelete("message", session_id, "dj-message")
+    backend._session_executor.submit.call_args.args[0]()
+    transport.prepare_content_delete.assert_called_once_with(transport.binding(), target)
+    transport.delete_content.assert_not_called()
+    lease = owner.screenState["content_delete"]["lease"]
+    assert lease > 0 and owner.confirmContentDelete(lease)
+    backend._session_executor.submit.call_args.args[0]()
+    assert {row["id"] for row in backend.askDjMessages} == {"user-message", "dj-message", "other"}
+    assert owner.checkContentDeleteStatus()
+    backend._session_executor.submit.call_args.args[0]()
+    assert transport.content_delete_status.call_args.args[1] is transport.delete_content.call_args.args[1]
+    assert [row["id"] for row in backend.askDjMessages] == ["other"]
+    assert backend._apply_ask_dj_data({**data, "history_revision": 9})
+    assert [row["id"] for row in backend.askDjMessages] == ["other"]
+    backend.shutdown()
+
+
 def test_ask_dj_does_not_send_without_a_confirmed_session_destination(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"
