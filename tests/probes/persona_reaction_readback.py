@@ -15,7 +15,9 @@ from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
-from djconnect_pi.paired_websocket import EXECUTE, PERSONA_REACTION, PERSONA_REACTION_CANCEL, PERSONA_REACTION_OBSERVE
+from djconnect_pi.paired_websocket import (
+    EXECUTE, MOMENT_SPEAKER_PLAY, PERSONA_REACTION, PERSONA_REACTION_CANCEL, PERSONA_REACTION_OBSERVE, PairedReply,
+)
 from djconnect_pi.requested_moments import ACTION_OPERATIONS, READ_OPERATIONS
 from djconnect_pi.session_transport import SessionBinding
 
@@ -115,13 +117,14 @@ def moments_catalogue():
 def requested_moment(binding, session, epoch, operation, *, selection):
     expiry = datetime.fromtimestamp(time() + 40, timezone.utc).isoformat()
     moment_id = "requested-album"
+    body = "Dit is alleen het gekozen albumverhaal."
     return {
         "success": True, "contract_version": 1, "state": "accepted",
         "session_id": session, "operation_id": operation, "type_id": selection["type_id"],
         "moment_id": moment_id, "result": {
             "moment": {
                 "moment_id": moment_id, "session_id": session, "type": selection["moment_type"],
-                "title": "Een albumverhaal", "content": "Dit is alleen het gekozen albumverhaal.",
+                "title": "Een albumverhaal", "content": body,
                 "user_requested": {"contract_version": 1, "operation_id": operation,
                                    "type_id": selection["type_id"], "subject_ref": selection["subject_ref"]},
             },
@@ -129,6 +132,14 @@ def requested_moment(binding, session, epoch, operation, *, selection):
                 "contract_version": 1, "owner_only": True, "display_allowed": True,
                 "expires_at": expiry, "moment_id": moment_id, "requires_spotify_attribution": False,
             },
+            "session_speech": {"schema_version": 1, "moments": [{
+                "schema_version": 1, "reference": {"session_id": session, "moment_id": moment_id},
+                "source_kind": "published_dj_moment", "source_id": moment_id, "session_id": session,
+                "state": "available", "manual_allowed": True, "cache_policy": "private,no-store", "user_requested": True,
+                "processor_qualification_required": True, "processors": ["ha_configured"], "locale": "nl",
+                "text_revision": "text-revision", "presentation_revision": "speaker-revision", "expires_at": expiry,
+                "segments": [{"ordinal": 1, "speaker_role": "dj", "text": body}],
+            }]},
         },
     }
 
@@ -247,8 +258,35 @@ try:
     assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
     result = find_item(window.contentItem(), "sessionLiveMomentBody")
     assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
+    policy = owner._caps["hybrid_transport"]["client_policy"]["raspberry_pi"]
+    policy["requires_authenticated_tls"] = True
+    policy["action_operations"].append(MOMENT_SPEAKER_PLAY)
+    settings = backend._shared_settings_state
+    settings.update(speaker_available=True, voice_available=True)
+    output_before_replay = settings["text_reaction_context"]["announcement_output"]
+    settings["text_reaction_context"]["announcement_output"] = "ha_speaker"
+    backend.sharedSettingsChanged.emit()
+    owner._paired_ws.request = Mock(return_value=PairedReply(200, {"success": True,
+        "session_speech": {"reference": {"session_id": "original-session", "moment_id": "requested-album"}},
+        "delivery": {"ha_speaker": "queued", "local": "not_requested", "audible": "not_proven"}}))
+    backend._question_executor.submit.reset_mock()
+    QTest.qWait(120)
+    speaker = find_item(window.contentItem(), "sessionMomentPlayOnSpeaker")
+    assert speaker is not None and speaker.isEnabled()
+    tap(speaker)
+    backend._question_executor.submit.assert_called_once()
+    backend._question_executor.submit.call_args.args[0]()
+    owner._paired_ws.request.assert_called_once()
+    operation, payload = owner._paired_ws.request.call_args.args
+    assert operation == MOMENT_SPEAKER_PLAY and payload["target"] == "ha_speaker"
+    assert payload["reference"] == {"session_id": "original-session", "moment_id": "requested-album"}
     QMetaObject.invokeMethod(moments, "close")
     QTest.qWait(250)
+    backend._question_executor.submit.reset_mock()
+    owner.playMomentOnSpeaker("requested-album")
+    backend._question_executor.submit.assert_not_called()
+    settings["text_reaction_context"]["announcement_output"] = output_before_replay
+    backend.sharedSettingsChanged.emit()
 
     tap(avatar, 2)
     assert calls == ["playful"] and not moments.property("visible")

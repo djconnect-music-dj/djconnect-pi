@@ -326,6 +326,7 @@ class SessionController(QObject):
         self._persona_reaction.changed.connect(self.personaReactionChanged.emit)
         self._moment_speaker = MomentSpeaker(self)
         self._moment_speaker.changed.connect(self.momentSpeakerChanged.emit)
+        self._requested_moments.changed.connect(self._moment_speaker.changed.emit)
         self._withdrawn_content_scope = None
         self._withdrawn_moments = set()
         self._withdrawn_entries = {}
@@ -1125,9 +1126,9 @@ class SessionController(QObject):
     def momentSpeaker(self):
         return self._moment_speaker.state()
 
-    @Slot(bool)
-    def setMomentSpeakerSurface(self, visible):
-        self._moment_speaker.set_surface(visible)
+    @Slot(str)
+    def setMomentSpeakerSurface(self, surface):
+        self._moment_speaker.set_surface(surface)
 
     @Slot(str)
     def playMomentOnSpeaker(self, moment_id):

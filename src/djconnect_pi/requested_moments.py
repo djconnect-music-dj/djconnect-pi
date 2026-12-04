@@ -10,7 +10,7 @@ from .i18n import normalize_language
 from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
 from .session_current_reply import moment_reference
-from .session_history_view import bulletin_display, sources, spotify_source
+from .session_history_view import bulletin_display, moment_speaker_replay, sources, spotify_source
 from .session_live_impression_photo import (
     ImpressionImages,
     requested_photo_leases,
@@ -126,7 +126,11 @@ def admitted_card(data, session, moment_type, now):
         card["music_origin_display"] = origin
     if impression := live_impression_moment(moment):
         card["live_impression_display"] = impression
-    return card, min(expiry, source_expiry if source_expiry is not None else expiry)
+    deadline = min(expiry, source_expiry if source_expiry is not None else expiry)
+    if replay := moment_speaker_replay(result.get("session_speech"), session, card["moment_id"], card["body"], now,
+                                      requested=True):
+        card["speaker_replay"] = {**replay, "deadline": min(deadline, replay["deadline"])}
+    return card, deadline
 
 
 def confirmed_retention(result, receipt_entry_id):
@@ -297,6 +301,12 @@ class RequestedMoments(QObject):
         selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id}
         return moment_reference(self.owner._session, selected, now=self.owner._clock.now(),
                                 requested=(requested_moment_fingerprint(self._flow_reference[2]), self._card_expires_at))
+
+    def speaker_replay(self, session_id, moment_id):
+        target = self.current_card_target(session_id, moment_id)
+        if target and (replay := self._card.get("speaker_replay")):
+            return replay, target
+        return None
 
     def _set_flow_reference(self, reference):
         if self._flow_reference != reference:

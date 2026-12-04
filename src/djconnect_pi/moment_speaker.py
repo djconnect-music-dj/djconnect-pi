@@ -13,7 +13,7 @@ class MomentSpeaker(QObject):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
-        self.surface = False
+        self.surface = ""
         self._surface_epoch = 0
         self.pending = None
         self.uncertain = {}
@@ -24,9 +24,9 @@ class MomentSpeaker(QObject):
             if signal is not None:
                 signal.connect(self.changed.emit)
 
-    def set_surface(self, visible):
-        if self.surface != visible:
-            self.surface = visible
+    def set_surface(self, surface):
+        if self.surface != surface:
+            self.surface = surface
             self._surface_epoch += 1
             self.changed.emit()
 
@@ -62,6 +62,14 @@ class MomentSpeaker(QObject):
         if context is None:
             return None
         now = self.owner._clock.now()
+        if self.surface == "requested":
+            session_id = context[0][1]
+            match = self.owner._requested_moments.speaker_replay(session_id, moment_id)
+            if match:
+                replay, target = match
+                if now < replay["deadline"]:
+                    return context, moment_id, replay["revision"], replay["deadline"], target
+            return None
         for moment in self.owner._moments:
             replay = moment.get("speaker_replay")
             if moment["moment_id"] == moment_id and replay and now < replay["deadline"]:
@@ -69,7 +77,7 @@ class MomentSpeaker(QObject):
         return None
 
     def state(self):
-        return {"available": self._context() is not None,
+        return {"surface": self.surface if self._context() is not None else "",
                 "pending": self.pending[1] if self.pending else "",
                 "uncertain": [moment_id for moment_id, scope in self.uncertain.items()
                               if scope == self._scope(moment_id)]}

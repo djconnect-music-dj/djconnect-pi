@@ -100,17 +100,20 @@ Item {
     }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
-    readonly property bool personaReactionSurface: liveViewOpen && !showForecast && !vibeScapeActive
+    readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
-        && !(composerPanel.visible || momentsPanel.visible || sessionIntroduction.visible
+        && !(composerPanel.visible || sessionIntroduction.visible
             || outputsPanel.visible || musicCanvasPanel.visible || sessionDjSettings.visible
             || endConfirmation.visible || searchPanel.visible || replyFeedbackPopup.visible)
+    readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
+    readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPanel.visible ? "requested" : "flow") : ""
     function syncLiveContributionSurfaces() {
         if (!owner) return
         owner.setPersonaReactionSurface(personaReactionSurface)
-        owner.setMomentSpeakerSurface(personaReactionSurface)
+        owner.setMomentSpeakerSurface(momentSpeakerSurface)
     }
     onPersonaReactionSurfaceChanged: syncLiveContributionSurfaces()
+    onMomentSpeakerSurfaceChanged: syncLiveContributionSurfaces()
     component CurrentDJAvatar: SessionConfirmationAvatar {
         id: currentAvatar
         property bool reactionEligible: true
@@ -646,7 +649,8 @@ Item {
             objectName: "sessionMomentPlayOnSpeaker"
             readonly property var speaker: screen.owner ? (screen.owner.momentSpeaker || {}) : ({})
             readonly property bool uncertain: (speaker.uncertain || []).includes(modelData.moment_id)
-            visible: liveSources.ready && !liveCard.requestedResult && !!modelData.speaker_replay && speaker.available
+            visible: liveSources.ready && !!modelData.speaker_replay
+                && speaker.surface === (liveCard.requestedResult ? "requested" : "flow")
             enabled: !speaker.pending && !uncertain
             busy: speaker.pending === modelData.moment_id
             text: screen.tr(uncertain ? "session_speaker_replay_uncertain" : "session_speaker_replay")

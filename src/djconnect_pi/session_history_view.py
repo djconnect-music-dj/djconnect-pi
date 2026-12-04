@@ -414,7 +414,7 @@ def _dialogue_deadline(raw, card, now):
     return None
 
 
-def _moment_speaker_replay(grants, session_id, moment_id, body, now):
+def moment_speaker_replay(grants, session_id, moment_id, body, now, *, requested=False):
     if not isinstance(grants, dict) or type(grants.get("schema_version")) is not int or grants["schema_version"] != 1:
         return None
     descriptors = grants.get("moments")
@@ -434,6 +434,7 @@ def _moment_speaker_replay(grants, session_id, moment_id, body, now):
             or descriptor.get("source_kind") != "published_dj_moment" or descriptor.get("source_id") != moment_id
             or descriptor.get("session_id") != session_id or descriptor.get("state") != "available"
             or descriptor.get("manual_allowed") is not True or descriptor.get("cache_policy") != "private,no-store"
+            or (descriptor.get("user_requested") is True) != requested
             or descriptor.get("processor_qualification_required") is not True
             or not isinstance(processors, list) or "ha_configured" not in processors
             or descriptor.get("locale") not in ("en", "nl", "de", "fr", "es")
@@ -477,8 +478,8 @@ def live_presentations(session, *, now=None, requested=None):
             card["music_origin_display"] = origin
         if impression := live_impression_moment(raw):
             card["live_impression_display"] = impression
-        if requested is None and (replay := _moment_speaker_replay(session["broadcast"].get("session_speech"),
-                                                                  session["session_id"], card["moment_id"], card["body"], now)):
+        if requested is None and (replay := moment_speaker_replay(session["broadcast"].get("session_speech"),
+                                                                 session["session_id"], card["moment_id"], card["body"], now)):
             card["speaker_replay"] = replay
         card["dialogue_deadline"] = _dialogue_deadline(raw, card, now)
         if requested is not None and (card.get("music_origin_display") or card.get("live_impression_display")):
