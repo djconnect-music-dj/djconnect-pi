@@ -46,6 +46,7 @@ Rectangle {
     property int gameIndex: 0
     property string gameId: games[gameIndex].id
     property string gameTitle: root.tr(games[gameIndex].titleKey)
+    readonly property int boardHeight: gameId === "asteroids" ? 340 : 170
     readonly property string gameMood: games[gameIndex].mood
     readonly property color gameTint: MoodTheme.moodColor(gameMood, "gradientStart")
     readonly property bool horizontalControls: gameId === "asteroids" || gameId === "pacman"
@@ -105,7 +106,7 @@ Rectangle {
     property real asteroidSpeed: 1.2
     property real asteroidSize: 9
     property int asteroidShape: 0
-    property real asteroidBulletY: 120
+    property real asteroidBulletY: boardHeight - 50
     property bool asteroidBulletActive: false
     property real planeY: 86
     property real obstacleX: 300
@@ -276,7 +277,8 @@ Rectangle {
     function resetStars() {
         stars = []
         for (var i = 0; i < 32; i++) {
-            stars.push({ x: Math.random() * 320, y: 30 + Math.random() * 130, speed: 0.35 + Math.random() * 1.8, phase: Math.random() * 6.28 })
+            stars.push({ x: Math.random() * 320, y: 30 + Math.random() * (boardHeight - 40),
+                speed: 0.35 + Math.random() * 1.8, phase: Math.random() * 6.28 })
         }
     }
 
@@ -342,7 +344,7 @@ Rectangle {
         if (!fireControl || !startGame()) return
         if (gameId === "asteroids" && !asteroidBulletActive) {
             asteroidBulletActive = true
-            asteroidBulletY = 120
+            asteroidBulletY = boardHeight - 50
             playSfx("fire")
         } else if (gameId === "fly" && !flyShotActive) {
             flyShotActive = true
@@ -354,7 +356,7 @@ Rectangle {
     function handleTouch(x, y) {
         if (!startGame()) return
         var gx = x / gameCanvas.width * 320
-        var gy = y / gameCanvas.height * 170
+        var gy = y / gameCanvas.height * boardHeight
         if (gameId === "pong") {
             paddleY = clampedVerticalPosition(gy, 19)
         } else if (gameId === "asteroids") {
@@ -404,7 +406,7 @@ Rectangle {
             stars[s].phase += 0.08
             if (stars[s].x < 0) {
                 stars[s].x = 320
-                stars[s].y = 30 + Math.random() * 130
+                stars[s].y = 30 + Math.random() * (boardHeight - 40)
             }
         }
         if (gameId === "pong") {
@@ -450,7 +452,7 @@ Rectangle {
                     resetAsteroid()
                 }
             }
-            if (asteroidY > 150) {
+            if (asteroidY > boardHeight - 20) {
                 showFlash()
                 playSfx("gameover")
                 setScore(0)
@@ -635,7 +637,7 @@ Rectangle {
 
             Item {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 120
-                Layout.preferredHeight: Math.max(Layout.minimumHeight, (parent.width - 8) * 170 / 320 + 8)
+                Layout.preferredHeight: Math.max(Layout.minimumHeight, (parent.width - 8) * root.boardHeight / 320 + 8)
                 Layout.maximumHeight: Layout.preferredHeight
                 Rectangle {
                     anchors.fill: gameCanvas
@@ -647,10 +649,11 @@ Rectangle {
                 Canvas {
                     id: gameCanvas
                     objectName: "gameCanvas"
-                    readonly property real boardScale: Math.max(0, Math.min((parent.width - 8) / 320, (parent.height - 8) / 170))
+                    readonly property real boardScale: Math.max(0, Math.min(
+                        (parent.width - 8) / 320, (parent.height - 8) / root.boardHeight))
                     anchors.centerIn: parent
                     width: 320 * boardScale
-                    height: 170 * boardScale
+                    height: root.boardHeight * boardScale
                     antialiasing: true
                     clip: true
 
@@ -696,15 +699,16 @@ Rectangle {
                                 ctx.fill()
                             }
                         } else if (root.gameId === "asteroids") {
+                            const deckY = root.boardHeight - 26
                             ctx.fillStyle = root.gameTint
                             ctx.strokeStyle = MoodTheme.moodColor(root.gameMood, "gradientMid")
                             ctx.lineWidth = 2
                             ctx.beginPath()
-                            ctx.moveTo(rx(root.shipX), ry(128))
-                            ctx.lineTo(rx(root.shipX - 9), ry(141))
-                            ctx.lineTo(rx(root.shipX - 7), ry(148))
-                            ctx.lineTo(rx(root.shipX + 7), ry(148))
-                            ctx.lineTo(rx(root.shipX + 9), ry(141))
+                            ctx.moveTo(rx(root.shipX), ry(deckY - 20))
+                            ctx.lineTo(rx(root.shipX - 9), ry(deckY - 7))
+                            ctx.lineTo(rx(root.shipX - 7), ry(deckY + 10))
+                            ctx.lineTo(rx(root.shipX + 7), ry(deckY + 10))
+                            ctx.lineTo(rx(root.shipX + 9), ry(deckY - 7))
                             ctx.closePath()
                             ctx.fill(); ctx.stroke()
                             ctx.strokeStyle = ["#ff6fb3", "#facc15", "#a78bfa"][root.asteroidShape]

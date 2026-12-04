@@ -88,6 +88,11 @@ try:
     ):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
+        QTest.qWait(30)
+        logical_height = 340 if name == "asteroids" else 170
+        assert math.isclose(canvas.width() / canvas.height(), 320 / logical_height)
+        canvas_corner = canvas.mapToScene(QPointF(canvas.width(), canvas.height()))
+        assert canvas_corner.x() <= window.width() and canvas_corner.y() <= window.height()
         click(window, center(start))
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
         if name == "pong":
@@ -172,14 +177,18 @@ try:
         assert math.isclose(game.property("asteroidY"), 61.5 + bonus)
 
     game.setProperty("asteroidX", game.property("shipX"))
-    game.setProperty("asteroidY", 110)
+    game.setProperty("asteroidY", 280)
     assert QMetaObject.invokeMethod(game, "fire", Qt.DirectConnection)
+    assert game.property("asteroidBulletY") == 290
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 81 and not game.property("asteroidBulletActive")
     assert game.property("asteroidY") == 42
     assert 1.05 <= game.property("asteroidSpeed") <= 1.85
     assert 10 <= game.property("asteroidSize") <= 18
     game.setProperty("asteroidY", 150)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 81 and game.property("asteroidY") > 150
+    game.setProperty("asteroidY", 320)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 0 and game.property("asteroidY") == 42
     assert game.property("playing") and not start.isVisible()
