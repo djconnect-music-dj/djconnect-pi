@@ -147,7 +147,7 @@ class ForecastReceiver:
             return None
         return (*style, locale, direction, playback.get('item_id'), playback.get('source_url'))
 
-    def receive(self, session, caps, now, *, owner_scope=None):
+    def receive(self, session, caps, now, *, owner_scope=None, preserve_transport=False):
         sid = session.get('session_id', '')
         if sid != self.session_id:
             self.reset()
@@ -160,6 +160,11 @@ class ForecastReceiver:
                    and 'session_forecast' not in broadcast
                    and not (isinstance(status, dict) and status.get('subscription_state') == 'revoked'))
         playing = session_playback(session).get('state') == 'playing'
+        if (preserve_transport and pending and scope is not None and scope == self.scope
+                and owner_scope is not None and owner_scope == self.owner_scope
+                and playing == self.playing and self.value['sections'] and now < self.deadline):
+            # A failed read grants no new projection or lease.
+            return
         if pending and playing and owner_scope is not None and owner_scope == self.owner_scope and scope is not None:
             if (self.playing and self.value['sections'] and self.scope is not None and self.scope[:-2] == scope[:-2]
                     and self.scope[-2] and scope[-2] and self.scope[-2] != scope[-2] and now < self.deadline):

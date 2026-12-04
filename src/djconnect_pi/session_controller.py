@@ -3453,6 +3453,8 @@ class SessionController(QObject):
                         except SessionError as exc:
                             if exc.category in {"denied", "unpaired", "context_changed"}:
                                 raise
+                            if exc.category == "offline" and self._forecast_visible and view_epoch == self._view_epoch:
+                                result["forecast_transport_interrupted"] = True
                         else:
                             check_conversation_read()
                             if self._forecast_visible and view_epoch == self._view_epoch:
@@ -3930,7 +3932,8 @@ class SessionController(QObject):
                 self._moments = live_presentations(self._session, now=self._clock.now())
                 self._caps = result.get("capabilities", self._caps)
                 owner_scope = self._forecast_owner_scope() if result["view_epoch"] == self._view_epoch else None
-                self._forecast.receive(self._session, self._caps, self._clock.now(), owner_scope=owner_scope)
+                self._forecast.receive(self._session, self._caps, self._clock.now(), owner_scope=owner_scope,
+                    preserve_transport=self._forecast_visible and result.get("forecast_transport_interrupted", False))
                 if result["view_epoch"] == self._view_epoch:
                     playback = session_playback(self._session)
                     self._horizon_preview.receive(

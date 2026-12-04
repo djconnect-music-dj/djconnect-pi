@@ -1,3 +1,4 @@
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -2155,6 +2156,47 @@ def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(c
     assert not backend.jobs
     clock.value = deadline
     owner._deadline_timer.timeout.emit()
+    assert not owner.state["forecast"]["sections"]
+
+
+@pytest.mark.parametrize("outcome", ["offline", "unavailable", "closed", "changed-mood", "expired"])
+def test_horizon_only_preserves_the_original_offer_on_a_scoped_transport_loss(controller, outcome):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    before = session(FRAMES[0])
+    clock = SimpleNamespace(value=FRAMES[0]["now"])
+    owner._clock = SimpleNamespace(now=lambda: clock.value)
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": before})
+    owner.setForecastVisible(True)
+    owner.refresh()
+    backend.jobs.pop()()
+    original = owner.state["forecast"]
+    assert original["sections"]
+    deadline = owner._forecast.deadline
+    clock.value = deadline if outcome == "expired" else deadline - 1
+
+    after = deepcopy(before)
+    del after["broadcast"]["session_forecast"]
+    if outcome == "changed-mood":
+        after["selected_mood"] = "party"
+        after["mood_revision"] += 1
+    owner.transport.active.return_value = {"success": True, "session": after}
+
+    def failed_forecast(_binding, _session_id):
+        if outcome == "closed":
+            owner.setForecastVisible(False)
+        raise SessionError("unavailable" if outcome == "unavailable" else "offline")
+
+    owner.transport.forecast = Mock(side_effect=failed_forecast)
+    owner.refresh(True)
+    backend.jobs.pop()()
+    owner.transport.forecast.assert_called_once()
+    if outcome == "offline":
+        assert owner.state["forecast"]["sections"] == original["sections"]
+        assert owner._forecast.deadline == deadline
+        clock.value = deadline
     assert not owner.state["forecast"]["sections"]
 
 
