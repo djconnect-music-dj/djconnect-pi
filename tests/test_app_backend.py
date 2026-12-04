@@ -687,10 +687,41 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
     else:
         ticket = backend._private_read_context()
         backend.cfg.active_profile_id = "profile-b"
-        backend._musicDiscoveryPlayConfirmed.emit(ticket, "daily", "suggestion", Playback(title="Previous profile"))
+        backend._musicDiscoveryPlayConfirmed.emit(
+            (ticket, backend._music_discovery_consent_epoch), "daily", "suggestion",
+            Playback(title="Previous profile"), time.monotonic(),
+        )
 
     confirmed.assert_not_called()
     assert backend.playback.title == ""
+
+
+def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._sync_config_from_disk = Mock()
+    backend._executor.submit = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+    backend._music_discovery_feed_worker = Mock()
+
+    def respond(_item):
+        backend._apply_playback_status(Playback(title="Newer playback"), backend._about_music_scope(),
+                                       time.monotonic(), {"success": True})
+        return {"success": True, "playback": {"title": "Previous playback"}}
+
+    backend.client.music_discovery_play = Mock(side_effect=respond)
+    confirmed = Mock()
+    backend.musicDiscoveryPlayed.connect(confirmed)
+    backend.playMusicDiscoveryItem(json.dumps({"section_id": "daily", "discovery_item_id": "suggestion"}))
+    backend._executor.submit.call_args.args[0]()
+    assert backend.title == "Newer playback"
+    confirmed.assert_called_once_with("daily", "suggestion")
+    backend._refresh_worker.assert_called_once()
+    backend.shutdown()
 
 
 @pytest.mark.parametrize("stage", ["queued", "different_receipt", "matching_receipt"])

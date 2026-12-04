@@ -399,7 +399,7 @@ class DJConnectBackend(QObject):
     _musicDnaMutationFinished = Signal(object, object)
     _musicDnaReadbackFinished = Signal()
     _musicDiscoveryActionContextWithdrawn = Signal(object, str)
-    _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
+    _musicDiscoveryPlayConfirmed = Signal(object, str, str, object, float)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
     _musicDiscoveryActionFailed = Signal(object, str, str, str)
     _trackInsightReady = Signal(object)
@@ -4972,9 +4972,7 @@ class DJConnectBackend(QObject):
     def _apply_media_playback_observation(self, scope, playback, suppress_navigation, started):
         if self._media_playback_current(scope):
             self._media_playback_navigation_scope = scope if suppress_navigation else None
-            status = self._playback_status_read
-            newer_status = status and status[0] == self._about_music_scope() and status[1] > started
-            if playback is not None and not newer_status:
+            if playback is not None and not self._playback_status_is_newer_than(started):
                 self._apply_playback(playback)
 
     @Slot()
@@ -5996,6 +5994,7 @@ class DJConnectBackend(QObject):
         if (not self._discovery_action_current(ticket, consent_epoch)
                 or not self._discovery_selection_current(item, expected_media)):
             return
+        started = time.monotonic()
         try:
             data = self.client.music_discovery_play(item)
         except (AuthenticationError, ProtocolVersionMismatch):
@@ -6036,7 +6035,7 @@ class DJConnectBackend(QObject):
         playback = self.client.playback_from_status(data) if _contains_playback_payload(data) else None
         self._musicDiscoveryPlayConfirmed.emit(
             (ticket, consent_epoch), section_id, item_id,
-            playback if playback and (playback.uri or playback.title) else None,
+            playback if playback and (playback.uri or playback.title) else None, started,
         )
         # The acknowledgement can still carry the provider's previous playback.
         for read in (self._load_queue_worker, self._refresh_worker):
@@ -6050,11 +6049,12 @@ class DJConnectBackend(QObject):
                 _LOGGER.debug("Discovery playback readback failed: %s", type(exc).__name__)
         self._music_discovery_feed_worker(ticket=ticket, consent_epoch=consent_epoch)
 
-    @Slot(object, str, str, object)
-    def _apply_music_discovery_play(self, action_context, section_id: str, item_id: str, playback: Playback | None) -> None:
+    @Slot(object, str, str, object, float)
+    def _apply_music_discovery_play(self, action_context, section_id: str, item_id: str,
+                                    playback: Playback | None, started: float) -> None:
         if not self._discovery_action_current(*action_context):
             return
-        if playback is not None:
+        if playback is not None and not self._playback_status_is_newer_than(started):
             self._apply_playback(playback)
         self.musicDiscoveryPlayed.emit(section_id, item_id)
         self._show_toast(self.tr_key("play"), 1800, "playback")
@@ -6413,6 +6413,10 @@ class DJConnectBackend(QObject):
             playback.output_devices = self.playback.output_devices
             playback.output_device_details = self.playback.output_device_details
         self._apply_playback_status(playback, self._about_music_scope(), started, status)
+
+    def _playback_status_is_newer_than(self, started):
+        status = self._playback_status_read
+        return bool(status and status[0] == self._about_music_scope() and status[1] > started)
 
     @Slot(object, object, float, object)
     def _apply_playback_status(self, playback, scope, started, status):
