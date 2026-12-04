@@ -5704,6 +5704,7 @@ BrandWindow {
             property var selected: null
             readonly property var item: selected ? musicDiscoveryPanel.visibleRecommendations.find(function(candidate) {
                 return candidate.sectionId === selected.sectionId && candidate.discoveryItemId === selected.discoveryItemId
+                    && recommendationKey(candidate) === selected.key
             }) : null
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
             readonly property string actionError: {
@@ -5774,8 +5775,14 @@ BrandWindow {
                     close()
             }
 
+            function recommendationKey(recommendation) {
+                return JSON.stringify([recommendation.kind, recommendation._media_key
+                    || [recommendation.id, recommendation.title, recommendation.subtitle]])
+            }
+
             function showRecommendation(recommendation) {
-                selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId}
+                selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId,
+                    key: recommendationKey(recommendation)}
                 if (item) open()
             }
 
