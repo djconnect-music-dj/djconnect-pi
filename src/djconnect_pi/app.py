@@ -8532,7 +8532,11 @@ def _ask_dj_images(value: object) -> list[dict[str, object]]:
             continue
         url = _image_url_from(item)
         if url:
-            images.append({"url": cached_image_url(url), "title": str(item.get("title") or item.get("alt") or "")})
+            image = {"url": cached_image_url(url), "title": str(item.get("title") or item.get("alt") or "")}
+            subtitle = item.get("subtitle")
+            if isinstance(subtitle, str) and subtitle.strip():
+                image["subtitle"] = subtitle.strip()
+            images.append(image)
     return images[:6]
 
 

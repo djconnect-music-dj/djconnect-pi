@@ -2274,7 +2274,7 @@ def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
                     "dj_text": "Radiohead heeft meerdere albums.",
                     "images": [
                         {"url": "http://ha/api/image/1", "thumbnail_url": "http://ha/api/thumb/1"},
-                        {"image_url": "http://ha/api/album/ten.jpg"},
+                        {"image_url": "http://ha/api/album/ten.jpg", "title": "In Rainbows", "subtitle": " Radiohead "},
                     ],
                     "links": [{"title": "Wikipedia", "url": "http://ha/link", "kind": "wikipedia"}],
                     "sources": [{"name": "MusicBrainz", "url": "http://ha/source", "source": "musicbrainz"}],
@@ -2300,7 +2300,7 @@ def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
     assert messages[1]["text"] == "Radiohead heeft meerdere albums."
     assert messages[1]["images"] == [
         {"url": "file:///cache/1", "title": ""},
-        {"url": "file:///cache/ten.jpg", "title": ""},
+        {"url": "file:///cache/ten.jpg", "title": "In Rainbows", "subtitle": "Radiohead"},
     ]
     assert len(messages[1]["links"]) == 2
     assert [action["kind"] for action in messages[1]["actions"]] == ["track", "confirmation"]
