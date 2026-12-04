@@ -119,6 +119,8 @@ Rectangle {
     property real pacmanY: 86
     property real pacmanDX: 1
     property real pacmanDY: 0
+    property int pacmanTurnDX: 1
+    property int pacmanTurnDY: 0
     property real ghostX: 250
     property real ghostY: 86
     readonly property int pacmanPelletColumns: compact ? 10 : 11
@@ -196,10 +198,11 @@ Rectangle {
     }
 
     function resetPacman() {
-        pacmanX = 46
-        pacmanY = 86
+        pacmanX = pacmanPelletX(pacmanPelletColumns)
+        pacmanY = pacmanPelletY(pacmanPelletColumns)
         pacmanDX = 1
         pacmanDY = 0
+        setPacmanTurn(1, 0)
         deathTicks = 0
         refillPacmanBoard()
     }
@@ -234,6 +237,39 @@ Rectangle {
 
     function pacmanMaxY() {
         return pacmanPelletOriginY + (pacmanPelletRows - 1) * pacmanPelletSpacingY
+    }
+
+    function setPacmanTurn(dx, dy) {
+        pacmanTurnDX = dx
+        pacmanTurnDY = dy
+    }
+
+    function stopAtNextIntersection(position, delta, origin, spacing) {
+        if (!delta) return position
+        const index = (position - origin) / spacing
+        const crossing = origin + (delta > 0 ? Math.ceil(index) : Math.floor(index)) * spacing
+        return delta > 0 ? Math.min(position + delta, crossing) : Math.max(position + delta, crossing)
+    }
+
+    function advancePacman() {
+        const column = (pacmanX - pacmanPelletOriginX) / pacmanPelletSpacingX
+        const row = (pacmanY - pacmanPelletOriginY) / pacmanPelletSpacingY
+        const intersection = Math.abs(column - Math.round(column)) < 0.001
+            && Math.abs(row - Math.round(row)) < 0.001
+        const reverse = pacmanDX === -pacmanTurnDX && pacmanDY === -pacmanTurnDY
+        if (intersection || reverse) {
+            pacmanDX = pacmanTurnDX
+            pacmanDY = pacmanTurnDY
+        }
+        const pending = pacmanDX !== pacmanTurnDX || pacmanDY !== pacmanTurnDY
+        // A four-unit step can cross a junction on the Pi's unevenly spaced board.
+        // Stop on that junction so the requested turn starts there on the next tick.
+        const nextX = pending ? stopAtNextIntersection(pacmanX, pacmanDX * 4,
+            pacmanPelletOriginX, pacmanPelletSpacingX) : pacmanX + pacmanDX * 4
+        const nextY = pending ? stopAtNextIntersection(pacmanY, pacmanDY * 4,
+            pacmanPelletOriginY, pacmanPelletSpacingY) : pacmanY + pacmanDY * 4
+        pacmanX = Math.max(pacmanMinX(), Math.min(pacmanMaxX(), nextX))
+        pacmanY = Math.max(pacmanMinY(), Math.min(pacmanMaxY(), nextY))
     }
 
     function resetStars() {
@@ -281,8 +317,7 @@ Rectangle {
         } else if (gameId === "fly") {
             planeY = clampedVerticalPosition(planeY + direction * 12, 14)
         } else {
-            pacmanDY = direction
-            pacmanDX = 0
+            setPacmanTurn(0, direction)
         }
         gameCanvas.requestPaint()
     }
@@ -291,8 +326,7 @@ Rectangle {
         if (!startGame()) return
         playSfx("move")
         if (gameId === "pacman") {
-            pacmanDX = direction
-            pacmanDY = 0
+            setPacmanTurn(direction, 0)
         } else if (gameId === "asteroids") {
             shipX = Math.max(24, Math.min(296, shipX + direction * 14))
         }
@@ -330,11 +364,9 @@ Rectangle {
             var dx = gx - pacmanX
             var dy = gy - pacmanY
             if (Math.abs(dx) > Math.abs(dy)) {
-                pacmanDX = dx < 0 ? -1 : 1
-                pacmanDY = 0
+                setPacmanTurn(dx < 0 ? -1 : 1, 0)
             } else {
-                pacmanDX = 0
-                pacmanDY = dy < 0 ? -1 : 1
+                setPacmanTurn(0, dy < 0 ? -1 : 1)
             }
         }
         gameCanvas.requestPaint()
@@ -456,8 +488,7 @@ Rectangle {
                 gameCanvas.requestPaint()
                 return
             }
-            pacmanX = Math.max(pacmanMinX(), Math.min(pacmanMaxX(), pacmanX + pacmanDX * 4))
-            pacmanY = Math.max(pacmanMinY(), Math.min(pacmanMaxY(), pacmanY + pacmanDY * 4))
+            advancePacman()
             if (ghostVulnerableTicks > 0) ghostVulnerableTicks -= 1
             var step = ghostVulnerableTicks > 0 ? 1 : 1.35 + Math.min(Math.floor(score / 14) * 0.45, 1.8)
             if (Math.abs(ghostX - pacmanX) > 2) ghostX += ghostX < pacmanX ? step : -step

@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -36,6 +36,11 @@ def click(window, point):
     QTest.mousePress(window, Qt.LeftButton, pos=point)
     QTest.qWait(40)
     QTest.mouseRelease(window, Qt.LeftButton, pos=point)
+
+
+def send_key(window, key):
+    for event_type in (QEvent.KeyPress, QEvent.KeyRelease):
+        QCoreApplication.sendEvent(window, QKeyEvent(event_type, key, Qt.NoModifier))
 
 
 QQuickStyle.setStyle("Basic")
@@ -79,7 +84,7 @@ try:
         ("pong", "up", "paddleY"),
         ("asteroids", "left", "shipX"),
         ("fly", "up", "planeY"),
-        ("pacman", "up", "pacmanDY"),
+        ("pacman", "up", "pacmanTurnDY"),
     ):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
@@ -200,13 +205,38 @@ try:
 
     click(window, center(find(game, "gameSelect-pacman")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
-    last_pellet_x = game.property("pacmanPelletOriginX") + game.property("pacmanPelletSpacingX")
+    intersection_x = game.property("pacmanPelletOriginX") + game.property("pacmanPelletSpacingX")
+    intersection_y = game.property("pacmanPelletOriginY") + game.property("pacmanPelletSpacingY")
+    game.setProperty("pacmanX", intersection_x - 2)
+    game.setProperty("pacmanY", intersection_y)
+    send_key(window, Qt.Key.Key_Down)
+    assert (game.property("pacmanDX"), game.property("pacmanDY")) == (1, 0)
+    assert (game.property("pacmanTurnDX"), game.property("pacmanTurnDY")) == (0, 1)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (intersection_x, intersection_y)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (intersection_x, intersection_y + 4)
+    send_key(window, Qt.Key.Key_Up)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (intersection_x, intersection_y)
+    last_column_x = game.property("pacmanPelletOriginX") + (
+        game.property("pacmanPelletColumns") - 1
+    ) * game.property("pacmanPelletSpacingX")
+    game.setProperty("pacmanX", last_column_x)
+    send_key(window, Qt.Key.Key_Right)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (last_column_x, intersection_y)
+
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
+    last_pellet_x = intersection_x
     last_pellet_y = game.property("pacmanPelletOriginY")
     assert game.setProperty("pellets", engine.evaluate("[1]"))
     game.setProperty("pacmanX", last_pellet_x)
     game.setProperty("pacmanY", last_pellet_y + 4)
     game.setProperty("pacmanDX", 0)
     game.setProperty("pacmanDY", -1)
+    game.setProperty("pacmanTurnDX", 0)
+    game.setProperty("pacmanTurnDY", -1)
     game.setProperty("ghostX", 210)
     game.setProperty("ghostVulnerableTicks", 20)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
@@ -225,6 +255,8 @@ try:
     game.setProperty("pacmanY", power_y + 4)
     game.setProperty("pacmanDX", 0)
     game.setProperty("pacmanDY", -1)
+    game.setProperty("pacmanTurnDX", 0)
+    game.setProperty("pacmanTurnDY", -1)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 1 and game.property("ghostVulnerableTicks") == 300
     game.setProperty("ghostX", power_x)
@@ -242,7 +274,7 @@ try:
         direction = -1 if index % 2 == 0 else 1
         key = Qt.Key_Left if direction < 0 else Qt.Key_Right
         QTest.keyClick(window, key)
-        assert game.property("pacmanDX") == direction
+        assert game.property("pacmanTurnDX") == direction
         QTest.qWait(240)
         assert game.property("playing") and not start.isVisible()
     assert not blanking, blanking

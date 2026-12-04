@@ -94,7 +94,6 @@ def test_qml_has_touch_games_panel() -> None:
     assert "function pacmanPelletX(pellet)" in games_qml
     assert "function pacmanPelletY(pellet)" in games_qml
     assert "function pacmanMaxX()" in games_qml
-    assert "Math.min(pacmanMaxX(), pacmanX + pacmanDX * 4)" in games_qml
     assert "property int ghostVulnerableTicks" in games_qml
     assert "readonly property int pacmanPowerTicks: 300" in games_qml
     assert "ghostVulnerableTicks = pacmanPowerTicks" in games_qml
