@@ -238,33 +238,22 @@ Item {
     component SessionTimingCard: GlassCard {
         id: timingCard
         required property string startedAt
-        property string endedAt: ""
         readonly property string started: screen.displayDate(startedAt)
-        readonly property string ended: screen.displayDate(endedAt)
-        visible: started.length > 0 || ended.length > 0
+        visible: started.length > 0
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
             FeatureIcon { iconName: "history"; Layout.preferredWidth: 24; Layout.preferredHeight: 24 }
-            ColumnLayout {
+            Text {
+                text: screen.tr("session_start_metadata").replace("%1", timingCard.started)
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: screen.compact ? 17 : 20
+                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                spacing: 4
-                SessionTimingLine { date: timingCard.started; translationKey: "session_start_metadata" }
-                SessionTimingLine { date: timingCard.ended; translationKey: "session_end_metadata" }
             }
         }
-    }
-    component SessionTimingLine: Text {
-        required property string date
-        required property string translationKey
-        visible: date.length > 0
-        text: screen.tr(translationKey).replace("%1", date)
-        textFormat: Text.PlainText
-        color: BrandTheme.colors.muted
-        font.pixelSize: screen.compact ? 17 : 20
-        wrapMode: Text.WordWrap
-        Layout.fillWidth: true
     }
     component ArchiveSessionRow: GlassButton {
         required property var modelData
@@ -3849,9 +3838,6 @@ Item {
                 readonly property var header: screen.state.timeline.session || ({})
                 startedAt: screen.historical && header.session_id && typeof header.started_at === "string"
                     ? header.started_at : ""
-                readonly property var endStamp: header.lifecycle_status === "INTERRUPTED" ? header.interrupted_at
-                    : header.lifecycle_status === "ENDED" ? header.ended_at : ""
-                endedAt: screen.historical && header.session_id && typeof endStamp === "string" ? endStamp : ""
             }
             GlassButton {
                 id: timelineExtend
