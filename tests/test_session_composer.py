@@ -286,11 +286,30 @@ def test_uncertain_typed_question_can_be_reviewed_once_without_replay(controller
     owner, backend = controller
     client_id, _ = uncertain_question(owner, backend)
     assert owner.screenState["question_recovery"] == {"action": "review", "request_id": client_id}
+    assert owner.screenState["unconfirmed_question"] == {"text": "The original question"}
     assert not owner.reviewUnconfirmedQuestion("another-request")
     assert owner.reviewUnconfirmedQuestion(client_id) == "The original question"
     assert not owner.reviewUnconfirmedQuestion(client_id)
     assert not owner.screenState["question_recovery"]
+    assert not owner.screenState["unconfirmed_question"]
     assert not backend.jobs
+    owner.transport.question.assert_called_once()
+
+
+def test_uncertain_selected_question_remains_visible_without_becoming_a_draft(controller):
+    owner, backend = controller
+    client_id, page = uncertain_question(owner, backend, selected=True)
+    assert owner.screenState["unconfirmed_question"] == {"text": "The original question"}
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.screenState["unconfirmed_question"] == {"text": "The original question"}
+    page["entries"][0]["client_message_id"] = client_id
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert not owner.screenState["unconfirmed_question"]
     owner.transport.question.assert_called_once()
 
 

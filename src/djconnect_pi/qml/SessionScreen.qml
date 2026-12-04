@@ -3465,13 +3465,16 @@ Item {
             GlassCard {
                 id: pendingQuestionCard
                 objectName: "sessionPendingQuestion"
-                visible: !screen.historical && !!screen.state.pending_question.text
+                readonly property string pendingText: screen.state.pending_question.text || ""
+                readonly property string unresolvedText: (screen.state.unconfirmed_question || {}).text || ""
+                visible: !screen.historical && !!(pendingText || unresolvedText)
                 Layout.fillWidth: true
                 Layout.maximumWidth: parent.width * 0.85
                 Layout.alignment: Qt.AlignRight
                 Text { text: screen.tr("session_you"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; Layout.fillWidth: true }
-                Text { objectName: "sessionPendingQuestionText"; text: screen.state.pending_question.text || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Text { objectName: "sessionPendingQuestionText"; text: pendingQuestionCard.pendingText || pendingQuestionCard.unresolvedText; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 RowLayout {
+                    visible: !!pendingQuestionCard.pendingText
                     Layout.fillWidth: true
                     spacing: 8
                     FeatureIcon {

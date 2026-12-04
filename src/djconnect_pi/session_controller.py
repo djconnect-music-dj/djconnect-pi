@@ -513,6 +513,7 @@ class SessionController(QObject):
             "current_reply_actions_available": not revoked and bool(self._current_reply.get("reference"))
                 and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
+            "unconfirmed_question": {} if revoked else self._unconfirmed_question_view(),
             "question_delete_target": {} if revoked else self.question_delete_target(),
             "reply_playback": {} if revoked else self._reply_playback_view(),
             "submitted_question_target": {} if revoked else self._submitted_question_target(header["session_id"]),
@@ -1815,6 +1816,13 @@ class SessionController(QObject):
         if not (recovery and record and record["error"] == "uncertain" and not record.get("delivery_confirmed")):
             return {}
         return {"session_id": record["scope"][1], "request_id": recovery["request_id"]}
+
+    def _unconfirmed_question_view(self):
+        recovery = self._question_recovery()
+        record = self._unconfirmed_question
+        if not (recovery and record and record["error"] == "uncertain" and record.get("text")):
+            return {}
+        return {"text": record["text"]}
 
     def withdraw_question_status(self, session_id, request_id):
         if self.question_delete_target() == {"session_id": session_id, "request_id": request_id}:
@@ -3756,8 +3764,8 @@ class SessionController(QObject):
                     return
                 if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
                     body = (_conversation_draft_text(pending["text"], pending["text"])
-                            if recovery == "review" and error == "uncertain" else "")
-                    action = "retry" if can_retry else "review" if body else "refresh"
+                            if error == "uncertain" else "")
+                    action = "retry" if can_retry else "review" if recovery == "review" and body else "refresh"
                     self._unconfirmed_question = {
                         "scope": scope, "epoch": self._question_epoch, "request_id": request_id,
                         "action": action, "text": body, "error": error, "retry": retry,
