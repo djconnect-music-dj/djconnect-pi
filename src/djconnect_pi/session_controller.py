@@ -249,6 +249,7 @@ class SessionController(QObject):
         self._error = ""
         self._connection_offline = False
         self._saved_open_retry = None
+        self._saved_reading_positions = {}
         self._serial = 0
         self._running = 0
         self._running_action = ""
@@ -981,6 +982,7 @@ class SessionController(QObject):
         # dependent search/detail or queued archive read may survive the receipt.
         # Active Flow, Session, settings and playback are separate owners.
         self._clear_archive(notify=False)
+        self._saved_reading_positions.clear()
         self._timeline = {}
         self._saved_timeline_binding = None
         self._saved_summary_binding = None
@@ -1164,6 +1166,7 @@ class SessionController(QObject):
         self._bootstrap_binding = None
         self._bootstrap_owner = ""
         self._bootstrap_private = False
+        self._saved_reading_positions.clear()
         self._archive_delete.hide(reset=True)
         self._content_delete.cancel()
         self._playback_control.hide(reset=True)
@@ -1326,6 +1329,13 @@ class SessionController(QObject):
             self._history_loaded = True
         elif action == "timeline" and value in self._demo_archives:
             self._timeline = deepcopy(self._demo_archives[value])
+            self.changed.emit()
+            _, reading = self._saved_reading_positions.get(value, (None, {}))
+            if any(row["entry_id"] == reading.get("entry_id") for row in self._timeline["entries"]):
+                self.timelinePositioned.emit(reading["entry_id"], reading["offset"])
+            else:
+                self.timelineUpdated.emit("")
+            return
         elif action in {"timeline_page", "timeline_refresh"}:
             timeline = self._visible_demo_timeline(value["session_id"])
             if not timeline:
@@ -2719,7 +2729,24 @@ class SessionController(QObject):
                     else next((row["entry_id"] for row in self._timeline.get("entries", [])), "")})
 
     @Slot()
-    def closeSaved(self):
+    @Slot(str, float)
+    def closeSaved(self, entry_id="", offset=0):
+        header = self._timeline.get("session", {})
+        sid = header.get("session_id")
+        demo = self.backend.demoMode
+        if (sid and (demo or (private_scope_allowed(self) and header.get("read_only") is True))
+                and isfinite(offset) and abs(offset) <= 1_000_000
+                and any(row["entry_id"] == entry_id and row.get("state") != "source_withdrawn"
+                        for row in self.screenState.get("timeline", {}).get("entries", []))):
+            try:
+                binding = None if demo else self.transport.binding()
+            except SessionError:
+                pass
+            else:
+                self._saved_reading_positions.pop(sid, None)
+                self._saved_reading_positions[sid] = (binding, {"entry_id": entry_id, "offset": offset})
+                if len(self._saved_reading_positions) > 20:
+                    self._saved_reading_positions.pop(next(iter(self._saved_reading_positions)))
         self._view_epoch += 1
         self._saved_open_retry = None
         self._timeline = {}
@@ -3011,6 +3038,11 @@ class SessionController(QObject):
         saved_deadline = None
         if saved_revalidation and self._confirmed_saved_timeline(value["session_id"], binding):
             saved_deadline = self._timeline["_session_deadline"]
+        reading = {}
+        if action == "timeline" and private_binding_allowed(binding):
+            position_binding, position = self._saved_reading_positions.get(value, (None, {}))
+            if position_binding == binding:
+                reading = position
         keep_saved_error = saved_deadline is not None and not manual_refresh and self._error == "offline"
         view_epoch = self._view_epoch
         receipt_snapshot = deepcopy(self._question_receipt)
@@ -3304,7 +3336,24 @@ class SessionController(QObject):
                             raise SessionError("unsupported")
                     result["history"] = self._read_history(binding, value, view_epoch)
                 elif action == "timeline":
-                    result["timeline"] = presented_history(history_page(self.transport.timeline(binding, value), session_id=value, now=self._clock.now()))
+                    sid = value
+                    if reading:
+                        try:
+                            response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=reading["entry_id"])
+                            decoded = history_page(response, session_id=sid, now=self._clock.now())
+                        except SessionError as exc:
+                            if exc.category != "unavailable" or exc.code != "history_unavailable":
+                                raise
+                        else:
+                            if any(row["entry_id"] == reading["entry_id"] and row.get("state") != "source_withdrawn"
+                                   for row in decoded["entries"]):
+                                result["timeline"] = presented_history(decoded)
+                                result["reading_restore"] = reading
+                    if "timeline" not in result:
+                        if self._view_epoch != view_epoch:
+                            raise SessionError("context_changed")
+                        response = self.transport.timeline(binding, sid)
+                        result["timeline"] = presented_history(history_page(response, session_id=sid, now=self._clock.now()))
                 elif action == "timeline_extend":
                     result["timeline"] = self._read_timeline_prefix(binding, value["session_id"], value["pages"], view_epoch, serial)
                     result["timeline_trail"] = []
@@ -3786,6 +3835,7 @@ class SessionController(QObject):
                 self._bootstrap_owner = owner
                 self._bootstrap_private = True
                 self._owner_epoch += 1
+                self._saved_reading_positions.clear()
                 self._caps = {}
                 self.ownerScopeChanged.emit()
                 if self._view_epoch == result["view_epoch"]:
@@ -3886,6 +3936,7 @@ class SessionController(QObject):
             self._last_runtime_read = None
             scope_changed = self._bootstrap_binding is not None
             self._owner_epoch += 1
+            self._saved_reading_positions.clear()
             self._bootstrap_binding = None
             self._bootstrap_owner = ""
             self._bootstrap_private = False
@@ -3932,6 +3983,7 @@ class SessionController(QObject):
                 self._bootstrap_private = result.get("bootstrap_private", False)
                 if old_scope != (new_owner, self._bootstrap_private):
                     self._owner_epoch += 1
+                    self._saved_reading_positions.clear()
                     scope_changed = True
                     self._clear_archive(notify=False)
                     self._timeline = {}

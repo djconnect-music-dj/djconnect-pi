@@ -1257,7 +1257,8 @@ Item {
         var saved = archiveDetailReturn
         const source = archiveSearchOrigin && archiveSearchOrigin.sessionId === searchTarget ? archiveSearchOrigin : null
         archiveSearchOrigin = null
-        owner.closeSaved()
+        const anchor = readingAnchor()
+        owner.closeSaved(anchor, readingOffset)
         archiveDetailReturn = null; archiveReturn = saved
         if (source && source.scope === composerContext && archiveSearchAvailable) {
             pendingArchiveSearchReturn = source

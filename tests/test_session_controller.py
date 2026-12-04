@@ -1761,6 +1761,52 @@ def test_clock_rollback_cannot_revive_current_or_source_expired_flow_on_refresh(
     assert owner.state['moments'] == []
 
 
+@pytest.mark.parametrize("reopen", ["anchor", "missing", "denied", "different-profile", "invalidated"])
+def test_saved_session_reopens_at_the_last_reading_position(controller, reopen):
+    from test_session_history_view import timeline_fixture
+
+    owner, backend = controller
+    enable_search(owner)
+    page = timeline_fixture()
+    page["session"].update(read_only=True, lifecycle_status="ENDED")
+    sid = page["session"]["session_id"]
+    entry_id = page["entries"][2]["entry_id"]
+    owner.transport.timeline = Mock(return_value=page)
+    positioned = Mock()
+    owner.timelinePositioned.connect(positioned)
+
+    owner.openSaved(sid)
+    backend.jobs.pop()()
+    owner.closeSaved(entry_id, -28.0)
+    assert not owner.state["timeline"]
+    owner.transport.timeline.reset_mock()
+
+    if reopen == "missing":
+        tail = deepcopy(page)
+        del tail["entries"][2]
+        owner.transport.timeline.side_effect = [SessionError("unavailable", "history_unavailable"), tail]
+    elif reopen == "denied":
+        owner.transport.timeline.side_effect = SessionError("denied")
+    elif reopen == "different-profile":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "profile-b"
+    elif reopen == "invalidated":
+        owner.invalidateArchive()
+
+    owner.openSaved(sid)
+    backend.jobs.pop()()
+    calls = owner.transport.timeline.call_args_list
+    if reopen in {"different-profile", "invalidated"}:
+        assert [call.kwargs for call in calls] == [{}]
+    else:
+        assert calls[0].kwargs == {"window": "anchor", "anchor_entry_id": entry_id}
+        assert len(calls) == (2 if reopen == "missing" else 1)
+    if reopen == "anchor":
+        positioned.assert_called_once_with(entry_id, -28.0)
+    else:
+        positioned.assert_not_called()
+    assert bool(owner.state["timeline"]) is (reopen != "denied")
+
+
 def test_rolled_back_clock_rejects_refetched_history_and_search_after_retention(controller):
     from test_session_history_view import search_fixture, timeline_fixture
     owner, backend = controller
