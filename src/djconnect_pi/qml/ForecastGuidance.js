@@ -13,9 +13,9 @@ function split(sectionId, value) {
     var note = /\. (?=(?:De rode draad zoek ik|Zo ziet de wachtrij|I’ll look for a musical thread|That is the queue|Den musikalischen Faden|So sieht die Warteschlange|Je chercherai le fil musical|Voilà la file actuelle|Buscaré el hilo musical|Así está la cola))/.exec(tail)
     if (!note)
         return null
-    var tracks = tail.slice(0, note.index).split(/(?:, | (?:and|en|und|et|y) )(?=“[^“”]+” — )/)
+    var tracks = tail.slice(0, note.index).split(/(?:, | (?:and|en|und|et|y) )(?=“[^”]+” — )/)
     if (tracks.length > 5 || !tracks.every(function(track) {
-        return /^“[^“”]+” — [^“”]+$/.test(track) && track.slice(track.indexOf("” — ") + 4).trim().length > 0
+        return /^“[^”]+” — .+$/.test(track) && track.slice(track.indexOf("” — ") + 4).trim().length > 0
     }))
         return null
     return {intro: value.slice(0, start).replace(/ +$/, ""), tracks: tracks, note: tail.slice(note.index + note[0].length)}
