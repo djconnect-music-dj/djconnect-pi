@@ -65,8 +65,8 @@ Item {
                 text: pad.translate(modelData.name)
                 Accessible.name: text
                 Keys.onSpacePressed: event => {
-                    event.accepted = pad.canFire
-                    if (event.accepted) pad.fire()
+                    event.accepted = true
+                    pad.fire()
                 }
                 background: Rectangle {
                     anchors.centerIn: parent

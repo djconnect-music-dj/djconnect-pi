@@ -136,6 +136,13 @@ try:
     assert game.property("asteroidBulletActive") and game.property("shipX") == after
 
     click(window, center(find(game, "gameSelect-pong")))
+    down_pad = find(pad, "gamePad-down")
+    down_pad.forceActiveFocus(Qt.TabFocusReason)
+    paddle_y = game.property("paddleY")
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("playing") and game.property("paddleY") == paddle_y
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("paddleY") == paddle_y
     for name, shot in (("asteroids", "asteroidBulletActive"), ("fly", "flyShotActive")):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert start.isVisible()
