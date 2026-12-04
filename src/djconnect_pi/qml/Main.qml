@@ -7684,71 +7684,101 @@ BrandWindow {
                                     }
                                 }
 
-                                Flow {
-                                    visible: modelData.images && modelData.images.length > 0
-                                    spacing: 8
+                                Flickable {
+                                    id: attachmentStrip
+                                    objectName: "askDjImageStrip"
+                                    readonly property var images: askDjMessage.modelData.images || []
+                                    visible: images.length > 0
                                     Layout.fillWidth: true
+                                    Layout.maximumWidth: 520
+                                    implicitHeight: imageRow.implicitHeight
+                                    contentWidth: imageRow.implicitWidth
+                                    contentHeight: height
+                                    flickableDirection: Flickable.HorizontalFlick
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    interactive: contentWidth > width
+                                    activeFocusOnTab: interactive
+                                    Accessible.role: Accessible.Pane
+                                    Accessible.name: root.tr("ask_dj_response_images")
+                                    clip: true
 
-                                    Repeater {
-                                        model: modelData.images || []
-                                        ColumnLayout {
-                                            id: attachmentCard
-                                            required property var modelData
-                                            width: 112
-                                            spacing: 3
+                                    Keys.onLeftPressed: scrollImages(-1)
+                                    Keys.onRightPressed: scrollImages(1)
+                                    onImagesChanged: {
+                                        cancelFlick()
+                                        contentX = originX
+                                    }
+                                    function scrollImages(direction) {
+                                        cancelFlick()
+                                        contentX = Math.max(originX, Math.min(contentX + direction * width / 2,
+                                                                             originX + Math.max(0, contentWidth - width)))
+                                    }
 
-                                            Rectangle {
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: 112
-                                                radius: 8
-                                                color: BrandTheme.colors.surface
-                                                clip: true
+                                    Row {
+                                        id: imageRow
+                                        spacing: 8
 
-                                                Image {
-                                                    id: attachedImage
-                                                    anchors.fill: parent
-                                                    source: attachmentCard.modelData.url || ""
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    sourceSize.width: 112
-                                                    sourceSize.height: 112
-                                                    asynchronous: true
-                                                    cache: false
+                                        Repeater {
+                                            model: attachmentStrip.images
+                                            ColumnLayout {
+                                                id: attachmentCard
+                                                required property var modelData
+                                                width: 112
+                                                spacing: 3
+
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 112
+                                                    radius: 8
+                                                    color: BrandTheme.colors.surface
+                                                    clip: true
+
+                                                    Image {
+                                                        id: attachedImage
+                                                        anchors.fill: parent
+                                                        source: attachmentCard.modelData.url || ""
+                                                        fillMode: Image.PreserveAspectCrop
+                                                        sourceSize.width: 112
+                                                        sourceSize.height: 112
+                                                        asynchronous: true
+                                                        cache: false
+                                                    }
+                                                    FeatureIcon {
+                                                        objectName: "askDjImagePlaceholder"
+                                                        anchors.centerIn: parent
+                                                        visible: attachedImage.status !== Image.Ready
+                                                        width: 30
+                                                        height: 30
+                                                        iconName: "image"
+                                                        iconColor: BrandTheme.colors.muted
+                                                        Accessible.ignored: true
+                                                    }
                                                 }
-                                                FeatureIcon {
-                                                    objectName: "askDjImagePlaceholder"
-                                                    anchors.centerIn: parent
-                                                    visible: attachedImage.status !== Image.Ready
-                                                    width: 30
-                                                    height: 30
-                                                    iconName: "image"
-                                                    iconColor: BrandTheme.colors.muted
-                                                    Accessible.ignored: true
+                                                Text {
+                                                    objectName: "askDjImageTitle"
+                                                    visible: text.length > 0
+                                                    text: attachmentCard.modelData.title || ""
+                                                    textFormat: Text.PlainText
+                                                    color: BrandTheme.colors.text
+                                                    font.pixelSize: 15
+                                                    font.bold: true
+                                                    wrapMode: Text.Wrap
+                                                    maximumLineCount: 2
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
                                                 }
-                                            }
-                                            Text {
-                                                objectName: "askDjImageTitle"
-                                                visible: text.length > 0
-                                                text: attachmentCard.modelData.title || ""
-                                                textFormat: Text.PlainText
-                                                color: BrandTheme.colors.text
-                                                font.pixelSize: 15
-                                                font.bold: true
-                                                wrapMode: Text.Wrap
-                                                maximumLineCount: 2
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
-                                            }
-                                            Text {
-                                                objectName: "askDjImageSubtitle"
-                                                visible: text.length > 0
-                                                text: attachmentCard.modelData.subtitle || ""
-                                                textFormat: Text.PlainText
-                                                color: BrandTheme.colors.muted
-                                                font.pixelSize: 14
-                                                wrapMode: Text.Wrap
-                                                maximumLineCount: 2
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
+                                                Text {
+                                                    objectName: "askDjImageSubtitle"
+                                                    visible: text.length > 0
+                                                    text: attachmentCard.modelData.subtitle || ""
+                                                    textFormat: Text.PlainText
+                                                    color: BrandTheme.colors.muted
+                                                    font.pixelSize: 14
+                                                    wrapMode: Text.Wrap
+                                                    maximumLineCount: 2
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                }
                                             }
                                         }
                                     }

@@ -2512,6 +2512,8 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
         "Informations sur la lecture en cours",
         "Información de la reproducción actual",
     ),
+    "ask_dj_response_images": ("Images in answer", "Afbeeldingen in antwoord", "Bilder in der Antwort",
+                               "Images dans la réponse", "Imágenes de la respuesta"),
     "ask_dj_output_active": ("Active", "Actief", "Aktiv", "Actif", "Activo"),
     "ask_dj_media_podcast": ("Podcast", "Podcast", "Podcast", "Podcast", "Pódcast"),
     "seek_back_15": ("Back 15 seconds", "15 seconden terug", "15 Sekunden zurück", "Reculer de 15 secondes", "Retroceder 15 segundos"),
