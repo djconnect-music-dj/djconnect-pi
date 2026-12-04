@@ -240,7 +240,8 @@ Item {
         }
     }
     readonly property var contentDeletion: state.content_delete || ({})
-    readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available && !contentDeletion.blocks_unrelated
+    readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available
+        && !contentDeletion.flow_request_blocks_deletion && !backend.askDjUnrelatedDeletionBlocked
     function deleteContent(kind, sessionId, identifier) {
         if (owner.beginContentDelete(kind, sessionId, identifier)) contentDeletePanel.open()
     }
@@ -4045,6 +4046,14 @@ Item {
                 objectName: "sessionComposerStatus"
                 visible: screen.state.question_status.length > 0 && (screen.state.question_status !== "sending" || !pendingQuestionCard.visible)
                 text: screen.tr("session_question_" + (screen.state.question_status || "sending"))
+                Layout.fillWidth: true; Layout.leftMargin: 16
+                color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+            }
+            Text {
+                objectName: "sessionDeleteBlockedReason"
+                visible: screen.contentDeletion.flow_request_blocks_deletion
+                    && !!(screen.state.question_delete_target || {}).request_id
+                text: visible ? screen.tr("session_content_delete_blocked_request") : ""
                 Layout.fillWidth: true; Layout.leftMargin: 16
                 color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             }

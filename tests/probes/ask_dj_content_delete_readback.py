@@ -137,6 +137,8 @@ try:
     click(visible_item(content, "askDjSend"))
     backend._question_executor.submit.call_args.args[0]()
     QTest.qWait(130)
+    reason = visible_item(content, "askDjDeleteBlockedReason")
+    assert reason is not None and reason.property("text") == backend.tr_key("session_content_delete_blocked_request")
     request_id = transport.standalone_question.call_args.args[2]
     request_target = {"kind": "request", "session_id": "", "target_id": request_id}
     transport.prepare_content_delete.return_value = preview(

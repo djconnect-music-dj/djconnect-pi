@@ -1331,7 +1331,7 @@ def test_ask_dj_message_erasure_uses_the_original_scope_and_waits_for_confirmati
     assert not owner.beginContentDelete("message", "unrelated-active-session", "dj-message")
     ticket = backend._private_read_context()
     backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "other-request", ("Another question", ""))
-    assert owner.screenState["content_delete"]["blocks_unrelated"]
+    assert backend.askDjUnrelatedDeletionBlocked
     assert not owner.beginContentDelete("message", session_id, "dj-message")
     transport.prepare_content_delete.assert_not_called()
     backend._apply_ask_dj_delivery(ticket, "")

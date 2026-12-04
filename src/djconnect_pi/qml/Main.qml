@@ -7316,7 +7316,8 @@ BrandWindow {
                                 scope: askDjPanel.profileContextRevision + "|" + bubble.messageId
                                     + "|" + (modelData.deletionSessionId || "")
                                 allowed: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.available
-                                    && !askDjPanel.contentDeletion.blocks_unrelated
+                                    && !djconnect.askDjUnrelatedDeletionBlocked
+                                    && !askDjPanel.contentDeletion.flow_request_blocks_deletion
                                     && !bubble.systemBubble && typeof modelData.deletionSessionId === "string"
                                 enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
                                 actionLabel: root.tr("session_content_delete_action")
@@ -8508,6 +8509,16 @@ BrandWindow {
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
+                Text {
+                    objectName: "askDjDeleteBlockedReason"
+                    visible: askDjDeleteUnconfirmedQuestion.visible
+                    text: visible ? root.tr("session_content_delete_blocked_request") : ""
+                    textFormat: Text.PlainText
+                    color: BrandTheme.colors.muted
+                    font.pixelSize: 16
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
                 GlassButton {
                     objectName: "askDjDeliveryRefresh"
                     iconName: "refresh"
@@ -8527,6 +8538,7 @@ BrandWindow {
                     }
                 }
                 GlassButton {
+                    id: askDjDeleteUnconfirmedQuestion
                     objectName: "askDjDeleteUnconfirmedQuestion"
                     readonly property var target: djconnect.askDjUnconfirmedDeleteTarget
                     visible: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.available && !!target.request_id

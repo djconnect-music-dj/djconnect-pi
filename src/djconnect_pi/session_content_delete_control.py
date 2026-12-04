@@ -116,7 +116,7 @@ class ContentDeleteControl(QObject):
         return {
             "available": basis is not None and self.pending is None,
             "status_available": basis is not None and self.pending is not None,
-            "blocks_unrelated": basis is not None and not self.preserves_other_work(),
+            "flow_request_blocks_deletion": basis is not None and bool(self.owner._question_recovery()),
             "status": self.status,
             "lease": self.lease if preview else 0,
             "expires": int(preview.expires * 1000) if preview else 0,

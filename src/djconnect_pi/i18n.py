@@ -2687,6 +2687,13 @@ for _key, _values in _PLAYBACK_CONTROL_TRANSLATIONS.items():
 _SESSION_DELETE_TRANSLATIONS = {
     "session_saved_contributions": ("Saved contributions", "Opgeslagen bijdragen", "Gespeicherte Beiträge", "Contributions enregistrées", "Contribuciones guardadas"),
     "session_content_delete_action": ("Delete contribution", "Bijdrage verwijderen", "Beitrag löschen", "Supprimer la contribution", "Eliminar contribución"),
+    "session_content_delete_blocked_request": (
+        "Resolve this DJ request before deleting other contributions.",
+        "Rond dit DJ-verzoek af voordat je andere bijdragen verwijdert.",
+        "Schließe diese DJ-Anfrage ab, bevor du andere Beiträge löschst.",
+        "Résolvez cette demande au DJ avant de supprimer d’autres contributions.",
+        "Resuelve esta solicitud al DJ antes de eliminar otras contribuciones.",
+    ),
     "session_content_delete_confirm": (
         "Permanently delete this contribution and the related content listed below? Music playback is unaffected.",
         "Deze bijdrage en de hieronder vermelde bijbehorende inhoud definitief verwijderen? De muziek blijft gewoon afspelen.",

@@ -1017,6 +1017,10 @@ class DJConnectBackend(QObject):
         pending = self.askDjUnconfirmedDeleteTarget
         return not pending or selected == ("request", pending["session_id"], pending["request_id"])
 
+    @Property(bool, notify=askDjChanged)
+    def askDjUnrelatedDeletionBlocked(self):
+        return not self.ask_dj_content_delete_preserves_other_work(None)
+
     @Property("QVariantMap", notify=askDjChanged)
     def askDjUnconfirmedDeleteTarget(self):
         if self._ask_dj_busy or not self.askDjUnconfirmedQuestion or not self._ask_dj_delivery_message_id:
