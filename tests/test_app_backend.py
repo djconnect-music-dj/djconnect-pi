@@ -2658,6 +2658,28 @@ def test_ask_dj_recent_history_suppression_needs_the_producer_intent_and_exact_l
     assert not result["actions"]
 
 
+@pytest.mark.parametrize(("item_type", "has_rows", "show_strip"), [
+    ("tracks", True, False),
+    ("playlists", True, False),
+    ("unknown", True, True),
+    ("tracks", False, True),
+])
+def test_ask_dj_recent_history_keeps_artwork_in_the_item_rows(monkeypatch, item_type, has_rows, show_strip):
+    cover = "https://example.test/cover.jpg"
+    cache = Mock(return_value=cover)
+    monkeypatch.setattr("djconnect_pi.app.cached_image_url", cache)
+    message = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": "Recent listening",
+        "intent": {"intent": "recently_played_history", "action": "recently_played", "item_type": item_type},
+        "items": [{"title": "Nightdrive", "image_url": cover}] if has_rows else [],
+        "images": [{"url": cover}],
+    }]})[0]
+
+    assert bool(message["images"]) == show_strip
+    assert cache.called == show_strip
+    assert [row["imageUrl"] for row in message["items"]] == ([cover] if has_rows else [])
+
+
 def test_ask_dj_track_insight_renders_music_dna_without_playback_actions() -> None:
     messages = parse_ask_dj_messages(
         {

@@ -7890,6 +7890,11 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     )
     text_source = item.get("text_source") or assistant_payload.get("text_source")
     display_text = _ask_dj_catalogue_text(text, items, text_source, intent) if role == "assistant" and not track_insight else text
+    has_recent_history_rows = (
+        role == "assistant" and bool(items) and not track_insight and isinstance(intent, dict)
+        and intent.get("intent") == "recently_played_history" and intent.get("action") == "recently_played"
+        and intent.get("item_type") in ("tracks", "albums", "artists", "playlists")
+    )
     announcement = _ask_dj_announcement(item)
     generated = item.get("is_generated_text", assistant_payload.get("is_generated_text"))
     message = _ask_dj_message_metadata(item)
@@ -7903,7 +7908,7 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "showGeneratedText": not notice_key and role == "assistant" and kind not in {"system", "status"}
             and generated is True and str(text_source or "").strip().lower() != "fallback",
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
-        "images": _ask_dj_images(item.get("images")),
+        "images": [] if has_recent_history_rows else _ask_dj_images(item.get("images")),
         "items": items,
         "links": _ask_dj_links(item.get("links"), item.get("sources")),
         "actions": actions,
