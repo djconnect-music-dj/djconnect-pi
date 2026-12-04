@@ -984,7 +984,7 @@ class SessionController(QObject):
         if self._current_reply and not self._current_reply_valid():
             self._current_reply = {}
             self._current_reply_binding = None
-        if preview.removed or preview.unavailable:
+        if preview.removed or preview.unavailable or preview.selected[0] == "request":
             self.contentWithdrawn.emit(preview)
 
     def invalidateArchive(self):

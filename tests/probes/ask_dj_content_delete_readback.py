@@ -14,6 +14,7 @@ from shiboken6 import delete
 from djconnect_pi import session_content_delete
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_transport import SessionError
 from test_session_content_delete import CAPS, preview
 from test_session_history_delete import NOW, OP
 
@@ -126,6 +127,33 @@ try:
     QTest.qWait(140)
     transport.delete_content.assert_called_once()
     assert not backend.askDjMessages
+    assert owner.screenState["content_delete"]["status"] == "deleted"
+
+    click(visible_item(content, "sessionContentDeleteClose"))
+    transport.private_scope_owner = Mock(return_value="fixture")
+    transport.standalone_question = Mock(side_effect=SessionError("uncertain"))
+    window.setProperty("askDjDraft", "Onbevestigde vraag")
+    QTest.qWait(120)
+    click(visible_item(content, "askDjSend"))
+    backend._question_executor.submit.call_args.args[0]()
+    QTest.qWait(130)
+    request_id = transport.standalone_question.call_args.args[2]
+    request_target = {"kind": "request", "session_id": "", "target_id": request_id}
+    transport.prepare_content_delete.return_value = preview(
+        transport.binding(), target=request_target, unit={"kind": "attempt", "session_id": "", "target_id": "fenced"},
+        affected_entries=[], removed_message_ids=[], unavailable_message_ids=[],
+    )
+    click(visible_item(content, "askDjDeleteUnconfirmedQuestion"))
+    backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(130)
+    transport.prepare_content_delete.assert_called_with(transport.binding(), request_target)
+    transport.delete_content.assert_called_once()
+    click(visible_item(content, "sessionContentDeleteConfirm"))
+    backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(140)
+    assert transport.delete_content.call_count == 2
+    transport.standalone_question.assert_called_once()
+    assert not backend.askDjUnconfirmedDeleteTarget
     assert owner.screenState["content_delete"]["status"] == "deleted"
 finally:
     delete(window)

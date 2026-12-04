@@ -1346,6 +1346,63 @@ def test_ask_dj_message_erasure_uses_the_original_scope_and_waits_for_confirmati
     backend.shutdown()
 
 
+def test_ask_dj_can_fence_the_original_unconfirmed_request(tmp_path, monkeypatch):
+    from test_session_content_delete import CAPS, preview
+    from test_session_history_delete import NOW, OP
+
+    from djconnect_pi import session_content_delete
+
+    ensure_app()
+    config = tmp_path / "config.json"
+    save_config(config, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                               active_profile_id="owner", explicit_profile_id="owner",
+                               active_profile_type="personal", active_profile_privacy_mode="private"))
+    backend = DJConnectBackend(config)
+    owner = backend.djSession
+    backend._question_executor.submit = Mock()
+    backend._session_executor.submit = Mock()
+    backend._set_backend_available(True)
+    monkeypatch.setattr(owner._clock, "now", lambda: NOW)
+    monkeypatch.setattr(session_content_delete, "operation_id", lambda: OP)
+    request = backend._ask_dj_context_request = object()
+    ticket = backend._private_read_context()
+    backend._apply_ask_dj_context_rows(ticket, request, ("original-session", [], ""))
+    backend._apply_ask_dj_delete_capabilities(ticket, request, CAPS)
+    owner.setAskDjContentDeleteVisible(True)
+    transport = owner.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_question = Mock(side_effect=SessionError("uncertain"))
+    assert backend.sendAskDjQuestion("Original question")
+    backend._question_executor.submit.call_args.args[0]()
+    request_id = transport.standalone_question.call_args.args[2]
+    assert backend.askDjUnconfirmedDeleteTarget == {"session_id": "original-session", "request_id": request_id}
+    target = {"kind": "request", "session_id": "original-session", "target_id": request_id}
+    transport.capabilities = Mock(return_value=CAPS)
+    transport.prepare_content_delete = Mock(return_value=preview(
+        transport.binding(), target=target,
+        unit={"kind": "attempt", "session_id": "original-session", "target_id": "fenced"},
+        affected_entries=[], removed_message_ids=[], unavailable_message_ids=[],
+    ))
+    transport.delete_content = Mock()
+
+    assert not owner.beginContentDelete("request", "", request_id)
+    assert owner.beginContentDelete("request", "original-session", request_id)
+    backend._session_executor.submit.call_args.args[0]()
+    transport.prepare_content_delete.assert_called_once_with(transport.binding(), target)
+    transport.delete_content.assert_not_called()
+    assert owner.confirmContentDelete(owner.screenState["content_delete"]["lease"])
+    backend._session_executor.submit.call_args.args[0]()
+    assert not backend.askDjUnconfirmedDeleteTarget and not backend.askDjDeliveryKey
+    assert backend._apply_ask_dj_data({"success": True, "messages": [
+        {"id": "late", "role": "assistant", "client_message_id": request_id, "text": "Late answer"},
+        {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
+    ]})
+    assert [row["id"] for row in backend.askDjMessages] == ["other"]
+    transport.standalone_question.assert_called_once()
+    transport.delete_content.assert_called_once()
+    backend.shutdown()
+
+
 def test_ask_dj_does_not_send_without_a_confirmed_session_destination(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"

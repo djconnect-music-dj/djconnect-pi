@@ -8525,6 +8525,20 @@ BrandWindow {
                             root.askDjPendingQuestion = text
                     }
                 }
+                GlassButton {
+                    objectName: "askDjDeleteUnconfirmedQuestion"
+                    readonly property var target: djconnect.askDjUnconfirmedDeleteTarget
+                    visible: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.available && !!target.request_id
+                    enabled: !askDjPanel.deleteOwner.busy
+                    text: root.tr("session_content_delete_action")
+                    iconName: "trash"
+                    tint: BrandTheme.colors.danger
+                    Layout.fillWidth: true
+                    onClicked: {
+                        if (askDjPanel.deleteOwner.beginContentDelete("request", target.session_id, target.request_id))
+                            askDjContentDeletePanel.open()
+                    }
+                }
             }
 
             GlassButton {

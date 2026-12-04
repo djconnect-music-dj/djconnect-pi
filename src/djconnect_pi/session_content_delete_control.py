@@ -63,6 +63,11 @@ class ContentDeleteControl(QObject):
         owner = self.owner
         if kind == "message":
             return self.ask_dj_visible and owner.backend.ask_dj_content_delete_target(identifier) == selected
+        if kind == "request":
+            if not self.ask_dj_visible:
+                return False
+            pending = owner.backend.askDjUnconfirmedDeleteTarget
+            return pending.get("session_id") == sid and pending.get("request_id") == identifier
         if self.ask_dj_visible:
             return False
         if requested_card is not None:
@@ -116,7 +121,7 @@ class ContentDeleteControl(QObject):
     def begin(self, kind, session_id, identifier, *, from_requested_card=False):
         basis = self.basis()
         if (basis is None or self.pending or self.owner.busy or self.owner.questionBusy
-                or kind not in {"entry", "moment", "message"}):
+                or kind not in {"entry", "moment", "message", "request"}):
             return False
         try:
             selected = target({"kind": kind, "session_id": session_id, "target_id": identifier})
