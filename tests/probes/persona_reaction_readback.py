@@ -63,6 +63,7 @@ calls = []
 
 def watch(ticket, identifier, payload, current, admit, withdraw):
     calls.append(payload["kind"])
+    speaker_mode = backend._shared_settings_state["text_reaction_context"]["announcement_output"] == "ha_speaker"
     expiry = datetime.fromtimestamp(time() + 8, timezone.utc).isoformat()
     result = {
         "persona_reaction": {
@@ -72,10 +73,12 @@ def watch(ticket, identifier, payload, current, admit, withdraw):
             "mood": "groove", "mood_revision": 3, "expires_at": expiry,
             "content_basis": "core_owned_curated_reaction_v1", "history_publication": False,
             "cache_policy": "private,no-store",
-            "speech": {"state": "unavailable", "reason": "announcement_text_only",
+            "speech": {"state": "unavailable", "reason": "persona_reaction_speaker_not_qualified"
+                       if speaker_mode else "announcement_text_only",
                        "segments": [], "processors": []},
         },
-        "delivery": {"local": "not_requested", "ha_speaker": "not_requested", "audible": "not_proven"},
+        "delivery": {"local": "not_requested", "ha_speaker": "not_qualified" if speaker_mode else "not_requested",
+                     "audible": "not_proven"},
     }
     assert admit(result, {"expires_at": expiry}) is not None
     while current():
@@ -111,7 +114,8 @@ try:
     owner._foreground = True
     backend._shared_settings_state = {
         "available": True, "values": {"persona": "club_dj", "mood": "groove"},
-        "text_reaction_context": {"session_id": "original-session", "generation": "one", "revision": 7},
+        "text_reaction_context": {"session_id": "original-session", "generation": "one", "revision": 7,
+                                  "announcement_output": "text_only"},
     }
     owner.changed.emit()
     backend.sharedSettingsChanged.emit()
@@ -148,6 +152,8 @@ try:
     tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
 
+    backend._shared_settings_state["text_reaction_context"].update(announcement_output="ha_speaker", revision=8)
+    backend.sharedSettingsChanged.emit()
     tap(avatar, 3)
     assert calls == ["playful", "easter_egg"] and not moments.property("visible")
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is not None

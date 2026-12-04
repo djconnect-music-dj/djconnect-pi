@@ -11,7 +11,7 @@ from .config import CLIENT_TYPE
 from .i18n import normalize_language
 from .paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE, supports_persona_reactions
 from .session_projection import timestamp
-from .shared_settings import operation_id
+from .shared_settings import TEXT_REACTION_OUTPUTS, operation_id
 
 MAX_REACTION_SECONDS = 30
 REACTION_KINDS = ("playful", "easter_egg")
@@ -31,6 +31,7 @@ class ReactionScope:
     mood: str
     mood_revision: int
     language: str
+    announcement_output: str
 
     def payload(self, kind: str) -> dict:
         return {
@@ -53,6 +54,9 @@ class ReactionScope:
         if type(reaction.get("persona_revision")) is not int or type(reaction.get("mood_revision")) is not int:
             return None
 
+        if self.announcement_output not in TEXT_REACTION_OUTPUTS:
+            return None
+        reason, speaker_delivery = TEXT_REACTION_OUTPUTS[self.announcement_output]
         expected = {
             "schema_version": 1,
             "reaction_id": operation_id,
@@ -65,13 +69,13 @@ class ReactionScope:
             "mood_revision": self.mood_revision,
             "content_basis": "core_owned_curated_reaction_v1",
             "cache_policy": "private,no-store",
-            "speech": {"state": "unavailable", "reason": "announcement_text_only",
+            "speech": {"state": "unavailable", "reason": reason,
                        "segments": [], "processors": []},
         }
         if (reaction.get("history_publication") is not False
                 or any(reaction.get(field) != value for field, value in expected.items())
                 or result.get("delivery") != {
-                    "local": "not_requested", "ha_speaker": "not_requested", "audible": "not_proven"
+                    "local": "not_requested", "ha_speaker": speaker_delivery, "audible": "not_proven"
                 }):
             return None
 
@@ -142,7 +146,8 @@ class PersonaReaction(QObject):
         context = _object(settings.get("text_reaction_context"))
         if (settings.get("available") is not True or settings.get("operation_pending")
                 or settings.get("operation_unknown") or context.get("session_id") != session_id
-                or not context.get("generation") or type(context.get("revision")) is not int):
+                or not context.get("generation") or type(context.get("revision")) is not int
+                or context.get("announcement_output") not in TEXT_REACTION_OUTPUTS):
             return None
         values = _object(settings.get("values"))
         session = owner._session
@@ -164,7 +169,7 @@ class PersonaReaction(QObject):
         persona_revision, mood_revision = observations.pop()
         scope = ReactionScope(session_id, context["generation"], context["revision"],
                               values["persona"], persona_revision, values["mood"], mood_revision,
-                              normalize_language(owner.backend.cfg.language))
+                              normalize_language(owner.backend.cfg.language), context["announcement_output"])
         return conversation, owner._owner_epoch, owner._view_epoch, ticket, scope
 
     @property

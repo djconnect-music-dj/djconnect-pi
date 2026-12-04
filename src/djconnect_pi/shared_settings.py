@@ -27,6 +27,10 @@ CHOICES = {
     "announcement_output": ("client_device", "both", "ha_speaker", "text_only"),
 }
 MOOD_VALUES = {"chill": 0, "groove": 35, "energy": 70, "party": 100}
+TEXT_REACTION_OUTPUTS = {
+    "text_only": ("announcement_text_only", "not_requested"),
+    "ha_speaker": ("persona_reaction_speaker_not_qualified", "not_qualified"),
+}
 
 
 class SettingsError(Exception):
@@ -359,6 +363,7 @@ class SharedSettingsClient:
             data.get("migration", {}).get("requires_review")
             or (session and session.get("selection_required"))
         )
+        output = ((session or {}).get("settings") or {}).get("announcement_output")
         text_reaction_context = {}
         if (
             session and not selection_required
@@ -366,11 +371,12 @@ class SharedSettingsClient:
             and snap.get("output_choice_confirmed") is True
             and type(snap.get("accepted_contract_version")) is int
             and snap["accepted_contract_version"] == 3
-            and (session.get("settings") or {}).get("announcement_output") == "text_only"
+            and output in TEXT_REACTION_OUTPUTS
         ):
             text_reaction_context = {
                 key: session[key] for key in ("session_id", "generation", "revision")
             }
+            text_reaction_context["announcement_output"] = output
         allowed = data["allowed_values"]
         options = {k: [v for v in CHOICES[k] if v in allowed[k]] for k in CHOICES}
         voice = allowed["voice"]

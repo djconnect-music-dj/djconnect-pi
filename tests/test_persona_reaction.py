@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -10,7 +11,7 @@ from djconnect_pi.persona_reaction import ReactionScope
 def reaction(monkeypatch):
     monkeypatch.setattr("djconnect_pi.persona_reaction.monotonic", lambda: 10)
     monkeypatch.setattr("djconnect_pi.persona_reaction.time", lambda: 1000)
-    scope = ReactionScope("session", "generation", 1, "club_dj", 2, "groove", 3, "nl")
+    scope = ReactionScope("session", "generation", 1, "club_dj", 2, "groove", 3, "nl", "text_only")
     expiry = datetime.fromtimestamp(1020, timezone.utc).isoformat()
     result = {
         "persona_reaction": {
@@ -34,6 +35,18 @@ def test_reaction_deadline_is_bounded_by_original_dispatch_and_observer(reaction
     assert scope.admit("original", "playful", result, observer, -3) == ("Laat die plaat maar draaien.", 27)
     assert scope.admit("original", "playful", result, observer, -20) is None
     assert scope.admit("original", "playful", result, {"expires_at": ""}, 4) is None
+
+
+def test_speaker_mode_accepts_only_cores_text_fallback(reaction):
+    scope, result, observer = reaction
+    speaker_scope = replace(scope, announcement_output="ha_speaker")
+    assert speaker_scope.admit("original", "playful", result, observer, 4) is None
+    result["persona_reaction"]["speech"]["reason"] = "persona_reaction_speaker_not_qualified"
+    result["delivery"]["ha_speaker"] = "not_qualified"
+    assert scope.admit("original", "playful", result, observer, 4) is None
+    assert speaker_scope.admit("original", "playful", result, observer, 4) == ("Laat die plaat maar draaien.", 30)
+    result["delivery"]["ha_speaker"] = "requested"
+    assert speaker_scope.admit("original", "playful", result, observer, 4) is None
 
 
 @pytest.mark.parametrize(("field", "replacement"), [
