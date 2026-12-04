@@ -125,6 +125,7 @@ def requested_moment(binding, session, epoch, operation, *, selection):
             "moment": {
                 "moment_id": moment_id, "session_id": session, "type": selection["moment_type"],
                 "title": "Een albumverhaal", "content": body,
+                "created_at": "2026-12-03T11:00:00+00:00",
                 "user_requested": {"contract_version": 1, "operation_id": operation,
                                    "type_id": selection["type_id"], "subject_ref": selection["subject_ref"]},
             },
@@ -258,6 +259,10 @@ try:
     assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
     result = find_item(window.contentItem(), "sessionLiveMomentBody")
     assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
+    moment_date = find_item(window.contentItem(), "sessionLiveMomentDate")
+    assert (moment_date is not None) == (width == 1200)
+    if moment_date is not None:
+        assert "2026" in moment_date.property("text")
     policy = owner._caps["hybrid_transport"]["client_policy"]["raspberry_pi"]
     policy["requires_authenticated_tls"] = True
     policy["action_operations"].append(MOMENT_SPEAKER_PLAY)

@@ -467,8 +467,10 @@ def live_presentations(session, *, now=None, requested=None):
                 card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
         except SessionError:
             continue
+        if timestamp(raw.get("created_at")) is not None:
+            card["occurred_at"] = raw["created_at"]
         if settings_confirmation(raw):
-            card.update(settings_confirmation=True, occurred_at=raw["created_at"])
+            card["settings_confirmation"] = True
         if raw.get("type") == "dj_bulletin":
             bulletin = bulletin_display(raw, card, card["source_expires_at"])
             if not bulletin:

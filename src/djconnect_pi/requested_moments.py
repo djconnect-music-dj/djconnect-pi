@@ -114,6 +114,8 @@ def admitted_card(data, session, moment_type, now):
         "display_sources": sources(moment), "requires_spotify_attribution": grant["requires_spotify_attribution"],
         "spotify_source_url": spotify_source({**moment, "requires_spotify_attribution": grant["requires_spotify_attribution"]}),
     }
+    if timestamp(moment.get("created_at")) is not None:
+        card["occurred_at"] = moment["created_at"]
     if moment_type == "dj_bulletin":
         bulletin = bulletin_display(moment, card, grant.get("source_expires_at"))
         if not bulletin or moment.get("visibility") != "owner_only":

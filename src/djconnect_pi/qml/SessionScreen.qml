@@ -638,8 +638,8 @@ Item {
             }
         }
         Text {
-            objectName: "sessionConfirmationDate"
-            visible: liveSources.ready && modelData.settings_confirmation === true && text.length > 0
+            objectName: "sessionLiveMomentDate"
+            visible: liveSources.ready && (!screen.compact || modelData.settings_confirmation === true) && text.length > 0
             text: screen.displayDate(modelData.occurred_at)
             color: BrandTheme.colors.muted
             font.pixelSize: 16
