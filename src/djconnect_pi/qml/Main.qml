@@ -1950,7 +1950,7 @@ BrandWindow {
             onToChanged: if (seekPointer && seekPointer.lease) djconnect.cancelPlaybackSeek()
             onMoved: if (!seekPointer.pressed) {
                 const lease = djconnect.beginPlaybackSeek()
-                if (lease) djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))
+                seekPointer.commitTarget(lease, Math.round(value))
             }
             Binding {
                 target: positionSlider; property: "value"
@@ -1994,6 +1994,12 @@ BrandWindow {
                     // Keep the keyboard step separate from the touch position.
                     return Math.round(positionSlider.from + position * (positionSlider.to - positionSlider.from))
                 }
+                function commitTarget(ticket, target) {
+                    if (!ticket) return
+                    if (Math.abs(target - djconnect.compactPlaybackPositionMilliseconds) < 500)
+                        djconnect.cancelPlaybackSeek()
+                    else djconnect.commitPlaybackSeekMilliseconds(ticket, target)
+                }
                 onPressed: function(mouse) {
                     positionSlider.forceActiveFocus(Qt.MouseFocusReason)
                     lease = djconnect.beginPlaybackSeek()
@@ -2003,7 +2009,7 @@ BrandWindow {
                 onReleased: function(mouse) {
                     const ticket = lease
                     lease = 0
-                    if (ticket) djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))
+                    commitTarget(ticket, targetAt(mouse.x))
                 }
                 onCanceled: {
                     if (lease) djconnect.cancelPlaybackSeek()
