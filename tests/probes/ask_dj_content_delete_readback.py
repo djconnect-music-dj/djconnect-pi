@@ -123,7 +123,11 @@ try:
     assert transport.prepare_content_delete.call_count == 2
     transport.delete_content.assert_not_called()
     transport.delete_content.side_effect = SessionError("uncertain")
-    transport.content_delete_status = Mock(return_value="completed")
+    def completed_after_history_reopened(*_args):
+        backend._ask_dj_context_request = object()
+        return "completed"
+
+    transport.content_delete_status = Mock(side_effect=completed_after_history_reopened)
     click(visible_item(content, "sessionContentDeleteConfirm"))
     backend._session_executor.submit.call_args.args[0]()
     QTest.qWait(140)
@@ -141,6 +145,13 @@ try:
     QTest.qWait(140)
     click(status_check)
     backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(140)
+    transport.content_delete_status.assert_called_once()
+    assert [row["id"] for row in backend.askDjMessages] == ["question"]
+    assert owner.screenState["content_delete"]["status"] == "uncertain"
+    click(visible_item(content, "sessionContentDeleteClose"))
+    QTest.qWait(150)
+    click(status_check)
     QTest.qWait(140)
     transport.content_delete_status.assert_called_once()
     assert not backend.askDjMessages

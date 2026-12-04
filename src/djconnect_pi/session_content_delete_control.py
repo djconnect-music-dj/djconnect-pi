@@ -235,7 +235,7 @@ class ContentDeleteControl(QObject):
         elif self.pending is value:
             current = self.basis()
             self.receipt_validated |= result == "completed"
-            if (self.receipt_validated and current is not None and current[:2] == basis[:2]
+            if (self.receipt_validated and current == basis
                     and self.preserves_other_work(value.preview.selected)):
                 self.pending = None
                 self.receipt_validated = False

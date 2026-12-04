@@ -3072,7 +3072,8 @@ def _content_delete_fixture(owner, monkeypatch):
     owner.transport.content_delete_status = Mock(return_value="completed")
 
 
-def test_content_erasure_requires_confirmation_and_withdraws_only_after_original_receipt(controller, monkeypatch):
+@pytest.mark.parametrize("view_changes", [False, True])
+def test_content_erasure_requires_confirmation_and_withdraws_only_after_original_receipt(controller, monkeypatch, view_changes):
     owner, backend = controller
     _content_delete_fixture(owner, monkeypatch)
     assert owner.beginContentDelete("entry", "saved", "entry-original")
@@ -3089,8 +3090,19 @@ def test_content_erasure_requires_confirmation_and_withdraws_only_after_original
     assert owner._retained_flow == original
     owner.cancelContentDelete()
     assert not owner.beginContentDelete("entry", "saved", "entry-original")
+    if view_changes:
+        def completed_after_navigation(*_args):
+            owner._view_epoch += 1
+            return "completed"
+
+        owner.transport.content_delete_status.side_effect = completed_after_navigation
     assert owner.checkContentDeleteStatus()
     backend.jobs.pop()()
+    if view_changes:
+        assert owner.state["content_delete"]["status"] == "uncertain"
+        assert owner._retained_flow == original
+        assert owner.checkContentDeleteStatus()
+        assert not backend.jobs
     owner.transport.delete_content.assert_called_once()
     owner.transport.content_delete_status.assert_called_once()
     assert owner.transport.delete_content.call_args.args[1] is owner.transport.content_delete_status.call_args.args[1]
