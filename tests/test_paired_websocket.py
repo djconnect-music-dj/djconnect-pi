@@ -137,7 +137,8 @@ def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connec
 def test_persona_reaction_requires_original_live_observer(connection, monkeypatch, observation_id):
     cfg, _, connect = connection
     monkeypatch.setitem(POLICY, "commands", [*POLICY["commands"], PERSONA_REACTION_OBSERVE])
-    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], PERSONA_REACTION])
+    monkeypatch.setitem(POLICY, "action_operations",
+                        [*POLICY["action_operations"], PERSONA_REACTION, PERSONA_REACTION_CANCEL])
     accepted = {"success": True, "persona_reaction": {"text": "Test"}, "operation_receipt": {
         "contract_version": 1, "operation_id": "original", "operation_epoch": "epoch", "phase": "confirmed",
     }}

@@ -103,6 +103,14 @@ def _version(data, key):
     return type(data.get(key)) is int and data[key] == 1
 
 
+def supports_persona_reactions(policy):
+    return (
+        all(_supports(policy, "commands", command) for command in (EXECUTE, PERSONA_REACTION_OBSERVE))
+        and all(_supports(policy, "action_operations", operation)
+                for operation in (PERSONA_REACTION, PERSONA_REACTION_CANCEL))
+    )
+
+
 def _receive(socket, *, limit=65_536):
     raw = socket.recv()
     if not isinstance(raw, str) or not raw or len(raw.encode()) > limit:
@@ -384,13 +392,10 @@ class PairedWebSocket:
         session_id = payload["session"]["session_id"]
         try:
             install, policy, _ = self._qualify(ticket)
-            if not all(_supports(policy, "commands", command) for command in (EXECUTE, PERSONA_REACTION_OBSERVE)):
-                return
-            if not _supports(policy, "action_operations", PERSONA_REACTION):
+            if not supports_persona_reactions(policy):
                 return
             with self._actions(ticket, install, policy, 5) as (socket, auth):
-                if (not all(_supports(auth, "commands", command) for command in (EXECUTE, PERSONA_REACTION_OBSERVE))
-                        or not _supports(auth, "action_operations", PERSONA_REACTION) or not current()):
+                if not supports_persona_reactions(auth) or not current():
                     return
                 envelope = {"contract_version": 1, "operation_id": operation_id,
                             "operation_epoch": auth["operation_epoch"]}

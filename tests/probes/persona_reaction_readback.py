@@ -15,7 +15,7 @@ from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
-from djconnect_pi.paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE
+from djconnect_pi.paired_websocket import EXECUTE, PERSONA_REACTION, PERSONA_REACTION_CANCEL, PERSONA_REACTION_OBSERVE
 from djconnect_pi.session_transport import SessionBinding
 
 
@@ -91,6 +91,10 @@ try:
         "selected_mood": "groove", "mood_revision": 3, "dj_persona": "club_dj", "persona_revision": 2,
     }
     owner._caps = {
+        "hybrid_transport": {"available": True, "client_policy": {"raspberry_pi": {
+            "commands": [EXECUTE, PERSONA_REACTION_OBSERVE],
+            "action_operations": [PERSONA_REACTION, PERSONA_REACTION_CANCEL],
+        }}},
         "active_session_persona": {"touch_reaction": {
             "available": True, "version": 1, "operation": PERSONA_REACTION,
             "withdrawal_contract": {"transport": "paired_owner_actions", "command": PERSONA_REACTION_OBSERVE,
@@ -152,6 +156,12 @@ try:
     QTest.qWait(80)
     assert not avatar.property("reactionAvailable")
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
+
+    backend._shared_settings_state["available"] = True
+    owner._caps["hybrid_transport"]["client_policy"]["raspberry_pi"]["commands"].remove(PERSONA_REACTION_OBSERVE)
+    owner.changed.emit()
+    QTest.qWait(80)
+    assert not avatar.property("reactionAvailable") and avatar.property("momentsAvailable")
 finally:
     owner.dismissPersonaReaction()
     window.close()

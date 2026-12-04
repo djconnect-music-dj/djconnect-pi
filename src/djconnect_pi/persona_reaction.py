@@ -7,8 +7,9 @@ from time import monotonic, time
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
+from .config import CLIENT_TYPE
 from .i18n import normalize_language
-from .paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE
+from .paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE, supports_persona_reactions
 from .session_projection import timestamp
 from .shared_settings import operation_id
 
@@ -121,6 +122,10 @@ class PersonaReaction(QObject):
         if not conversation or not ticket or not owner._bootstrap_private:
             return None
         _, session_id = conversation
+        hybrid = _object(owner._caps.get("hybrid_transport"))
+        pi_policy = _object(_object(hybrid.get("client_policy")).get(CLIENT_TYPE))
+        if hybrid.get("available") is not True or not supports_persona_reactions(pi_policy):
+            return None
         capability = _object(owner._caps.get("active_session_persona"))
         reaction = _object(capability.get("touch_reaction"))
         withdrawal = _object(reaction.get("withdrawal_contract"))
