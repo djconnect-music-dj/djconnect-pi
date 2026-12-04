@@ -2262,6 +2262,20 @@ def test_media_list_parsers_accept_nested_spotify_images() -> None:
     assert playlists[0]["imageUrl"] == "https://example.test/playlist-large.jpg"
 
 
+def test_ask_dj_format_answer_preserves_highlighting_and_escapes_text(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    try:
+        body = "# Recommendations\n## Albums\n- Café <img src='unsafe'>\n\nOrdinary text"
+        assert backend.formatAskDjAnswer(body, "cafe") == (
+            "<b>Recommendations</b><br><b>Albums</b><br>"
+            "•&nbsp;<b><u>Café</u></b> &lt;img src=&#x27;unsafe&#x27;&gt;<br><br>Ordinary text"
+        )
+        assert backend.formatAskDjAnswer("Plain <b>text</b>", "") == ""
+    finally:
+        backend.shutdown()
+
+
 def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", lambda url: f"file:///cache/{url.rsplit('/', 1)[-1]}")
     messages = parse_ask_dj_messages(

@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from html import escape
 from importlib.resources import files
 from itertools import islice
 from pathlib import Path
@@ -1131,6 +1132,22 @@ class DJConnectBackend(QObject):
     @Slot(str, str, result=str)
     def highlightAskDjMessage(self, body: str, query: str) -> str:
         return local_highlighted_text(body, query)
+
+    @Slot(str, str, result=str)
+    def formatAskDjAnswer(self, body: str, query: str) -> str:
+        lines = body.split("\n")
+        if not any(line.startswith(("# ", "## ", "- ")) for line in lines):
+            return local_highlighted_text(body, query)
+
+        formatted = []
+        for line in lines:
+            marker, separator, text = line.partition(" ")
+            if separator and marker in {"#", "##", "-"}:
+                content = local_highlighted_text(text, query) or escape(text)
+                formatted.append(f"•&nbsp;{content}" if marker == "-" else f"<b>{content}</b>")
+            else:
+                formatted.append(local_highlighted_text(line, query) or escape(line))
+        return "<br>".join(formatted)
 
     @Slot(str, float, result=str)
     def formatAskDjTimestamp(self, created_at: str, now_ms: float) -> str:

@@ -7451,10 +7451,14 @@ BrandWindow {
                                         id: answerBody
                                         objectName: "askDjMessageBody"
                                         readonly property string body: askDjPanel.displayedMessageText(modelData)
-                                        readonly property string highlighted: askDjPanel.searchQuery && !modelData.privateCatalogue
-                                            ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
-                                        text: highlighted || body
-                                        textFormat: highlighted ? Text.StyledText : Text.PlainText
+                                        readonly property string formatted: {
+                                            if (modelData.privateCatalogue) return ""
+                                            if (!bubble.userBubble && !bubble.systemBubble)
+                                                return djconnect.formatAskDjAnswer(body, askDjPanel.searchQuery)
+                                            return djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery)
+                                        }
+                                        text: formatted || body
+                                        textFormat: formatted ? Text.StyledText : Text.PlainText
                                         color: BrandTheme.colors.text
                                         font.pixelSize: bubble.systemBubble ? 19 : 22
                                         wrapMode: Text.Wrap
