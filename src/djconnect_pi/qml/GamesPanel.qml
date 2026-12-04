@@ -208,8 +208,9 @@ Rectangle {
     }
 
     function refillPacmanBoard() {
-        ghostX = 250
-        ghostY = 86
+        const ghostStart = pacmanPelletColumns * 2 - 2
+        ghostX = pacmanPelletX(ghostStart)
+        ghostY = pacmanPelletY(ghostStart)
         ghostVulnerableTicks = 0
         pellets = []
         for (var i = 0; i < pelletCount; i++) pellets.push(i)
@@ -490,14 +491,14 @@ Rectangle {
             }
             advancePacman()
             if (ghostVulnerableTicks > 0) ghostVulnerableTicks -= 1
-            var step = ghostVulnerableTicks > 0 ? 1 : 1.35 + Math.min(Math.floor(score / 14) * 0.45, 1.8)
+            const step = (ghostVulnerableTicks > 0 ? 0.62 : 0.88) + Math.min(Math.floor(score / 12), 3) * 0.20
             if (Math.abs(ghostX - pacmanX) > 2) ghostX += ghostX < pacmanX ? step : -step
             if (Math.abs(ghostY - pacmanY) > 2) ghostY += ghostY < pacmanY ? step : -step
             for (var p = 0; p < pellets.length; p++) {
                 var pellet = pellets[p]
                 var px = pacmanPelletX(pellet)
                 var py = pacmanPelletY(pellet)
-                if (Math.abs(px - pacmanX) < 10 && Math.abs(py - pacmanY) < Math.min(10, pacmanPelletSpacingY / 2)) {
+                if (Math.hypot(px - pacmanX, py - pacmanY) <= 4) {
                     pellets.splice(p, 1)
                     setScore(score + 1)
                     if (powerPellets.indexOf(pellet) >= 0) {

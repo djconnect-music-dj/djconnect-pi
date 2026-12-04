@@ -228,6 +228,22 @@ try:
     assert (game.property("pacmanX"), game.property("pacmanY")) == (last_column_x, intersection_y)
 
     assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
+    test_pellet_x = game.property("pacmanPelletOriginX")
+    test_pellet_y = game.property("pacmanPelletOriginY")
+    game.setProperty("pacmanX", test_pellet_x)
+    game.setProperty("pacmanY", test_pellet_y + 3)
+    game.setProperty("ghostX", 210)
+    game.setProperty("ghostY", 126)
+    game.setProperty("score", 24)
+    assert game.setProperty("pellets", engine.evaluate("[0]"))
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 24  # The pellet is five units away, outside the pickup radius.
+    assert math.isclose(game.property("ghostX"), 210 - 1.28)
+    game.setProperty("ghostVulnerableTicks", 20)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert math.isclose(game.property("ghostX"), 210 - 1.28 - 1.02)
+
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
     last_pellet_x = intersection_x
     last_pellet_y = game.property("pacmanPelletOriginY")
     assert game.setProperty("pellets", engine.evaluate("[1]"))
@@ -244,7 +260,11 @@ try:
     assert game.property("pellets").property("length").toInt() == game.property("pelletCount")
     assert game.property("pacmanX") == last_pellet_x and game.property("pacmanY") == last_pellet_y
     assert (game.property("pacmanDX"), game.property("pacmanDY")) == (0, -1)
-    assert game.property("ghostX") == 250 and game.property("ghostVulnerableTicks") == 0
+    expected_ghost_x = game.property("pacmanPelletOriginX") + (
+        game.property("pacmanPelletColumns") - 2
+    ) * game.property("pacmanPelletSpacingX")
+    assert game.property("ghostX") == expected_ghost_x and game.property("ghostY") == intersection_y
+    assert game.property("ghostVulnerableTicks") == 0
     assert game.property("playing") and not start.isVisible()
 
     assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
