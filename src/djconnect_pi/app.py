@@ -4912,7 +4912,7 @@ class DJConnectBackend(QObject):
         if command not in {"play_context_at", "start_playlist"}:
             _LOGGER.warning("Ignoring unsupported media item command from touch UI: %s", command)
             return
-        if from_list and not self._media_list_selection_current(command, payload):
+        if from_list and not self._resolve_media_list_selection(command, payload):
             self.showToastForContext(self.tr_key("media_choice_changed"), "media_start")
             return
         starting_key = "media_playlist_starting" if command == "start_playlist" else "media_track_starting"
@@ -4929,10 +4929,13 @@ class DJConnectBackend(QObject):
 
         def start():
             nonlocal acknowledged
-            if from_list and self._media_playback_current(scope) and not self._media_list_selection_current(command, payload):
+            if not self._media_playback_current(scope):
+                return
+            current_payload = self._resolve_media_list_selection(command, payload) if from_list else payload
+            if not current_payload:
                 self._toastReady.emit(self.tr_key("media_choice_changed"), 3500, "media_start")
                 return
-            acknowledged = self._play_media_item_worker(command, payload, scope=scope)
+            acknowledged = self._play_media_item_worker(command, current_payload, scope=scope)
 
         def finish_start():
             if acknowledged:
@@ -4942,16 +4945,20 @@ class DJConnectBackend(QObject):
 
         self._run(command, start, done=finish_start)
 
-    def _media_list_selection_current(self, command, payload):
+    def _resolve_media_list_selection(self, command, payload):
         if command == "start_playlist":
-            return any(row.get("uri") == payload["uri"] for row in self._playlist_items)
+            return payload if any(row.get("uri") == payload["uri"] for row in self._playlist_items) else {}
         target = payload["value"]
-        keys = ("uri", "context_uri", "index")
+        position = target.get("index")
+        matches = []
         for row in self._queue_items:
-            candidate = media_item_payload(command, row).get("value", {})
-            if all(candidate.get(key) == target.get(key) for key in keys):
-                return True
-        return False
+            command_payload = media_item_payload(command, row)
+            candidate = command_payload.get("value", {})
+            if candidate.get("uri") == target["uri"] and candidate.get("context_uri") == target.get("context_uri"):
+                if position is not None and candidate.get("index") == position:
+                    return command_payload
+                matches.append(command_payload)
+        return matches[0] if len(matches) == 1 else {}
 
     def _media_playback_scope(self):
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
