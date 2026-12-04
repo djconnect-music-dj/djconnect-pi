@@ -100,6 +100,21 @@ Item {
     }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && !!requestedMoments && requestedMoments.available
+    readonly property bool personaReactionSurface: liveViewOpen && !showForecast && !vibeScapeActive
+        && !trackArtworkOverlayOpen
+        && !(composerPanel.visible || momentsPanel.visible || sessionIntroduction.visible
+            || outputsPanel.visible || musicCanvasPanel.visible || sessionDjSettings.visible
+            || endConfirmation.visible || searchPanel.visible || replyFeedbackPopup.visible)
+    onPersonaReactionSurfaceChanged: if (owner) owner.setPersonaReactionSurface(personaReactionSurface)
+    component CurrentDJAvatar: SessionConfirmationAvatar {
+        id: currentAvatar
+        reactionAvailable: visible && screen.personaReactionSurface && screen.owner.personaReactionAvailable
+        momentsLabel: screen.tr("ask_moments_title")
+        playfulLabel: screen.tr("session_reaction_playful")
+        easterEggLabel: screen.tr("session_reaction_easter_egg")
+        onMomentsRequested: momentsPanel.openFrom(currentAvatar)
+        onReactionRequested: (kind) => screen.owner.requestPersonaReaction(kind)
+    }
     onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) Qt.callLater(function() {
         if (!screen.momentsMenuAvailable) momentsPanel.close()
     })
@@ -553,23 +568,19 @@ Item {
                     visible: liveSources.ready
                     Layout.fillWidth: true
                     spacing: screen.compact ? 12 : 16
-                    SessionConfirmationAvatar {
+                    CurrentDJAvatar {
                         id: settingsConfirmationAvatar
                         objectName: modelData.current ? "sessionCurrentMomentIdentity" : "sessionConfirmationAvatar"
                         visible: modelData.settings_confirmation === true
                         mood: screen.state.mood || ""
                         momentsAvailable: modelData.current && screen.momentsMenuAvailable
-                        momentsLabel: screen.tr("ask_moments_title")
-                        onMomentsRequested: momentsPanel.openFrom(settingsConfirmationAvatar)
                     }
-                    SessionConfirmationAvatar {
+                    CurrentDJAvatar {
                         id: currentMomentAvatar
                         objectName: "sessionCurrentMomentIdentity"
                         visible: modelData.current && modelData.settings_confirmation !== true
                         mood: screen.state.mood || ""
                         momentsAvailable: screen.momentsMenuAvailable
-                        momentsLabel: screen.tr("ask_moments_title")
-                        onMomentsRequested: momentsPanel.openFrom(currentMomentAvatar)
                         Layout.preferredWidth: screen.compact ? 52 : 76
                         Layout.preferredHeight: Layout.preferredWidth
                         Layout.alignment: Qt.AlignTop
@@ -807,6 +818,7 @@ Item {
     Component.onCompleted: {
         syncDisplayedFlow()
         syncSessionVisibility()
+        if (owner) owner.setPersonaReactionSurface(personaReactionSurface)
         syncMediaVisibility()
         syncSavedImpressionView()
     }
@@ -2455,6 +2467,50 @@ Item {
             }
         }
     }
+    Rectangle {
+        id: personaReactionCard
+        objectName: "sessionPersonaReactionCard"
+        visible: screen.personaReactionSurface && reactionText.text.length > 0
+        anchors.top: historyScroll.top
+        anchors.topMargin: 12
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(screen.width - 40, 540)
+        height: reactionLayout.implicitHeight + 24
+        z: 40
+        radius: 16
+        color: "#222740"
+        border.color: "#557EA1CD"
+
+        RowLayout {
+            id: reactionLayout
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 12
+            Text {
+                id: reactionText
+                objectName: "sessionPersonaReactionText"
+                Layout.fillWidth: true
+                text: screen.owner ? screen.owner.personaReactionText : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: BrandTheme.colors.text
+                font.pixelSize: screen.compact ? 19 : 23
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            Button {
+                objectName: "sessionPersonaReactionDismiss"
+                text: screen.tr("close")
+                Layout.minimumHeight: 44
+                onClicked: screen.owner.dismissPersonaReaction()
+            }
+        }
+        Shortcut {
+            enabled: personaReactionCard.visible
+            sequences: [StandardKey.Cancel]
+            onActivated: screen.owner.dismissPersonaReaction()
+        }
+    }
     ScrollView {
         id: historyScroll
         visible: !screen.showForecast
@@ -3202,18 +3258,16 @@ Item {
                 padding: compactIdle ? 14 : 22
                 RowLayout {
                     Layout.fillWidth: true; spacing: 18
-                    SessionConfirmationAvatar {
+                    CurrentDJAvatar {
                         id: waitingAvatar
                         objectName: "sessionWaitingAvatar"
                         mood: screen.state.mood || ""
                         visible: !waitingCard.playbackPaused || screen.momentsMenuAvailable
                         momentsAvailable: screen.momentsMenuAvailable
-                        momentsLabel: screen.tr("ask_moments_title")
-                        onMomentsRequested: momentsPanel.openFrom(waitingAvatar)
-                        Accessible.ignored: !momentsAvailable && !waitingCard.compactIdle
+                        Accessible.ignored: !momentsAvailable && !reactionAvailable && !waitingCard.compactIdle
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: 64
-                        Accessible.role: momentsAvailable ? Accessible.Button : Accessible.StaticText
+                        Accessible.role: momentsAvailable || reactionAvailable ? Accessible.Button : Accessible.StaticText
                         Accessible.name: momentsAvailable ? momentsLabel : screen.tr("session_listening")
                     }
                     Rectangle {

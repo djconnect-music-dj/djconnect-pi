@@ -15,6 +15,9 @@ from djconnect_pi.paired_websocket import (
     BROADCAST,
     BROADCAST_PATH,
     EXECUTE,
+    PERSONA_REACTION,
+    PERSONA_REACTION_CANCEL,
+    PERSONA_REACTION_OBSERVE,
     READ,
     RECOVER,
     SETTINGS_UPDATE,
@@ -128,6 +131,43 @@ def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connec
         "device_id": cfg.device_id, "client_type": "raspberry_pi", "device_token": "fixture-token"}
     assert socket.sent[1] == {"id": 1, "type": READ, "operation": "session/active",
                              "payload": {"profile_id": "owner", "language": "nl-NL"}}
+
+
+@pytest.mark.parametrize("observation_id", [2, True, 3])
+def test_persona_reaction_requires_original_live_observer(connection, monkeypatch, observation_id):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "commands", [*POLICY["commands"], PERSONA_REACTION_OBSERVE])
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], PERSONA_REACTION])
+    accepted = {"success": True, "persona_reaction": {"text": "Test"}, "operation_receipt": {
+        "contract_version": 1, "operation_id": "original", "operation_epoch": "epoch", "phase": "confirmed",
+    }}
+    observation = {"contract_version": 1, "observation_id": observation_id, "reaction_id": "original",
+                   "session_id": "active", "state": "valid", "cache_policy": "private,no-store"}
+    socket = Socket([result(accepted), {**result({"success": True, "reaction_observation": observation}), "id": 2},
+                     {"type": "event", "event_type": "session/persona/reaction/withdrawn"}])
+    connect.return_value = socket
+    adapter = PairedWebSocket(lambda: cfg)
+    callbacks = Mock()
+    callbacks.admit.return_value = float("inf")
+    adapter.request = callbacks.cancel
+    payload = {"contract_version": 1, "session": {"session_id": "active"}, "kind": "playful"}
+
+    adapter.watch_persona_reaction(
+        adapter.ticket(), "original", payload, lambda: True, callbacks.admit, callbacks.withdraw)
+
+    assert [frame["type"] for frame in socket.sent] == ["auth", EXECUTE, PERSONA_REACTION_OBSERVE]
+    assert socket.sent[1]["payload"] == payload
+    assert socket.sent[2]["payload"] == {
+        "contract_version": 1, "operation_id": "original", "operation_epoch": "epoch", "session_id": "active",
+    }
+    if observation_id == 2:
+        callbacks.admit.assert_called_once_with(accepted, observation)
+    else:
+        callbacks.admit.assert_not_called()
+    assert [entry[0] for entry in callbacks.mock_calls][-2:] == ["withdraw", "cancel"]
+    assert callbacks.cancel.call_args.args == (PERSONA_REACTION_CANCEL, {
+        "contract_version": 1, "session_id": "active", "reaction_id": "original", "reason": "dismissed",
+    })
 
 
 def test_oversized_active_read_reports_the_paired_socket_limit_without_https_fallback(connection, monkeypatch):

@@ -24,6 +24,9 @@ READ = "djconnect/read"
 EXECUTE = "djconnect/operation/execute"
 STATUS = "djconnect/operation/status"
 SETTINGS_UPDATE = "djconnect/profile/settings/update"
+PERSONA_REACTION = "session/persona/reaction"
+PERSONA_REACTION_CANCEL = PERSONA_REACTION + "/cancel"
+PERSONA_REACTION_OBSERVE = "djconnect/persona/reaction/observe"
 FORECAST_READ = "session/forecast"
 TRACK_INSIGHT = "track_insight"
 TRACK_INSIGHT_NO_RESULT = frozenset({
@@ -45,7 +48,7 @@ READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "se
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
 WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command", TRACK_INSIGHT,
-                              "profile/settings"})
+                              "profile/settings", PERSONA_REACTION_CANCEL})
 AUTHORITY_ERRORS = frozenset({"invalid_identity", "unauthorized", "pairing_revoked",
                               "profile_changed", "profile_unavailable", "profile_device_mismatch",
                               "profile_access_denied"})
@@ -293,6 +296,7 @@ class PairedWebSocket:
             # These reads accept only their typed payload plus socket identity.
             body = dict(payload)
             if (ticket[3] and operation != FORECAST_READ
+                    and operation != PERSONA_REACTION_CANCEL
                     and not operation.startswith(("ask_dj/moments", "profile/settings"))):
                 body.setdefault("profile_id", ticket[3])
             with self._actions(ticket, install, policy, timeout) as (socket, auth):
@@ -370,6 +374,70 @@ class PairedWebSocket:
     def _receipt_matches(receipt, envelope):
         return (_version(receipt, "contract_version") and receipt.get("operation_id") == envelope["operation_id"]
                 and receipt.get("operation_epoch") == envelope["operation_epoch"])
+
+    def watch_persona_reaction(self, ticket, operation_id, payload, current, admit, withdraw):
+        """Send the original reaction once and publish only under its live observer."""
+        if ticket is None or not current():
+            return
+        sent = False
+        deadline = None
+        session_id = payload["session"]["session_id"]
+        try:
+            install, policy, _ = self._qualify(ticket)
+            if not all(_supports(policy, "commands", command) for command in (EXECUTE, PERSONA_REACTION_OBSERVE)):
+                return
+            if not _supports(policy, "action_operations", PERSONA_REACTION):
+                return
+            with self._actions(ticket, install, policy, 5) as (socket, auth):
+                if (not all(_supports(auth, "commands", command) for command in (EXECUTE, PERSONA_REACTION_OBSERVE))
+                        or not _supports(auth, "action_operations", PERSONA_REACTION) or not current()):
+                    return
+                envelope = {"contract_version": 1, "operation_id": operation_id,
+                            "operation_epoch": auth["operation_epoch"]}
+                sent = True
+                _send(socket, {"id": 1, "type": EXECUTE, "operation": PERSONA_REACTION,
+                               **envelope, "payload": payload}, limit=8192)
+                response = self._result(ticket, socket, auth, 1)
+                result = _object(response.get("result"))
+                receipt = _object(result.get("operation_receipt"))
+                if (response["status"] != 200 or not response["success"] or result.get("success") is not True
+                        or not self._receipt_matches(receipt, envelope) or receipt.get("phase") != "confirmed"
+                        or not current()):
+                    return
+                _send(socket, {"id": 2, "type": PERSONA_REACTION_OBSERVE,
+                               "payload": {**envelope, "session_id": session_id}}, limit=8192)
+                response = self._result(ticket, socket, auth, 2)
+                observation_result = _object(response.get("result"))
+                observation = _object(observation_result.get("reaction_observation"))
+                if (response["status"] != 200 or not response["success"] or not current()
+                        or observation_result.get("success") is not True
+                        or not _version(observation, "contract_version")
+                        or type(observation.get("observation_id")) is not int or observation["observation_id"] != 2
+                        or observation.get("reaction_id") != operation_id or observation.get("session_id") != session_id
+                        or observation.get("state") != "valid" or observation.get("cache_policy") != "private,no-store"):
+                    return
+                deadline = admit(result, observation)
+                if deadline is None:
+                    return
+                socket.settimeout(0.25)
+                while current() and monotonic() < deadline:
+                    self._require_current(ticket)
+                    try:
+                        _receive(socket)
+                    except websocket.WebSocketTimeoutException:
+                        continue
+                    # The observation has no update frames. Any frame ends local admission.
+                    break
+        except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError):
+            pass
+        finally:
+            withdraw()
+            if sent and self.ticket() == ticket:
+                reason = "completed" if deadline is not None and monotonic() >= deadline else "dismissed"
+                with suppress(PairedUnavailable):
+                    self.request(PERSONA_REACTION_CANCEL, {"contract_version": 1, "session_id": session_id,
+                                "reaction_id": operation_id, "reason": reason}, write=True, timeout=2,
+                                current=lambda: self.ticket() == ticket)
 
     def _reconcile(self, ticket, install, policy, envelope, timeout):
         # A status response is evidence about the original effect. It does not

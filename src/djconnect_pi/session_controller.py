@@ -25,6 +25,7 @@ from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
 from .i18n import format_duration_minutes, locale_for_language, translate
 from .music_canvas import MusicCanvas
+from .persona_reaction import PersonaReaction
 from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
@@ -173,6 +174,7 @@ class SessionController(QObject):
     contextCleared = Signal()
     ownerScopeChanged = Signal()
     momentInsightChanged = Signal()
+    personaReactionChanged = Signal()
     _momentInsightReady = Signal(object, object, object)
     _ready = Signal(object)
     _pairedBroadcast = Signal(object, str)
@@ -318,6 +320,8 @@ class SessionController(QObject):
         self._vibecast = VibeCastSender(self)
         self.changed.connect(self._vibecast.sync)
         self.contextCleared.connect(self._vibecast.hide)
+        self._persona_reaction = PersonaReaction(self)
+        self._persona_reaction.changed.connect(self.personaReactionChanged.emit)
         self._withdrawn_content_scope = None
         self._withdrawn_moments = set()
         self._withdrawn_entries = {}
@@ -989,6 +993,7 @@ class SessionController(QObject):
     @Slot()
     def shutdownImages(self):
         self._stop_paired_broadcast()
+        self._persona_reaction.set_surface(False)
         self._visibility_notify.stop()
         self._requested_moments.shutdown()
         self._flow_impression_images.shutdown()
@@ -1086,6 +1091,26 @@ class SessionController(QObject):
     @Property(bool, notify=changed)
     def questionBusy(self):
         return bool(self._question_running)
+
+    @Property(bool, notify=personaReactionChanged)
+    def personaReactionAvailable(self):
+        return self._persona_reaction.available
+
+    @Property(str, notify=personaReactionChanged)
+    def personaReactionText(self):
+        return self._persona_reaction.text
+
+    @Slot(bool)
+    def setPersonaReactionSurface(self, visible):
+        self._persona_reaction.set_surface(visible)
+
+    @Slot(str)
+    def requestPersonaReaction(self, kind):
+        self._persona_reaction.request(kind)
+
+    @Slot()
+    def dismissPersonaReaction(self):
+        self._persona_reaction.dismiss()
 
     def _withdraw_question(self):
         self._clear_question_recovery()

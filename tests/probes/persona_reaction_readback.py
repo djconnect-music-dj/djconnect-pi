@@ -1,0 +1,159 @@
+"""Verify the three distinct avatar gestures through the real Session screen."""
+
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from time import sleep, time
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+from djconnect_pi.paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE
+from djconnect_pi.session_transport import SessionBinding
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width = int(sys.argv[1])
+config_path = Path(sys.argv[2])
+save_config(config_path, Config(
+    paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
+    explicit_profile_id="owner", active_profile_type="personal", active_profile_privacy_mode="private",
+    release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+owner = backend.djSession
+
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "session")
+window.requestActivate()
+
+
+def find_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        if match := find_item(child, name):
+            return match
+    return None
+
+
+calls = []
+
+
+def watch(ticket, identifier, payload, current, admit, withdraw):
+    calls.append(payload["kind"])
+    expiry = datetime.fromtimestamp(time() + 8, timezone.utc).isoformat()
+    result = {
+        "persona_reaction": {
+            "schema_version": 1, "reaction_id": identifier, "kind": payload["kind"],
+            "session": payload["session"], "text": "Laat die plaat maar draaien.",
+            "locale": payload["language"], "persona": "club_dj", "persona_revision": 2,
+            "mood": "groove", "mood_revision": 3, "expires_at": expiry,
+            "content_basis": "core_owned_curated_reaction_v1", "history_publication": False,
+            "cache_policy": "private,no-store",
+            "speech": {"state": "unavailable", "reason": "announcement_text_only",
+                       "segments": [], "processors": []},
+        },
+        "delivery": {"local": "not_requested", "ha_speaker": "not_requested", "audible": "not_proven"},
+    }
+    assert admit(result, {"expires_at": expiry}) is not None
+    while current():
+        sleep(0.01)
+    withdraw()
+
+
+try:
+    QTest.qWait(260)
+    owner._paired_ws.watch_persona_reaction = watch
+    owner._session = {
+        "session_id": "original-session", "runtime_state": "active",
+        "selected_mood": "groove", "mood_revision": 3, "dj_persona": "club_dj", "persona_revision": 2,
+    }
+    owner._caps = {
+        "active_session_persona": {"touch_reaction": {
+            "available": True, "version": 1, "operation": PERSONA_REACTION,
+            "withdrawal_contract": {"transport": "paired_owner_actions", "command": PERSONA_REACTION_OBSERVE,
+                                    "required_for_display_and_playback": True},
+            "kinds": ["check_in", "playful", "easter_egg"],
+        }},
+        "ask_dj_moments": {"available": True, "contract_version": 1,
+                           "owner_only": True, "client_types": ["raspberry_pi"]},
+    }
+    owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
+    owner._bootstrap_owner = "owner"
+    owner._bootstrap_private = True
+    owner._loaded = True
+    owner._foreground = True
+    backend._shared_settings_state = {
+        "available": True, "values": {"persona": "club_dj", "mood": "groove"},
+        "text_reaction_context": {"session_id": "original-session", "generation": "one", "revision": 7},
+    }
+    owner.changed.emit()
+    backend.sharedSettingsChanged.emit()
+    QTest.qWait(120)
+    avatar = find_item(window.contentItem(), "sessionWaitingAvatar")
+    assert avatar is not None and avatar.property("reactionAvailable")
+    history = find_item(window.contentItem(), "sessionHistoryScroll")
+    scroll = history.property("contentItem")
+    if avatar.mapToScene(QPointF()).y() > 600:
+        scroll.setProperty("contentY", scroll.property("contentY") + 360)
+        QTest.qWait(120)
+
+    def tap(item, count=1):
+        point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+        for _ in range(count):
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+            QTest.qWait(65)
+        QTest.qWait(375)
+
+    tap(avatar)
+    moments = window.findChild(QObject, "sessionRequestedMomentsPanel")
+    assert moments is not None and moments.property("visible") and not calls, (
+        avatar.mapToScene(QPointF()), avatar.property("momentsAvailable"), avatar.property("tapCount"),
+        owner.requestedMoments.presentation, window.isActive(), calls,
+    )
+    QMetaObject.invokeMethod(moments, "close")
+    QTest.qWait(250)
+
+    tap(avatar, 2)
+    assert calls == ["playful"] and not moments.property("visible")
+    text = find_item(window.contentItem(), "sessionPersonaReactionText")
+    assert text is not None and text.property("text") == "Laat die plaat maar draaien."
+    assert text.mapToScene(QPointF()).y() < window.height()
+    tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+    assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
+
+    tap(avatar, 3)
+    assert calls == ["playful", "easter_egg"] and not moments.property("visible")
+    assert find_item(window.contentItem(), "sessionPersonaReactionCard") is not None
+    backend._shared_settings_state["available"] = False
+    backend.sharedSettingsChanged.emit()
+    QTest.qWait(80)
+    assert not avatar.property("reactionAvailable")
+    assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
+finally:
+    owner.dismissPersonaReaction()
+    window.close()
+    delete(engine)
+    delete(backend)

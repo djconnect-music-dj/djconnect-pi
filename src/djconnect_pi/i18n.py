@@ -2544,6 +2544,12 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
         "Háblame de la grabación original",
     ),
     "ask_moments_title": ("Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments"),
+    "session_reaction_playful": (
+        "Playful reaction", "Speelse reactie", "Verspielte Reaktion", "Réaction ludique", "Reacción divertida",
+    ),
+    "session_reaction_easter_egg": (
+        "Easter egg", "Easter egg", "Easter Egg", "Clin d’œil", "Sorpresa oculta",
+    ),
     "ask_moments_loading_choices": (
         "Loading available Moments…", "Beschikbare Moments ophalen…", "Verfügbare Moments werden geladen…",
         "Chargement des Moments disponibles…", "Cargando los Moments disponibles…",

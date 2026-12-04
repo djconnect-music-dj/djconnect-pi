@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import "MoodTheme.js" as MoodTheme
 
@@ -8,27 +9,92 @@ Item {
     required property string mood
     property bool momentsAvailable: false
     property string momentsLabel: ""
+    property bool reactionAvailable: false
+    property string playfulLabel: ""
+    property string easterEggLabel: ""
+    property int tapCount: 0
     signal momentsRequested()
+    signal reactionRequested(string kind)
     implicitWidth: 52
     implicitHeight: implicitWidth
     Layout.alignment: Qt.AlignTop
-    activeFocusOnTab: momentsAvailable
-    Accessible.ignored: !momentsAvailable
+    activeFocusOnTab: momentsAvailable || reactionAvailable
+    Accessible.ignored: !activeFocusOnTab
     Accessible.role: Accessible.Button
     Accessible.name: momentsLabel
     Accessible.onPressAction: if (momentsAvailable) momentsRequested()
     Keys.onReturnPressed: if (momentsAvailable) momentsRequested()
     Keys.onSpacePressed: if (momentsAvailable) momentsRequested()
+    Keys.onMenuPressed: if (reactionAvailable) reactionMenu.popup()
+    onReactionAvailableChanged: {
+        tapSequence.stop()
+        tapCount = 0
+        if (!reactionAvailable) reactionMenu.close()
+    }
+    onVisibleChanged: if (!visible) {
+        tapSequence.stop()
+        tapCount = 0
+        reactionMenu.close()
+    }
     TapHandler {
-        enabled: avatar.momentsAvailable
-        onTapped: avatar.momentsRequested()
+        enabled: avatar.momentsAvailable || avatar.reactionAvailable
+        onTapped: {
+            if (!avatar.reactionAvailable) {
+                if (avatar.momentsAvailable) avatar.momentsRequested()
+                return
+            }
+            avatar.tapCount += 1
+            if (avatar.tapCount === 3) {
+                tapSequence.stop()
+                avatar.tapCount = 0
+                avatar.reactionRequested("easter_egg")
+            } else {
+                tapSequence.restart()
+            }
+        }
+        onLongPressed: if (avatar.reactionAvailable) {
+            tapSequence.stop()
+            avatar.tapCount = 0
+            reactionMenu.popup()
+        }
+    }
+    TapHandler {
+        enabled: avatar.reactionAvailable
+        acceptedButtons: Qt.RightButton
+        onTapped: reactionMenu.popup()
+    }
+    Timer {
+        id: tapSequence
+        interval: 300
+        onTriggered: {
+            const count = avatar.tapCount
+            avatar.tapCount = 0
+            if (count === 1 && avatar.momentsAvailable) avatar.momentsRequested()
+            else if (count === 2 && avatar.reactionAvailable) avatar.reactionRequested("playful")
+        }
+    }
+    Menu {
+        id: reactionMenu
+        MenuItem {
+            text: avatar.momentsLabel
+            enabled: avatar.momentsAvailable
+            onTriggered: avatar.momentsRequested()
+        }
+        MenuItem {
+            text: avatar.playfulLabel
+            onTriggered: avatar.reactionRequested("playful")
+        }
+        MenuItem {
+            text: avatar.easterEggLabel
+            onTriggered: avatar.reactionRequested("easter_egg")
+        }
     }
 
     Rectangle {
         anchors.fill: parent
         radius: width / 2
         color: "#99000000"
-        border.width: avatar.activeFocus && avatar.momentsAvailable ? 2 : 0
+        border.width: avatar.activeFocus ? 2 : 0
         border.color: "white"
     }
     DJSessionMenuSymbol {
