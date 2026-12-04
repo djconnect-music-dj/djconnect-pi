@@ -461,6 +461,7 @@ def live_presentations(session, *, now=None, requested=None):
     for card in live_moments(session, now=now, requested=requested,
                              spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
+        card["moment_type"] = text(raw.get("type"), 64)
         try:
             card["display_sources"] = sources(raw)
             if "spotify_source_url" not in card:

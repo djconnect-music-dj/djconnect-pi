@@ -1526,6 +1526,13 @@ _HISTORY_SEARCH_TRANSLATIONS = {
     "session_speaker_replay_queued": ("Sent to the Home Assistant speaker", "Verstuurd naar de Home Assistant-speaker", "An den Home Assistant-Lautsprecher gesendet", "Envoyé à l’enceinte Home Assistant", "Enviado al altavoz de Home Assistant"),
     "session_speaker_replay_uncertain": ("Speaker playback could not be confirmed", "Afspelen via de speaker kon niet worden bevestigd", "Wiedergabe über den Lautsprecher konnte nicht bestätigt werden", "La lecture sur l’enceinte n’a pas pu être confirmée", "No se pudo confirmar la reproducción en el altavoz"),
     "session_speaker_replay_unavailable": ("Speaker playback is unavailable", "Afspelen via de speaker is niet beschikbaar", "Wiedergabe über den Lautsprecher ist nicht verfügbar", "La lecture sur l’enceinte est indisponible", "La reproducción en el altavoz no está disponible"),
+    "session_moment_track_story": ("Track story", "Trackverhaal", "Track-Geschichte", "Histoire du morceau", "Historia de la canción"),
+    "session_moment_artist_story": ("Artist story", "Artiestenverhaal", "Künstlergeschichte", "Histoire de l’artiste", "Historia del artista"),
+    "session_moment_album_story": ("Album story", "Albumverhaal", "Albumgeschichte", "Histoire de l’album", "Historia del álbum"),
+    "session_moment_genre_story": ("Genre story", "Genreverhaal", "Genregeschichte", "Histoire du genre", "Historia del género"),
+    "session_moment_direction": ("Session direction", "Sessierichting", "Session-Richtung", "Direction de la session", "Dirección de la sesión"),
+    "session_moment_transition": ("Transition", "Overgang", "Übergang", "Transition", "Transición"),
+    "session_moment_music_announcement": ("Music announcement", "Muziekaankondiging", "Musikankündigung", "Annonce musicale", "Anuncio musical"),
     "session_search_previous_match": ("Previous match", "Vorig resultaat", "Vorheriger Treffer", "Résultat précédent", "Coincidencia anterior"),
     "session_search_next_match": ("Next match", "Volgend resultaat", "Nächster Treffer", "Résultat suivant", "Coincidencia siguiente"),
     "session_flow_retry_earlier": (

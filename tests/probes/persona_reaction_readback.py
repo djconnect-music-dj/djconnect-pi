@@ -259,6 +259,8 @@ try:
     assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
     result = find_item(window.contentItem(), "sessionLiveMomentBody")
     assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
+    kind = find_item(window.contentItem(), "sessionLiveMomentType")
+    assert kind is not None and kind.property("text") == backend.t("session_moment_album_story")
     moment_date = find_item(window.contentItem(), "sessionLiveMomentDate")
     assert (moment_date is not None) == (width == 1200)
     if moment_date is not None:

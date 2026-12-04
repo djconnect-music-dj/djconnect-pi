@@ -358,6 +358,14 @@ Item {
         Layout.fillWidth: true
         property alias bodyItem: momentBody
         property bool requestedResult: false
+        readonly property string momentTypeKey: {
+            const key = ({
+                track: "session_moment_track_story", artist: "session_moment_artist_story", album: "session_moment_album_story",
+                genre: "session_moment_genre_story", session: "session_moment_direction", transition: "session_moment_transition",
+                music_announcement: "session_moment_music_announcement"
+            })[modelData.moment_type]
+            return typeof key === "string" ? key : ""
+        }
         readonly property var musicOrigin: modelData.music_origin_display || ({})
         readonly property var impression: modelData.live_impression_display || ({})
         readonly property var impressionPhoto: requestedResult && screen.requestedMoments
@@ -412,6 +420,17 @@ Item {
                     screen.deleteContent("moment", screen.state.session_id, modelData.moment_id)
                 }
             }
+        }
+        Text {
+            objectName: "sessionLiveMomentType"
+            visible: liveSources.ready && !modelData.flow_bulletin && !modelData.settings_confirmation && text.length > 0
+            text: liveCard.momentTypeKey ? screen.tr(liveCard.momentTypeKey) : ""
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.muted
+            font.pixelSize: screen.compact ? 16 : 18
+            font.bold: true
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
         RowLayout {
             visible: liveSources.ready

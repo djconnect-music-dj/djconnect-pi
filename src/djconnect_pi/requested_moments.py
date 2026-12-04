@@ -110,7 +110,7 @@ def admitted_card(data, session, moment_type, now):
         raise SessionError("invalid")
     card = {
         "moment_id": data["moment_id"], "title": text(moment.get("title"), 512),
-        "body": text(moment.get("content")), "current": False,
+        "body": text(moment.get("content")), "current": False, "moment_type": moment_type,
         "display_sources": sources(moment), "requires_spotify_attribution": grant["requires_spotify_attribution"],
         "spotify_source_url": spotify_source({**moment, "requires_spotify_attribution": grant["requires_spotify_attribution"]}),
     }
