@@ -106,6 +106,13 @@ try:
         assert not start_visibility, (width, name, start_visibility)
     assert not blanking, blanking
 
+    for name in ("pong", "asteroids", "fly", "pacman"):
+        click(window, center(find(game, f"gameSelect-{name}")))
+        assert game.property("gameId") == name and start.isVisible()
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        assert game.property("playing") and not start.isVisible(), (width, name)
+        assert not game.property("asteroidBulletActive") and not game.property("flyShotActive")
+
     click(window, center(find(game, "gameSelect-asteroids")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
     left_pad = find(pad, "gamePad-left")

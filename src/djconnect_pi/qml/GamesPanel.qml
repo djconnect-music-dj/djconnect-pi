@@ -300,8 +300,11 @@ Rectangle {
     }
 
     function fire() {
-        const wasPlaying = playing
-        if (!fireControl || !startGame() || !wasPlaying) return
+        if (!playing) {
+            startGame()
+            return
+        }
+        if (!fireControl || !startGame()) return
         if (gameId === "asteroids" && !asteroidBulletActive) {
             asteroidBulletActive = true
             asteroidBulletY = 120
