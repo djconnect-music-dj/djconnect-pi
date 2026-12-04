@@ -21,6 +21,7 @@ QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width = int(sys.argv[1])
 config_path = Path(sys.argv[2])
+requires_output = sys.argv[3] == "speaker"
 save_config(config_path, Config(
     paired=True, device_token="fixture", ha_url="https://fixture.invalid",
     device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
@@ -56,6 +57,29 @@ def find_item(parent, name):
     return None
 
 
+def play_response(binding, session_id, message_id, _result_id, action_id):
+    output = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
+              "device_id": "speaker-a", "title": "Speaker A", "result_set_id": "set-2", "action_id": "output-1"}
+    return {
+        "success": True, "owner_profile_id": binding.resolved_profile_id, "client_message_id": message_id,
+        "action": "select_output" if action_id == "track-1" else "play",
+        "selected_action_id": action_id, "playback_actions": [output],
+        "result_set": {"schema_version": 1, "result_set_id": "set-2", "expires_in": 60, "items": [output]},
+        "conversation": {"schema_version": 1, "turn_id": "output-turn", "input_type": "text",
+                         "context": {"session_id": session_id}, "entry_ids": []},
+    }
+
+
+def choice_position(choice, scroll):
+    position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
+    if position.y() > min(window.height() - 150, 600):
+        scroll.setProperty("contentY", scroll.property("contentY") + position.y() - 450)
+        QTest.qWait(120)
+        position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
+    assert 0 < position.y() < min(window.height(), 800)
+    return position.toPoint()
+
+
 try:
     QTest.qWait(260)
     owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
@@ -75,7 +99,7 @@ try:
     entry = offer_reply_playback(owner, backend, catalogue=True)
     backend.tr_key = translate
     assert owner.screenState["reply_playback"]["entry_id"] == entry["entry_id"]
-    owner.transport.play_reply_choice.side_effect = SessionError("uncertain")
+    owner.transport.play_reply_choice.side_effect = play_response if requires_output else SessionError("uncertain")
     backend._session_executor.submit.reset_mock()
     QTest.qWait(170)
     choice = find_item(window.contentItem(), "sessionReplyPlayChoice")
@@ -97,16 +121,11 @@ try:
     assert owner.refreshing and not owner.busy
     view = find_item(window.contentItem(), "sessionHistoryScroll")
     scroll = view.property("contentItem")
-    position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
-    if position.y() > min(window.height() - 150, 600):
-        scroll.setProperty("contentY", scroll.property("contentY") + position.y() - 450)
-        QTest.qWait(120)
-        position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
-    assert 0 < position.y() < min(window.height(), 800)
-    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+    position = choice_position(choice, scroll)
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position)
     assert owner.screenState["reply_playback"]["entry_id"] == entry["entry_id"]
     assert owner.screenState["reply_playback"]["sending"] == "track-1"
-    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position.toPoint())
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position)
     worker_calls = backend._session_executor.submit.call_args_list
     assert len(worker_calls) == 1
     worker_calls[0].args[0]()
@@ -114,6 +133,18 @@ try:
     _, session_id, message_id, result_id, action_id = owner.transport.play_reply_choice.call_args.args
     assert (session_id, result_id, action_id) == ("s1", "set-1", "track-1")
     assert message_id.startswith("pi-play-")
+    if requires_output:
+        QTest.qWait(150)
+        assert owner.screenState["reply_playback"]["output"] and owner.transport.play_reply_choice.call_count == 1
+        speaker = find_item(window.contentItem(), "sessionReplyPlayChoice")
+        assert speaker is not None and speaker.isEnabled() and speaker.property("text") == "Speaker A"
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, choice_position(speaker, scroll))
+        assert owner.screenState["reply_playback"]["sending"] == "output-1"
+        worker_calls = backend._session_executor.submit.call_args_list
+        assert len(worker_calls) == 2
+        worker_calls[1].args[0]()
+        assert owner.transport.play_reply_choice.call_count == 2
+        assert owner.transport.play_reply_choice.call_args.args[-2:] == ("set-2", "output-1")
     assert not owner.screenState["reply_playback"]
 finally:
     window.close()
