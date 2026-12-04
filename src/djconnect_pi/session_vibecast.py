@@ -9,7 +9,7 @@ from threading import Lock
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from .config import CLIENT_TYPE
-from .i18n import format_duration_minutes
+from .i18n import format_duration_minutes, normalize_language
 from .session_transport import SessionError
 
 CODE = re.compile(r"[0-9]{6}")
@@ -732,7 +732,8 @@ class VibeCastSender(QObject):
             raise SessionError("unavailable")
         if not can_select:
             return "screen_unavailable", fresh
-        share = ({"mode": "create", "consent": True, "lifetime_seconds": SHARE_SECONDS}
+        share = ({"mode": "create", "consent": True, "lifetime_seconds": SHARE_SECONDS,
+                  "language": normalize_language(binding.language)}
                  if context.share is None else
                  {"mode": "existing", "share_id": context.share[0], "share_generation": context.share[1]})
         data = call("approve", {"session_id": session_id, **claim[0], "share": share})

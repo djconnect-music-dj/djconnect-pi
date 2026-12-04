@@ -3700,8 +3700,10 @@ def test_vibecast_legacy_receipt_cannot_disconnect_when_readback_upgrades_to_liv
     assert all(call.args[1] != "revoke" for call in owner.transport.display_owner.call_args_list)
 
 
-def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender):
+@pytest.mark.parametrize("language", ["en", "nl", "de", "fr", "es"])
+def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender, language):
     owner, backend, responses = vibecast_sender
+    backend.cfg.language = language
     assert owner.openVibeCast()
     backend.jobs.pop()()
     assert not owner.resolveVibeCastCode("12345")
@@ -3720,7 +3722,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert approved[2] == {
         "session_id": "vibe-session", "issuer_epoch": "e" * 43, "claim_id": "c" * 43,
         "browser_generation": "b" * 43, "code": "012345",
-        "share": {"mode": "create", "consent": True, "lifetime_seconds": 14400},
+        "share": {"mode": "create", "consent": True, "lifetime_seconds": 14400, "language": language},
     }
     responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=14399)
     assert owner.stopVibeCast()
