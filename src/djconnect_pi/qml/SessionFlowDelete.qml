@@ -14,6 +14,7 @@ GlassButton {
     property bool revealed: false
     readonly property real revealWidth: revealed ? width + 8 : 0
     readonly property bool canReveal: gesturesOnly && allowed && enabled && card.visible
+    readonly property bool canOpenContext: canReveal || (gesturesOnly && contextActions.length > 0 && card.visible)
 
     signal deleteRequested()
     signal contextActionRequested(string name)
@@ -72,8 +73,17 @@ GlassButton {
 
     TapHandler {
         parent: deletionAction.card
-        enabled: deletionAction.canReveal || (deletionAction.gesturesOnly && deletionAction.contextActions.length > 0 && deletionAction.card.visible)
+        enabled: deletionAction.canOpenContext
         onLongPressed: contextMenu.popup(card, point.position)
+    }
+
+    TapHandler {
+        parent: deletionAction.card
+        enabled: deletionAction.canOpenContext
+        acceptedButtons: Qt.RightButton
+        property string pressedScope: ""
+        onPressedChanged: if (pressed) pressedScope = deletionAction.scope
+        onTapped: if (pressedScope === deletionAction.scope) contextMenu.popup(card, point.position)
     }
 
     Menu {

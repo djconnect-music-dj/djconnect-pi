@@ -461,7 +461,7 @@ def test_qml_ask_dj_track_insight_has_compact_readonly_rendering() -> None:
     assert 'color: "#00000000"' in ask_dj_block
     assert "modelData.value || \"\"" in ask_dj_block
     assert "[modelData.source || \"\", modelData.confidence || \"\"].filter" in ask_dj_block
-    assert "modelData.analysis.sections && modelData.analysis.sections.length > 0" in ask_dj_block
+    assert "modelData.trackInsightDetailSections.length > 0" in ask_dj_block
     assert "root.trackInsightLabel(modelData.title || modelData.kind || \"\")" in ask_dj_block
     assert "root.trackInsightLabel(modelData.title || modelData.id || modelData.kind || \"\")" in ask_dj_block
     assert "!modelData.trackInsight && modelData.items && modelData.items.length > 0" in ask_dj_block

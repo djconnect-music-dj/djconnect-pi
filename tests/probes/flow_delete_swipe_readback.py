@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtCore import QObject, QPoint, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -62,3 +62,15 @@ swipe(-96, 76, was_revealed=False, should_reveal=False)
 swipe(0, 100, was_revealed=False, should_reveal=False)
 swipe(-96, 32, was_revealed=False, should_reveal=True)
 swipe(40, 0, was_revealed=True, should_reveal=False)
+
+menu = window.findChild(QObject, "sessionFlowContextMenu")
+point = card.mapToScene(card.boundingRect().center()).toPoint()
+QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+QTest.qWait(120)
+assert menu.property("opened") and not action.property("revealed")
+action.setProperty("allowed", False)
+QTest.qWait(120)
+assert not menu.property("opened")
+QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+QTest.qWait(120)
+assert not menu.property("opened")

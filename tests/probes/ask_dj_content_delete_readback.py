@@ -82,13 +82,16 @@ def open_deletion(content):
     QTest.qWait(130)
 
 
-def open_message_menu(content):
+def open_message_menu(content, *, right_click=False):
     body = visible_item(content, "askDjMessageBody")
     hold = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
     QTest.mouseMove(window, hold)
-    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
-    QTest.qWait(900)
-    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+    if right_click:
+        QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, hold)
+    else:
+        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+        QTest.qWait(900)
+        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
     QTest.qWait(100)
 
 
@@ -221,7 +224,7 @@ try:
                       "session_turn": {"context": {}}}],
     })
     QTest.qWait(170)
-    open_message_menu(content)
+    open_message_menu(content, right_click=True)
     click(visible_item(content, "sessionFlowContext-feedback"))
     QTest.qWait(150)
     assert visible_item(content, "askDjFeedbackAnswer").property("text") == "Een antwoord voor feedback"
