@@ -296,12 +296,11 @@ def test_uncertain_typed_question_can_be_reviewed_once_without_replay(controller
     owner.transport.question.assert_called_once()
 
 
-def test_uncertain_selected_question_remains_visible_without_becoming_a_draft(controller):
+@pytest.mark.parametrize("selected", [False, True])
+def test_retained_question_confirms_delivery_while_its_answer_is_pending(controller, selected):
     owner, backend = controller
-    client_id, page = uncertain_question(owner, backend, selected=True)
+    client_id, page = uncertain_question(owner, backend, selected=selected)
     assert owner.screenState["unconfirmed_question"] == {"text": "The original question"}
-    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
-    assert not owner.reviewUnconfirmedQuestion(client_id)
 
     owner.refresh(True)
     backend.jobs.pop()()
@@ -310,6 +309,14 @@ def test_uncertain_selected_question_remains_visible_without_becoming_a_draft(co
     owner.refresh(True)
     backend.jobs.pop()()
     assert not owner.screenState["unconfirmed_question"]
+    assert owner.screenState["question_status"] == "accepted_unavailable"
+    assert owner.screenState["question_recovery"] == {"action": "refresh", "request_id": client_id}
+    assert not owner.reviewUnconfirmedQuestion(client_id)
+    page["entries"][1]["client_message_id"] = client_id
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.screenState["question_status"] == "accepted"
+    assert not owner.screenState["question_recovery"]
     owner.transport.question.assert_called_once()
 
 
@@ -489,7 +496,7 @@ def test_uncertain_question_with_a_selection_has_readback_only(controller):
 
 
 @pytest.mark.parametrize("change", [
-    "profile", "view", "replacement", "end", "withdrawal", "history_readback", "question_only_readback",
+    "profile", "view", "replacement", "end", "withdrawal", "history_readback",
     "withdrawn_readback",
 ])
 def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(controller, change):
@@ -509,9 +516,7 @@ def test_uncertain_question_recovery_does_not_survive_a_change_of_authority(cont
         owner.end("s1")
     elif change == "withdrawal":
         owner.applyContentWithdrawal(SimpleNamespace(moments=[], entries=[("s1", "entry-id", "deleted")]))
-    elif change in ("history_readback", "question_only_readback", "withdrawn_readback"):
-        if change == "question_only_readback":
-            page["entries"] = page["entries"][:1]
+    elif change in ("history_readback", "withdrawn_readback"):
         for row in page["entries"]:
             row["client_message_id"] = client_id
             if change == "withdrawn_readback":

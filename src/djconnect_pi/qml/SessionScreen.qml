@@ -3318,7 +3318,7 @@ Item {
                 readonly property bool showStartHint: emptyFlow && screen.state.runtime_state === "active"
                     && screen.state.loaded && !screen.state.error && !screen.state.playback.item_id
                     && !screen.state.profile_confirmation_required && !screen.backend.demoMode
-                    && !screen.state.pending_question.text && !screen.state.current_reply.text
+                    && !pendingQuestionCard.visible && !screen.state.current_reply.text
                 visible: !screen.historical && screen.state.session_id.length > 0
                     && (emptyFlow || compactIdle || (confirmedIdle && playbackPaused))
                 Layout.fillWidth: !compactIdle
@@ -3720,7 +3720,7 @@ Item {
             Text {
                 objectName: "sessionFlowEmpty"
                 visible: screen.liveViewOpen && !screen.showForecast && screen.state.flow_confirmed_empty
-                    && !screen.state.pending_question.text && !screen.state.current_reply.text
+                    && !pendingQuestionCard.visible && !screen.state.current_reply.text
                     && screen.projectedFlow.length === 0
                 text: screen.tr("session_flow_empty")
                 textFormat: Text.PlainText

@@ -136,6 +136,12 @@ def _conversation_answer_observed(rows, request_id, now):
                for row in rows)
 
 
+def _conversation_question_observed(rows, request_id, now):
+    return any(row["role"] == "user" and row.get("input_type") == "text"
+               and row.get("client_message_id") == request_id and row["text"].strip()
+               and (timestamp(row.get("retained_until")) or 0) > now for row in rows)
+
+
 class SessionController(QObject):
     changed = Signal()
     refreshingChanged = Signal()
@@ -4214,9 +4220,14 @@ class SessionController(QObject):
             return
         if (record and self._flow_window and self._flow_window[:2] == record["scope"]
                 and result.get("question_recovery_readback") == record["request_id"]):
-            if _conversation_answer_observed(self._conversation, record["request_id"], self._clock.now()):
+            now = self._clock.now()
+            request_id = record["request_id"]
+            if _conversation_answer_observed(self._conversation, request_id, now):
                 self._question_status = "accepted"
                 self._clear_question_recovery()
+            elif record["error"] == "uncertain" and _conversation_question_observed(self._conversation, request_id, now):
+                self._question_status = "accepted_unavailable"
+                record.update(action="refresh", delivery_confirmed=True, text="", retry=None)
             elif not record.get("delivery_confirmed"):
                 self._clear_question_recovery()
 
