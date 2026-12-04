@@ -27,10 +27,6 @@ CHOICES = {
     "announcement_output": ("client_device", "both", "ha_speaker", "text_only"),
 }
 MOOD_VALUES = {"chill": 0, "groove": 35, "energy": 70, "party": 100}
-TEXT_REACTION_OUTPUTS = {
-    "text_only": ("announcement_text_only", "not_requested"),
-    "ha_speaker": ("persona_reaction_speaker_not_qualified", "not_qualified"),
-}
 
 
 class SettingsError(Exception):
@@ -371,7 +367,7 @@ class SharedSettingsClient:
             and snap.get("output_choice_confirmed") is True
             and type(snap.get("accepted_contract_version")) is int
             and snap["accepted_contract_version"] == 3
-            and output in TEXT_REACTION_OUTPUTS
+            and output in CHOICES["announcement_output"]
         ):
             text_reaction_context = {
                 key: session[key] for key in ("session_id", "generation", "revision")

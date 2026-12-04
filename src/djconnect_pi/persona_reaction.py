@@ -11,10 +11,14 @@ from .config import CLIENT_TYPE
 from .i18n import normalize_language
 from .paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE, supports_persona_reactions
 from .session_projection import timestamp
-from .shared_settings import TEXT_REACTION_OUTPUTS, operation_id
+from .shared_settings import CHOICES, operation_id
 
 MAX_REACTION_SECONDS = 30
 REACTION_KINDS = ("playful", "easter_egg")
+TEXT_FALLBACK_REASONS = {
+    "text_only": "announcement_text_only",
+    "ha_speaker": "persona_reaction_speaker_not_qualified",
+}
 
 
 def _object(value):
@@ -54,9 +58,28 @@ class ReactionScope:
         if type(reaction.get("persona_revision")) is not int or type(reaction.get("mood_revision")) is not int:
             return None
 
-        if self.announcement_output not in TEXT_REACTION_OUTPUTS:
+        output = self.announcement_output
+        if output not in CHOICES["announcement_output"]:
             return None
-        reason, speaker_delivery = TEXT_REACTION_OUTPUTS[self.announcement_output]
+        speech = _object(reaction.get("speech"))
+        reason = TEXT_FALLBACK_REASONS.get(output)
+        if reason:
+            local_delivery = "not_requested"
+            if speech != {"state": "unavailable", "reason": reason, "segments": [], "processors": []}:
+                return None
+        else:
+            # Core returns renderer metadata for the device output. The Pi uses
+            # the curated text only and never requests or plays a speech asset.
+            local_delivery = "renderer_pending"
+            if (type(speech.get("schema_version")) is not int or speech["schema_version"] != 1
+                    or speech.get("source_kind") != "core_owned_persona_reaction"
+                    or speech.get("processor") != "local_on_device" or speech.get("audio_state") != local_delivery
+                    or speech.get("state") != "available" or speech.get("cache_policy") != "private,no-store"
+                    or "effective_voice" not in speech or speech["effective_voice"] is not None
+                    or "audio_reference" in speech or "audio_url" in speech
+                    or speech.get("reference") != {"reaction_id": operation_id, "session_id": self.session_id}):
+                return None
+        speaker_delivery = "not_qualified" if output in ("ha_speaker", "both") else "not_requested"
         expected = {
             "schema_version": 1,
             "reaction_id": operation_id,
@@ -69,13 +92,11 @@ class ReactionScope:
             "mood_revision": self.mood_revision,
             "content_basis": "core_owned_curated_reaction_v1",
             "cache_policy": "private,no-store",
-            "speech": {"state": "unavailable", "reason": reason,
-                       "segments": [], "processors": []},
         }
         if (reaction.get("history_publication") is not False
                 or any(reaction.get(field) != value for field, value in expected.items())
                 or result.get("delivery") != {
-                    "local": "not_requested", "ha_speaker": speaker_delivery, "audible": "not_proven"
+                    "local": local_delivery, "ha_speaker": speaker_delivery, "audible": "not_proven"
                 }):
             return None
 
@@ -148,7 +169,7 @@ class PersonaReaction(QObject):
         if (settings.get("available") is not True or settings.get("operation_pending")
                 or settings.get("operation_unknown") or context.get("session_id") != session_id
                 or not context.get("generation") or type(context.get("revision")) is not int
-                or context.get("announcement_output") not in TEXT_REACTION_OUTPUTS):
+                or context.get("announcement_output") not in CHOICES["announcement_output"]):
             return None
         values = _object(settings.get("values"))
         session = owner._session

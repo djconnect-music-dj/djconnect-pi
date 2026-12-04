@@ -75,11 +75,11 @@ def test_uuid7_and_owner_read_have_exact_closed_identity(owner):
     "withdraw_confirmation",
     [None, "activated", "output_choice_confirmed", "accepted_contract_version"],
 )
-@pytest.mark.parametrize("output", ["text_only", "ha_speaker", "both"])
+@pytest.mark.parametrize("output", ["text_only", "ha_speaker", "both", "client_device"])
 def test_text_reaction_requires_confirmed_output_in_the_active_session(owner, withdraw_confirmation, output):
     client, _, get = owner
     data = fixture()
-    assert client.read()["text_reaction_context"] == {}
+    assert client.read()["text_reaction_context"]["announcement_output"] == "client_device"
 
     snapshot = data["snapshot"]
     session = snapshot["session"]
@@ -88,7 +88,7 @@ def test_text_reaction_requires_confirmed_output_in_the_active_session(owner, wi
         snapshot.pop(withdraw_confirmation)
     get.return_value = response(data)
     assert client.read()["text_reaction_context"] == (
-        {} if withdraw_confirmation or output == "both" else {
+        {} if withdraw_confirmation else {
             "session_id": session["session_id"], "generation": session["generation"],
             "revision": session["revision"], "announcement_output": output,
         }

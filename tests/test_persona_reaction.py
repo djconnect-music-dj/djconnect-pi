@@ -49,6 +49,27 @@ def test_speaker_mode_accepts_only_cores_text_fallback(reaction):
     assert speaker_scope.admit("original", "playful", result, observer, 4) is None
 
 
+@pytest.mark.parametrize("output", ["client_device", "both"])
+def test_device_output_accepts_curated_text_without_an_audio_asset(reaction, output):
+    scope, result, observer = reaction
+    device_scope = replace(scope, announcement_output=output)
+    assert device_scope.admit("original", "playful", result, observer, 4) is None
+
+    speech = {
+        "schema_version": 1, "source_kind": "core_owned_persona_reaction",
+        "state": "available", "processor": "local_on_device", "audio_state": "renderer_pending",
+        "reference": {"reaction_id": "original", "session_id": "session"},
+        "cache_policy": "private,no-store", "effective_voice": None,
+    }
+    result["persona_reaction"]["speech"] = speech
+    result["delivery"]["local"] = "renderer_pending"
+    if output == "both":
+        result["delivery"]["ha_speaker"] = "not_qualified"
+    assert device_scope.admit("original", "playful", result, observer, 4) == ("Laat die plaat maar draaien.", 30)
+    speech["audio_reference"] = {"asset_id": "unexpected"}
+    assert device_scope.admit("original", "playful", result, observer, 4) is None
+
+
 @pytest.mark.parametrize(("field", "replacement"), [
     ("schema_version", True),
     ("session", {"session_id": "session", "generation": "generation", "revision": True}),

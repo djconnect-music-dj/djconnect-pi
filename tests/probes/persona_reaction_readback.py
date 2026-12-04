@@ -64,7 +64,17 @@ calls = []
 
 def watch(ticket, identifier, payload, current, admit, withdraw):
     calls.append(payload["kind"])
-    speaker_mode = backend._shared_settings_state["text_reaction_context"]["announcement_output"] == "ha_speaker"
+    output = backend._shared_settings_state["text_reaction_context"]["announcement_output"]
+    if output == "client_device":
+        local = "renderer_pending"
+        speech = {"schema_version": 1, "source_kind": "core_owned_persona_reaction", "state": "available",
+                  "processor": "local_on_device", "audio_state": local, "effective_voice": None,
+                  "reference": {"reaction_id": identifier, "session_id": payload["session"]["session_id"]},
+                  "cache_policy": "private,no-store"}
+    else:
+        local = "not_requested"
+        reason = "persona_reaction_speaker_not_qualified" if output == "ha_speaker" else "announcement_text_only"
+        speech = {"state": "unavailable", "reason": reason, "segments": [], "processors": []}
     expiry = datetime.fromtimestamp(time() + 8, timezone.utc).isoformat()
     result = {
         "persona_reaction": {
@@ -74,11 +84,9 @@ def watch(ticket, identifier, payload, current, admit, withdraw):
             "mood": "groove", "mood_revision": 3, "expires_at": expiry,
             "content_basis": "core_owned_curated_reaction_v1", "history_publication": False,
             "cache_policy": "private,no-store",
-            "speech": {"state": "unavailable", "reason": "persona_reaction_speaker_not_qualified"
-                       if speaker_mode else "announcement_text_only",
-                       "segments": [], "processors": []},
+            "speech": speech,
         },
-        "delivery": {"local": "not_requested", "ha_speaker": "not_qualified" if speaker_mode else "not_requested",
+        "delivery": {"local": local, "ha_speaker": "not_qualified" if output == "ha_speaker" else "not_requested",
                      "audible": "not_proven"},
     }
     assert admit(result, {"expires_at": expiry}) is not None
@@ -250,7 +258,8 @@ try:
     tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
 
-    backend._shared_settings_state["text_reaction_context"].update(announcement_output="ha_speaker", revision=9)
+    output = "ha_speaker" if width == 720 else "client_device"
+    backend._shared_settings_state["text_reaction_context"].update(announcement_output=output, revision=9)
     backend.sharedSettingsChanged.emit()
     tap(avatar, 3)
     assert calls == ["playful", "easter_egg"] and not moments.property("visible")
