@@ -64,9 +64,8 @@ class ContentDeleteControl(QObject):
         if kind == "message":
             return self.ask_dj_visible and owner.backend.ask_dj_content_delete_target(identifier) == selected
         if kind == "request":
-            if not self.ask_dj_visible:
-                return False
-            pending = owner.backend.askDjUnconfirmedDeleteTarget
+            pending = (owner.backend.askDjUnconfirmedDeleteTarget if self.ask_dj_visible
+                       else owner.question_delete_target())
             return pending.get("session_id") == sid and pending.get("request_id") == identifier
         if self.ask_dj_visible:
             return False
@@ -215,6 +214,8 @@ class ContentDeleteControl(QObject):
                 self.pending = None
                 self.status = "deleted"
                 preview = value.preview
+                if preview.selected[0] == "request":
+                    self.owner.withdraw_question_status(*preview.selected[1:])
                 self.owner.applyContentWithdrawal(preview)
                 if preview.removed or preview.unavailable or preview.selected[0] == "request":
                     self.owner.contentWithdrawn.emit(preview)

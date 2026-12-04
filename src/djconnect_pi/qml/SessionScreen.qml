@@ -4071,6 +4071,19 @@ Item {
                     }
                 }
             }
+            GlassButton {
+                objectName: "sessionDeleteUnconfirmedQuestion"
+                readonly property var target: screen.state.question_delete_target || ({})
+                visible: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+                    && !!screen.contentDeletion.available && !!target.request_id
+                enabled: !screen.owner.busy && !screen.owner.questionBusy
+                text: screen.tr("session_content_delete_action")
+                iconName: "trash"
+                tint: BrandTheme.colors.danger
+                tertiary: true
+                Layout.fillWidth: true
+                onClicked: screen.deleteContent("request", target.session_id, target.request_id)
+            }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 GlassButton {

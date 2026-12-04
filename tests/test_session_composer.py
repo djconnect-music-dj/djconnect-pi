@@ -421,6 +421,43 @@ def test_core_busy_question_retries_only_after_explicit_action_with_the_same_id(
     assert original[1].get("live_reference", {}) == repeated[1]["live_reference"]
 
 
+def test_flow_withdraws_only_the_original_unconfirmed_question(controller, monkeypatch):
+    from test_session_content_delete import CAPS, preview
+    from test_session_history_delete import NOW, OP
+
+    from djconnect_pi import session_content_delete
+
+    owner, backend = controller
+    request_id, _ = uncertain_question(owner, backend)
+    monkeypatch.setattr(owner._clock, "now", lambda: NOW)
+    monkeypatch.setattr(session_content_delete, "operation_id", lambda: OP)
+    owner._caps["capabilities"].update(CAPS["capabilities"])
+    owner._caps["contract_versions"].update(CAPS["contract_versions"])
+    owner.transport.capabilities.return_value = deepcopy(owner._caps)
+    owner.setContentDeleteVisible(True)
+    target = {"kind": "request", "session_id": "s1", "target_id": request_id}
+    owner.transport.prepare_content_delete = Mock(return_value=preview(
+        owner.transport.binding(), target=target, unit={"kind": "attempt", "session_id": "s1", "target_id": "request"},
+        affected_entries=[], removed_message_ids=[], unavailable_message_ids=[],
+    ))
+    owner.transport.delete_content = Mock()
+
+    assert owner.screenState["question_delete_target"] == {"session_id": "s1", "request_id": request_id}
+    assert not owner.beginContentDelete("request", "", request_id)
+    assert not owner.beginContentDelete("request", "s1", "different-request")
+    assert owner.beginContentDelete("request", "s1", request_id)
+    backend.jobs.pop()()
+    owner.transport.prepare_content_delete.assert_called_once_with(owner.transport.binding(), target)
+    owner.transport.delete_content.assert_not_called()
+    assert owner.confirmContentDelete(owner.screenState["content_delete"]["lease"])
+    backend.jobs.pop()()
+    assert not owner.screenState["question_recovery"]
+    assert not owner.screenState["question_delete_target"]
+    assert owner.screenState["question_status"] == ""
+    owner.transport.delete_content.assert_called_once()
+    owner.transport.question.assert_called_once()
+
+
 def test_uncertain_question_with_a_selection_has_readback_only(controller):
     owner, backend = controller
     client_id, _ = uncertain_question(owner, backend, selected=True)

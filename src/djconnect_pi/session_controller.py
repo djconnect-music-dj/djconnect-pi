@@ -513,6 +513,7 @@ class SessionController(QObject):
             "current_reply_actions_available": not revoked and bool(self._current_reply.get("reference"))
                 and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
+            "question_delete_target": {} if revoked else self.question_delete_target(),
             "reply_playback": {} if revoked else self._reply_playback_view(),
             "submitted_question_target": {} if revoked else self._submitted_question_target(header["session_id"]),
             "moment_insight_offer": self.moment_insight_offer(),
@@ -1807,6 +1808,17 @@ class SessionController(QObject):
                 self._question_status = "reference_unavailable"
                 return {}
         return {"action": record["action"], "request_id": record["request_id"]}
+
+    def question_delete_target(self):
+        recovery = self._question_recovery()
+        record = self._unconfirmed_question
+        if not (recovery and record and record["error"] == "uncertain" and not record.get("delivery_confirmed")):
+            return {}
+        return {"session_id": record["scope"][1], "request_id": recovery["request_id"]}
+
+    def withdraw_question_status(self, session_id, request_id):
+        if self.question_delete_target() == {"session_id": session_id, "request_id": request_id}:
+            self._question_status = ""
 
     @Slot(str, result=str)
     def reviewUnconfirmedQuestion(self, request_id):
