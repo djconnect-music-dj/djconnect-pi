@@ -1110,6 +1110,7 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     assert backend.askDjDeliveryKey == key
     backend._apply_ask_dj_refresh_result({"success": True, "messages": []})
     assert backend.askDjDeliveryKey == key
+    assert backend.askDjUnconfirmedQuestion == ("" if accepted else "Is there an answer?")
     assert not backend.askDjBusy and backend.askDjMessages == []
     message_id = transport.standalone_question.call_args.args[2]
     backend._apply_ask_dj_refresh_result({
@@ -1133,6 +1134,7 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     else:
         backend._apply_ask_dj_refresh_result(answer)
     assert not backend.askDjDeliveryKey
+    assert not backend.askDjUnconfirmedQuestion
     assert any(message["id"] == "answer" for message in backend.askDjMessages)
     transport.standalone_question.assert_called_once()
     unsent.assert_not_called()

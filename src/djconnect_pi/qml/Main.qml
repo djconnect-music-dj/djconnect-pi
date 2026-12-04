@@ -8444,6 +8444,19 @@ BrandWindow {
                 padding: 12
                 spacing: 8
                 Text {
+                    objectName: "askDjUnconfirmedQuestionText"
+                    visible: root.active && !root.screenBlanked && !root.askDjPendingQuestion.length
+                        && djconnect.askDjUnconfirmedQuestion.length > 0
+                    text: visible ? djconnect.askDjUnconfirmedQuestion : ""
+                    textFormat: Text.PlainText
+                    color: BrandTheme.colors.text
+                    font.pixelSize: 18
+                    maximumLineCount: 3
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+                Text {
                     objectName: "askDjDeliveryStatus"
                     text: visible && askDjDeliveryNotice.statusKey ? root.tr(askDjDeliveryNotice.statusKey) : ""
                     textFormat: Text.PlainText
