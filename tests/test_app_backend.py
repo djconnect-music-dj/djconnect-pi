@@ -2662,6 +2662,7 @@ def test_track_insight_direct_and_wrapped_response_decode_same_contract() -> Non
         assert "Genre" in titles
         assert "Visual profile" not in titles
         assert "Mood context" in titles
+        assert [section["title"] for section in message["trackInsightDetailSections"]] == ["Genre", "Mood context"]
 
 
 def test_track_insight_omits_empty_sections_and_formats_structured_similar_tracks(tmp_path: Path) -> None:

@@ -7711,14 +7711,15 @@ BrandWindow {
                                 }
 
                                 ColumnLayout {
-                                    visible: modelData.trackInsight && modelData.analysis && modelData.analysis.sections && modelData.analysis.sections.length > 0
+                                    visible: !!modelData.trackInsightDetailSections && modelData.trackInsightDetailSections.length > 0
                                     Layout.fillWidth: true
                                     spacing: 6
 
                                     Repeater {
-                                        model: modelData.analysis && modelData.analysis.sections ? modelData.analysis.sections : []
+                                        model: modelData.trackInsightDetailSections || []
 
                                         GlassSurface {
+                                            objectName: "askDjTrackInsightSection-" + index
                                             border.color: root.moodColor("focus")
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: trackInsightSectionContent.implicitHeight + 16

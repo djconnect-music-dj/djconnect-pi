@@ -1558,10 +1558,7 @@ class DJConnectBackend(QObject):
     @Property("QVariantList", notify=trackInsightChanged)
     def trackInsightSections(self) -> list[dict[str, object]]:
         shown = (self._track_insight_text, self._track_insight_verified_credit.get("context"))
-        return [section for section in self._track_insight_sections if not (
-            section.get("id") == "summary" and section.get("body") in shown
-            and not any(section.get(key) for key in ("details", "source", "confidence"))
-        )]
+        return _track_insight_detail_sections(self._track_insight_sections, shown)
 
     @Property("QVariantMap", notify=trackInsightChanged)
     def trackInsightVisualizer(self) -> dict[str, object]:
@@ -7874,6 +7871,9 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         }
     )
     message["displayTime"] = _ask_dj_display_time(message["created_at"])
+    if track_insight:
+        message["trackInsightDetailSections"] = _track_insight_detail_sections(
+            message["analysis"].get("sections", []), (display_text,))
     if notice_key:
         message["noticeKey"] = notice_key
     return message
@@ -8366,6 +8366,13 @@ def _track_insight_primary_sections(analysis: dict[str, object], track: object) 
     if vibe:
         sections.append(_track_insight_section("vibe", "vibe", "Vibe", body=vibe))
     return sections
+
+
+def _track_insight_detail_sections(sections, summaries):
+    return [section for section in sections if not (
+        section.get("id") == "summary" and section.get("body") in summaries
+        and not any(section.get(key) for key in ("details", "source", "confidence"))
+    )]
 
 
 def _track_insight_detail_section(analysis: dict[str, object], key: str, title: str) -> dict[str, object] | None:
