@@ -112,6 +112,7 @@ Item {
         momentsLabel: screen.tr("ask_moments_title")
         playfulLabel: screen.tr("session_reaction_playful")
         easterEggLabel: screen.tr("session_reaction_easter_egg")
+        reactionHint: screen.tr("session_reaction_avatar_hint")
         onMomentsRequested: momentsPanel.openFrom(currentAvatar)
         onReactionRequested: (kind) => screen.owner.requestPersonaReaction(kind)
     }

@@ -2550,6 +2550,11 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "session_reaction_easter_egg": (
         "Easter egg", "Easter egg", "Easter Egg", "Clin d’œil", "Sorpresa oculta",
     ),
+    "session_reaction_avatar_hint": (
+        "Press and hold for DJ reactions", "Houd ingedrukt voor DJ-reacties",
+        "Für DJ-Reaktionen gedrückt halten", "Appuyez longuement pour les réactions du DJ",
+        "Mantén pulsado para ver las reacciones del DJ",
+    ),
     "ask_moments_loading_choices": (
         "Loading available Moments…", "Beschikbare Moments ophalen…", "Verfügbare Moments werden geladen…",
         "Chargement des Moments disponibles…", "Cargando los Moments disponibles…",

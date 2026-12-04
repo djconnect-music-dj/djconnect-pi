@@ -12,6 +12,7 @@ Item {
     property bool reactionAvailable: false
     property string playfulLabel: ""
     property string easterEggLabel: ""
+    property string reactionHint: ""
     property int tapCount: 0
     signal momentsRequested()
     signal reactionRequested(string kind)
@@ -22,10 +23,22 @@ Item {
     Accessible.ignored: !activeFocusOnTab
     Accessible.role: Accessible.Button
     Accessible.name: momentsLabel
+    Accessible.description: reactionAvailable ? reactionHint : ""
     Accessible.onPressAction: if (momentsAvailable) momentsRequested()
     Keys.onReturnPressed: if (momentsAvailable) momentsRequested()
     Keys.onSpacePressed: if (momentsAvailable) momentsRequested()
-    Keys.onMenuPressed: if (reactionAvailable) reactionMenu.popup()
+    Keys.onPressed: function(event) {
+        if (reactionAvailable && (event.key === Qt.Key_Menu
+                || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))) {
+            openReactionMenu()
+            event.accepted = true
+        }
+    }
+    function openReactionMenu() {
+        tapSequence.stop()
+        tapCount = 0
+        reactionMenu.popup(avatar, 0, avatar.height)
+    }
     onReactionAvailableChanged: {
         tapSequence.stop()
         tapCount = 0
@@ -52,16 +65,12 @@ Item {
                 tapSequence.restart()
             }
         }
-        onLongPressed: if (avatar.reactionAvailable) {
-            tapSequence.stop()
-            avatar.tapCount = 0
-            reactionMenu.popup()
-        }
+        onLongPressed: if (avatar.reactionAvailable) avatar.openReactionMenu()
     }
     TapHandler {
         enabled: avatar.reactionAvailable
         acceptedButtons: Qt.RightButton
-        onTapped: reactionMenu.popup()
+        onTapped: avatar.openReactionMenu()
     }
     Timer {
         id: tapSequence
@@ -75,12 +84,14 @@ Item {
     }
     Menu {
         id: reactionMenu
+        objectName: "sessionAvatarReactionMenu"
         MenuItem {
             text: avatar.momentsLabel
             enabled: avatar.momentsAvailable
             onTriggered: avatar.momentsRequested()
         }
         MenuItem {
+            objectName: "sessionAvatarPlayfulReaction"
             text: avatar.playfulLabel
             onTriggered: avatar.reactionRequested("playful")
         }
@@ -104,5 +115,23 @@ Item {
             MoodTheme.moodColor(avatar.mood, "gradientMid"),
             MoodTheme.moodColor(avatar.mood, "gradientEnd")
         ]
+    }
+    Rectangle {
+        objectName: "sessionAvatarReactionBadge"
+        visible: avatar.reactionAvailable
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: 22
+        height: width
+        radius: width / 2
+        color: "#222740"
+        border.color: "#557EA1CD"
+        Accessible.ignored: true
+        FeatureIcon {
+            anchors.centerIn: parent
+            width: 16
+            height: width
+            iconName: "more"
+        }
     }
 }

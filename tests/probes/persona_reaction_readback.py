@@ -135,6 +135,25 @@ try:
             QTest.qWait(65)
         QTest.qWait(375)
 
+    badge = avatar.findChild(QObject, "sessionAvatarReactionBadge")
+    assert badge is not None and badge.property("visible")
+    avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
+    QTest.qWait(850)
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
+    menu = avatar.findChild(QObject, "sessionAvatarReactionMenu")
+    assert menu is not None and menu.property("visible") and not calls
+    QMetaObject.invokeMethod(menu, "close")
+    QTest.qWait(200)
+    avatar.forceActiveFocus(Qt.TabFocusReason)
+    QTest.keyClick(window, Qt.Key_F10, Qt.ShiftModifier)
+    assert menu.property("visible") and not calls
+    QTest.qWait(150)
+    tap(find_item(window.contentItem(), "sessionAvatarPlayfulReaction"))
+    assert calls == ["playful"] and not menu.property("visible")
+    tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+    calls.clear()
+
     tap(avatar)
     moments = window.findChild(QObject, "sessionRequestedMomentsPanel")
     assert moments is not None and moments.property("visible") and not calls, (
@@ -161,6 +180,7 @@ try:
     backend.sharedSettingsChanged.emit()
     QTest.qWait(80)
     assert not avatar.property("reactionAvailable")
+    assert not badge.property("visible")
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
 
     backend._shared_settings_state["available"] = True
