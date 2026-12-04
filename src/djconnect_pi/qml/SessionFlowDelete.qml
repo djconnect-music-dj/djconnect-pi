@@ -55,6 +55,10 @@ GlassButton {
         deleteRequested()
     }
 
+    function openContext(source, position) {
+        if (canOpenContext) contextMenu.popup(card, source.mapToItem(card, position))
+    }
+
     DragHandler {
         parent: deletionAction.card
         target: null

@@ -48,6 +48,9 @@ GlassCard {
     signal draftRequested(string sessionId, string entryId, string turnId, string displayedText)
     signal playbackChoiceRequested(string entryId, string actionId)
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
+    readonly property bool conversationMenu: !!flowDeletionScope
+        && ["conversation_user", "conversation_dj"].includes(entry.kind)
+    onEntryChanged: if (deleteAction) deleteAction.dismiss()
     readonly property var musicOrigin: entry.music_origin_display || ({})
     readonly property var impression: entry.live_impression_display || ({})
     readonly property bool hasNarrativeTitle: !!musicOrigin.relation_key || entry.archive_basis === "public_live_impression_v1"
@@ -114,6 +117,7 @@ GlassCard {
             onClicked: historyCard.askAboutEntry()
         }
         GlassButton {
+            id: useAsDraft
             objectName: "sessionRetainedConversationUseAsDraft"
             readonly property string body: retainedBody.text
             visible: historyCard.draftAvailable && !historyCard.sourceWithdrawn && retainedBody.hasBody
@@ -134,6 +138,7 @@ GlassCard {
             onClicked: if (visible && enabled) historyCard.draftRequested(entry.session_id, entry.entry_id, entry.turn_id, body)
         }
         GlassButton {
+            id: reportReply
             objectName: "sessionReplyFeedback"
             visible: historyCard.feedbackAvailable && historySources.ready && !historyCard.sourceWithdrawn
                 && entry.kind === "conversation_dj" && entry.role === "assistant" && !!entry.turn_id
@@ -250,6 +255,8 @@ GlassCard {
                     copyHost: historyCard.copyHost
                     copyMenu: historyCard.copyMenu
                     copyAllowed: visible && historyCard.copyAllowed && !historyCard.sourceWithdrawn
+                    useCardMenu: historyCard.conversationMenu
+                    onCardMenuRequested: position => deleteAction.openContext(retainedBody, position)
                     copyScope: historyCard.copyScope
                     text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
                     readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
@@ -448,6 +455,21 @@ GlassCard {
             && ["dj_moment", "conversation_user", "conversation_dj"].includes(entry.kind)
         enabled: !historyCard.selectionBusy
         actionLabel: historyCard.translate("session_content_delete_action")
+        contextActions: !historyCard.conversationMenu ? [] :
+            (retainedBody.copyAllowed ? [{name: "copy", label: historyCard.translate("copy_notice")}] : [])
+            .concat(useAsDraft.visible && useAsDraft.enabled
+                ? [{name: "draft", label: historyCard.translate("ask_dj_use_as_draft")}] : [])
+            .concat(reportReply.visible && reportReply.enabled
+                ? [{name: "feedback", label: historyCard.translate("ask_dj_feedback_title")}] : [])
+        onContextActionRequested: name => {
+            if (name === "draft") useAsDraft.clicked()
+            else if (name === "feedback") reportReply.clicked()
+            else if (name === "copy" && retainedBody.copyAllowed) {
+                retainedBody.selectAll()
+                retainedBody.copy()
+                retainedBody.deselect()
+            }
+        }
         onDeleteRequested: historyCard.deleteEntry(entry.session_id, entry.entry_id)
     }
     Text { objectName: "sessionHistoryEntryDate"; text: historyCard.dateText; color: BrandTheme.colors.muted; font.pixelSize: 16; textFormat: Text.PlainText }

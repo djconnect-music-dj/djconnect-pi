@@ -8,6 +8,8 @@ TextEdit {
     property Item copyHost
     property Menu copyMenu
     property bool copyAllowed: false
+    property bool useCardMenu: false
+    signal cardMenuRequested(point position)
     property string copyScope: ""
     readOnly: true
     // Keep drags on the text available to the surrounding scroll view.
@@ -33,8 +35,14 @@ TextEdit {
     }
 
     TapHandler {
+        enabled: copyableText.copyAllowed
         onLongPressed: {
-            if (!copyAllowed || !text.length || !copyHost || !copyMenu) return
+            if (!text.length) return
+            if (useCardMenu) {
+                cardMenuRequested(point.position)
+                return
+            }
+            if (!copyHost || !copyMenu) return
             copyMenu.sourceText = copyableText
             copyMenu.originalText = text
             copyMenu.scope = copyScope
