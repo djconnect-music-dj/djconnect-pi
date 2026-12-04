@@ -9212,8 +9212,8 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
             count = item.get("play_count", item.get("count"))
             row = {"title": title, "subtitle": subtitle, "value": item.get("formatted") or "",
                    "count": count if type(count) is int and count >= 0 else None}
-            if artwork and item.get("image_subject_uri") == item.get("uri") and item.get("image_subject_uri"):
-                row.update(_discovery_artwork(item, ha_url))
+            if artwork:
+                row.update(_music_dna_track_artwork(item, ha_url))
             result.append(row)
         return result
 
@@ -9417,24 +9417,34 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
 
 
 def _music_dna_signal_artwork(track_lists, ha_url):
+    fields = (("title", "track_name", "name"), ("artist", "artist_name"), ("album", "album_name"))
     matches = {}
     for items in track_lists:
         for item in items if isinstance(items, list) else ():
             if not isinstance(item, dict):
                 continue
-            key = tuple(bounded_text(item.get(field), 256).strip().casefold() for field in ("title", "artist", "album"))
+            key = tuple(bounded_text(media_display_name(item, names), 256).strip().casefold() for names in fields)
             uri = item.get("uri")
             if not all(key) or not isinstance(uri, str) or not uri:
                 continue
             identities, images = matches.setdefault(key, (set(), {}))
             identities.add(uri)
-            if item.get("image_subject_uri") == uri:
-                artwork = _discovery_artwork(item, ha_url)
-                if artwork["imageUrl"]:
-                    image = (artwork["imageUrl"], artwork["imageExpiresAt"], artwork["imageSourceUrl"])
-                    images[image] = artwork
+            artwork = _music_dna_track_artwork(item, ha_url)
+            if artwork.get("imageUrl"):
+                image = (artwork["imageUrl"], artwork["imageExpiresAt"], artwork["imageSourceUrl"])
+                images[image] = artwork
     return {key: next(iter(images.values())) for key, (identities, images) in matches.items()
             if len(identities) == len(images) == 1}
+
+
+def _music_dna_track_artwork(item, ha_url):
+    subject = item.get("image_subject_uri")
+    if not isinstance(subject, str) or not subject or subject != item.get("uri"):
+        return {}
+    source = item.get("image_url")
+    if source is None and item.get("album_image_url") is not None:
+        item = {**item, "image_url": item["album_image_url"]}
+    return _discovery_artwork(item, ha_url)
 
 
 def parse_music_discovery_feed(data: dict[str, object], *, ha_url: str = "") -> dict[str, object]:
