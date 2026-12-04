@@ -150,11 +150,18 @@ try:
         assert not code.isVisible()
     else:
         assert code.isVisible() and visible_item(window.contentItem(), "sessionVibeCastRemoteOpen") is None
-    party = tap("sessionVibeCastPartyMode")
+    party_off = tap("sessionVibeCastPartyOff")
+    assert party_off.property("checked") and not commands
+    party = tap("sessionVibeCastPartyOn")
     assert commands[-1] == ("remote_party", True) and not party.property("checked")
     remote["party"] = True
     publish(busy=False, can_edit_remote=True, remote=remote.copy())
-    assert party.property("checked")
+    assert party.property("checked") and not party_off.property("checked")
+    tap("sessionVibeCastPartyOff")
+    assert commands[-1] == ("remote_party", False) and party.property("checked")
+    remote["party"] = False
+    publish(busy=False, can_edit_remote=True, remote=remote.copy())
+    assert not party.property("checked") and party_off.property("checked")
     mode = tap("sessionVibeCastRemoteVibeScape")
     assert commands[-1] == ("remote_mode", "vibescape") and not mode.property("checked")
     remote["mode"] = "vibescape"

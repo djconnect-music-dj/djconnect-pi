@@ -6915,15 +6915,32 @@ Item {
                     font.bold: true
                     Layout.fillWidth: true
                 }
-                Switch {
-                    objectName: "sessionVibeCastPartyMode"
+                Text {
                     text: screen.tr("vibecast_party_mode")
-                    checked: vibeCastPanel.remote.party === true
+                    color: BrandTheme.colors.text
+                    font.pixelSize: 18
+                    wrapMode: Text.WordWrap
                     Layout.fillWidth: true
-                    onClicked: {
-                        const enabledParty = checked
-                        checked = Qt.binding(() => vibeCastPanel.remote.party === true)
-                        screen.owner.setVibeCastParty(enabledParty)
+                }
+                RowLayout {
+                    objectName: "sessionVibeCastPartyMode"
+                    Layout.fillWidth: true
+                    GlassButton {
+                        objectName: "sessionVibeCastPartyOff"
+                        text: screen.tr("vibecast_party_off")
+                        Accessible.name: screen.tr("vibecast_party_mode") + " " + text
+                        checked: vibeCastPanel.remote.party !== true
+                        Layout.fillWidth: true
+                        onClicked: if (!checked) screen.owner.setVibeCastParty(false)
+                    }
+                    GlassButton {
+                        objectName: "sessionVibeCastPartyOn"
+                        text: screen.tr("vibecast_party_on")
+                        Accessible.name: screen.tr("vibecast_party_mode") + " " + text
+                        iconName: "mood_party"
+                        checked: vibeCastPanel.remote.party === true
+                        Layout.fillWidth: true
+                        onClicked: if (!checked) screen.owner.setVibeCastParty(true)
                     }
                 }
                 Text {

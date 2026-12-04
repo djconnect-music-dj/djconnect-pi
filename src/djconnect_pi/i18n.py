@@ -2916,6 +2916,8 @@ _VIBECAST_SENDER_TRANSLATIONS = {
     "vibecast_remote_control": ("Remote control", "Afstandsbediening", "Fernbedienung", "Télécommande", "Control remoto"),
     "vibecast_remote_back": ("Back", "Terug", "Zurück", "Retour", "Volver"),
     "vibecast_party_mode": ("Party Mode", "Partymodus", "Partymodus", "Mode fête", "Modo fiesta"),
+    "vibecast_party_on": ("On", "Aan", "An", "Activé", "Activado"),
+    "vibecast_party_off": ("Off", "Uit", "Aus", "Désactivé", "Desactivado"),
     "vibecast_remote_tv_view": ("TV view", "TV-weergave", "TV-Ansicht", "Vue TV", "Vista de TV"),
     "vibecast_remote_failed": (
         "The display setting could not be changed.", "De scherminstelling kon niet worden gewijzigd.",
