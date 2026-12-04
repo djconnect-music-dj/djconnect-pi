@@ -1253,6 +1253,34 @@ def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch, prof
     assert backend.toastText == backend.t(key)
 
 
+@pytest.mark.parametrize("failure", ["denied", "profile_unavailable", "uncertain"])
+def test_ask_dj_restores_a_draft_only_when_submission_rejects_profile_access(tmp_path, failure):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="profile-a")
+    transport.standalone_question = Mock(side_effect=SessionError(failure))
+    transport.standalone_history = Mock()
+    unsent = Mock()
+    backend.askDjUnsentDraft.connect(unsent)
+
+    assert backend.sendAskDjQuestion("Keep this draft")
+    backend._question_executor.submit.call_args.args[0]()
+    transport.standalone_question.assert_called_once()
+    transport.standalone_history.assert_not_called()
+    if failure == "uncertain":
+        unsent.assert_not_called()
+        assert backend.askDjDeliveryKey == "session_question_uncertain"
+    else:
+        unsent.assert_called_once_with("Keep this draft")
+        assert backend.askDjDeliveryKey == "session_profile_missing"
+    backend.shutdown()
+
+
 def test_ask_dj_does_not_send_without_a_confirmed_session_destination(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"

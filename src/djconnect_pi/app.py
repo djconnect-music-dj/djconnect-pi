@@ -4095,6 +4095,10 @@ class DJConnectBackend(QObject):
                     self._askDjQuestionHistoryReady.emit(ticket, history, message_id, (catalogue_generation, offer))
             except SessionError as exc:
                 if ticket == self._private_read_context() and self._application_foreground:
+                    if not accepted and exc.category in {"denied", "unpaired", "profile_unavailable"}:
+                        restore_unsent()
+                        self._askDjDeliveryReady.emit(ticket, "session_profile_missing", "")
+                        return
                     if not accepted and selected is not None and exc.category == "reference_unavailable":
                         restore_unsent()
                         self._askDjContextWithdrawn.emit(ticket, (selected["session_id"], selected["entry_id"]))
