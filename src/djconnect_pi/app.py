@@ -6496,6 +6496,10 @@ class DJConnectBackend(QObject):
                         if (match["session_id"], match["entry_id"]) not in self._ask_dj_withdrawn_entries
                     ]
         messages = [message for message in messages if message.get("id") not in self._ask_dj_withdrawn_ids]
+        if self._ask_dj_unconfirmed_question and any(
+                message.get("role") == "user" and message.get("client_message_id") == self._ask_dj_delivery_message_id
+                for message in messages):
+            self._ask_dj_unconfirmed_question = ""
         if messages:
             self._merge_ask_dj_messages(messages, limit=_int_value(data.get("history_limit"), 100))
         else:

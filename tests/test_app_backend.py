@@ -1116,11 +1116,19 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     backend._apply_ask_dj_refresh_result({
         "success": True,
         "messages": [
+            {"id": "other-question", "role": "user", "client_message_id": "unrelated", "text": "Is there an answer?"},
+        ],
+    })
+    assert backend.askDjUnconfirmedQuestion == ("" if accepted else "Is there an answer?")
+    backend._apply_ask_dj_refresh_result({
+        "success": True,
+        "messages": [
             {"id": "question", "role": "user", "client_message_id": message_id, "text": "Question"},
             {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
         ],
     })
     assert backend.askDjDeliveryKey == key
+    assert not backend.askDjUnconfirmedQuestion
     answer = {
         "success": True,
         "history_revision": 4,
