@@ -28,6 +28,7 @@ PERSONA_REACTION = "session/persona/reaction"
 PERSONA_REACTION_CANCEL = PERSONA_REACTION + "/cancel"
 PERSONA_REACTION_OBSERVE = "djconnect/persona/reaction/observe"
 FORECAST_READ = "session/forecast"
+MOMENT_SPEAKER_PLAY = "session/speech/play"
 TRACK_INSIGHT = "track_insight"
 TRACK_INSIGHT_NO_RESULT = frozenset({
     (401, "unauthorized"), (403, "history_not_allowed"), (403, "track_insight_target_forbidden"),
@@ -48,7 +49,7 @@ READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "se
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
 WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command", TRACK_INSIGHT,
-                              "profile/settings", PERSONA_REACTION_CANCEL})
+                              "profile/settings", PERSONA_REACTION_CANCEL, MOMENT_SPEAKER_PLAY})
 AUTHORITY_ERRORS = frozenset({"invalid_identity", "unauthorized", "pairing_revoked",
                               "profile_changed", "profile_unavailable", "profile_device_mismatch",
                               "profile_access_denied"})
@@ -301,10 +302,9 @@ class PairedWebSocket:
                     or (not settings_write and not _supports(policy, operation_field, operation))
                     or (command and not _supports(policy, command_field, command))):
                 return None
-            # These reads accept only their typed payload plus socket identity.
+            # These operations accept only their typed payload plus socket identity.
             body = dict(payload)
-            if (ticket[3] and operation != FORECAST_READ
-                    and operation != PERSONA_REACTION_CANCEL
+            if (ticket[3] and operation not in (FORECAST_READ, PERSONA_REACTION_CANCEL, MOMENT_SPEAKER_PLAY)
                     and not operation.startswith(("ask_dj/moments", "profile/settings"))):
                 body.setdefault("profile_id", ticket[3])
             with self._actions(ticket, install, policy, timeout) as (socket, auth):

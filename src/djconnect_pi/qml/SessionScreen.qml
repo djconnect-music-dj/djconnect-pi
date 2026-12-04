@@ -105,7 +105,12 @@ Item {
         && !(composerPanel.visible || momentsPanel.visible || sessionIntroduction.visible
             || outputsPanel.visible || musicCanvasPanel.visible || sessionDjSettings.visible
             || endConfirmation.visible || searchPanel.visible || replyFeedbackPopup.visible)
-    onPersonaReactionSurfaceChanged: if (owner) owner.setPersonaReactionSurface(personaReactionSurface)
+    function syncLiveContributionSurfaces() {
+        if (!owner) return
+        owner.setPersonaReactionSurface(personaReactionSurface)
+        owner.setMomentSpeakerSurface(personaReactionSurface)
+    }
+    onPersonaReactionSurfaceChanged: syncLiveContributionSurfaces()
     component CurrentDJAvatar: SessionConfirmationAvatar {
         id: currentAvatar
         property bool reactionEligible: true
@@ -638,6 +643,17 @@ Item {
             textFormat: Text.PlainText
         }
         GlassButton {
+            objectName: "sessionMomentPlayOnSpeaker"
+            readonly property var speaker: screen.owner ? (screen.owner.momentSpeaker || {}) : ({})
+            visible: liveSources.ready && !liveCard.requestedResult && !!modelData.speaker_replay && speaker.available
+            enabled: !speaker.pending && speaker.uncertain !== modelData.moment_id
+            busy: speaker.pending === modelData.moment_id
+            text: screen.tr("session_speaker_replay")
+            iconName: "speaker"
+            wrapText: true
+            onClicked: screen.owner.playMomentOnSpeaker(modelData.moment_id)
+        }
+        GlassButton {
             objectName: "sessionOpenMomentInsight"
             readonly property var reference: (screen.state.moment_insight_offer || {}).reference || ({})
             visible: screen.liveViewOpen && liveSources.ready && modelData.current && reference.moment_id === modelData.moment_id
@@ -812,7 +828,7 @@ Item {
     Component.onCompleted: {
         syncDisplayedFlow()
         syncSessionVisibility()
-        if (owner) owner.setPersonaReactionSurface(personaReactionSurface)
+        syncLiveContributionSurfaces()
         syncMediaVisibility()
         syncSavedImpressionView()
     }

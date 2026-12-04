@@ -1522,6 +1522,9 @@ _HISTORY_SEARCH_TRANSLATIONS = {
         "Flow muestra parte de esta sesión. Abre el historial para leer desde el principio.",
     ),
     "session_search": ("Search this session", "Zoek in deze sessie", "Diese Session durchsuchen", "Rechercher dans cette session", "Buscar en esta sesión"),
+    "session_speaker_replay": ("Play on Home Assistant speaker", "Afspelen via Home Assistant-speaker", "Über Home Assistant-Lautsprecher abspielen", "Lire sur l’enceinte Home Assistant", "Reproducir en el altavoz de Home Assistant"),
+    "session_speaker_replay_queued": ("Sent to the Home Assistant speaker", "Verstuurd naar de Home Assistant-speaker", "An den Home Assistant-Lautsprecher gesendet", "Envoyé à l’enceinte Home Assistant", "Enviado al altavoz de Home Assistant"),
+    "session_speaker_replay_unavailable": ("Speaker playback is unavailable", "Afspelen via de speaker is niet beschikbaar", "Wiedergabe über den Lautsprecher ist nicht verfügbar", "La lecture sur l’enceinte est indisponible", "La reproducción en el altavoz no está disponible"),
     "session_search_previous_match": ("Previous match", "Vorig resultaat", "Vorheriger Treffer", "Résultat précédent", "Coincidencia anterior"),
     "session_search_next_match": ("Next match", "Volgend resultaat", "Nächster Treffer", "Résultat suivant", "Coincidencia siguiente"),
     "session_flow_retry_earlier": (

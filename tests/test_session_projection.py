@@ -43,6 +43,38 @@ def live_fixture():
                 'source_expires_at':None,'display_expires_at':'2026-10-20T01:00:00+00:00'}]}}}
 
 
+@pytest.mark.parametrize("change", [None, "expired", "different-text", "local-only", "duplicate", "wrong-moment"])
+def test_live_moment_speaker_replay_requires_its_exact_original_grant(change):
+    from djconnect_pi.session_history_view import live_presentations
+
+    current = live_fixture()
+    wire = current["broadcast"]
+    deadline = "2026-10-20T01:00:00+00:00"
+    now = timestamp(deadline) - 10
+    descriptor = {
+        "schema_version": 1, "reference": {"session_id": "s1", "moment_id": "m1"},
+        "source_kind": "published_dj_moment", "source_id": "m1", "session_id": "s1",
+        "state": "available", "manual_allowed": True, "cache_policy": "private,no-store",
+        "processor_qualification_required": True, "processors": ["ha_configured"], "locale": "en",
+        "text_revision": "text-revision", "presentation_revision": "presentation-revision", "expires_at": deadline,
+        "segments": [{"ordinal": 1, "speaker_role": "dj", "text": "Confirmed body"}],
+    }
+    speech = wire["session_speech"] = {"schema_version": 1, "moments": [descriptor]}
+    if change == "expired":
+        descriptor["expires_at"] = "2026-10-20T00:00:00+00:00"
+    elif change == "different-text":
+        descriptor["segments"][0]["text"] = "Different body"
+    elif change == "local-only":
+        descriptor["processors"] = ["local_on_device"]
+    elif change == "duplicate":
+        speech["moments"].append(deepcopy(descriptor))
+    elif change == "wrong-moment":
+        descriptor["reference"]["moment_id"] = "other"
+
+    card, = live_presentations(current, now=now)
+    assert ("speaker_replay" in card) == (change is None)
+
+
 def test_bulletin_links_preserve_producer_credit_only_during_admission():
     from djconnect_pi.requested_moments import admitted_card
     from djconnect_pi.session_history_view import live_presentations

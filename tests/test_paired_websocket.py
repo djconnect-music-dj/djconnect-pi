@@ -15,6 +15,7 @@ from djconnect_pi.paired_websocket import (
     BROADCAST,
     BROADCAST_PATH,
     EXECUTE,
+    MOMENT_SPEAKER_PLAY,
     PERSONA_REACTION,
     PERSONA_REACTION_CANCEL,
     PERSONA_REACTION_OBSERVE,
@@ -25,6 +26,7 @@ from djconnect_pi.paired_websocket import (
     SUBSCRIBE,
     PairedDenied,
     PairedWebSocket,
+    PairedWriteUnconfirmed,
 )
 from djconnect_pi.session_transport import SessionError, SessionTransport
 from djconnect_pi.shared_settings import SharedSettingsClient
@@ -257,6 +259,35 @@ def test_after_send_loss_reconciles_original_without_https_fallback(connection, 
                       "id": 1, "type": STATUS}
     assert recovery.sent[2] == {**status, "id": 2}
     https.assert_not_called()
+
+
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_moment_speaker_uses_the_original_paired_socket_operation(connection, monkeypatch, lost_reply):
+    cfg, http, connect = connection
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], MOMENT_SPEAKER_PLAY])
+    payload = {"contract_version": 3, "client_type": "raspberry_pi", "device_id": cfg.device_id,
+               "reference": {"session_id": "active", "moment_id": "original-moment"},
+               "processor": "ha_configured", "target": "ha_speaker", "intent": "manual"}
+
+    def confirmed(frame):
+        return result({"success": True, "operation_receipt": {"contract_version": 1,
+            "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    mutation = Socket([websocket.WebSocketConnectionClosedException() if lost_reply else confirmed])
+    recovery = Socket([confirmed])
+    connect.side_effect = [mutation, recovery] if lost_reply else [mutation]
+    transport = PairedWebSocket(lambda: cfg)
+    if lost_reply:
+        with pytest.raises(PairedWriteUnconfirmed):
+            transport.request(MOMENT_SPEAKER_PLAY, payload, write=True)
+        readback = recovery.sent[1]
+        assert readback["type"] == STATUS and readback["operation_id"] == mutation.sent[1]["operation_id"]
+    else:
+        assert transport.request(MOMENT_SPEAKER_PLAY, payload, write=True).status == 200
+    assert mutation.sent[1]["operation"] == MOMENT_SPEAKER_PLAY
+    assert mutation.sent[1]["payload"] == payload
+    assert len(mutation.sent) == 2
+    http.post.assert_called_once()  # Owner context discovery only.
 
 
 def test_favorites_use_the_paired_session_and_preserve_playback_readback(connection, monkeypatch):

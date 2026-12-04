@@ -414,6 +414,43 @@ def _dialogue_deadline(raw, card, now):
     return None
 
 
+def _moment_speaker_replay(grants, session_id, moment_id, body, now):
+    if not isinstance(grants, dict) or type(grants.get("schema_version")) is not int or grants["schema_version"] != 1:
+        return None
+    descriptors = grants.get("moments")
+    if not isinstance(descriptors, list) or len(descriptors) > 64:
+        return None
+    reference = {"session_id": session_id, "moment_id": moment_id}
+    matches = [item for item in descriptors if isinstance(item, dict) and item.get("reference") == reference]
+    if len(matches) != 1:
+        return None
+    descriptor, = matches
+    deadline = timestamp(descriptor.get("expires_at"))
+    source_deadline = descriptor.get("source_expires_at")
+    revision = text(descriptor.get("presentation_revision"), 128)
+    processors = descriptor.get("processors")
+    segments = descriptor.get("segments")
+    if (type(descriptor.get("schema_version")) is not int or descriptor["schema_version"] != 1
+            or descriptor.get("source_kind") != "published_dj_moment" or descriptor.get("source_id") != moment_id
+            or descriptor.get("session_id") != session_id or descriptor.get("state") != "available"
+            or descriptor.get("manual_allowed") is not True or descriptor.get("cache_policy") != "private,no-store"
+            or descriptor.get("processor_qualification_required") is not True
+            or not isinstance(processors, list) or "ha_configured" not in processors
+            or descriptor.get("locale") not in ("en", "nl", "de", "fr", "es")
+            or not text(descriptor.get("text_revision"), 128) or not revision
+            or deadline is None or now >= deadline
+            or (source_deadline is not None and (timestamp(source_deadline) or 0) < deadline)
+            or not text(body, 4000) or not isinstance(segments, list) or not 1 <= len(segments) <= 8):
+        return None
+    if any(not isinstance(segment, dict) or type(segment.get("ordinal")) is not int or segment["ordinal"] != ordinal
+           or segment.get("speaker_role") != "dj" or not text(segment.get("text"), 1200)
+           for ordinal, segment in enumerate(segments, 1)):
+        return None
+    if "".join(segment["text"] for segment in segments) != body:
+        return None
+    return {"deadline": deadline, "revision": revision}
+
+
 def live_presentations(session, *, now=None, requested=None):
     now = datetime.now(UTC).timestamp() if now is None else now
     result = []
@@ -440,6 +477,9 @@ def live_presentations(session, *, now=None, requested=None):
             card["music_origin_display"] = origin
         if impression := live_impression_moment(raw):
             card["live_impression_display"] = impression
+        if requested is None and (replay := _moment_speaker_replay(session["broadcast"].get("session_speech"),
+                                                                  session["session_id"], card["moment_id"], card["body"], now)):
+            card["speaker_replay"] = replay
         card["dialogue_deadline"] = _dialogue_deadline(raw, card, now)
         if requested is not None and (card.get("music_origin_display") or card.get("live_impression_display")):
             card["dialogue_deadline"] = timestamp(card["display_expires_at"])

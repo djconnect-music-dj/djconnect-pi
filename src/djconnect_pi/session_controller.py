@@ -26,6 +26,7 @@ from .expiry_clock import ExpiryClock
 from .i18n import format_duration_minutes, locale_for_language, translate
 from .music_canvas import MusicCanvas
 from .persona_reaction import PersonaReaction
+from .moment_speaker import MomentSpeaker
 from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
@@ -175,6 +176,7 @@ class SessionController(QObject):
     ownerScopeChanged = Signal()
     momentInsightChanged = Signal()
     personaReactionChanged = Signal()
+    momentSpeakerChanged = Signal()
     _momentInsightReady = Signal(object, object, object)
     _ready = Signal(object)
     _pairedBroadcast = Signal(object, str)
@@ -322,6 +324,8 @@ class SessionController(QObject):
         self.contextCleared.connect(self._vibecast.hide)
         self._persona_reaction = PersonaReaction(self)
         self._persona_reaction.changed.connect(self.personaReactionChanged.emit)
+        self._moment_speaker = MomentSpeaker(self)
+        self._moment_speaker.changed.connect(self.momentSpeakerChanged.emit)
         self._withdrawn_content_scope = None
         self._withdrawn_moments = set()
         self._withdrawn_entries = {}
@@ -1116,6 +1120,18 @@ class SessionController(QObject):
     @Slot()
     def dismissPersonaReaction(self):
         self._persona_reaction.dismiss()
+
+    @Property("QVariantMap", notify=momentSpeakerChanged)
+    def momentSpeaker(self):
+        return self._moment_speaker.state()
+
+    @Slot(bool)
+    def setMomentSpeakerSurface(self, visible):
+        self._moment_speaker.set_surface(visible)
+
+    @Slot(str)
+    def playMomentOnSpeaker(self, moment_id):
+        self._moment_speaker.play(moment_id)
 
     def _withdraw_question(self):
         self._clear_question_recovery()
