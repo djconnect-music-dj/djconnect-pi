@@ -547,7 +547,8 @@ def test_hiding_view_during_the_post_cannot_revive_an_uncertain_draft(controller
     assert not owner.screenState["question_recovery"]
 
 
-def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(controller):
+@pytest.mark.parametrize("answer_seen", [False, True])
+def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(controller, answer_seen):
     owner, backend = controller
     page = setup_composer(owner)
     owner._loaded = True
@@ -555,15 +556,19 @@ def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(con
     owner.transport.question.side_effect = SessionError("uncertain")
     assert owner.sendQuestion("The original question")
     client_id = owner.screenState["pending_question"]["client_message_id"]
-    for row in page["entries"]:
-        row["client_message_id"] = client_id
+    page["entries"][0]["client_message_id"] = client_id
+    if answer_seen:
+        page["entries"][1]["client_message_id"] = client_id
     post = backend.jobs.pop()
     owner.refresh()
     backend.jobs.pop()()
     assert owner._retained_flow and owner.screenState["question_status"] == "sending"
     post()
-    assert owner.screenState["question_status"] == "accepted"
-    assert not owner.screenState["question_recovery"]
+    assert owner.screenState["question_status"] == ("accepted" if answer_seen else "accepted_unavailable")
+    assert owner.screenState["question_recovery"] == (
+        {} if answer_seen else {"action": "refresh", "request_id": client_id})
+    assert not owner.screenState["unconfirmed_question"]
+    assert not owner.reviewUnconfirmedQuestion(client_id)
     owner.transport.question.assert_called_once()
 
 

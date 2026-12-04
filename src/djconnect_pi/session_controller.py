@@ -1739,6 +1739,11 @@ class SessionController(QObject):
         self._unconfirmed_question = None
         return had_record
 
+    def _record_question_delivery(self, scope, request_id):
+        self._question_status = "accepted_unavailable"
+        self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
+            "request_id": request_id, "action": "refresh", "error": "", "delivery_confirmed": True}
+
     def _reply_playback_view(self):
         offer, receipt = self._reply_playback, self._question_receipt
         if not offer or offer["deadline"] <= self._clock.now():
@@ -3751,9 +3756,7 @@ class SessionController(QObject):
                 if observed and _conversation_answer_observed(self._conversation, request_id, self._clock.now()):
                     self._question_status = "accepted"
                 else:
-                    self._question_status = "accepted_unavailable"
-                    self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
-                        "request_id": request_id, "action": "refresh", "error": "", "delivery_confirmed": True}
+                    self._record_question_delivery(scope, request_id)
                     self._reconcile_question = True
                 self.changed.emit()
                 self._reconcile_if_idle()
@@ -3764,8 +3767,13 @@ class SessionController(QObject):
                     and scope == (pending_binding, pending.get("session_id"))):
                 request_id = pending["client_message_id"]
                 observed = self._flow_window and self._flow_window[:2] == scope
-                if observed and _conversation_answer_observed(self._conversation, request_id, self._clock.now()):
+                now = self._clock.now()
+                if observed and _conversation_answer_observed(self._conversation, request_id, now):
                     self._question_status = "accepted"
+                    self.changed.emit()
+                    return
+                if observed and _conversation_question_observed(self._conversation, request_id, now):
+                    self._record_question_delivery(scope, request_id)
                     self.changed.emit()
                     return
                 if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
@@ -4226,8 +4234,7 @@ class SessionController(QObject):
                 self._question_status = "accepted"
                 self._clear_question_recovery()
             elif record["error"] == "uncertain" and _conversation_question_observed(self._conversation, request_id, now):
-                self._question_status = "accepted_unavailable"
-                record.update(action="refresh", delivery_confirmed=True, text="", retry=None)
+                self._record_question_delivery(record["scope"], request_id)
             elif not record.get("delivery_confirmed"):
                 self._clear_question_recovery()
 
