@@ -117,6 +117,7 @@ Rectangle {
     property color obstacleColor: "#9a6b3f"
     property real flyShotX: 58
     property bool flyShotActive: false
+    readonly property int skyCrashDuration: 26
     property int skyCrashTicks: 0
     property real pacmanX: 46
     property real pacmanY: 86
@@ -310,8 +311,8 @@ Rectangle {
         if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10)
     }
 
-    function addExplosion(x, y, tint) {
-        explosions.push({ x: x, y: y, age: 0, tint: tint })
+    function addExplosion(x, y, tint, duration = 18) {
+        explosions.push({ x: x, y: y, age: 0, tint: tint, duration: duration })
     }
 
     function selectGame(index) {
@@ -393,7 +394,7 @@ Rectangle {
         if (!playing) return
         for (var e = explosions.length - 1; e >= 0; e--) {
             explosions[e].age += 1
-            if (explosions[e].age > 18) explosions.splice(e, 1)
+            if (explosions[e].age >= explosions[e].duration) explosions.splice(e, 1)
         }
         if (paddleMissTicks > 0) {
             paddleMissTicks -= 1
@@ -486,7 +487,7 @@ Rectangle {
                 if (flyShotX > 310) flyShotActive = false
                 else if (Math.abs(flyShotX - obstacleX) < 22 && Math.abs(planeY - obstacleY) < 26) {
                     flyShotActive = false
-                    addExplosion(obstacleX, obstacleY, "#facc15")
+                    addExplosion(obstacleX, obstacleY, obstacleColor.toString())
                     playSfx("explode")
                     setScore(score + 1)
                     resetObstacle()
@@ -499,11 +500,11 @@ Rectangle {
             }
             if (obstacleX < 70 && obstacleX > 28 && Math.abs(planeY - obstacleY) < 30) {
                 showFlash()
-                addExplosion(48, planeY, "#ff5b5b")
+                addExplosion(54, planeY, "#ff5b5b", skyCrashDuration)
                 playSfx("crash")
                 flyShotActive = false
                 setScore(0)
-                skyCrashTicks = 26
+                skyCrashTicks = skyCrashDuration
             }
         } else {
             if (deathTicks > 0) {
@@ -895,9 +896,10 @@ Rectangle {
                         }
                         for (var ex = 0; ex < root.explosions.length; ex++) {
                             var boom = root.explosions[ex]
-                            var radius = 4 + boom.age * 1.5
+                            const progress = boom.age / boom.duration
+                            var radius = 4 + progress * 27
                             ctx.strokeStyle = boom.tint
-                            ctx.globalAlpha = Math.max(0, 1 - boom.age / 18)
+                            ctx.globalAlpha = 1 - progress
                             ctx.lineWidth = 3
                             ctx.beginPath()
                             ctx.arc(rx(boom.x), ry(boom.y), size(radius), 0, Math.PI * 2)

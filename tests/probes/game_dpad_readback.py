@@ -237,6 +237,16 @@ try:
     game.setProperty("obstacleX", 25)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 1 and game.property("obstacleX") == 310
+    game.setProperty("obstacleX", 142)
+    game.setProperty("obstacleY", game.property("planeY"))
+    game.setProperty("flyShotActive", True)
+    game.setProperty("flyShotX", 129)
+    obstacle_color = game.property("obstacleColor").name()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 2 and not game.property("flyShotActive")
+    blast = game.property("explosions").property(0)
+    assert blast.property("tint").toString() == obstacle_color
+    assert blast.property("duration").toInt() == 18
     game.setProperty("obstacleX", 72)
     game.setProperty("obstacleShape", 4)
     game.setProperty("obstacleY", game.property("planeY"))
@@ -244,12 +254,15 @@ try:
     game.setProperty("flyShotX", 270)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 0 and not game.property("flyShotActive")
+    assert game.property("explosions").property(1).property("duration").toInt() == 26
     for _ in range(25):
         assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
         assert game.property("obstacleX") == 68
         assert game.property("playing") and not start.isVisible()
+    assert game.property("explosions").property("length").toInt() == 1
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("obstacleX") == 310
+    assert game.property("explosions").property("length").toInt() == 0
     assert game.property("playing") and not start.isVisible()
 
     click(window, center(find(game, "gameSelect-pacman")))
