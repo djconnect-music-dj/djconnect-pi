@@ -6399,7 +6399,17 @@ Item {
         modal: true; dim: false
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
-            Text { text: screen.tr("connection_type"); font.bold: true; font.pixelSize: 24; color: BrandTheme.colors.text }
+            Text {
+                objectName: "sessionConnectionHeading"
+                text: screen.tr("ha_connection_status")
+                textFormat: Text.PlainText
+                font.bold: true
+                font.pixelSize: 24
+                color: BrandTheme.colors.text
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
             Text {
                 objectName: "sessionConnectionType"
                 text: screen.connectionStatusText; textFormat: Text.PlainText
