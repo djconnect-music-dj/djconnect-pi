@@ -420,7 +420,7 @@ Rectangle {
                 star.y = (star.y + star.speed) % boardHeight
                 star.phase += 0.03
             }
-        } else if (gameId === "fly") {
+        } else if (!reduceMotion && gameId === "fly") {
             for (const star of stars) {
                 star.x -= star.speed * 1.8
                 if (star.x < 0) {

@@ -214,6 +214,17 @@ try:
 
     click(window, center(find(game, "gameSelect-fly")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    sky_star = game.property("stars").property(0)
+    sky_star.setProperty("x", 100)
+    game.setProperty("obstacleX", 200)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    moving_star_x = sky_star.property("x").toNumber()
+    assert moving_star_x < 100 and game.property("obstacleX") == 196
+    game.setProperty("reduceMotion", True)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert sky_star.property("x").toNumber() == moving_star_x
+    assert game.property("obstacleX") == 192 and game.property("playing")
+    game.setProperty("reduceMotion", False)
     game.setProperty("obstacleX", 25)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 1 and game.property("obstacleX") == 310
