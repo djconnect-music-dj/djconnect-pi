@@ -2147,6 +2147,7 @@ Item {
         copyHost: screen
         copyMenu: sessionCopyMenu
         copyAllowed: forecastScroll.liveForecastVisible
+        copyOnRightClick: true
         copyScope: screen.composerContext
     }
 
