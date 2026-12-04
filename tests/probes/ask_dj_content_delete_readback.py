@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QDeadlineTimer, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -90,8 +90,12 @@ def open_message_menu(content, *, right_click=False):
         QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, hold)
     else:
         QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
-        QTest.qWait(900)
-        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+        try:
+            deadline = QDeadlineTimer(1800)
+            while visible_item(content, "sessionFlowContext-draft") is None and not deadline.hasExpired():
+                QTest.qWait(25)
+        finally:
+            QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
     QTest.qWait(100)
 
 
