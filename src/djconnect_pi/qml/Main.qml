@@ -6450,7 +6450,7 @@ BrandWindow {
                                 MusicDnaRow {
                                     required property var modelData
                                     entry: modelData
-                                    trackArtwork: dnaCard.showsTrackArtwork
+                                    trackArtwork: dnaCard.showsTrackArtwork || !!modelData.trackArtwork
                                 }
                             }
                             Repeater {

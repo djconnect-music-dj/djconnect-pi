@@ -9214,16 +9214,27 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
         return rows(items, artwork=artwork, limit=limit, title_fields=("title", "name", "track_name", "subtitle"),
                     subtitle_field="subtitle")
 
-    def signal_rows(items, *, track_artwork=None):
+    def signal_rows(items, *, track_artwork=None, require_track_artist=True):
         if not isinstance(items, list):
             return []
+
+        def track_title(item):
+            return bounded_text(item.get("title"), 256).strip() if isinstance(item, dict) else ""
+
+        def track_artist(item):
+            return (bounded_text(item.get("artist"), 256).strip()
+                    or bounded_text(item.get("artist_name"), 256).strip())
+
+        show_tracks = track_artwork is not None and (
+            not require_track_artist or all(track_title(item) and track_artist(item) for item in items)
+        )
         result = []
         for item in items:
             if not isinstance(item, dict):
                 continue
             titles = (bounded_text(item.get(key), 256).strip() for key in ("title", "name", "value"))
             primary = next(filter(None, titles), "")
-            artist = bounded_text(item.get("artist"), 256).strip() or bounded_text(item.get("artist_name"), 256).strip()
+            artist = track_artist(item)
             album = bounded_text(item.get("album"), 256).strip()
             genres = item.get("genres")
             styles = ""
@@ -9232,8 +9243,10 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
             labels = [label for label in (primary, artist, album, styles) if label]
             if labels:
                 row = {"title": labels[0], "subtitle": " · ".join(labels[1:])}
-                if track_artwork and primary and artist and album:
-                    row.update(track_artwork.get(tuple(label.casefold() for label in (primary, artist, album)), {}))
+                if show_tracks and track_title(item):
+                    row["trackArtwork"] = True
+                    if artist and album:
+                        row.update(track_artwork.get(tuple(label.casefold() for label in (primary, artist, album)), {}))
                 result.append(row)
                 if len(result) == 4:
                     break
@@ -9375,7 +9388,7 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
                     *(top_tracks.get(term) for term in ("short_term", "medium_term", "long_term"))]
     track_artwork = _music_dna_signal_artwork(known_tracks, ha_url)
     card("basis", "waveform", entries=signal_rows(profile.get("based_on"), track_artwork=track_artwork)
-         or signal_rows(energy.get("recent_signals"), track_artwork=track_artwork)
+         or signal_rows(energy.get("recent_signals"), track_artwork=track_artwork, require_track_artist=False)
          or signal_rows(profile.get("recommendation_signals"), track_artwork=track_artwork))
     return cards
 

@@ -1858,7 +1858,7 @@ def test_music_dna_shows_signals_from_the_first_available_source(based_on, energ
     assert parse_music_dna_profile({"enabled": False, "profile": profile})["sections"] == []
 
 
-@pytest.mark.parametrize("conflict", ["none", "identity", "artwork", "wrong_subject", "missing_album"])
+@pytest.mark.parametrize("conflict", ["none", "identity", "artwork", "wrong_subject", "missing_album", "mixed_signals"])
 def test_music_dna_signal_artwork_requires_one_matching_recording_and_image(conflict):
     uri = "spotify:track:" + "a" * 22
     track = {"title": "Signal", "artist": "Artist", "album": "Album", "uri": uri,
@@ -1874,9 +1874,12 @@ def test_music_dna_signal_artwork_requires_one_matching_recording_and_image(conf
     elif conflict == "missing_album":
         signal.pop("album")
     profile = {"recent_tracks": [track], "top_tracks_by_range": {"short_term": [duplicate]}, "based_on": [signal]}
+    if conflict == "mixed_signals":
+        profile["based_on"].append({"name": "Style signal"})
     cards = parse_music_dna_profile({"enabled": True, "profile": profile})["sections"]
-    row, = next(card["rows"] for card in cards if card["key"] == "music_dna_card_basis")
+    row, *_ = next(card["rows"] for card in cards if card["key"] == "music_dna_card_basis")
     assert row["title"] == "Signal"
+    assert row.get("trackArtwork", False) is (conflict != "mixed_signals")
     assert row.get("imageUrl", "") == (track["image_url"] if conflict == "none" else "")
 
 
