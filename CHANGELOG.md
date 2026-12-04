@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 4.1.12
+
+- Bring the DJ Session closer to iPad with a guided introduction, clearer connection and playback controls, and better recovery of active sessions, replies and reading positions.
+- Open DJ Moment choices from the avatar, show the selected result and offer Home Assistant speaker playback when available.
+- Improve Ask DJ recommendations, draft recovery, source links, artwork, headings and lists. Show the outcome when a request or an eligible deletion needs confirmation.
+- Align Flow, Horizon and Saved Sessions with the iPad reading experience, including search, track context, photos and qualified playback actions.
+- Improve Music Canvas display setup, frame and presentation controls, previews and new-artwork feedback. Add VibeCast remote controls and refine VibeScape on the 10-inch Pi.
+- Improve queue, playlist and Discover selection, Track Insight and Music DNA, game controls, the web portal, logs and About.
+
 ## 4.1.11
 
 - Use paired WSS for Mood, Presence, Persona and Profile settings when Home Assistant advertises support. Check the original Settings receipt after an interrupted save.
