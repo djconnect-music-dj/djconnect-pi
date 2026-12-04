@@ -302,6 +302,13 @@ Rectangle {
         }
     }
 
+    function moveMeteorStars(step) {
+        for (const star of stars) {
+            star.y = (star.y + star.speed * step) % boardHeight
+            star.phase += 0.03 * step
+        }
+    }
+
     function showFlash() {
         flash = true
         flashTimer.restart()
@@ -424,10 +431,7 @@ Rectangle {
         if (hitPulseTicks > 0) hitPulseTicks -= 1
         if (wallPulseTicks > 0) wallPulseTicks -= 1
         if (!reduceMotion && gameId === "asteroids") {
-            for (const star of stars) {
-                star.y = (star.y + star.speed) % boardHeight
-                star.phase += 0.03
-            }
+            moveMeteorStars(1)
         } else if (!reduceMotion && gameId === "fly") {
             const scenerySpeed = 4 + Math.min(Math.floor(score / 8), 4)
             for (const star of stars) {
@@ -561,10 +565,17 @@ Rectangle {
     }
 
     Timer {
-        interval: 33
-        running: root.gameplayActive && playing
+        interval: root.playing ? 33 : 66
+        running: root.gameplayActive && (root.playing || (root.gameId === "asteroids" && !root.reduceMotion))
         repeat: true
-        onTriggered: tickGame()
+        onTriggered: {
+            if (root.playing) {
+                root.tickGame()
+            } else {
+                root.moveMeteorStars(2)
+                gameCanvas.requestPaint()
+            }
+        }
     }
 
     Timer {
