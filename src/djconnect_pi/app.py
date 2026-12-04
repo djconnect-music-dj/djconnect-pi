@@ -1898,6 +1898,8 @@ class DJConnectBackend(QObject):
         transport = self._session_controller.transport
 
         def read():
+            if not self._about_ai_costs_read_current(ticket):
+                return
             try:
                 rows = transport.ai_costs(binding)
             except SessionError as exc:

@@ -4899,12 +4899,16 @@ def test_about_ai_costs_withdraws_old_profile_and_closed_results(tmp_path):
     backend._set_backend_available(True)
     backend.setAboutAiCostsVisible(True)
     old = backend._about_ai_costs_ticket
+    old_read = backend._executor.submit.call_args.args[0]
     assert old is not None and backend.aboutAiCosts == {"state": "loading", "rows": []}
 
     backend.cfg.active_profile_id = "profile-b"
     backend.profileChanged.emit()
     new = backend._about_ai_costs_ticket
     assert new is not None and new is not old
+    backend.djSession.transport.ai_costs = Mock()
+    old_read()
+    backend.djSession.transport.ai_costs.assert_not_called()
     rows = [{"channel": "ask_dj", "amount": 1.01, "partial": False}]
     backend._apply_about_ai_costs(old, rows)
     assert backend.aboutAiCosts == {"state": "loading", "rows": []}
@@ -4914,6 +4918,12 @@ def test_about_ai_costs_withdraws_old_profile_and_closed_results(tmp_path):
     backend.setAboutAiCostsVisible(False)
     backend._apply_about_ai_costs(new, rows)
     assert backend.aboutAiCosts == {"state": "unavailable", "rows": []}
+
+    backend.setAboutAiCostsVisible(True)
+    closed_read = backend._executor.submit.call_args.args[0]
+    backend.setAboutAiCostsVisible(False)
+    closed_read()
+    backend.djSession.transport.ai_costs.assert_not_called()
 
 
 @pytest.mark.parametrize("outcome", ["recovers", "still_offline", "denied", "closed"])
