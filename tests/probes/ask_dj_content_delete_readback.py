@@ -46,6 +46,7 @@ window.resize(width, 1920 if width == 1200 else 720)
 window.setProperty("splashVisible", False)
 window.setProperty("activeScreen", "askdj")
 window.requestActivate()
+touch = QTest.createTouchDevice()
 
 
 def visible_item(parent, name):
@@ -84,18 +85,19 @@ def open_deletion(content):
 
 def open_message_menu(content, *, right_click=False):
     body = visible_item(content, "askDjMessageBody")
+    assert body is not None, width
     hold = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
-    QTest.mouseMove(window, hold)
     if right_click:
         QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, hold)
     else:
-        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+        QTest.touchEvent(window, touch).press(0, hold, window).commit()
         try:
             deadline = QDeadlineTimer(1800)
             while visible_item(content, "sessionFlowContext-draft") is None and not deadline.hasExpired():
                 QTest.qWait(25)
+            assert visible_item(content, "sessionFlowContext-draft") is not None, (width, hold)
         finally:
-            QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+            QTest.touchEvent(window, touch).release(0, hold, window).commit()
     QTest.qWait(100)
 
 
