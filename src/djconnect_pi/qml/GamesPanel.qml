@@ -633,7 +633,10 @@ Rectangle {
                             implicitHeight: root.compact ? 46 : 58
                             padding: 9
                             background: Item {}
-                            onClicked: root.selectGame(index)
+                            onClicked: {
+                                root.selectGame(index)
+                                root.forceActiveFocus(Qt.OtherFocusReason)
+                            }
                         }
                     }
                     GlassButton {
@@ -642,7 +645,10 @@ Rectangle {
                         implicitWidth: root.compact ? 48 : 64
                         implicitHeight: root.compact ? 46 : 58
                         padding: 9; background: Item {}
-                        onClicked: root.resetGame()
+                        onClicked: {
+                            root.resetGame()
+                            root.forceActiveFocus(Qt.OtherFocusReason)
+                        }
                     }
                 }
             }

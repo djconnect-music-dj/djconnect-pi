@@ -119,6 +119,7 @@ try:
     for name in ("pong", "asteroids", "fly", "pacman"):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
+        assert window.activeFocusItem() == game, (width, name)
         QTest.keyClick(window, Qt.Key.Key_Space)
         assert game.property("playing") and not start.isVisible(), (width, name)
         assert not game.property("asteroidBulletActive") and not game.property("flyShotActive")
