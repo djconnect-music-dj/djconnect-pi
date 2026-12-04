@@ -3039,15 +3039,20 @@ BrandWindow {
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
-                Text {
+                TextEdit {
                     objectName: "profileExportFilename"
                     text: String(profileExportPreview.proposedDestination).split("/").pop()
                     visible: text.length > 0
-                    textFormat: Text.PlainText
+                    textFormat: TextEdit.PlainText
                     color: BrandTheme.colors.text
                     font.pixelSize: 18
-                    wrapMode: Text.Wrap
+                    wrapMode: TextEdit.Wrap
                     Layout.fillWidth: true
+                    readOnly: true
+                    selectByMouse: true
+                    selectByKeyboard: true
+                    onTextChanged: deselect()
+                    onVisibleChanged: if (!visible) deselect()
                 }
                 GlassButton {
                     objectName: "profileExportChooseFile"
