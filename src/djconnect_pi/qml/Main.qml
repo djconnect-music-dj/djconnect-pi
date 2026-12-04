@@ -10082,13 +10082,19 @@ BrandWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
-                        Text {
+                        TextEdit {
+                            objectName: "aboutDeviceId"
                             text: djconnect.deviceId
-                            textFormat: Text.PlainText
+                            textFormat: TextEdit.PlainText
                             color: BrandTheme.colors.text
                             font.pixelSize: 18
                             Layout.fillWidth: true
-                            elide: Text.ElideMiddle
+                            wrapMode: TextEdit.Wrap
+                            readOnly: true
+                            selectByMouse: true
+                            selectByKeyboard: true
+                            onTextChanged: deselect()
+                            onVisibleChanged: if (!visible) deselect()
                         }
                         GlassButton {
                             objectName: "aboutCopyDeviceId"
@@ -10176,12 +10182,20 @@ BrandWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
-                        Text {
+                        TextEdit {
                             objectName: "aboutActiveHaAddress"
                             text: djconnect.aboutConnectionOrigin || root.tr(aboutConnectionCard.liveConnectionEligible
                                 ? "ha_address_unconfirmed" : "ha_address_inactive")
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; wrapMode: Text.Wrap
+                            textFormat: TextEdit.PlainText
+                            color: BrandTheme.colors.text
+                            font.pixelSize: 18
+                            Layout.fillWidth: true
+                            wrapMode: TextEdit.Wrap
+                            readOnly: true
+                            selectByMouse: aboutConnectionCard.hasActiveAddress
+                            selectByKeyboard: aboutConnectionCard.hasActiveAddress
+                            onTextChanged: deselect()
+                            onVisibleChanged: if (!visible) deselect()
                         }
                         GlassButton {
                             objectName: "aboutCopyActiveHaAddress"
