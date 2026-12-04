@@ -229,6 +229,7 @@ try:
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 1 and game.property("obstacleX") == 310
     game.setProperty("obstacleX", 72)
+    game.setProperty("obstacleShape", 4)
     game.setProperty("obstacleY", game.property("planeY"))
     game.setProperty("flyShotActive", True)
     game.setProperty("flyShotX", 270)

@@ -194,9 +194,9 @@ Rectangle {
 
     function resetObstacle() {
         obstacleX = 310
-        obstacleY = 52 + Math.random() * 86
-        obstacleShape = Math.floor(Math.random() * 4)
-        var colors = ["#9a6b3f", "#e879f9", "#38bdf8", "#facc15"]
+        obstacleY = 24 + Math.random() * (boardHeight - 48)
+        const colors = ["#9a6b3f", "#e879f9", "#38bdf8", "#facc15", "#fb923c"]
+        obstacleShape = Math.floor(Math.random() * colors.length)
         obstacleColor = colors[obstacleShape]
     }
 
@@ -786,8 +786,14 @@ Rectangle {
                                 ctx.lineTo(rx(root.obstacleX - 16), ry(root.obstacleY))
                                 ctx.closePath()
                                 ctx.fill()
-                            } else {
+                            } else if (root.obstacleShape === 3) {
                                 ctx.fillRect(rx(root.obstacleX - 14), ry(root.obstacleY - 8), rx(28), ry(16))
+                            } else {
+                                ctx.fillRect(rx(root.obstacleX - 15), ry(root.obstacleY - 20), rx(13), ry(18))
+                                ctx.fillRect(rx(root.obstacleX + 2), ry(root.obstacleY + 2), rx(13), ry(18))
+                                ctx.strokeStyle = "#55ffffff"
+                                ctx.lineWidth = 1
+                                ctx.strokeRect(rx(root.obstacleX - 16), ry(root.obstacleY - 21), rx(32), ry(42))
                             }
                             if (root.flyShotActive) {
                                 ctx.fillStyle = "#d9fbff"
