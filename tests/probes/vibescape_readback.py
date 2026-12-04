@@ -326,6 +326,15 @@ with (
             owner.changed.emit()
             assert touches.evaluate() == (1, False)
             assert visit.property("composition") == composition
+            visit.impulse(86, 186, 0.8)
+            assert touches.evaluate() == (1, False)
+            stroke_start = visit.property("touchClock")
+            for frame in range(1, 5):
+                assert visit.setProperty("touchClock", stroke_start + frame * 0.033)
+                visit.impulse(86 + frame * 8, 186, 0.8)
+                assert touches.evaluate() == (min(frame + 1, 4), False)
+            assert visit.setProperty("touches", [])
+            visit.impulse(80, 180, 2.4)
             for item, new_track in (("second-track", True), ("", False), ("second-track", False), ("third-track", True)):
                 assert touches.evaluate() == (1, False)
                 if item:

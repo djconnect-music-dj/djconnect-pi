@@ -118,7 +118,8 @@ Rectangle {
     function impulse(x, y, strength) {
         if (!admitted || reduceMotion || !motionProfile) return
         var fresh = touches.filter(function(t) { return touchClock-t.at < 2.6 })
-        if (fresh.length && touchClock-fresh[fresh.length-1].at < 0.08) return
+        // Accept at most one impulse in each 33 ms animation tick.
+        if (fresh.length && fresh[fresh.length-1].at === touchClock) return
         fresh.push({x: (x / width * 2 - 1) * width / height, y: 1 - y / height * 2,
                     at: touchClock, strength: strength})
         touches = fresh.slice(-4)
