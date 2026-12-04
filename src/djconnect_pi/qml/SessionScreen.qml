@@ -6606,8 +6606,10 @@ Item {
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
         readonly property var remote: sender.remote || ({})
+        readonly property bool remoteInline: !screen.compact && !!sender.has_share && sender.status !== "confirm"
         property bool submittedLookup: false
         property bool remoteOpen: false
+        onRemoteInlineChanged: if (remoteInline) remoteOpen = false
         onSenderChanged: {
             if (!sender.has_share) remoteOpen = false
             if (codeInput && (sender.display_active
@@ -6846,7 +6848,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastRemoteOpen"
-                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
+                visible: screen.compact && !vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
                     && vibeCastPanel.sender.status !== "confirm"
                 enabled: !vibeCastPanel.sender.busy
                 text: screen.tr("vibecast_remote_control")
@@ -6854,9 +6856,17 @@ Item {
                 onClicked: vibeCastPanel.remoteOpen = true
             }
             ColumnLayout {
-                visible: vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
+                visible: (vibeCastPanel.remoteInline || vibeCastPanel.remoteOpen) && !!vibeCastPanel.remote.mode
                 enabled: !!vibeCastPanel.sender.can_edit_remote
                 Layout.fillWidth: true
+                Text {
+                    visible: vibeCastPanel.remoteInline
+                    text: screen.tr("vibecast_remote_control")
+                    color: BrandTheme.colors.text
+                    font.pixelSize: 20
+                    font.bold: true
+                    Layout.fillWidth: true
+                }
                 Switch {
                     objectName: "sessionVibeCastPartyMode"
                     text: screen.tr("vibecast_party_mode")
@@ -6925,7 +6935,7 @@ Item {
             }
             Text {
                 objectName: "sessionVibeCastRemoteNotice"
-                visible: vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.remote_notice
+                visible: (vibeCastPanel.remoteInline || vibeCastPanel.remoteOpen) && !!vibeCastPanel.sender.remote_notice
                 text: {
                     if (!visible) return ""
                     const notice = vibeCastPanel.sender.remote_notice

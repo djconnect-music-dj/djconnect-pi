@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QTimer, Qt
+from PySide6.QtCore import QMetaObject, QPointF, QTimer, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -96,6 +96,16 @@ def click(name):
     QTest.qWait(120)
 
 
+def tap(name, width_fraction=0.5):
+    control = item(name)
+    assert control.isEnabled(), (width, name)
+    point = control.mapToScene(QPointF(control.width() * width_fraction, control.height() / 2)).toPoint()
+    assert 0 < point.y() < window.height(), (width, name, point)
+    QTest.mouseClick(window, Qt.LeftButton, pos=point)
+    QTest.qWait(120)
+    return control
+
+
 try:
     click("sessionToolbarVibeCast")
     code = item("sessionVibeCastCode")
@@ -124,6 +134,41 @@ try:
     publish(status="confirm", has_share=True)
     assert status.property("text") == backend.t("vibecast_confirm_existing")
     assert item("sessionVibeCastApprove").property("text") == "Dit scherm toestaan"
+
+    commands = []
+
+    def remote_action(action, value):
+        commands.append((action, value))
+        publish(busy=True, can_edit_remote=False)
+        return True
+
+    owner._vibecast.action = remote_action
+    remote = {"party": False, "mode": "flow", "dynamics": 0.4}
+    publish(status="active", remote=remote, can_edit_remote=True)
+    if width == 720:
+        tap("sessionVibeCastRemoteOpen")
+        assert not code.isVisible()
+    else:
+        assert code.isVisible() and visible_item(window.contentItem(), "sessionVibeCastRemoteOpen") is None
+    party = tap("sessionVibeCastPartyMode")
+    assert commands[-1] == ("remote_party", True) and not party.property("checked")
+    remote["party"] = True
+    publish(busy=False, can_edit_remote=True, remote=remote.copy())
+    assert party.property("checked")
+    mode = tap("sessionVibeCastRemoteVibeScape")
+    assert commands[-1] == ("remote_mode", "vibescape") and not mode.property("checked")
+    remote["mode"] = "vibescape"
+    publish(busy=False, can_edit_remote=True, remote=remote.copy())
+    assert mode.property("checked")
+    slider = tap("sessionVibeCastRemoteDynamics", 0.76)
+    action, value = commands[-1]
+    assert action == "remote_dynamics" and 0.65 < value < 0.85
+    assert abs(slider.property("value") - 0.4) < 0.001
+    publish(busy=False, can_edit_remote=True, remote={**remote, "dynamics": value})
+    assert abs(slider.property("value") - value) < 0.001
+    if width == 720:
+        tap("sessionVibeCastRemoteBack")
+    assert code.isVisible()
 finally:
     delete(window)
     delete(engine)
