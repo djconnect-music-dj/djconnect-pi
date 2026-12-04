@@ -2874,9 +2874,14 @@ Item {
                             Item {
                                 anchors.fill: parent
                                 VinylPlaceholder {
+                                    objectName: "sessionPlaybackVinyl"
                                     anchors.fill: parent
                                     visible: trackCover.status !== Image.Ready
                                     radius: screen.compact ? 14 : 24
+                                    playing: screen.liveViewOpen && !screen.showForecast && !screen.trackArtworkOverlayOpen
+                                        && screen.state.playback.state === "playing" && screen.backend.playing
+                                        && screen.state.playback.item_id === screen.backend.trackInsightPlaybackItemId
+                                        && artworkPlayback.playPause === "pause"
                                 }
                                 GlassArtworkFrame {
                                     id: trackArtworkFrame
