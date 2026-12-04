@@ -316,8 +316,11 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds" in main_qml
     assert "previewMs >= 0 ? previewMs : djconnect.compactPlaybackPositionMilliseconds" in main_qml
     assert "value: playbackPosition.displayedPositionMs" in main_qml
-    assert "djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))" in main_qml
-    assert "djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))" in main_qml
+    playback_position = main_qml[main_qml.index("component PlaybackPositionControl:") : now_start]
+    assert "commitTarget(ticket, targetAt(mouse.x))" in playback_position
+    assert "seekPointer.commitTarget(lease, Math.round(value))" in playback_position
+    assert "Math.abs(target - djconnect.compactPlaybackPositionMilliseconds) < 500" in playback_position
+    assert "djconnect.commitPlaybackSeekMilliseconds(ticket, target)" in playback_position
     assert "djconnect.progressLabel" in main_qml
     assert 'iconName: djconnect.playing ? "pause" : "play"' in main_qml
     assert 'iconName: "previous"' in main_qml
