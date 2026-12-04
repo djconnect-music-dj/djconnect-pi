@@ -283,14 +283,16 @@ class VibeCastSender(QObject):
                           and (observation.revision == revision if observation else revision is None)
                           and (self.status != "sharing" or self.context.advertises_live_status))
         remaining = self.share_seconds_left() if current else 0
+        expired_share = bool(current and self.context and self.context.share and remaining <= 0)
+        status = "stopped" if expired_share and self.status in ("active", "sharing", "display_stopped") else self.status
         remote = self.context.remote if remaining > 0 else None
         return {
             "available": basis is not None,
             "open": current,
             "busy": self.running,
-            "status": self.status if current else "",
+            "status": status if current else "",
             "has_display": current and self.context is not None and self.context.can_disconnect(),
-            "has_share": current and self.context is not None and self.context.share is not None,
+            "has_share": remaining > 0,
             "share_remaining": (format_duration_minutes(self.owner.backend.cfg.language, int(remaining // 60))
                                 if remaining > 0 else ""),
             "display_active": display_active,
@@ -492,7 +494,7 @@ class VibeCastSender(QObject):
             return False
         if action == "approve" and (self.status != "confirm" or claim is None or time.monotonic() >= claim[1]):
             return False
-        if action == "revoke" and (context is None or context.share is None):
+        if action == "revoke" and self.share_seconds_left() <= 0:
             return False
         if action == "disconnect":
             state = self.snapshot()

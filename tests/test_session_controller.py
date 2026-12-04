@@ -4023,7 +4023,10 @@ def test_vibecast_sharing_countdown_updates_locally_without_extending_the_share(
     assert owner.state["vibecast"]["share_remaining"] == "Minder dan 1 min"
     clock[0] += 59
     sender.refresh_share_countdown()
-    assert owner.state["vibecast"]["share_remaining"] == "" and not sender._share_timer.isActive()
+    state = owner.state["vibecast"]
+    assert state["share_remaining"] == "" and not sender._share_timer.isActive()
+    assert not state["has_share"] and state["status"] == "stopped"
+    assert not owner.stopVibeCast()
 
 
 def test_vibecast_uncertain_approval_uses_status_read_instead_of_replay(vibecast_sender):
