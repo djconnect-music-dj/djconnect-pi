@@ -3312,6 +3312,44 @@ def test_vibescape_visit_only_changes_dynamics_of_its_confirmed_tv_share(vibecas
     assert not owner.state["vibecast"]["open"]
 
 
+@pytest.mark.parametrize("first_outcome", ["confirmed", "uncertain"])
+def test_vibescape_visit_sends_the_latest_dynamics_only_after_a_confirmed_write(vibecast_sender, first_outcome):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "vibescape"})
+    view = {"mode": "vibescape", "dynamics": 0.4}
+    writes = []
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "presentation":
+            writes.append(change)
+            if first_outcome == "uncertain":
+                raise SessionError("uncertain")
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    owner.setVibeCastVisit(True)
+    backend.jobs.pop(0)()
+    owner.commitVibeCastVisitDynamics(0.61)
+    owner.commitVibeCastVisitDynamics(0.72)
+    owner.commitVibeCastVisitDynamics(0.86)
+    assert len(backend.jobs) == 1 and owner.vibeCastVisitDynamics == -1
+    backend.jobs.pop(0)()
+    if first_outcome == "confirmed":
+        assert len(backend.jobs) == 1 and owner.vibeCastVisitDynamics == -1
+        backend.jobs.pop(0)()
+        assert owner.vibeCastVisitDynamics == 0.86
+        assert writes == [{"mode": "vibescape", "dynamics": 0.61}, {"mode": "vibescape", "dynamics": 0.86}]
+    else:
+        assert owner.vibeCastVisitDynamics == 0.4
+        assert writes == [{"mode": "vibescape", "dynamics": 0.61}]
+    assert not backend.jobs
+
+
 def test_vibecast_toolbar_reuses_runtime_refresh_and_keeps_readback_out_of_the_dialog(vibecast_sender, monkeypatch):
     owner, backend, responses = vibecast_sender
     set_vibecast_runtime_fixture(owner, backend)

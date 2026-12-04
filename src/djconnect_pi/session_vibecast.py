@@ -211,6 +211,8 @@ class VibeCastSender(QObject):
         self.visit_scope = None
         self.visit_context = None
         self.visit_running = False
+        self.visit_writing = False
+        self.visit_pending_dynamics = None
         self.observed_dynamics = None
         self._display_status_scope = None
         self._display_status_revision = None
@@ -371,6 +373,8 @@ class VibeCastSender(QObject):
         self.visit_scope = None
         self.visit_context = None
         self.visit_running = False
+        self.visit_writing = False
+        self.visit_pending_dynamics = None
 
     def set_visit(self, active):
         if active == (self.visit_scope is not None):
@@ -382,12 +386,16 @@ class VibeCastSender(QObject):
             self.run_visit("context")
         self.owner.changed.emit()
 
-    def visit_dynamics(self):
+    def _visit_target(self):
         context = self.visit_context
-        if (self.visit_scope is None or self.visit_scope[0] != self.basis() or context is None
-                or self.owner._connection_offline or time.monotonic() >= context.share_deadline):
-            return -1.0
-        return context.remote.dynamics
+        if (self.visit_scope is not None and self.visit_scope[0] == self.basis() and context is not None
+                and not self.owner._connection_offline and time.monotonic() < context.share_deadline):
+            return context
+        return None
+
+    def visit_dynamics(self):
+        target = self._visit_target()
+        return target.remote.dynamics if target is not None and not self.visit_writing else -1.0
 
     def commit_visit_dynamics(self, value):
         scope = self.basis()
@@ -395,7 +403,11 @@ class VibeCastSender(QObject):
                 or self.visit_scope[0] != scope or self.owner._connection_offline):
             return
         self.observed_dynamics = (scope, value)
-        if not self.visit_running and self.visit_dynamics() >= 0:
+        if self._visit_target() is None:
+            return
+        if self.visit_writing:
+            self.visit_pending_dynamics = value
+        elif not self.visit_running:
             self.run_visit("remote_dynamics", value)
 
     def run_visit(self, action, value=0.0):
@@ -403,6 +415,7 @@ class VibeCastSender(QObject):
         scope, _ = ticket
         context = self.visit_context
         self.visit_running = True
+        self.visit_writing = action == "remote_dynamics"
 
         def current():
             return self.visit_scope is ticket and self.basis() == scope and not self.owner._connection_offline
@@ -426,12 +439,19 @@ class VibeCastSender(QObject):
         ticket, result, lost_share = reply
         if self.visit_scope is ticket and self.basis() == ticket[0]:
             self.visit_running = False
+            self.visit_writing = False
+            pending = self.visit_pending_dynamics
+            self.visit_pending_dynamics = None
             if self.owner._connection_offline:
                 return
             if lost_share:
                 self.visit_context = None
             elif result is not None:
                 self.visit_context = result if result.remote is not None and result.remote.mode == "vibescape" else None
+                target = self._visit_target()
+                if target is not None and pending is not None and pending != target.remote.dynamics:
+                    self.run_visit("remote_dynamics", pending)
+                    return
             self.owner.changed.emit()
 
     def _clear_display_status(self):
