@@ -3209,6 +3209,39 @@ def test_vibecast_remote_writes_view_and_dynamics_only_after_confirming_the_shar
     assert writes == [{"mode": "vibescape"}, {"mode": "vibescape", "dynamics": 0.82}]
 
 
+@pytest.mark.parametrize("scope_changed", [False, True])
+def test_vibecast_remote_uses_dynamics_from_the_same_local_vibescape_visit(vibecast_sender, scope_changed):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+    view = {"mode": "flow", "dynamics": 0.4}
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "presentation":
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    owner.setVibeCastVisit(True)
+    backend.jobs.pop(0)()
+    owner.commitVibeCastVisitDynamics(0.82)
+    assert not backend.jobs and view == {"mode": "flow", "dynamics": 0.4}
+    owner.setVibeCastVisit(False)
+    if scope_changed:
+        owner._owner_epoch += 1
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.setVibeCastView("vibescape")
+    while backend.jobs:
+        backend.jobs.pop(0)()
+    writes = [call.kwargs for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "presentation"]
+    assert writes == [{"mode": "vibescape"} if scope_changed else {"mode": "vibescape", "dynamics": 0.82}]
+    assert owner.state["vibecast"]["remote"]["dynamics"] == (0.4 if scope_changed else 0.82)
+
+
 @pytest.mark.parametrize("failure", ["share_replaced", "timeout"])
 def test_vibecast_remote_withdraws_controls_without_replaying_a_write(vibecast_sender, failure):
     owner, backend, responses = vibecast_sender

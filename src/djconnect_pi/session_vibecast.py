@@ -211,6 +211,7 @@ class VibeCastSender(QObject):
         self.visit_scope = None
         self.visit_context = None
         self.visit_running = False
+        self.observed_dynamics = None
         self._display_status_scope = None
         self._display_status_revision = None
         self._active_display_until = 0
@@ -262,6 +263,8 @@ class VibeCastSender(QObject):
 
     def sync(self):
         basis = self.basis()
+        if self.observed_dynamics is not None and self.observed_dynamics[0] != basis:
+            self.observed_dynamics = None
         if self.visit_scope is not None and self.visit_scope[0] != basis:
             self.clear_visit()
         if self.visible and self.scope != basis:
@@ -387,7 +390,12 @@ class VibeCastSender(QObject):
         return context.remote.dynamics
 
     def commit_visit_dynamics(self, value):
-        if 0 <= value <= 1 and not self.visit_running and self.visit_dynamics() >= 0:
+        scope = self.basis()
+        if (not 0 <= value <= 1 or scope is None or self.visit_scope is None
+                or self.visit_scope[0] != scope or self.owner._connection_offline):
+            return
+        self.observed_dynamics = (scope, value)
+        if not self.visit_running and self.visit_dynamics() >= 0:
             self.run_visit("remote_dynamics", value)
 
     def run_visit(self, action, value=0.0):
@@ -576,6 +584,8 @@ class VibeCastSender(QObject):
         self.claim = None  # Approval consumes the local confirmation before dispatch.
         self._status_epoch += 1
         scope, epoch = self.scope, self.epoch
+        observed = self.observed_dynamics
+        host_dynamics = observed[1] if action == "remote_mode" and observed and observed[0] == scope else None
         self.running = True
         if remote_action:
             self.remote_notice = ""
@@ -600,7 +610,8 @@ class VibeCastSender(QObject):
 
             try:
                 if current():
-                    status, result = self.perform(action, code, context, claim, scope, current, mark_write_attempt)
+                    status, result = self.perform(action, code, context, claim, scope, current,
+                                                  mark_write_attempt, host_dynamics=host_dynamics)
             except SessionError as exc:
                 if write_attempted:
                     status = "uncertain"
@@ -615,7 +626,7 @@ class VibeCastSender(QObject):
         self.owner.backend._session_executor.submit(worker)
         return True
 
-    def perform(self, action, code, context, claim, scope, current, mark_write_attempt):
+    def perform(self, action, code, context, claim, scope, current, mark_write_attempt, *, host_dynamics=None):
         binding, session_id, *_ = scope
 
         def call(route, payload, *, revision_floor=None):
@@ -639,7 +650,7 @@ class VibeCastSender(QObject):
         fresh = fresh_context()
         if action in REMOTE_ACTIONS:
             return self.change_remote(action, code, context, fresh, fresh_context, binding, session_id, current,
-                                      mark_write_attempt)
+                                      mark_write_attempt, host_dynamics=host_dynamics)
         if fresh.entry_url != context.entry_url or fresh.issuer_epoch != context.issuer_epoch:
             raise SessionError("context_changed")
         revision = self.observed_revision(context)
@@ -720,7 +731,7 @@ class VibeCastSender(QObject):
                                    display_receipt=(display_id, deadline), live_observation=None)
 
     def change_remote(self, action, value, original, fresh, fresh_context, binding, session_id, current,
-                      mark_write_attempt):
+                      mark_write_attempt, *, host_dynamics=None):
         if fresh != original or time.monotonic() >= min(original.share_deadline, fresh.share_deadline):
             raise SessionError("context_changed")
         before = self.observe_remote(fresh, binding, session_id, current)
@@ -741,7 +752,10 @@ class VibeCastSender(QObject):
                 if mode != "vibescape":
                     raise SessionError("context_changed")
                 change["dynamics"] = value
-            matches = lambda state: state.mode == mode and ("dynamics" not in change or state.dynamics == value)
+            elif mode == "vibescape" and host_dynamics is not None:
+                change["dynamics"] = host_dynamics
+            matches = lambda state: state.mode == mode and (
+                "dynamics" not in change or state.dynamics == change["dynamics"])
             route = "presentation"
         if matches(remote):
             return "", before
