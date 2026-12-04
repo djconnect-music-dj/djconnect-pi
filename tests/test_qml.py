@@ -939,6 +939,20 @@ def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_introduction_tracks_the_highlighted_control(width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_introduction_highlight.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/persona_reaction_readback.py"
     for width in (720, 1200):

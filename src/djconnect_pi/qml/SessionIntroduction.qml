@@ -20,9 +20,15 @@ GlassPopup {
     readonly property bool lastStep: step === steps.length - 1
     readonly property rect highlight: {
         const target = targets[step]
-        if (!parent || !target || !target.visible || target.width <= 0 || target.height <= 0)
+        if (!opened || !parent || !target || !target.visible || target.width <= 0 || target.height <= 0)
             return Qt.rect(0, 0, 0, 0)
-        const origin = target.mapToItem(parent, -6, -6)
+        // mapToItem does not subscribe to the position of the target or its containers.
+        for (let item = target; item && item !== parent; item = item.parent) {
+            void item.x
+            void item.y
+        }
+        // The modal canvas uses scene coordinates across the entire window.
+        const origin = target.mapToItem(null, -6, -6)
         const left = Math.max(4, origin.x)
         const top = Math.max(4, origin.y)
         const right = Math.min(parent.width - 4, origin.x + target.width + 12)
