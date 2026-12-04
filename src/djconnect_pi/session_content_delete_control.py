@@ -214,7 +214,10 @@ class ContentDeleteControl(QObject):
             if result == "completed" and current is not None and current[:2] == basis[:2]:
                 self.pending = None
                 self.status = "deleted"
-                self.owner.applyContentWithdrawal(value.preview)
+                preview = value.preview
+                self.owner.applyContentWithdrawal(preview)
+                if preview.removed or preview.unavailable or preview.selected[0] == "request":
+                    self.owner.contentWithdrawn.emit(preview)
             elif action == "delete" and not attempted:
                 self.pending = None
                 self.status = "failed"
