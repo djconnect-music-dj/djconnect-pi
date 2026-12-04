@@ -3099,7 +3099,7 @@ def test_content_erasure_requires_confirmation_and_withdraws_only_after_original
     assert owner.checkContentDeleteStatus()
     backend.jobs.pop()()
     if view_changes:
-        assert owner.state["content_delete"]["status"] == "uncertain"
+        assert owner.state["content_delete"]["status"] == "readback"
         assert owner._retained_flow == original
         assert owner.checkContentDeleteStatus()
         assert not backend.jobs

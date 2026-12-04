@@ -3387,9 +3387,7 @@ Item {
                 Layout.fillWidth: true
                 Text {
                     objectName: "sessionContentDeleteNoticeText"
-                    text: screen.tr(screen.contentDeletion.status === "pending" ? "session_delete_status_pending"
-                        : screen.contentDeletion.status === "expired_unknown" ? "session_delete_status_expired"
-                        : "session_content_delete_uncertain")
+                    text: contentDeletePanel.statusText()
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.warning
                     font.pixelSize: 18

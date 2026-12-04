@@ -8556,13 +8556,25 @@ BrandWindow {
                 }
             }
 
-            GlassButton {
-                objectName: "askDjContentDeleteStatus"
+            GlassCard {
                 visible: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.status_available
-                enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy && !askDjPanel.contentDeletion.status_blocked
-                text: root.tr("session_delete_status_action")
                 Layout.fillWidth: true
-                onClicked: if (askDjPanel.deleteOwner.checkContentDeleteStatus()) askDjContentDeletePanel.open()
+                Text {
+                    objectName: "askDjContentDeleteNotice"
+                    text: askDjContentDeletePanel.statusText()
+                    textFormat: Text.PlainText
+                    color: BrandTheme.colors.warning
+                    font.pixelSize: 16
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                GlassButton {
+                    objectName: "askDjContentDeleteStatus"
+                    enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy && !askDjPanel.contentDeletion.status_blocked
+                    text: root.tr("session_delete_status_action")
+                    Layout.fillWidth: true
+                    onClicked: if (askDjPanel.deleteOwner.checkContentDeleteStatus()) askDjContentDeletePanel.open()
+                }
             }
 
             AskDjExamples {

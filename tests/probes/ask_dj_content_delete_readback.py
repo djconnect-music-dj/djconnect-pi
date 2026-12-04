@@ -137,6 +137,8 @@ try:
     QTest.qWait(150)
     status_check = visible_item(content, "askDjContentDeleteStatus")
     assert status_check is not None and status_check.isEnabled()
+    status_text = visible_item(content, "askDjContentDeleteNotice")
+    assert status_text.property("text") == backend.tr_key("session_content_delete_uncertain")
     backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "status-blocker", ("Even wachten", ""))
     QTest.qWait(140)
     assert not status_check.isEnabled()
@@ -148,9 +150,10 @@ try:
     QTest.qWait(140)
     transport.content_delete_status.assert_called_once()
     assert [row["id"] for row in backend.askDjMessages] == ["question"]
-    assert owner.screenState["content_delete"]["status"] == "uncertain"
+    assert owner.screenState["content_delete"]["status"] == "readback"
     click(visible_item(content, "sessionContentDeleteClose"))
     QTest.qWait(150)
+    assert status_text.property("text") == backend.tr_key("session_content_delete_readback")
     click(status_check)
     QTest.qWait(140)
     transport.content_delete_status.assert_called_once()

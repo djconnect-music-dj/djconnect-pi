@@ -97,7 +97,12 @@ class ContentDeleteControl(QObject):
     def cancel(self):
         self.lease += 1
         self.preview = None
-        self.status = "uncertain" if self.pending else ""
+        if self.pending is None:
+            self.status = ""
+        elif self.receipt_validated:
+            self.status = "readback"
+        elif self.status not in {"pending", "unknown", "expired_unknown"}:
+            self.status = "uncertain"
 
     def sync(self):
         binding = self.binding()
@@ -249,6 +254,8 @@ class ContentDeleteControl(QObject):
             elif action == "delete" and not attempted:
                 self.pending = None
                 self.status = "failed"
+            elif self.receipt_validated:
+                self.status = "readback"
             else:
                 self.status = result if result in {"pending", "unknown", "expired_unknown"} else "uncertain"
         self.owner.changed.emit()

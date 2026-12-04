@@ -15,20 +15,25 @@ GlassPopup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     onAboutToHide: panel.owner.cancelContentDelete()
     background: GlassSurface { elevated: true }
+    function statusText() {
+        switch (deletion.status) {
+            case "confirm": return translate("session_content_delete_confirm")
+            case "deleted": return translate("session_content_delete_complete")
+            case "readback": return translate("session_content_delete_readback")
+            case "pending": return translate("session_delete_status_pending")
+            case "expired_unknown": return translate("session_delete_status_expired")
+            case "unknown":
+            case "uncertain": return translate("session_content_delete_uncertain")
+            case "loading": return translate("loading")
+            default: return translate("session_error")
+        }
+    }
     contentItem: ColumnLayout {
         spacing: 14
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             color: BrandTheme.colors.text; font.pixelSize: panel.compact ? 20 : 24
-            text: {
-                var status = panel.deletion.status
-                if (status === "confirm") return panel.translate("session_content_delete_confirm")
-                if (status === "deleted") return panel.translate("session_content_delete_complete")
-                if (status === "pending") return panel.translate("session_delete_status_pending")
-                if (status === "expired_unknown") return panel.translate("session_delete_status_expired")
-                if (status === "unknown" || status === "uncertain") return panel.translate("session_content_delete_uncertain")
-                return panel.translate(status === "loading" ? "loading" : "session_error")
-            }
+            text: panel.statusText()
         }
         Text {
             visible: panel.deletion.status === "confirm"

@@ -2694,6 +2694,13 @@ _SESSION_DELETE_TRANSLATIONS = {
         "Résolvez cette demande au DJ avant de supprimer d’autres contributions.",
         "Resuelve esta solicitud al DJ antes de eliminar otras contribuciones.",
     ),
+    "session_content_delete_readback": (
+        "Deletion confirmed. Check the status to update this view.",
+        "Verwijdering bevestigd. Controleer de status om deze weergave bij te werken.",
+        "Löschung bestätigt. Prüfe den Status, um diese Ansicht zu aktualisieren.",
+        "Suppression confirmée. Vérifiez le statut pour actualiser cette vue.",
+        "Eliminación confirmada. Comprueba el estado para actualizar esta vista.",
+    ),
     "session_content_delete_confirm": (
         "Permanently delete this contribution and the related content listed below? Music playback is unaffected.",
         "Deze bijdrage en de hieronder vermelde bijbehorende inhoud definitief verwijderen? De muziek blijft gewoon afspelen.",
