@@ -713,13 +713,19 @@ Rectangle {
                             ctx.setLineDash([])
                             ctx.fillStyle = MoodTheme.moodColor(root.gameMood, "gradientEnd")
                             ctx.fillRect(rx(18 - (root.hitPulseTicks > 0 ? 2 : 0)), ry(root.paddleY - 17), rx(root.hitPulseTicks > 0 ? 12 : 8), ry(34))
-                            if (root.wallPulseTicks > 0) {
-                                ctx.strokeStyle = "rgba(255,255,255,0.28)"
-                                ctx.lineWidth = 3
-                                ctx.strokeRect(rx(4), ry(4), rx(312), ry(162))
-                            }
                             if (root.playing) {
-                                ctx.fillStyle = MoodTheme.moodColor(root.gameMood, "gradientMid")
+                                const ballColor = MoodTheme.moodColor(root.gameMood, "gradientMid")
+                                if (root.wallPulseTicks > 0) {
+                                    const progress = 1 - root.wallPulseTicks / 8
+                                    ctx.strokeStyle = ballColor
+                                    ctx.lineWidth = size(1.5)
+                                    ctx.globalAlpha = 0.55 * (1 - progress)
+                                    ctx.beginPath()
+                                    ctx.arc(rx(root.ballX), ry(root.ballY), size(5 + progress * 6), 0, Math.PI * 2)
+                                    ctx.stroke()
+                                    ctx.globalAlpha = 1
+                                }
+                                ctx.fillStyle = ballColor
                                 ctx.beginPath()
                                 ctx.arc(rx(root.ballX), ry(root.ballY), size(4), 0, Math.PI * 2)
                                 ctx.fill()
