@@ -240,6 +240,7 @@ Item {
         }
     }
     readonly property var contentDeletion: state.content_delete || ({})
+    readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available && !contentDeletion.blocks_unrelated
     function deleteContent(kind, sessionId, identifier) {
         if (owner.beginContentDelete(kind, sessionId, identifier)) contentDeletePanel.open()
     }
@@ -407,7 +408,7 @@ Item {
             objectName: "sessionDeleteLiveMoment"
             card: liveCard
             dismissalSurface: screen
-            allowed: !!screen.contentDeletion.available && liveSources.ready
+            allowed: screen.canDeleteUnrelatedContent && liveSources.ready
                 && !screen.owner.busy && !screen.owner.questionBusy && !screen.showForecast
                 && (!liveCard.requestedResult || !screen.connectionOffline)
             scope: screen.composerContext + "|" + modelData.moment_id
@@ -3607,7 +3608,7 @@ Item {
                 objectName: "sessionRetainedFlowLabel"
                 visible: !screen.historical && screen.displayedFlow.length > 0
                     && !screen.displayedFlow.some(function(row) { return row.bulletin })
-                text: screen.tr(screen.contentDeletion.available || screen.contentDeletion.status_available
+                text: screen.tr(screen.canDeleteUnrelatedContent || screen.contentDeletion.status_available
                     ? "session_saved_contributions" : "session_retained_flow"); textFormat: Text.PlainText
                 color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
@@ -3662,7 +3663,7 @@ Item {
                                 if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
                                     replyFeedbackPopup.open()
                             }
-                            deletionAvailable: !!screen.contentDeletion.available && !screen.showForecast
+                            deletionAvailable: screen.canDeleteUnrelatedContent && !screen.showForecast
                             flowDeletionScope: screen.composerContext + "|" + modelData.entry_id
                             flowSurface: screen
                             onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId)
@@ -3868,7 +3869,7 @@ Item {
                     selectionBusy: screen.owner.busy || screen.owner.questionBusy || screen.backend.askDjBusy
                     explorationAvailable: screen.historyViewOpen
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)
-                    deletionAvailable: !!screen.contentDeletion.available
+                    deletionAvailable: screen.canDeleteUnrelatedContent
                     onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId)
                     onAskAbout: (sessionId, entryId) => {
                         if (screen.state.standalone_saved_composer) screen.askAboutSavedInChat(sessionId, entryId)

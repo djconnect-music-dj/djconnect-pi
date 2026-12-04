@@ -1329,12 +1329,25 @@ def test_ask_dj_message_erasure_uses_the_original_scope_and_waits_for_confirmati
     owner.setAskDjContentDeleteVisible(True)
 
     assert not owner.beginContentDelete("message", "unrelated-active-session", "dj-message")
+    ticket = backend._private_read_context()
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "other-request", ("Another question", ""))
+    assert owner.screenState["content_delete"]["blocks_unrelated"]
+    assert not owner.beginContentDelete("message", session_id, "dj-message")
+    transport.prepare_content_delete.assert_not_called()
+    backend._apply_ask_dj_delivery(ticket, "")
     assert owner.beginContentDelete("message", session_id, "dj-message")
     backend._session_executor.submit.call_args.args[0]()
     transport.prepare_content_delete.assert_called_once_with(transport.binding(), target)
     transport.delete_content.assert_not_called()
     lease = owner.screenState["content_delete"]["lease"]
-    assert lease > 0 and owner.confirmContentDelete(lease)
+    assert lease > 0
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "later-request", ("A new question", ""))
+    assert not owner.confirmContentDelete(lease)
+    transport.delete_content.assert_not_called()
+    backend._apply_ask_dj_delivery(ticket, "")
+    assert owner.beginContentDelete("message", session_id, "dj-message")
+    backend._session_executor.submit.call_args.args[0]()
+    assert owner.confirmContentDelete(owner.screenState["content_delete"]["lease"])
     backend._session_executor.submit.call_args.args[0]()
     assert {row["id"] for row in backend.askDjMessages} == {"user-message", "dj-message", "other"}
     assert owner.checkContentDeleteStatus()

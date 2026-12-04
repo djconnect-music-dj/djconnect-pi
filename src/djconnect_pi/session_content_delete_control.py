@@ -58,9 +58,19 @@ class ContentDeleteControl(QObject):
         return (self.owner.backend.ask_dj_content_delete_capabilities()
                 if self.ask_dj_visible else self.owner._caps)
 
+    def preserves_other_work(self, selected=None):
+        owner = self.owner
+        recovery = owner._question_recovery()
+        if recovery and (selected != ("request", owner._session.get("session_id", ""), recovery.get("request_id"))):
+            return False
+        check = getattr(owner.backend, "ask_dj_content_delete_preserves_other_work", None)
+        return check is None or check(selected)
+
     def admitted(self, selected, requested_card=None):
         kind, sid, identifier = selected
         owner = self.owner
+        if not self.preserves_other_work(selected):
+            return False
         if kind == "message":
             return self.ask_dj_visible and owner.backend.ask_dj_content_delete_target(identifier) == selected
         if kind == "request":
@@ -102,9 +112,11 @@ class ContentDeleteControl(QObject):
     def snapshot(self):
         self.sync()
         preview = self.preview[1] if self.preview else None
+        basis = self.basis()
         return {
-            "available": self.basis() is not None and self.pending is None,
-            "status_available": self.basis() is not None and self.pending is not None,
+            "available": basis is not None and self.pending is None,
+            "status_available": basis is not None and self.pending is not None,
+            "blocks_unrelated": basis is not None and not self.preserves_other_work(),
             "status": self.status,
             "lease": self.lease if preview else 0,
             "expires": int(preview.expires * 1000) if preview else 0,

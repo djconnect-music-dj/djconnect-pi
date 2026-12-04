@@ -7316,6 +7316,7 @@ BrandWindow {
                                 scope: askDjPanel.profileContextRevision + "|" + bubble.messageId
                                     + "|" + (modelData.deletionSessionId || "")
                                 allowed: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.available
+                                    && !askDjPanel.contentDeletion.blocks_unrelated
                                     && !bubble.systemBubble && typeof modelData.deletionSessionId === "string"
                                 enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
                                 actionLabel: root.tr("session_content_delete_action")
