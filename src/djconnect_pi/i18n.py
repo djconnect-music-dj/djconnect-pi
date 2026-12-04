@@ -2918,6 +2918,13 @@ _VIBECAST_SENDER_TRANSLATIONS = {
     "vibecast_party_mode": ("Party Mode", "Partymodus", "Partymodus", "Mode fête", "Modo fiesta"),
     "vibecast_party_on": ("On", "Aan", "An", "Activé", "Activado"),
     "vibecast_party_off": ("Off", "Uit", "Aus", "Désactivé", "Desactivado"),
+    "vibecast_party_create_notice": (
+        "Guests can follow the shared session and request tracks.",
+        "Gasten kunnen de gedeelde sessie volgen en nummers aanvragen.",
+        "Gäste können der geteilten Session folgen und Titel anfragen.",
+        "Les invités peuvent suivre la session partagée et demander des titres.",
+        "Los invitados pueden seguir la sesión compartida y solicitar canciones.",
+    ),
     "vibecast_remote_tv_view": ("TV view", "TV-weergave", "TV-Ansicht", "Vue TV", "Vista de TV"),
     "vibecast_remote_failed": (
         "The display setting could not be changed.", "De scherminstelling kon niet worden gewijzigd.",

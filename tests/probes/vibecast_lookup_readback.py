@@ -131,9 +131,24 @@ try:
     assert not code.isVisible() and code.property("text") == ""
     publish(can_select_screen=True, display_active=False, has_share=False, status="ready")
     assert code.isVisible() and not item("sessionVibeCastResolve").isEnabled()
+    approvals = []
+    owner._vibecast.action = lambda action, value: approvals.append((action, value)) or True
+    publish(status="confirm")
+    assert item("sessionVibeCastStartPartyOff").property("checked")
+    click("sessionVibeCastApprove")
+    assert approvals == [("approve", False)]
+    tap("sessionVibeCastStartPartyOn")
+    assert item("sessionVibeCastStartPartyOn").property("checked") and len(approvals) == 1
+    publish(status="ready")
+    publish(status="confirm")
+    assert item("sessionVibeCastStartPartyOff").property("checked")
+    tap("sessionVibeCastStartPartyOn")
+    click("sessionVibeCastApprove")
+    assert approvals == [("approve", False), ("approve", True)]
     publish(status="confirm", has_share=True)
     assert status.property("text") == backend.t("vibecast_confirm_existing")
     assert item("sessionVibeCastApprove").property("text") == "Dit scherm toestaan"
+    assert visible_item(window.contentItem(), "sessionVibeCastStartPartyOn") is None
 
     commands = []
 

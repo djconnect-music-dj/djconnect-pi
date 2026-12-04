@@ -6644,6 +6644,41 @@ Item {
             }
         }
     }
+    component VibeCastPartyChoice: ColumnLayout {
+        id: partyChoice
+        required property string controlName
+        property bool partyEnabled: false
+        signal partyRequested(bool enabled)
+        Layout.fillWidth: true
+        Text {
+            text: screen.tr("vibecast_party_mode")
+            color: BrandTheme.colors.text
+            font.pixelSize: 18
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+        RowLayout {
+            objectName: partyChoice.controlName + "Mode"
+            Layout.fillWidth: true
+            GlassButton {
+                objectName: partyChoice.controlName + "Off"
+                text: screen.tr("vibecast_party_off")
+                Accessible.name: screen.tr("vibecast_party_mode") + " " + text
+                checked: !partyChoice.partyEnabled
+                Layout.fillWidth: true
+                onClicked: if (!checked) partyChoice.partyRequested(false)
+            }
+            GlassButton {
+                objectName: partyChoice.controlName + "On"
+                text: screen.tr("vibecast_party_on")
+                Accessible.name: screen.tr("vibecast_party_mode") + " " + text
+                iconName: "mood_party"
+                checked: partyChoice.partyEnabled
+                Layout.fillWidth: true
+                onClicked: if (!checked) partyChoice.partyRequested(true)
+            }
+        }
+    }
     GlassPopup {
         id: vibeCastPanel
         objectName: "sessionVibeCastPanel"
@@ -6655,8 +6690,12 @@ Item {
         readonly property var sender: screen.state.vibecast
         readonly property var remote: sender.remote || ({})
         readonly property bool remoteInline: !screen.compact && !!sender.has_share && sender.status !== "confirm"
+        readonly property bool choosingInitialParty: !remoteOpen && sender.status === "confirm"
+            && !sender.has_share && !!sender.can_select_screen
         property bool submittedLookup: false
         property bool remoteOpen: false
+        property bool startParty: false
+        onChoosingInitialPartyChanged: if (!choosingInitialParty) startParty = false
         onRemoteInlineChanged: if (remoteInline) remoteOpen = false
         onSenderChanged: {
             if (!sender.has_share) remoteOpen = false
@@ -6667,6 +6706,7 @@ Item {
         onAboutToHide: {
             submittedLookup = false
             remoteOpen = false
+            startParty = false
             codeInput.clear()
             screen.owner.closeVibeCast()
         }
@@ -6866,6 +6906,22 @@ Item {
                     if (enabled) vibeCastPanel.submittedLookup = screen.owner.resolveVibeCastCode(codeInput.text)
                 }
             }
+            VibeCastPartyChoice {
+                controlName: "sessionVibeCastStartParty"
+                visible: vibeCastPanel.choosingInitialParty
+                enabled: !screen.connectionOffline && !vibeCastPanel.sender.busy
+                partyEnabled: vibeCastPanel.startParty
+                onPartyRequested: (enabled) => vibeCastPanel.startParty = enabled
+            }
+            Text {
+                visible: vibeCastPanel.choosingInitialParty && vibeCastPanel.startParty
+                text: screen.tr("vibecast_party_create_notice")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 16
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             GlassButton {
                 objectName: "sessionVibeCastApprove"
                 visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.status === "confirm"
@@ -6874,7 +6930,7 @@ Item {
                 iconName: "vibecast"
                 wrapText: true
                 Layout.fillWidth: true
-                onClicked: screen.owner.approveVibeCast()
+                onClicked: screen.owner.approveVibeCast(vibeCastPanel.choosingInitialParty && vibeCastPanel.startParty)
             }
             GlassButton {
                 objectName: "sessionVibeCastDisconnect"
@@ -6915,33 +6971,10 @@ Item {
                     font.bold: true
                     Layout.fillWidth: true
                 }
-                Text {
-                    text: screen.tr("vibecast_party_mode")
-                    color: BrandTheme.colors.text
-                    font.pixelSize: 18
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    objectName: "sessionVibeCastPartyMode"
-                    Layout.fillWidth: true
-                    GlassButton {
-                        objectName: "sessionVibeCastPartyOff"
-                        text: screen.tr("vibecast_party_off")
-                        Accessible.name: screen.tr("vibecast_party_mode") + " " + text
-                        checked: vibeCastPanel.remote.party !== true
-                        Layout.fillWidth: true
-                        onClicked: if (!checked) screen.owner.setVibeCastParty(false)
-                    }
-                    GlassButton {
-                        objectName: "sessionVibeCastPartyOn"
-                        text: screen.tr("vibecast_party_on")
-                        Accessible.name: screen.tr("vibecast_party_mode") + " " + text
-                        iconName: "mood_party"
-                        checked: vibeCastPanel.remote.party === true
-                        Layout.fillWidth: true
-                        onClicked: if (!checked) screen.owner.setVibeCastParty(true)
-                    }
+                VibeCastPartyChoice {
+                    controlName: "sessionVibeCastParty"
+                    partyEnabled: vibeCastPanel.remote.party === true
+                    onPartyRequested: (enabled) => screen.owner.setVibeCastParty(enabled)
                 }
                 Text {
                     text: screen.tr("vibecast_remote_tv_view")

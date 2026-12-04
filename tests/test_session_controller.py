@@ -3701,7 +3701,8 @@ def test_vibecast_legacy_receipt_cannot_disconnect_when_readback_upgrades_to_liv
 
 
 @pytest.mark.parametrize("language", ["en", "nl", "de", "fr", "es"])
-def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender, language):
+@pytest.mark.parametrize("live", [False, True])
+def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender, language, live):
     owner, backend, responses = vibecast_sender
     backend.cfg.language = language
     assert owner.openVibeCast()
@@ -3713,7 +3714,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert owner.state["vibecast"]["status"] == "confirm"
     assert "012345" not in str(owner.state["vibecast"])
     responses["approve"]["share_expires_in"] = 14399
-    assert owner.approveVibeCast()
+    assert owner.approveVibeCast(live)
     assert not owner.approveVibeCast()
     backend.jobs.pop()()
     approved = owner.transport.display_owner.call_args.args
@@ -3722,7 +3723,7 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert approved[2] == {
         "session_id": "vibe-session", "issuer_epoch": "e" * 43, "claim_id": "c" * 43,
         "browser_generation": "b" * 43, "code": "012345",
-        "share": {"mode": "create", "consent": True, "lifetime_seconds": 14400, "language": language},
+        "share": {"mode": "create", "consent": True, "lifetime_seconds": 14400, "language": language, "live": live},
     }
     responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=14399)
     assert owner.stopVibeCast()
@@ -3963,7 +3964,7 @@ def test_vibecast_lookup_notices_share_started_by_another_sender(vibecast_sender
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "resolve"]
     if code_found:
         responses["approve"].update(share_generation=2, share_expires_in=239)
-        assert owner.approveVibeCast()
+        assert owner.approveVibeCast(True)
         backend.jobs.pop()()
         assert owner.transport.display_owner.call_args.args[2]["share"] == {
             "mode": "existing", "share_id": "s" * 43, "share_generation": 2,

@@ -812,8 +812,9 @@ class SessionController(QObject):
         return self._vibecast.action("resolve", code)
 
     @Slot(result=bool)
-    def approveVibeCast(self):
-        return self._vibecast.action("approve")
+    @Slot(bool, result=bool)
+    def approveVibeCast(self, live=False):
+        return self._vibecast.action("approve", live)
 
     @Slot(result=bool)
     def stopVibeCast(self):

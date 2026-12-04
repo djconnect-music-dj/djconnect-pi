@@ -733,7 +733,7 @@ class VibeCastSender(QObject):
         if not can_select:
             return "screen_unavailable", fresh
         share = ({"mode": "create", "consent": True, "lifetime_seconds": SHARE_SECONDS,
-                  "language": normalize_language(binding.language)}
+                  "language": normalize_language(binding.language), "live": code is True}
                  if context.share is None else
                  {"mode": "existing", "share_id": context.share[0], "share_generation": context.share[1]})
         data = call("approve", {"session_id": session_id, **claim[0], "share": share})
