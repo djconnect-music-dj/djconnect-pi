@@ -138,7 +138,12 @@ Rectangle {
     readonly property int pelletCount: pacmanPelletColumns * pacmanPelletRows
     readonly property var powerPellets: [0, pacmanPelletColumns - 1, pelletCount - pacmanPelletColumns, pelletCount - 1]
     readonly property int pacmanPowerTicks: 300
-    onCompactChanged: if (gameCanvas && gameId === "pacman") resetGame()
+    onCompactChanged: if (gameCanvas && gameId === "pacman") {
+        pauseRound()
+        Qt.callLater(function() {
+            if (root.gameId === "pacman") root.resetGame()
+        })
+    }
     property int ghostVulnerableTicks: 0
     readonly property bool ghostBlinking: ghostVulnerableTicks > 0 && ghostVulnerableTicks < 55
         && Math.floor(ghostVulnerableTicks / 6) % 2 === 0
