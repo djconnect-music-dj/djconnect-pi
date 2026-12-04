@@ -596,9 +596,11 @@ Item {
                             copyHost: screen
                             copyMenu: sessionCopyMenu
                             copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
-                                && !screen.vibeScapeActive && liveCard.dialogueAvailable && !liveCard.requestedResult
+                                && !screen.vibeScapeActive && liveCard.dialogueAvailable
+                                && (!liveCard.requestedResult || momentsPanel.opened)
                                 && !liveCard.impression.lead && !liveCard.musicOrigin.relation_key
-                            copyScope: JSON.stringify([screen.composerContext, modelData.moment_id])
+                            copyScope: JSON.stringify([screen.composerContext, modelData.moment_id,
+                                liveCard.requestedResult ? momentsPanel.detail.generation : null])
                             text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
                             wrapMode: TextEdit.WordWrap
                             TapHandler {
