@@ -1733,7 +1733,7 @@ class SessionController(QObject):
     @Slot(str, str, result=bool)
     def playReplyChoice(self, entry_id, action_id):
         offer = self._reply_playback
-        if (self.busy or self.refreshing or self.questionBusy or self._reply_playback_busy
+        if (self.busy or self.questionBusy or self._reply_playback_busy
                 or self._reply_playback_view().get("entry_id") != entry_id
                 or action_id not in offer.get("choices", {})):
             return False

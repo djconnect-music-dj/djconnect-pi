@@ -77,9 +77,16 @@ try:
     assert owner.screenState["reply_playback"]["entry_id"] == entry["entry_id"]
     owner.transport.play_reply_choice.side_effect = SessionError("uncertain")
     backend._session_executor.submit.reset_mock()
+    QTest.qWait(170)
+    choice = find_item(window.contentItem(), "sessionReplyPlayChoice")
+    assert choice is not None
+    owner._set_running(98, "refresh")
+    owner.changed.emit()
+    assert not choice.isEnabled()
+    owner._set_running(99, "refresh", background=True)
+    owner.changed.emit()
     QTest.qWait(230)
 
-    choice = find_item(window.contentItem(), "sessionReplyPlayChoice")
     assert choice is not None and choice.isEnabled(), (
         width, choice is None, owner.screenState["reply_playback"], owner.screenState["question_status"],
         owner.screenState["error"], len(owner.flowRows), owner.busy, owner.questionBusy, owner.refreshing,
@@ -87,6 +94,7 @@ try:
         owner._question_receipt.get("confirmed"), [row.get("origin_message_id") for row in owner._retained_flow],
     )
     assert "Offered track" in choice.property("text")
+    assert owner.refreshing and not owner.busy
     view = find_item(window.contentItem(), "sessionHistoryScroll")
     scroll = view.property("contentItem")
     position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))

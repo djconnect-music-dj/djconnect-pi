@@ -3558,7 +3558,7 @@ Item {
                             tertiary: true
                             Accessible.name: screen.tr("play_now") + " · " + text
                             busy: currentReplyCard.playbackOffer.sending === modelData.id
-                            enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
+                            enabled: !screen.owner.busy && !screen.owner.questionBusy
                                 && !currentReplyCard.playbackOffer.sending
                             opacity: enabled || busy ? 1 : 0.4
                             onClicked: screen.chooseReplyPlayback(screen.state.current_reply.reply_id, modelData.id)
@@ -3610,7 +3610,7 @@ Item {
                             draftEnabled: screen.conversationDraftEnabled
                             playbackChoices: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
                                 && playbackOffer.entry_id === modelData.entry_id ? playbackOffer.choices : []
-                            playbackChoiceEnabled: !selectionBusy && !screen.owner.refreshing
+                            playbackChoiceEnabled: !selectionBusy
                             playbackChoiceSending: playbackOffer.sending || ""
                             playbackChoiceIsOutput: playbackOffer.output === true
                             playbackQueueSourceUrl: playbackOffer.entry_id === modelData.entry_id
