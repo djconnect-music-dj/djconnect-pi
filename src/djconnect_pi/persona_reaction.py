@@ -114,7 +114,8 @@ class PersonaReaction(QObject):
             signal = getattr(owner.backend, name, None)
             if signal is not None:
                 signal.connect(self.sync)
-        self._available = False
+        self._observed_scope = None
+        self._scope_generation = 0
 
     def _scope(self):
         owner = self.owner
@@ -174,7 +175,11 @@ class PersonaReaction(QObject):
 
     @property
     def available(self):
-        return self._available
+        return self._observed_scope is not None
+
+    @property
+    def scope_generation(self):
+        return self._scope_generation
 
     @property
     def text(self):
@@ -188,9 +193,9 @@ class PersonaReaction(QObject):
         scope = self._scope()
         if self._request is not None and self._request[0] != scope:
             self.dismiss()
-        available = scope is not None
-        if available != self._available:
-            self._available = available
+        if scope != self._observed_scope:
+            self._observed_scope = scope
+            self._scope_generation += 1
             self.changed.emit()
 
     def request(self, kind):

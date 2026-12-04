@@ -1096,6 +1096,10 @@ class SessionController(QObject):
     def personaReactionAvailable(self):
         return self._persona_reaction.available
 
+    @Property(int, notify=personaReactionChanged)
+    def personaReactionScopeGeneration(self):
+        return self._persona_reaction.scope_generation
+
     @Property(str, notify=personaReactionChanged)
     def personaReactionText(self):
         return self._persona_reaction.text

@@ -108,7 +108,10 @@ Item {
     onPersonaReactionSurfaceChanged: if (owner) owner.setPersonaReactionSurface(personaReactionSurface)
     component CurrentDJAvatar: SessionConfirmationAvatar {
         id: currentAvatar
-        reactionAvailable: visible && screen.personaReactionSurface && screen.owner.personaReactionAvailable
+        property bool reactionEligible: true
+        reactionAvailable: reactionEligible && visible && screen.personaReactionSurface
+            && screen.owner.personaReactionAvailable
+        reactionScopeGeneration: screen.owner.personaReactionScopeGeneration
         momentsLabel: screen.tr("ask_moments_title")
         playfulLabel: screen.tr("session_reaction_playful")
         easterEggLabel: screen.tr("session_reaction_easter_egg")
@@ -573,6 +576,7 @@ Item {
                         id: settingsConfirmationAvatar
                         objectName: modelData.current ? "sessionCurrentMomentIdentity" : "sessionConfirmationAvatar"
                         visible: modelData.settings_confirmation === true
+                        reactionEligible: modelData.current === true
                         mood: screen.state.mood || ""
                         momentsAvailable: modelData.current && screen.momentsMenuAvailable
                     }

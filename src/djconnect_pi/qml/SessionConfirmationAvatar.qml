@@ -13,6 +13,8 @@ Item {
     property string playfulLabel: ""
     property string easterEggLabel: ""
     property string reactionHint: ""
+    property int reactionScopeGeneration: 0
+    property int pressedReactionGeneration: 0
     property int tapCount: 0
     signal momentsRequested()
     signal reactionRequested(string kind)
@@ -44,6 +46,11 @@ Item {
         tapCount = 0
         if (!reactionAvailable) reactionMenu.close()
     }
+    onReactionScopeGenerationChanged: {
+        tapSequence.stop()
+        tapCount = 0
+        reactionMenu.close()
+    }
     onVisibleChanged: if (!visible) {
         tapSequence.stop()
         tapCount = 0
@@ -51,7 +58,9 @@ Item {
     }
     TapHandler {
         enabled: avatar.momentsAvailable || avatar.reactionAvailable
+        onPressedChanged: if (pressed) avatar.pressedReactionGeneration = avatar.reactionScopeGeneration
         onTapped: {
+            if (avatar.pressedReactionGeneration !== avatar.reactionScopeGeneration) return
             if (!avatar.reactionAvailable) {
                 if (avatar.momentsAvailable) avatar.momentsRequested()
                 return
@@ -65,12 +74,16 @@ Item {
                 tapSequence.restart()
             }
         }
-        onLongPressed: if (avatar.reactionAvailable) avatar.openReactionMenu()
+        onLongPressed: if (avatar.reactionAvailable
+                && avatar.pressedReactionGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
     }
     TapHandler {
+        id: contextTap
+        property int pressedGeneration: 0
         enabled: avatar.reactionAvailable
         acceptedButtons: Qt.RightButton
-        onTapped: avatar.openReactionMenu()
+        onPressedChanged: if (pressed) pressedGeneration = avatar.reactionScopeGeneration
+        onTapped: if (pressedGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
     }
     Timer {
         id: tapSequence

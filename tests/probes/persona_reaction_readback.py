@@ -138,11 +138,25 @@ try:
     badge = avatar.findChild(QObject, "sessionAvatarReactionBadge")
     assert badge is not None and badge.property("visible")
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
+    moments = window.findChild(QObject, "sessionRequestedMomentsPanel")
+    assert moments is not None
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
+    assert avatar.property("tapCount") == 1
+    backend._shared_settings_state["text_reaction_context"]["revision"] = 8
+    backend.sharedSettingsChanged.emit()
+    QTest.qWait(375)
+    assert avatar.property("reactionAvailable") and avatar.property("tapCount") == 0
+    assert not calls and not moments.property("visible")
+
+    avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
     QTest.qWait(850)
     QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
     menu = avatar.findChild(QObject, "sessionAvatarReactionMenu")
-    assert menu is not None and menu.property("visible") and not calls
+    assert menu is not None and menu.property("visible") and not calls, (
+        width, avatar_point, avatar.property("pressedReactionGeneration"),
+        avatar.property("reactionScopeGeneration"), calls,
+    )
     QMetaObject.invokeMethod(menu, "close")
     QTest.qWait(200)
     avatar.forceActiveFocus(Qt.TabFocusReason)
@@ -155,8 +169,7 @@ try:
     calls.clear()
 
     tap(avatar)
-    moments = window.findChild(QObject, "sessionRequestedMomentsPanel")
-    assert moments is not None and moments.property("visible") and not calls, (
+    assert moments.property("visible") and not calls, (
         avatar.mapToScene(QPointF()), avatar.property("momentsAvailable"), avatar.property("tapCount"),
         owner.requestedMoments.presentation, window.isActive(), calls,
     )
@@ -171,7 +184,7 @@ try:
     tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
 
-    backend._shared_settings_state["text_reaction_context"].update(announcement_output="ha_speaker", revision=8)
+    backend._shared_settings_state["text_reaction_context"].update(announcement_output="ha_speaker", revision=9)
     backend.sharedSettingsChanged.emit()
     tap(avatar, 3)
     assert calls == ["playful", "easter_egg"] and not moments.property("visible")
