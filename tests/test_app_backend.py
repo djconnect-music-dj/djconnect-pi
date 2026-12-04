@@ -1351,7 +1351,25 @@ def test_ask_dj_message_erasure_uses_the_original_scope_and_waits_for_confirmati
     backend._session_executor.submit.call_args.args[0]()
     assert {row["id"] for row in backend.askDjMessages} == {"user-message", "dj-message", "other"}
     assert owner.checkContentDeleteStatus()
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "status-blocker", ("Keep this question", ""))
+    assert owner.screenState["content_delete"]["status_blocked"]
     backend._session_executor.submit.call_args.args[0]()
+    transport.content_delete_status.assert_not_called()
+    assert not owner.checkContentDeleteStatus()
+    backend._apply_ask_dj_delivery(ticket, "")
+
+    def completed_during_question(*_args):
+        backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "receipt-blocker", ("Keep this too", ""))
+        return "completed"
+
+    transport.content_delete_status.side_effect = completed_during_question
+    assert owner.checkContentDeleteStatus()
+    backend._session_executor.submit.call_args.args[0]()
+    assert backend.askDjUnconfirmedQuestion == "Keep this too"
+    assert {row["id"] for row in backend.askDjMessages} == {"user-message", "dj-message", "other"}
+    backend._apply_ask_dj_delivery(ticket, "")
+    assert owner.checkContentDeleteStatus()
+    transport.content_delete_status.assert_called_once()
     assert transport.content_delete_status.call_args.args[1] is transport.delete_content.call_args.args[1]
     assert [row["id"] for row in backend.askDjMessages] == ["other"]
     assert backend._apply_ask_dj_data({**data, "history_revision": 9})

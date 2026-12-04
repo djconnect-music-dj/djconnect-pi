@@ -574,6 +574,7 @@ class DJConnectBackend(QObject):
         self._shared_owner_context = self._shared_settings.context()
         self._session_controller.ownerScopeChanged.connect(self._session_owner_changed)
         self._session_controller.contentWithdrawn.connect(self._apply_ask_dj_content_withdrawal)
+        self.askDjChanged.connect(self._session_controller._content_delete.ask_dj_changed)
         self._session_controller.askDjEntryOpenFailed.connect(self._show_ask_dj_history_open_failed)
         self._control_volume_serial = 0
         self._playback_seek_epoch = 0

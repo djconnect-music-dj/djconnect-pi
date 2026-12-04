@@ -8512,6 +8512,8 @@ BrandWindow {
                 Text {
                     objectName: "askDjDeleteBlockedReason"
                     visible: askDjDeleteUnconfirmedQuestion.visible
+                        || (!!askDjPanel.contentDeletion.status_blocked
+                            && !!djconnect.askDjUnconfirmedDeleteTarget.request_id)
                     text: visible ? root.tr("session_content_delete_blocked_request") : ""
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.muted
@@ -8557,7 +8559,7 @@ BrandWindow {
             GlassButton {
                 objectName: "askDjContentDeleteStatus"
                 visible: askDjPanel.messageDeletionVisible && !!askDjPanel.contentDeletion.status_available
-                enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
+                enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy && !askDjPanel.contentDeletion.status_blocked
                 text: root.tr("session_delete_status_action")
                 Layout.fillWidth: true
                 onClicked: if (askDjPanel.deleteOwner.checkContentDeleteStatus()) askDjContentDeletePanel.open()

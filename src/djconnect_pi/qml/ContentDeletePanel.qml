@@ -55,6 +55,7 @@ GlassPopup {
         GlassButton {
             Layout.fillWidth: true; visible: !!panel.deletion.status_available
             text: panel.translate("session_delete_status_action"); enabled: !panel.owner.busy && !panel.owner.questionBusy
+                && !panel.deletion.status_blocked
             onClicked: panel.owner.checkContentDeleteStatus()
         }
         GlassButton {

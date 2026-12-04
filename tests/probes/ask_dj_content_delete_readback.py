@@ -122,14 +122,32 @@ try:
     transport.prepare_content_delete.assert_called_with(transport.binding(), target)
     assert transport.prepare_content_delete.call_count == 2
     transport.delete_content.assert_not_called()
+    transport.delete_content.side_effect = SessionError("uncertain")
+    transport.content_delete_status = Mock(return_value="completed")
     click(visible_item(content, "sessionContentDeleteConfirm"))
     backend._session_executor.submit.call_args.args[0]()
     QTest.qWait(140)
     transport.delete_content.assert_called_once()
+    assert [row["id"] for row in backend.askDjMessages] == ["question"]
+    click(visible_item(content, "sessionContentDeleteClose"))
+    QTest.qWait(150)
+    status_check = visible_item(content, "askDjContentDeleteStatus")
+    assert status_check is not None and status_check.isEnabled()
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "status-blocker", ("Even wachten", ""))
+    QTest.qWait(140)
+    assert not status_check.isEnabled()
+    transport.content_delete_status.assert_not_called()
+    backend._apply_ask_dj_delivery(ticket, "")
+    QTest.qWait(140)
+    click(status_check)
+    backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(140)
+    transport.content_delete_status.assert_called_once()
     assert not backend.askDjMessages
     assert owner.screenState["content_delete"]["status"] == "deleted"
 
     click(visible_item(content, "sessionContentDeleteClose"))
+    transport.delete_content.side_effect = None
     transport.private_scope_owner = Mock(return_value="fixture")
     transport.standalone_question = Mock(side_effect=SessionError("uncertain"))
     window.setProperty("askDjDraft", "Onbevestigde vraag")

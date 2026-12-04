@@ -3401,7 +3401,7 @@ Item {
                     iconName: "refresh"
                     text: screen.tr("session_delete_status_action")
                     busy: screen.contentDeletion.status === "loading"
-                    enabled: !screen.owner.busy && !screen.owner.questionBusy
+                    enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.contentDeletion.status_blocked
                     onClicked: { if (screen.owner.checkContentDeleteStatus()) contentDeletePanel.open() }
                 }
             }
