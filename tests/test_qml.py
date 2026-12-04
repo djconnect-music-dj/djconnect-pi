@@ -927,6 +927,23 @@ def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: P
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path) -> None:
+    directory = Path(__file__).parent
+    probe = directory / "probes/session_reply_playback_readback.py"
+    python_paths = [str(directory), *filter(None, [os.environ.get("PYTHONPATH")])]
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"reply-play-{width}.json")],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(python_paths),
+                 "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_music_canvas_opens_each_screen_with_presentation_settings_collapsed() -> None:
     probe = Path(__file__).parent / "probes/music_canvas_settings_readback.py"
     for width in (720, 1200):
