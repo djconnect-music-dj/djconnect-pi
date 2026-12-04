@@ -10123,19 +10123,31 @@ BrandWindow {
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
                             }
-                            Text {
-                                objectName: "aboutAiCostsAmount"
-                                readonly property var amount: modelData.amount
-                                text: {
-                                    if (typeof amount !== "number") return root.tr("ai_costs_unknown")
-                                    const value = Number(amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
-                                    return modelData.partial ? root.tr("ai_costs_partial").replace("%1", value) : value
-                                }
-                                color: BrandTheme.colors.text
-                                font.pixelSize: 18
+                            ColumnLayout {
+                                spacing: 2
+                                Layout.fillWidth: true
                                 Layout.maximumWidth: costRow.compact ? Infinity : aboutScroll.availableWidth * 0.4
-                                horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
-                                wrapMode: Text.Wrap
+                                Text {
+                                    objectName: "aboutAiCostsAmount"
+                                    text: typeof modelData.amount === "number"
+                                        ? Number(modelData.amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
+                                        : root.tr("ai_costs_unknown")
+                                    color: BrandTheme.colors.text
+                                    font.pixelSize: 18
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    objectName: "aboutAiCostsPartial"
+                                    visible: typeof modelData.amount === "number" && modelData.partial === true
+                                    text: root.tr("ai_costs_partial")
+                                    color: BrandTheme.colors.muted
+                                    font.pixelSize: 16
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
+                                    wrapMode: Text.Wrap
+                                }
                             }
                         }
                     }

@@ -3730,11 +3730,11 @@ _AI_COSTS_TRANSLATIONS = {
         "Desconocido",
     ),
     "ai_costs_partial": (
-        "%1 (partial)",
-        "%1 (gedeeltelijk)",
-        "%1 (teilweise)",
-        "%1 (partiel)",
-        "%1 (parcial)",
+        "Partial estimate",
+        "Gedeeltelijke schatting",
+        "Teilweise Schätzung",
+        "Estimation partielle",
+        "Estimación parcial",
     ),
     "ai_costs_ask_dj": (
         "Ask DJ",
