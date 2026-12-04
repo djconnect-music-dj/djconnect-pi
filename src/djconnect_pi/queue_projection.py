@@ -88,13 +88,15 @@ def compact_adjacent_tracks(items: list[dict[str, object]]) -> list[dict[str, ob
         key = (
             signature,
             str(item.get("album") or "").strip().casefold(),
-            str(item.get("imageUrl") or "").strip(),
             item.get("contextUri"),
             queue_duration_ms(item),
             position,
         )
         if not uri or key != previous:
             compacted.append(item)
+        elif not compacted[-1].get("imageUrl") and item.get("imageUrl"):
+            # Fill the missing cover while retaining the first row's playback position.
+            compacted[-1] = {**compacted[-1], "imageUrl": item["imageUrl"]}
         previous = key
     if len(items) >= 4 and len(signatures) == 1 and not any(signature[0] for signature in signatures):
         return []

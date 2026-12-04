@@ -221,6 +221,7 @@ class PlaybackControl(QObject):
         self.volume_status = ""
         self._volume_rejection = None
         self._volume_display = None
+        self._volume_write_started = float("-inf")
         self._volume_display_timer = QTimer(self)
         self._volume_display_timer.setSingleShot(True)
         self._volume_display_timer.setInterval(10000)
@@ -631,6 +632,7 @@ class PlaybackControl(QObject):
             self._clear_mode_preview()
         overlay_preview = ({self._mode_preview["command"]: self._mode_preview["target"]}
                            if self._mode_preview else {})
+        repeat = overlay_preview.get("repeat", overlay_state.get("repeat"))
         if self._volume_display and (self._volume_display["context"] != context or not self.volume_supported()):
             self._clear_volume_display()
         busy = bool(self.running or self.owner._running or self.owner._question_running or self.owner._artwork_prepare.running
@@ -646,6 +648,7 @@ class PlaybackControl(QObject):
                 "overlay_state": overlay_state, "overlay_output": self.overlay_state["output_id"] if overlay_state else "",
                 "overlay_preview": overlay_preview,
                 "overlay_preview_output": self._mode_preview["output_id"] if self._mode_preview else "",
+                "next_repeat_mode": REPEAT_NEXT.get(repeat, ""),
                 "overlay_revision": self.overlay_revision,
                 "favorite": self.favorite_read_supported(), "running": self.running,
                 "favorite_observation": {"liked": self.favorite_state["liked"], "lease": self.favorite_state["serial"]} if self.favorite_valid() else {},
@@ -801,7 +804,11 @@ class PlaybackControl(QObject):
         if not 0 <= age < ARTWORK_STATUS_MAX_AGE_SECONDS or not started <= observed <= now or playing is None:
             self._clear_artwork_status()
             return
-        self._artwork_status = (ticket, started, playing)
+        try:
+            percent = volume_observation(status, status["music_backend"])["percent"]
+        except SessionError:
+            percent = -1
+        self._artwork_status = (ticket, started, playing, percent)
         self._artwork_status_timer.start(max(1, int((ARTWORK_STATUS_MAX_AGE_SECONDS - age) * 1000)))
         self.artworkPresentationChanged.emit()
 
@@ -920,12 +927,23 @@ class PlaybackControl(QObject):
         self._artwork_status_timer.stop()
         self.artworkPresentationChanged.emit()
 
-    def _artwork_observed_playing(self):
+    def _current_artwork_status(self):
         status = self._artwork_status
         if (status and status[0] == self.artwork_status_ticket()
                 and 0 <= monotonic() - status[1] < ARTWORK_STATUS_MAX_AGE_SECONDS):
-            return status[2]
+            return status
         return None
+
+    def _artwork_observed_playing(self):
+        status = self._current_artwork_status()
+        return status[2] if status else None
+
+    def observed_session_volume(self):
+        # This is a label value. A volume edit still requires the separate observation lease.
+        status = self._current_artwork_status()
+        if status and status[1] > self._volume_write_started and self.volume_supported():
+            return status[3]
+        return -1
 
     def artwork_toggle_command(self):
         playing = self._artwork_observed_playing()
@@ -1046,10 +1064,13 @@ class PlaybackControl(QObject):
             self.request["speaker_scope"] = speaker_scope
         if command != "overlay_read":
             self._clear_mode_preview()
-        if command in PLAYBACK_MODE_COMMANDS:
+        if command in OBSERVED_OVERLAY_COMMANDS:
             mode_output = getattr(self.owner.backend, "outputDeviceId", "")
             if output_id(mode_output):
                 self.request["mode_output"] = mode_output
+        if command == "toggle_favorite" and command in state["overlay_state"]:
+            self.request["previous_favorite"] = state["overlay_state"][command]
+        if command in PLAYBACK_MODE_COMMANDS:
             if command in state["overlay_state"]:
                 previous = state["overlay_state"][command]
                 self.request["previous_mode"] = previous
@@ -1063,6 +1084,7 @@ class PlaybackControl(QObject):
             self.request["rejected_output"] = self._volume_rejection
         if command == "set_volume":
             self.request.update(value=value, volume=deepcopy(self.volume["observation"]))
+            self._volume_write_started = monotonic()
         if command == "set_favorite":
             self.request.update(value=value, liked=self.favorite_state["liked"])
         if command == "set_output":
@@ -1328,7 +1350,10 @@ class PlaybackControl(QObject):
         if request.get("mode_output", device["id"]) != device["id"]:
             raise SessionError("context_changed")
         if command == "toggle_favorite":
-            wire_command, value = "set_current_track_favorite", not favorite_observation(status, backend)
+            liked = favorite_observation(status, backend)
+            if request.get("previous_favorite", liked) != liked:
+                return False
+            wire_command, value = "set_current_track_favorite", not liked
         elif command == "seek_to":
             target_ms, expected_output = request["value"]
             progress, duration = observed.get("progress_ms"), observed.get("duration_ms")

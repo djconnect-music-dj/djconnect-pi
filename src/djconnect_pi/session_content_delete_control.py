@@ -26,10 +26,12 @@ class ContentDeleteControl(QObject):
         self.owner = owner
         self.running = False
         self.visible = False
+        self.ask_dj_visible = False
         self.status = ""
         self.preview = None
         self.lease = 0
         self.pending = None
+        self.receipt_validated = False
         self.closed = False
         self._completion_lock = RLock()
         self.ready.connect(self.finish)
@@ -43,17 +45,41 @@ class ContentDeleteControl(QObject):
 
     def basis(self):
         owner = self.owner
-        if (self.closed or not self.visible or not owner._foreground or owner.backend.demoMode
-                or not supported(owner._caps) or not private_scope_allowed(owner)):
+        if (self.closed or not (self.visible or self.ask_dj_visible) or not owner._foreground
+                or owner.backend.demoMode or not supported(self.capabilities()) or not private_scope_allowed(owner)):
             return None
         binding = self.binding()
         if binding is None:
             return None
-        return binding, owner._owner_epoch, owner._view_epoch, owner._session.get("session_id", "")
+        view = (owner.backend.ask_dj_content_delete_view() if self.ask_dj_visible
+                else (owner._view_epoch, owner._session.get("session_id", "")))
+        return binding, owner._owner_epoch, view, self.ask_dj_visible
+
+    def capabilities(self):
+        return (self.owner.backend.ask_dj_content_delete_capabilities()
+                if self.ask_dj_visible else self.owner._caps)
+
+    def preserves_other_work(self, selected=None):
+        owner = self.owner
+        recovery = owner._question_recovery()
+        if recovery and (selected != ("request", owner._session.get("session_id", ""), recovery.get("request_id"))):
+            return False
+        check = getattr(owner.backend, "ask_dj_content_delete_preserves_other_work", None)
+        return check is None or check(selected)
 
     def admitted(self, selected, requested_card=None):
         kind, sid, identifier = selected
         owner = self.owner
+        if not self.preserves_other_work(selected):
+            return False
+        if kind == "message":
+            return self.ask_dj_visible and owner.backend.ask_dj_content_delete_target(identifier) == selected
+        if kind == "request":
+            pending = (owner.backend.askDjUnconfirmedDeleteTarget if self.ask_dj_visible
+                       else owner.question_delete_target())
+            return pending.get("session_id") == sid and pending.get("request_id") == identifier
+        if self.ask_dj_visible:
+            return False
         if requested_card is not None:
             return owner.requestedMoments.current_card_target(sid, identifier) == requested_card
         if kind == "moment":
@@ -71,12 +97,18 @@ class ContentDeleteControl(QObject):
     def cancel(self):
         self.lease += 1
         self.preview = None
-        self.status = "uncertain" if self.pending else ""
+        if self.pending is None:
+            self.status = ""
+        elif self.receipt_validated:
+            self.status = "readback"
+        elif self.status not in {"pending", "unknown", "expired_unknown"}:
+            self.status = "uncertain"
 
     def sync(self):
         binding = self.binding()
         if self.pending and binding is not None and self.pending.preview.binding != binding:
             self.pending = None
+            self.receipt_validated = False
             self.cancel()
         if self.preview:
             basis, preview, requested_card = self.preview
@@ -84,12 +116,20 @@ class ContentDeleteControl(QObject):
                     or self.owner._clock.now() >= preview.expires):
                 self.cancel()
 
+    @Slot()
+    def ask_dj_changed(self):
+        if self.pending is not None:
+            self.owner.changed.emit()
+
     def snapshot(self):
         self.sync()
         preview = self.preview[1] if self.preview else None
+        basis = self.basis()
         return {
-            "available": self.basis() is not None and self.pending is None,
-            "status_available": self.basis() is not None and self.pending is not None,
+            "available": basis is not None and self.pending is None,
+            "status_available": basis is not None and self.pending is not None,
+            "status_blocked": self.pending is not None and not self.preserves_other_work(self.pending.preview.selected),
+            "flow_request_blocks_deletion": basis is not None and bool(self.owner._question_recovery()),
             "status": self.status,
             "lease": self.lease if preview else 0,
             "expires": int(preview.expires * 1000) if preview else 0,
@@ -104,7 +144,8 @@ class ContentDeleteControl(QObject):
 
     def begin(self, kind, session_id, identifier, *, from_requested_card=False):
         basis = self.basis()
-        if basis is None or self.pending or self.owner.busy or self.owner.questionBusy or kind not in {"entry", "moment"}:
+        if (basis is None or self.pending or self.owner.busy or self.owner.questionBusy
+                or kind not in {"entry", "moment", "message", "request"}):
             return False
         try:
             selected = target({"kind": kind, "session_id": session_id, "target_id": identifier})
@@ -128,7 +169,7 @@ class ContentDeleteControl(QObject):
             return False
         basis, preview, requested_card = self.preview
         try:
-            intent = ContentIntent.confirmed(preview, basis[1], self.owner._caps, now=self.owner._clock.now(), confirmed=True)
+            intent = ContentIntent.confirmed(preview, basis[1], self.capabilities(), now=self.owner._clock.now(), confirmed=True)
         except SessionError:
             self.cancel()
             return False
@@ -139,8 +180,12 @@ class ContentDeleteControl(QObject):
     def check_status(self):
         self.sync()
         basis = self.basis()
-        if basis is None or self.pending is None or self.owner.busy or self.owner.questionBusy:
+        if (basis is None or self.pending is None or self.owner.busy or self.owner.questionBusy
+                or not self.preserves_other_work(self.pending.preview.selected)):
             return False
+        if self.receipt_validated:
+            self.finish(("status", basis, self.pending, self.lease, False, "completed", None))
+            return True
         return self.launch("status", basis, self.pending)
 
     def launch(self, action, basis, value, *, requested_card=None):
@@ -168,7 +213,7 @@ class ContentDeleteControl(QObject):
                     attempted = True
                     owner.transport.delete_content(binding, value, payload)
                     result = "completed"
-                elif action == "status":
+                elif action == "status" and self.preserves_other_work(value.preview.selected):
                     result = owner.transport.content_delete_status(binding, value)
             except SessionError:
                 pass  # A POST without a validated receipt has an unknown outcome.
@@ -194,13 +239,23 @@ class ContentDeleteControl(QObject):
                     self.status = "confirm"
         elif self.pending is value:
             current = self.basis()
-            if result == "completed" and current is not None and current[:2] == basis[:2]:
+            self.receipt_validated |= result == "completed"
+            if (self.receipt_validated and current == basis
+                    and self.preserves_other_work(value.preview.selected)):
                 self.pending = None
+                self.receipt_validated = False
                 self.status = "deleted"
-                self.owner.applyContentWithdrawal(value.preview)
+                preview = value.preview
+                if preview.selected[0] == "request":
+                    self.owner.withdraw_question_status(*preview.selected[1:])
+                self.owner.applyContentWithdrawal(preview)
+                if preview.removed or preview.unavailable or preview.selected[0] == "request":
+                    self.owner.contentWithdrawn.emit(preview)
             elif action == "delete" and not attempted:
                 self.pending = None
                 self.status = "failed"
+            elif self.receipt_validated:
+                self.status = "readback"
             else:
                 self.status = result if result in {"pending", "unknown", "expired_unknown"} else "uncertain"
         self.owner.changed.emit()

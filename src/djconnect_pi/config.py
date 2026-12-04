@@ -13,7 +13,7 @@ from typing import Any
 from .i18n import normalize_language
 
 CLIENT_TYPE = "raspberry_pi"
-PROTOCOL_VERSION = "4.1.11"
+PROTOCOL_VERSION = "4.1.12"
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "djconnect-pi" / "config.json"
 DEFAULT_LOG_LEVEL = "OFF"
 DEFAULT_UPDATE_REPO = "djconnect-music-dj/djconnect-pi-releases"
@@ -41,6 +41,9 @@ class Config:
     local_api_port: int = 18080
     screen_timeout_seconds: int = 120
     session_refresh_seconds: int | None = None
+    session_introduction_seen: bool = False
+    music_dna_opt_in_seen: bool = False
+    demo_music_dna_opt_in_seen: bool = False
     return_to_now_seconds: int = 60
     screen_brightness_percent: int = 100
     language: str = field(default_factory=lambda: default_language_from_system())

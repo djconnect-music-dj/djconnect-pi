@@ -2,13 +2,14 @@
 import re
 from copy import deepcopy
 from datetime import UTC, datetime
+from hashlib import sha256
 from html import escape
 from importlib.resources import files
 from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
-from .live_impression import live_impression_event, live_impression_moment
+from .live_impression import impression_photo_ids, live_impression_event, live_impression_moment
 from .music_origin import music_origin, music_origin_moment
 from .session_projection import (
     history_page,
@@ -22,6 +23,9 @@ from .session_projection import (
 from .session_transport import SessionError, identifier
 
 
+PRIVATE_BULLETIN_FEED_TAGS = frozenset({"private_feed_headlines_v1", "private_feed_headline_v1"})
+
+
 def page_cursor(value):
     if value is None or value == "":
         return ""
@@ -31,8 +35,7 @@ def page_cursor(value):
 
 
 def sources(subject):
-    """Keep supplied attribution, including original revision and previous URLs."""
-    result = []
+    """Prefer the cited revision and retain distinct previous sources."""
     raw = []
     for key in ("source_attribution", "qualified_fact_attribution"):
         item = subject.get(key)
@@ -41,22 +44,33 @@ def sources(subject):
     extra = subject.get("sources", [])
     if not isinstance(extra, list) or len(extra) > 16:
         raise SessionError("invalid")
+    prepared = []
+    replaced = set()
     for item in raw + extra:
         if not isinstance(item, dict):
             raise SessionError("invalid")
         provider, license = text(item.get("provider"), 256), text(item.get("license"), 256)
-        links = []
+        links = {}
         for key in ("url", "revision_url", "url_previous"):
             if item.get(key):
                 value = safe_link(item[key])
                 if not value:
                     raise SessionError("invalid")
-                if value not in links:
-                    links.append(value)
-        row = {"provider": provider, "license": license, "links": links}
-        if row not in result:
-            result.append(row)
-    return result
+                links[key] = value
+        canonical, revision = links.get("url"), links.get("revision_url")
+        if canonical and revision and canonical != revision:
+            replaced.add(canonical)
+        prepared.append((provider, license, revision or canonical, links.get("url_previous")))
+    groups = {}
+    for provider, license, primary, previous in prepared:
+        links = [url for url in (primary, previous) if url and url not in replaced]
+        if not links and (primary or previous):
+            continue
+        group = groups.setdefault((provider, license), {"provider": provider, "license": license, "links": []})
+        for url in links:
+            if url not in group["links"]:
+                group["links"].append(url)
+    return list(groups.values())
 
 
 def historical_playback(row):
@@ -89,11 +103,13 @@ def presented_history(response):
         row["historical_playback"] = historical_playback(row)
         row.pop("music_announcement_display", None)
         row.pop("live_impression_display", None)
+        row.pop("live_impression_photo_ids", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_live_impression_v1"
                 and row.get("moment_type") == "live_impression"):
             event = live_impression_event(row.get("live_impression"))
             if event and (lead := text(row.get("summary"))):
                 row["live_impression_display"] = {**event, "lead": lead}
+                row["live_impression_photo_ids"] = impression_photo_ids(row.get("live_impression"))
         row.pop("music_origin_display", None)
         if (row.get("kind") == "dj_moment" and row.get("archive_basis") == "public_music_origin_v1"
                 and row.get("moment_type") == "music_origin"):
@@ -254,15 +270,29 @@ def flow_contributions(entries, admitted_moments, session_id):
     return sorted(rows, key=lambda row: _flow_time(row["contribution"]), reverse=True)
 
 
-def _highlighted_text(body, marks):
+def _highlight_spans(body, marks):
     # The caller supplies validated or locally computed UTF-16 ranges.
     indices = {0: 0}
     offset = 0
     for index, char in enumerate(body):
         offset += len(char.encode("utf-16-le")) // 2
         indices[offset] = index + 1
-    spans = ((indices[mark["start_utf16"]], indices[mark["start_utf16"] + mark["length_utf16"]]) for mark in marks)
-    return _render_highlighted_spans(body, spans)
+    return [(indices[mark["start_utf16"]], indices[mark["start_utf16"] + mark["length_utf16"]]) for mark in marks]
+
+
+def _highlighted_playback(body, playback, spans):
+    fields = {}
+    matched = False
+    for key, value in playback.items():
+        if not value.strip():
+            continue
+        start = body.find(value)
+        end = start + len(value)
+        marks = [(max(left, start) - start, min(right, end) - start)
+                 for left, right in spans if start >= 0 and left < end and start < right]
+        matched = matched or bool(marks)
+        fields[key] = _render_highlighted_spans(value, marks)
+    return fields if matched else {}
 
 
 def _render_highlighted_spans(body, spans):
@@ -313,7 +343,8 @@ def demo_search_matches(entries, query):
         body = demo_search_body(row)
         spans = [match.span() for match in pattern.finditer(body)]
         if spans:
-            matches.append({**row, "highlighted_text": _render_highlighted_spans(body, spans)})
+            matches.append({**row, "highlighted_text": _render_highlighted_spans(body, spans),
+                            "highlighted_playback": _highlighted_playback(body, row.get("historical_playback", {}), spans)})
     return matches
 
 
@@ -351,7 +382,10 @@ def search_page(response, session_id, query, *, now=None):
     result = deepcopy(response)
     result["matches"] = presented_history({"entries": matches})["entries"]
     for row in result["matches"]:
-        row["highlighted_text"] = _highlighted_text(row["text"], row["highlights"])
+        body = row["text"]
+        spans = _highlight_spans(body, row["highlights"])
+        row["highlighted_text"] = _render_highlighted_spans(body, spans)
+        row["highlighted_playback"] = _highlighted_playback(body, row.get("historical_playback", {}), spans)
     return result
 
 
@@ -381,20 +415,63 @@ def _dialogue_deadline(raw, card, now):
     return None
 
 
+def moment_speaker_replay(grants, session_id, moment_id, body, now, *, requested=False):
+    if not isinstance(grants, dict) or type(grants.get("schema_version")) is not int or grants["schema_version"] != 1:
+        return None
+    descriptors = grants.get("moments")
+    if not isinstance(descriptors, list) or len(descriptors) > 64:
+        return None
+    reference = {"session_id": session_id, "moment_id": moment_id}
+    matches = [item for item in descriptors if isinstance(item, dict) and item.get("reference") == reference]
+    if len(matches) != 1:
+        return None
+    descriptor, = matches
+    deadline = timestamp(descriptor.get("expires_at"))
+    source_deadline = descriptor.get("source_expires_at")
+    revision = text(descriptor.get("presentation_revision"), 128)
+    text_revision = text(descriptor.get("text_revision"), 128)
+    processors = descriptor.get("processors")
+    segments = descriptor.get("segments")
+    if (type(descriptor.get("schema_version")) is not int or descriptor["schema_version"] != 1
+            or descriptor.get("source_kind") != "published_dj_moment" or descriptor.get("source_id") != moment_id
+            or descriptor.get("session_id") != session_id or descriptor.get("state") != "available"
+            or descriptor.get("manual_allowed") is not True or descriptor.get("cache_policy") != "private,no-store"
+            or (descriptor.get("user_requested") is True) != requested
+            or descriptor.get("processor_qualification_required") is not True
+            or not isinstance(processors, list) or "ha_configured" not in processors
+            or descriptor.get("locale") not in ("en", "nl", "de", "fr", "es")
+            or not text_revision or not revision
+            or deadline is None or now >= deadline
+            or (source_deadline is not None and (timestamp(source_deadline) or 0) < deadline)
+            or not text(body, 4000) or not isinstance(segments, list) or not 1 <= len(segments) <= 8):
+        return None
+    if any(not isinstance(segment, dict) or type(segment.get("ordinal")) is not int or segment["ordinal"] != ordinal
+           or segment.get("speaker_role") != "dj" or not text(segment.get("text"), 1200)
+           for ordinal, segment in enumerate(segments, 1)):
+        return None
+    if "".join(segment["text"] for segment in segments) != body:
+        return None
+    fingerprint = sha256(body.encode("utf-8", errors="surrogatepass")).hexdigest()
+    return {"deadline": deadline, "revision": revision, "text_revision": text_revision, "fingerprint": fingerprint}
+
+
 def live_presentations(session, *, now=None, requested=None):
     now = datetime.now(UTC).timestamp() if now is None else now
     result = []
     for card in live_moments(session, now=now, requested=requested,
                              spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
+        card["moment_type"] = text(raw.get("type"), 64)
         try:
             card["display_sources"] = sources(raw)
             if "spotify_source_url" not in card:
                 card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
         except SessionError:
             continue
+        if timestamp(raw.get("created_at")) is not None:
+            card["occurred_at"] = raw["created_at"]
         if settings_confirmation(raw):
-            card.update(settings_confirmation=True, occurred_at=raw["created_at"])
+            card["settings_confirmation"] = True
         if raw.get("type") == "dj_bulletin":
             bulletin = bulletin_display(raw, card, card["source_expires_at"])
             if not bulletin:
@@ -407,6 +484,9 @@ def live_presentations(session, *, now=None, requested=None):
             card["music_origin_display"] = origin
         if impression := live_impression_moment(raw):
             card["live_impression_display"] = impression
+        if requested is None and (replay := moment_speaker_replay(session["broadcast"].get("session_speech"),
+                                                                 session["session_id"], card["moment_id"], card["body"], now)):
+            card["speaker_replay"] = replay
         card["dialogue_deadline"] = _dialogue_deadline(raw, card, now)
         if requested is not None and (card.get("music_origin_display") or card.get("live_impression_display")):
             card["dialogue_deadline"] = timestamp(card["display_expires_at"])
@@ -419,12 +499,13 @@ def _bulletin_sources(references, private_headlines):
     by_url = {}
     for source in references:
         url = safe_link(source["url"])
-        headline = f"{source['provider']}: {source['title']}"
+        provider, title, license = source["provider"], source["title"], source["license"]
+        headline = f"{provider}: {title}"
+        credit = () if license in PRIVATE_BULLETIN_FEED_TAGS else (license,)
         by_url.setdefault(url, {
             "url": url,
-            "label": headline if private_headlines else " · ".join((source["provider"], source["license"])),
-            "accessible_label": headline if private_headlines
-                else " · ".join((source["provider"], source["title"], source["license"])),
+            "label": headline if private_headlines else " · ".join((provider, *credit)),
+            "accessible_label": headline if private_headlines else " · ".join((provider, title, *credit)),
             "published_at": source["published_at"],
         })
     return list(by_url.values())
@@ -460,7 +541,7 @@ def bulletin_display(raw, card, source_expires_at):
         return {}
     private_headlines = (
         visibility == "owner_only" and len(references) == 2
-        and all(source["license"] in {"private_feed_headlines_v1", "private_feed_headline_v1"} for source in references)
+        and all(source["license"] in PRIVATE_BULLETIN_FEED_TAGS for source in references)
         and card["body"] == "\n\n".join(f"{source['provider']}: {source['title']}" for source in references)
     )
     return {"flow_bulletin": True, "occurred_at": raw["created_at"],
@@ -485,7 +566,8 @@ def spotify_source(subject):
 def accepted_question(response, binding, request):
     """Validate acceptance only; never turn transient media/actions into retained rights."""
     conversation = response.get("conversation")
-    expected = {"session_id": request["session_id"]}
+    session_id = request["session_id"]
+    expected = {} if session_id is None else {"session_id": session_id}
     selected = request.get("selected") or {}
     if selected:
         key = "entry_id" if selected["kind"] == "selected_entry" else "moment_id"

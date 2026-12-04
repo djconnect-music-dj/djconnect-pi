@@ -201,6 +201,8 @@ def test_canvas_reserves_preview_only_for_an_explicit_offer_on_the_selected_targ
 @pytest.mark.parametrize("waiting_for", ["none", "revision", "server_request", "local_request"])
 def test_preview_failure_only_preserves_the_previous_image_during_replacement(canvas, monkeypatch, waiting_for):
     panel, owner = canvas
+    clock = [100.0]
+    monkeypatch.setattr("djconnect_pi.music_canvas.monotonic", lambda: clock[0])
     image = QUrl("data:image/jpeg;base64,AAAA")
     monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
     owner.document["manual_artwork_refresh"] = True
@@ -225,6 +227,7 @@ def test_preview_failure_only_preserves_the_previous_image_during_replacement(ca
         target["artwork_request_pending"] = False
     elif waiting_for == "revision":
         target["artwork_preview_revision"] = "a" * 64
+    clock[0] += 15
     panel.refresh()
     owner.flush()
 
@@ -234,11 +237,41 @@ def test_preview_failure_only_preserves_the_previous_image_during_replacement(ca
 
     owner.transport.music_canvas = owner.call
     target["artwork_request_pending"] = False
+    clock[0] += 15
     panel.refresh()
     owner.flush()
     panel.reportPreviewRendered(panel.previewSource, True)
     assert not panel.previewSource.isEmpty() and panel.state["target"]["can_request_artwork"]
     assert [kind for kind, _ in owner.calls].count("new_artwork") == (waiting_for == "local_request")
+
+
+def test_idle_canvas_preview_without_a_revision_uses_a_slower_poll(canvas, monkeypatch):
+    panel, owner = canvas
+    clock = [100.0]
+    monkeypatch.setattr("djconnect_pi.music_canvas.monotonic", lambda: clock[0])
+    image = QUrl("data:image/jpeg;base64,AAAA")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
+    target = owner.document["targets"][0]
+    target["preview_available"] = True
+    assert panel.select("tv")
+    owner.flush()
+    assert panel.previewSource == image
+
+    clock[0] += 6
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("read", {})
+    assert panel.previewSource == image
+
+    clock[0] += 9
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv"})
+
+    target["artwork_preview_revision"] = "a" * 64
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv", "preview_revision": "a" * 64})
 
 
 def test_per_screen_patch_preserves_other_screen_styles_and_selected_cadence(canvas):
@@ -301,6 +334,28 @@ def test_canvas_older_snapshot_uses_the_original_deselect_patch(canvas):
     update, = [payload for kind, payload in owner.calls if kind == "update"]
     assert update["patch"] == {"enabled": True, "selected_targets": ["tv"], "cadence_overrides": {}}
     assert "presentation_overrides" not in owner.document["preferences"]
+
+
+def test_canvas_capacity_keeps_selected_screens_editable(canvas):
+    panel, owner = canvas
+    for index in range(15):
+        target = f"screen-{index}"
+        owner.document["targets"].append({"id": target, "name": target, "adapter": "samsung",
+                                           "state": "ready", "screen": {}})
+    selected = owner.document["preferences"]["selected_targets"]
+    selected.extend(f"screen-{index}" for index in range(14))
+    panel.refresh()
+    owner.flush()
+    assert panel.state["selection_full"]
+
+    panel.toggleTarget("screen-14")
+    assert not any(kind == "update" for kind, _ in owner.calls)
+    panel.toggleTarget("screen-0")
+    owner.flush()
+    assert not panel.state["selection_full"]
+    panel.toggleTarget("screen-14")
+    owner.flush()
+    assert panel.state["selection_full"] and "screen-14" in panel.state["selected"]
 
 
 def test_canvas_saves_legacy_intervals_atomically_for_all_screens_leaving_the_selection(canvas):
@@ -470,6 +525,7 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     transient = status in {429, 503}
     assert panel.state["loaded"] == transient
     assert bool(panel.state.get("detail_open")) == transient
+    assert panel.state.get("detail_target_id", "") == ("frame" if transient else "")
     assert panel.state["notice"] == ("read_failed" if transient else "unavailable")
     assert not panel.state.get("can_manage") and not panel.state.get("can_edit")
     assert not panel.state.get("target") and panel.previewSource.isEmpty()
@@ -478,8 +534,6 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     panel.forget(False)
     assert not owner.tasks
     if transient:
-        assert panel.select("")
-        owner.flush()
         assert [row["id"] for row in panel.state["targets"]] == ["tv", "frame"]
         assert panel.state["selected"] == ["tv", "frame"]
 
@@ -489,6 +543,8 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.flush()
     assert not panel.state["notice"] and not panel.state["can_manage"]
     assert panel.state["can_open_screen"] and panel.state["can_edit"]
+    assert panel.state["detail_target_id"] == ("frame" if transient else "")
+    assert panel.state.get("target", {}).get("id", "") == ("frame" if transient else "")
 
 
 def test_new_artwork_requires_an_offered_provider_available_screen_without_a_pending_request(canvas):
@@ -569,6 +625,29 @@ def test_new_artwork_waits_for_the_latest_visible_revision_from_another_client(c
     panel.reportPreviewRendered(retry, True)
     assert panel.state["target"]["can_request_artwork"]
     assert all(kind in {"read", "preview"} for kind, _ in owner.calls)
+
+
+def test_canvas_ignores_a_preview_after_the_screen_returns_to_its_original_revision(canvas, monkeypatch):
+    panel, owner = canvas
+    before = QUrl("data:image/jpeg;base64,AAAA")
+    delayed = QUrl("data:image/jpeg;base64,BBBB")
+    images = iter((before, delayed))
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: next(images))
+    target = owner.document["targets"][0]
+    target.update(preview_available=True, preview_revision="a" * 64)
+    assert panel.select("tv")
+    owner.flush()
+    assert panel.previewSource == before
+
+    target["preview_revision"] = "b" * 64
+    panel.refresh()
+    owner.tasks.pop(0)()  # Queue the replacement preview without completing it.
+    target["preview_revision"] = "a" * 64
+    panel.refresh()
+    owner.tasks.pop(1)()  # The latest snapshot arrives before the replacement.
+    owner.flush()
+
+    assert panel.previewSource == before
 
 
 def test_replacement_waits_for_its_exact_rendered_preview_and_only_retries_reads(canvas, monkeypatch):
@@ -799,6 +878,23 @@ def test_setup_sends_only_missing_fields_and_requires_core_admin(canvas):
     owner.flush()
     panel.forget(True)
     assert all(kind != "forget" for kind, _ in owner.calls)
+
+
+def test_setup_accepts_null_geometry_fields_but_preserves_known_dimensions(canvas):
+    panel, owner = canvas
+    target = owner.document["targets"][1]
+    target.update(state="ready", screen={"width": 1200, "height": None, "orientation": None})
+    panel.refresh()
+    owner.flush()
+    assert panel.select("frame")
+    owner.flush()
+    assert panel.state["target"]["needs_setup"]
+    assert panel.state["target"]["screen"] == {"width": 1200}
+
+    panel.setup("900", "1600", "portrait")
+    owner.flush()
+    payload, = [payload for kind, payload in owner.calls if kind == "setup"]
+    assert payload["screen"] == {"height": 1600, "orientation": "portrait"}
 
 
 def test_canvas_transport_sends_exact_paired_identity_and_never_follows_a_redirect(monkeypatch):

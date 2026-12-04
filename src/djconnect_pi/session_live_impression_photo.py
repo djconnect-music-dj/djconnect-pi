@@ -1,10 +1,12 @@
 """Owner-only image leases for original Live Impression photos."""
 
 import re
+from math import ceil
 
 from PySide6.QtCore import Slot
 
 from .i18n import normalize_language
+from .live_impression import impression_photo_ids, impression_photos
 from .session_artwork import PATH, fetch_artwork
 from .session_forecast_image import ForecastImages
 from .session_history_view import live_presentations
@@ -19,30 +21,52 @@ PHOTO_FRAME_FIELDS = ("width", "height", "alt", "credit", "caption", "source_url
                       "photo_id", "revision", "session_id", "target_id")
 
 
-def requested_photo_lease(result, session_id, moment_id, language, now, card_expiry):
-    photo = original_photo(result["moment"]["live_impression"], language)
-    return prepared_photo_lease(photo, result.get("session_media"), session_id, ("moment_id", moment_id),
-                                "active_flow", now, card_expiry)
+def requested_photo_leases(result, session_id, moment_id, language, now, card_expiry):
+    return tuple(bundled_photo_leases(result["moment"]["live_impression"], language, result.get("session_media"),
+                                     session_id, ("moment_id", moment_id), "active_flow", now, card_expiry))
 
 
-def original_photo(impression, language):
-    photos = impression.get("photos") if isinstance(impression, dict) else None
-    if not isinstance(photos, list) or not 1 <= len(photos) <= 3 or not isinstance(photos[0], dict):
+def original_photo(impression, language, photo_id=""):
+    identities = impression_photo_ids(impression)
+    if not photo_id:
+        photo_id = identities[0] if identities else ""
+    if photo_id not in identities:
         return None
-    photo = photos[0]
+    photo = next(item for item in impression_photos(impression)
+                 if isinstance(item, dict) and item.get("photo_id") == photo_id)
+    return photo_projection(photo, language)
+
+
+def photo_projection(photo, language):
+    if not isinstance(photo, dict):
+        return None
     photo_id = text(photo.get("photo_id"), 128)
     revision = text(photo.get("revision"), 64)
     source = safe_link(photo.get("source_url"))
     alt_text = photo.get("alt_text")
     alt = text(alt_text.get(language), 4096) if isinstance(alt_text, dict) else ""
     credit = text(photo.get("credit"), 4096)
+    author = text(photo.get("author"), 640)
     license_url = safe_link(photo.get("license_url"))
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", photo_id) or not re.fullmatch(r"[a-f0-9]{64}", revision)
             or not source or not license_url or not alt or not credit):
         return None
+    if author and author != credit:
+        credit = f"{credit} · {author}"
     return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit,
             "caption": text(photo.get("caption"), 4096), "license": text(photo.get("license"), 512),
             "license_url": license_url}
+
+
+def bundled_photo_leases(impression, language, rows, session_id, target, audience, now, card_expiry):
+    photos = impression_photos(impression)
+    identities = impression_photo_ids(impression)
+    for candidate in photos:
+        photo = photo_projection(candidate, language)
+        if photo and photo["photo_id"] in identities:
+            lease = prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry)
+            if lease:
+                yield lease
 
 
 def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_expiry):
@@ -104,17 +128,17 @@ def photo_was_withdrawn(row, session_id, entry_id, photo_id):
                 "current_display_allowed", "active_flow_display_allowed", "historical_display_allowed")))
 
 
-def flow_photo_lease(session, language, now):
+def flow_photo_leases(session, language, now):
     if session.get("runtime_state") != "active":
-        return None
+        return ()
     broadcast = session.get("broadcast", {})
     rows = broadcast.get("session_media")
     if (not isinstance(rows, list) or not 1 <= len(rows) <= 64
             or not any(isinstance(row, dict) and row.get("schema_version") == 3 for row in rows)):
-        return None
+        return ()
     sid = session["session_id"]
     if not isinstance(broadcast.get("session"), dict) or broadcast["session"].get("session_id") != sid:
-        return None
+        return ()
     moments = broadcast.get("dj_moments", [])
     for card in live_presentations(session, now=now):
         if not card.get("live_impression_display") or card["requires_spotify_attribution"]:
@@ -125,18 +149,23 @@ def flow_photo_lease(session, language, now):
         if card["current"]:
             ends.append(timestamp(card["display_expires_at"]))
         deadline = min((value for value in ends if value is not None), default=float("inf"))
-        photo = original_photo(raw["live_impression"], language)
-        lease = prepared_photo_lease(photo, rows, sid, ("moment_id", mid), "current" if card["current"] else "active_flow",
-                                     now, deadline)
-        if lease:
-            return {**lease, "moment_id": mid}
-    return None
+        leases = tuple({**lease, "moment_id": mid} for lease in bundled_photo_leases(
+            raw["live_impression"], language, rows, sid, ("moment_id", mid),
+            "current" if card["current"] else "active_flow", now, deadline,
+        ))
+        if leases:
+            return leases
+    return ()
 
 
 class ImpressionImages(ForecastImages):
-    def show(self, binding=None, lease=None):
+    def show(self, binding=None, lease=None, *, retry=False):
         self.visible = bool(binding and lease and private_binding_allowed(binding))
         if self.visible:
+            if (retry and (binding, lease) == (self.binding, self.desired)
+                    and self.attempted and not self.running and not self.public and self.attempts < 32):
+                self.attempted = False
+                self.changed.emit()
             self._set_lease(binding, lease)
         else:
             self._set_lease(None, None)
@@ -147,21 +176,80 @@ class ImpressionImages(ForecastImages):
     def public_pixels(self, pixels):
         return public_photo(pixels, self.desired)
 
+    def snapshot(self):
+        pixels = super().snapshot()
+        if pixels or not self._valid(self.generation):
+            return pixels
+        can_retry = self.attempt_session != self._attempt_bucket() or self.attempts < 32
+        return {"status": "loading" if self.running or (not self.attempted and can_retry) else "unavailable",
+                "can_retry": can_retry}
+
+    @Slot(object)
+    def _finish(self, result):
+        generation, pixels = result
+        super()._finish(result)
+        if not pixels and self._valid(generation):
+            self.changed.emit()
+
 
 class FlowImpressionImages(ImpressionImages):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.options = ()
+
     def sync(self):
         if self.closed:
             return
-        binding = lease = None
+        binding = None
+        options = ()
         if (self.visible and self.owner._foreground and self.owner._running_action not in {"start", "end"}
                 and private_scope_allowed(self.owner)):
             try:
                 binding = self.owner.transport.binding()
                 if private_binding_allowed(binding):
-                    lease = flow_photo_lease(self.owner._session, binding.language, self.owner._clock.now())
+                    options = flow_photo_leases(self.owner._session, binding.language, self.owner._clock.now())
             except (SessionError, KeyError, TypeError, AttributeError, ValueError):
                 binding = None
+        lease = options[0] if options else None
+        current = self.desired
+        if lease and current and binding == self.binding:
+            lease = next((option for option in options if option["session_id"] == current["session_id"]
+                          and option["moment_id"] == current["moment_id"]
+                          and option["photo_id"] == current["photo_id"]), lease)
+        options_changed = options != self.options
+        selected_changed = (binding if lease else None, lease) != (self.binding, current)
+        self.options = options
         self._set_lease(binding if lease else None, lease)
+        if options_changed and not selected_changed:
+            self.changed.emit()
+
+    def _set_lease(self, binding, lease):
+        super()._set_lease(binding, lease)
+        if self.options and lease:
+            deadline = min(option["deadline"] for option in self.options)
+            self.deadline_timer.start(max(1, ceil((deadline - self.owner._clock.now()) * 1000)))
+
+    def _deadline_tick(self):
+        self.sync()
+
+    def snapshot(self):
+        pixels = super().snapshot()
+        if not self._valid(self.generation):
+            return pixels
+        now = self.owner._clock.now()
+        return {**pixels, "moment_id": self.desired["moment_id"], "photo_id": self.desired["photo_id"],
+                "photo_ids": [lease["photo_id"] for lease in self.options if now < lease["deadline"]]}
+
+    def select(self, session_id, moment_id, photo_id):
+        self.sync()
+        if (not self._valid(self.generation) or self.desired["session_id"] != session_id
+                or self.desired["moment_id"] != moment_id):
+            return
+        now = self.owner._clock.now()
+        for lease in self.options:
+            if lease["photo_id"] == photo_id and now < lease["deadline"]:
+                self.show(self.binding, lease, retry=True)
+                return
 
     def public_pixels(self, pixels):
         return {**super().public_pixels(pixels), "moment_id": self.desired["moment_id"]}
@@ -196,7 +284,7 @@ class SavedImpressionImages(ForecastImages):
                 and type(impression.get("schema_version")) is int and impression["schema_version"] == 1
                 and type(impression.get("contract_version")) is int and impression["contract_version"] == 3)
 
-    def reference(self, session_id, entry_id, binding):
+    def reference(self, session_id, entry_id, binding, photo_id=""):
         if not self.available() or not private_binding_allowed(binding):
             return None
         runtime = self.owner._session
@@ -224,7 +312,7 @@ class SavedImpressionImages(ForecastImages):
             return None
         expiry = timestamp(entry.get("retained_until"))
         deadline = min(expiry, session_retained_until or expiry)
-        photo = original_photo(entry.get("live_impression"), normalize_language(binding.language))
+        photo = original_photo(entry.get("live_impression"), normalize_language(binding.language), photo_id)
         if photo and deadline > self.owner._clock.now():
             return {"session_id": session_id, "entry_id": entry_id, "retained_deadline": deadline, "photo": photo,
                     "view": self.view, "audience": "historical" if historical else "active_flow"}
@@ -245,15 +333,17 @@ class SavedImpressionImages(ForecastImages):
         try:
             original = self.desired["reference"]
             return ((self.asset_deadline is None or self.owner._clock.now() < self.asset_deadline)
-                    and self.reference(original["session_id"], original["entry_id"], self.binding) == original)
+                    and self.reference(original["session_id"], original["entry_id"], self.binding,
+                                       original["photo"]["photo_id"]) == original)
         except (SessionError, KeyError, TypeError, AttributeError, ValueError):
             return False
 
-    def select(self, session_id, entry_id):
+    def select(self, session_id, entry_id, photo_id=""):
         if self.closed or self.running:
             return False
         same_target = (self.desired and self.desired["reference"]["entry_id"] == entry_id
-                       and self.desired["session_id"] == session_id)
+                       and self.desired["session_id"] == session_id
+                       and (not photo_id or self.desired["reference"]["photo"]["photo_id"] == photo_id))
         if same_target and self._valid(self.generation):
             if self.withdrawn:
                 return False
@@ -262,7 +352,7 @@ class SavedImpressionImages(ForecastImages):
                 return True
         try:
             binding = self.owner.transport.binding()
-            reference = self.reference(session_id, entry_id, binding)
+            reference = self.reference(session_id, entry_id, binding, photo_id)
         except (SessionError, TypeError, AttributeError, ValueError):
             return False
         if not reference:
@@ -316,5 +406,5 @@ class SavedImpressionImages(ForecastImages):
             reference = self.desired["reference"]
             status = "withdrawn" if self.withdrawn else "ready" if photo else "loading" if self.running else "unavailable"
             return {**output, "session_id": reference["session_id"], "entry_id": reference["entry_id"],
-                    "status": status, **photo}
+                    "photo_id": reference["photo"]["photo_id"], "status": status, **photo}
         return output

@@ -43,6 +43,43 @@ def live_fixture():
                 'source_expires_at':None,'display_expires_at':'2026-10-20T01:00:00+00:00'}]}}}
 
 
+@pytest.mark.parametrize("change", [None, "expired", "different-text", "local-only", "duplicate", "wrong-moment"])
+def test_live_moment_speaker_replay_requires_its_exact_original_grant(change):
+    from djconnect_pi.session_history_view import live_presentations
+
+    current = live_fixture()
+    wire = current["broadcast"]
+    deadline = "2026-10-20T01:00:00+00:00"
+    now = timestamp(deadline) - 10
+    descriptor = {
+        "schema_version": 1, "reference": {"session_id": "s1", "moment_id": "m1"},
+        "source_kind": "published_dj_moment", "source_id": "m1", "session_id": "s1",
+        "state": "available", "manual_allowed": True, "cache_policy": "private,no-store",
+        "processor_qualification_required": True, "processors": ["ha_configured"], "locale": "en",
+        "text_revision": "text-revision", "presentation_revision": "presentation-revision", "expires_at": deadline,
+        "segments": [{"ordinal": 1, "speaker_role": "dj", "text": "Confirmed body"}],
+    }
+    speech = wire["session_speech"] = {"schema_version": 1, "moments": [descriptor]}
+    if change == "expired":
+        descriptor["expires_at"] = "2026-10-20T00:00:00+00:00"
+    elif change == "different-text":
+        descriptor["segments"][0]["text"] = "Different body"
+    elif change == "local-only":
+        descriptor["processors"] = ["local_on_device"]
+    elif change == "duplicate":
+        speech["moments"].append(deepcopy(descriptor))
+    elif change == "wrong-moment":
+        descriptor["reference"]["moment_id"] = "other"
+
+    card, = live_presentations(current, now=now)
+    assert ("speaker_replay" in card) == (change is None)
+    if change is None:
+        wire["dj_moments"][0]["content"] = descriptor["segments"][0]["text"] = "Correction under the same revision"
+        revised, = live_presentations(current, now=now)
+        assert revised["speaker_replay"]["revision"] == card["speaker_replay"]["revision"]
+        assert revised["speaker_replay"]["fingerprint"] != card["speaker_replay"]["fingerprint"]
+
+
 def test_bulletin_links_preserve_producer_credit_only_during_admission():
     from djconnect_pi.requested_moments import admitted_card
     from djconnect_pi.session_history_view import live_presentations
@@ -93,6 +130,12 @@ def test_bulletin_links_preserve_producer_credit_only_during_admission():
     moment["content"] += " (edited)"
     requested_card, _ = admitted_card(requested, "s1", "dj_bulletin", 0)
     assert not requested_card["private_bulletin_headlines"]
+    card, = live_presentations(data, now=0)
+    assert requested_card["bulletin_sources"] == card["bulletin_sources"] == [
+        {"url": source["url"], "label": "CBS", "accessible_label": f"CBS · {source['title']}",
+         "published_at": source["published_at"]}
+        for source in (first, second)
+    ]
     moment["sources"] = [first, first, second]
     with pytest.raises(SessionError, match="invalid"):
         admitted_card(requested, "s1", "dj_bulletin", deadline)

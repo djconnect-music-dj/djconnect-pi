@@ -44,6 +44,55 @@ def test_read_is_pure_and_bound_to_device_and_explicit_profile(transport):
     assert "json" not in kwargs
 
 
+def test_ai_costs_are_read_only_and_require_the_same_profile(transport):
+    client, cfg, request, response = transport
+    with pytest.raises(SessionError, match="denied"):
+        client.ai_costs(client.binding())
+    request.assert_not_called()
+
+    cfg.explicit_profile_id = cfg.active_profile_id
+    binding = client.binding()
+    payload = {"profile_id": binding.profile_id, "currency": "EUR", "window_days": 30, "channels": [
+        {"id": "ask_dj", "estimated_cost_eur": 0.012, "partial": True},
+        {"id": "tts", "estimated_cost_eur": None, "partial": True},
+    ]}
+    response.json.return_value = payload
+    assert client.ai_costs(binding) == [
+        {"channel": "ask_dj", "amount": 0.012, "partial": True},
+        {"channel": "tts", "amount": None, "partial": True},
+    ]
+    assert request.call_args.args == ("GET", "http://fixture.invalid/api/djconnect/v1/ai/usage/costs")
+    sent = request.call_args.kwargs
+    assert sent["params"] == {} and "json" not in sent and sent["allow_redirects"] is False
+    assert sent["headers"]["X-DJConnect-Profile-ID"] == binding.profile_id
+    assert sent["headers"]["Cache-Control"] == "no-store"
+    response.json.return_value = {**payload, "profile_id": "different-owner"}
+    with pytest.raises(SessionError, match="invalid"):
+        client.ai_costs(binding)
+    cfg.active_profile_id = "different-owner"
+    with pytest.raises(SessionError, match="context_changed"):
+        client.ai_costs(binding)
+
+
+def test_horizon_http_fallback_keeps_the_closed_forecast_query_and_session(transport):
+    client, cfg, request, response = transport
+    cfg.explicit_profile_id = cfg.active_profile_id
+    cfg.ha_url = "https://fixture.invalid"
+    client.paired_websocket = Mock()
+    client.paired_websocket.request.return_value = None
+    binding = client.binding()
+    forecast = {"session_id": "one", "revision": 1}
+    response.json.return_value = {"success": True, "contract_version": 1, "session_id": "one", "forecast": forecast}
+    assert client.forecast(binding, "one") == forecast
+    assert request.call_args.args == ("GET", "https://fixture.invalid/api/djconnect/v1/session/forecast/one")
+    assert request.call_args.kwargs["params"] == {"device_id": cfg.device_id, "client_type": "raspberry_pi",
+                                                  "contract_version": 1}
+    assert request.call_args.kwargs["allow_redirects"] is False
+    response.json.return_value["forecast"] = {**forecast, "session_id": "two"}
+    with pytest.raises(SessionError, match="invalid"):
+        client.forecast(binding, "one")
+
+
 def test_track_insight_capability_probe_distinguishes_missing_route_from_failure(transport):
     client, _, request, response = transport
     binding = client.binding()
@@ -398,6 +447,30 @@ def test_profile_question_requires_its_confirmed_active_session_and_saved_entrie
     assert request.call_args.kwargs["json"]["conversation_context"] == {"session_id": "session-at-send"}
 
 
+@pytest.mark.parametrize("changes", [
+    None, {"history_revision": 1}, {"history_persisted": True},
+    {"context": {"session_id": "successor-session"}}, {"entry_ids": ["unexpected"]},
+])
+def test_standalone_question_validates_private_current_receipt(transport, changes):
+    client, _, request, response = transport
+    result = {
+        "success": True, "owner_profile_id": "owner", "client_message_id": "turn", "history_persisted": False,
+        "conversation": {"schema_version": 1, "input_type": "text", "history_scope": "private_ephemeral",
+                         "context": {"session_id": "session-at-send"}, "turn_id": "confirmed-turn", "entry_ids": []},
+    }
+    if changes:
+        target = result["conversation"] if any(key in result["conversation"] for key in changes) else result
+        target.update(changes)
+    response.json.return_value = result
+    if changes is None:
+        assert client.standalone_question(client.binding(), "Question", "turn", "owner",
+                                          active_session_id="session-at-send") == result
+    else:
+        with pytest.raises(SessionError, match="^uncertain$"):
+            client.standalone_question(client.binding(), "Question", "turn", "owner", active_session_id="session-at-send")
+    request.assert_called_once()
+
+
 @pytest.mark.parametrize(("status", "code", "active_session_id", "category"), [
     (404, "history_unavailable", None, "reference_unavailable"),
     (409, "source_withdrawn", None, "reference_unavailable"),
@@ -427,21 +500,71 @@ def test_question_timeout_is_uncertain_with_no_write_replay(transport):
     request.assert_called_once()
 
 
-def test_reply_playback_timeout_sends_one_exact_paired_choice_without_replay(transport):
+@pytest.mark.parametrize("session_id", ["active", None])
+def test_reply_playback_timeout_sends_one_exact_paired_choice_without_replay(transport, session_id):
     client, cfg, request, _ = transport
     request.side_effect = requests.Timeout()
     with pytest.raises(SessionError, match="^uncertain$"):
-        client.play_reply_choice(client.binding(), "active", "pi-play-fixture", "offered-set", "chosen-item")
+        client.play_reply_choice(client.binding(), session_id, "pi-play-fixture", "offered-set", "chosen-item")
     request.assert_called_once()
     assert request.call_args.args == ("POST", "http://fixture.invalid/api/djconnect/v1/ask_dj/message")
     sent = request.call_args.kwargs
     assert sent["allow_redirects"] is False
     assert sent["json"] == {
         "device_id": cfg.device_id, "client_type": "raspberry_pi", "profile_id": cfg.explicit_profile_id,
-        "text": "Play", "client_message_id": "pi-play-fixture", "conversation_context": {"session_id": "active"},
+        "text": "Play", "client_message_id": "pi-play-fixture",
+        "conversation_context": {"session_id": session_id} if session_id else {},
         "conversation_scope": "profile", "language": "nl-NL", "audio_response": "never",
         "choice_action": {"result_set_id": "offered-set", "action_id": "chosen-item", "operation": "play"},
     }
+
+
+@pytest.mark.parametrize("websocket", [False, True])
+@pytest.mark.parametrize(("state", "action_id", "expected"), [
+    ("rejected", "chosen-item", "rejected"),
+    ("uncertain", "chosen-item", "uncertain"),
+    ("rejected", "unrelated-item", "uncertain"),
+])
+def test_reply_playback_preserves_the_matched_core_outcome(transport, websocket, state, action_id, expected):
+    client, _, request, response = transport
+    binding = client.binding()
+    payload = {
+        "success": False, "error": "output_unavailable", "owner_profile_id": binding.resolved_profile_id,
+        "client_message_id": "pi-play-fixture", "selected_action_id": action_id,
+        "action_outcome": {"state": state, "retry_automatically": False},
+    }
+    response.json.return_value = payload
+    if websocket:
+        client.paired_websocket = Mock()
+        client.paired_websocket.request.return_value = SimpleNamespace(status=200, body=payload)
+
+    with pytest.raises(SessionError, match=f"^{expected}$"):
+        client.play_reply_choice(binding, "active", "pi-play-fixture", "offered-set", "chosen-item")
+    if websocket:
+        client.paired_websocket.request.assert_called_once()
+        request.assert_not_called()
+    else:
+        request.assert_called_once()
+
+
+@pytest.mark.parametrize("websocket", [False, True])
+@pytest.mark.parametrize("code", ["choice_expired", "choice_changed"])
+def test_reply_playback_preserves_confirmed_offer_expiration(transport, websocket, code):
+    client, _, request, response = transport
+    data = {"success": False, "error": code}
+    response.status_code = 409
+    response.json.return_value = data
+    if websocket:
+        client.paired_websocket = Mock()
+        client.paired_websocket.request.return_value = SimpleNamespace(status=409, body=data)
+
+    with pytest.raises(SessionError, match="^reply_choice_unavailable$"):
+        client.play_reply_choice(client.binding(), "active", "pi-play-fixture", "offered-set", "chosen-item")
+    if websocket:
+        client.paired_websocket.request.assert_called_once()
+        request.assert_not_called()
+    else:
+        request.assert_called_once()
 
 
 def test_malformed_success_body_after_question_is_an_uncertain_mutation(transport):
@@ -693,9 +816,39 @@ def test_display_owner_uses_closed_device_identity_and_never_retries(transport):
     request.assert_called_once()
 
 
+@pytest.mark.parametrize("action,change", [
+    ("context", {}),
+    ("configure", {"policy": {"information": True, "requests": "auto_queue", "max_pending": 3, "screen_focus": False}}),
+    ("presentation", {"mode": "vibescape", "dynamics": 0.4}),
+])
+def test_vibecast_remote_uses_the_paired_owner_identity(transport, action, change):
+    client, cfg, request, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    response.json.return_value = {"success": True, "contract_version": 1}
+    client.vibecast_owner(client.binding(), action, "session", "s" * 43, **change)
+    request.assert_called_once()
+    args, kwargs = request.call_args
+    assert args == ("POST", "https://fixture.invalid/api/djconnect/v1/participation/owner/" + action)
+    assert kwargs["json"] == {
+        "contract_version": 1, "identity": {"device_id": cfg.device_id, "client_type": "raspberry_pi"},
+        "session_id": "session", "share_id": "s" * 43, **change,
+    }
+    assert not kwargs["allow_redirects"] and "X-DJConnect-Profile-ID" not in kwargs["headers"]
+
+
+def test_vibecast_remote_rejects_bad_dynamics_on_the_https_owner_route(transport):
+    client, cfg, request, _ = transport
+    cfg.ha_url = "https://fixture.invalid"
+    with pytest.raises(SessionError, match="invalid"):
+        client.vibecast_owner(client.binding(), "presentation", "session", "s" * 43,
+                              mode="vibescape", dynamics=True)
+    request.assert_not_called()
+
+
 @pytest.mark.parametrize("target", [
     {},
     {"display_id": "d" * 43},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 0},
     {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 7},
 ])
 def test_display_transport_serializes_only_the_supported_revoke_shapes(transport, target):
@@ -718,7 +871,7 @@ def test_display_transport_serializes_only_the_supported_revoke_shapes(transport
     {"display_id": "d" * 43, "issuer_epoch": "e" * 43},
     {"issuer_epoch": "e" * 43, "connection_generation": 7},
     {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": True},
-    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": 0},
+    {"display_id": "d" * 43, "issuer_epoch": "e" * 43, "connection_generation": -1},
     {"display_id": "d" * 43, "issuer_epoch": "broken", "connection_generation": 7},
     {"display_id": "d" * 43, "profile_id": "foreign"},
 ])

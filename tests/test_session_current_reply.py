@@ -8,10 +8,32 @@ import pytest
 from test_session_composer import setup_composer
 from test_session_controller import clock_fixture
 
-from djconnect_pi.session_current_reply import current_reply, moment_reference
+from djconnect_pi.session_current_reply import current_previous_track_reply, current_reply, moment_reference, reply_valid
 from djconnect_pi.session_projection import timestamp
 
 pytest_plugins = ["test_session_controller"]
+
+
+def test_unknown_previous_track_is_a_current_answer_without_a_source():
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "is_generated_text": False, "action": "none", "text": "No previous recording could be identified.",
+        "intent": {"intent": "previous_track_information"}, "items": [], "playback_actions": [], "sources": [],
+        "previous_observation": {"schema_version": 1, "state": "unknown", "coverage": "partial",
+                                 "basis": "stage1_distinct_accepted_observations",
+                                 "as_of": "2026-12-03T18:00:00Z", "references": []},
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "previous-reply"}
+    request = {"session_id": "", "text": "What was the previous track?", "client_message_id": "previous-question"}
+    now = timestamp(response["previous_observation"]["as_of"])
+
+    reply = current_previous_track_reply(response, receipt, request, {}, {}, now=now)
+
+    assert reply["text"] == response["text"] and not reply["display_sources"]
+    assert reply_valid(reply, {}, now=now)
+    assert not reply_valid(reply, {"session_id": "new-session", "runtime_state": "opening"}, now=now)
+    response["previous_observation"]["references"] = [{"session_id": "saved", "entry_id": "unexpected"}]
+    assert not current_previous_track_reply(response, receipt, request, {}, {}, now=now)
 
 
 def setup_reply(owner):
@@ -34,19 +56,121 @@ def send(owner, backend):
     backend.jobs.pop()()
 
 
-def test_selected_live_credit_renders_current_text_without_history_read_or_media(controller):
+def present_temporary_catalogue_offer(owner, backend, *, relisted=False, no_results=False):
+    setup_composer(owner)
+    owner._loaded = True
+    choice = {"kind": "album", "title": "Offered album", "subtitle": "Fixture Artist",
+              "result_set_id": "set-1", "action_id": "album-1"}
+
+    def answer(binding, request):
+        response = {
+            "success": True, "owner_profile_id": binding.resolved_profile_id,
+            "client_message_id": request["client_message_id"], "history_persisted": False,
+            "text": "Filtered albums", "text_source": "qualified_catalog_result", "is_generated_text": False,
+            "action": "none", "intent": {"intent": "shown_result_list"},
+            "playback_actions": [] if relisted else [choice],
+            "result_set": {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]},
+            "conversation": {"schema_version": 1, "turn_id": "catalogue-reply", "input_type": "text",
+                             "context": {"session_id": request["session_id"]}, "entry_ids": [],
+                             "history_scope": "private_ephemeral"},
+        }
+        if no_results:
+            response.pop("result_set")
+            response.update(text="No matching recordings", items=[], playback_actions=[])
+        return response
+
+    owner.transport.question.side_effect = answer
+    send(owner, backend)
+    return answer
+
+
+@pytest.mark.parametrize("relisted", [False, True])
+def test_temporary_catalogue_offer_plays_by_exact_result_and_action(controller, relisted):
     owner, backend = controller
-    _, fixture, _ = setup_reply(owner)
+    answer = present_temporary_catalogue_offer(owner, backend, relisted=relisted)
+    state = owner.screenState
+    assert state["current_reply"]["text"] == "Filtered albums"
+    assert not state["current_reply_actions_available"]
+    assert not owner.state["conversation"]
+    assert state["reply_playback"]["choices"] == [
+        {"id": "album-1", "title": "Offered album", "subtitle": "Fixture Artist"},
+    ]
+    assert not owner.playReplyChoice("another-reply", "album-1")
+
+    def play(binding, session_id, client_message_id, *_):
+        return {**answer(binding, {"session_id": session_id, "client_message_id": client_message_id}),
+                "selected_action_id": "album-1"}
+
+    owner.transport.play_reply_choice = Mock(side_effect=play)
+    assert owner.playReplyChoice("catalogue-reply", "album-1")
+    backend.jobs.pop()()
+    assert owner.transport.play_reply_choice.call_args.args[-2:] == ("set-1", "album-1")
+    assert not owner.screenState["reply_playback"]
+
+
+@pytest.mark.parametrize("withdrawal", ["expiry", "view"])
+def test_temporary_catalogue_offer_withdraws_before_queued_playback(controller, withdrawal):
+    owner, backend = controller
+    present_temporary_catalogue_offer(owner, backend)
+    owner.transport.play_reply_choice = Mock()
+    assert owner.playReplyChoice("catalogue-reply", "album-1")
+    if withdrawal == "expiry":
+        owner._reply_playback["deadline"] = owner._clock.now()
+    else:
+        owner.setViewActive(False)
+    backend.jobs.pop()()
+    owner.transport.play_reply_choice.assert_not_called()
+    assert not owner.screenState["reply_playback"]
+    if withdrawal == "view":
+        assert not owner.screenState["current_reply"]
+
+
+def test_temporary_catalogue_reply_keeps_the_earliest_deadline_for_a_result_set(controller):
+    owner, backend = controller
+    present_temporary_catalogue_offer(owner, backend)
+    deadline = owner._clock.now() + 4
+    owner._reply_playback_deadlines["set-1"] = deadline
+    send(owner, backend)
+    assert owner.screenState["current_reply"]["catalogue_deadline"] == deadline
+    assert owner._reply_playback["deadline"] == deadline
+
+
+def test_temporary_catalogue_reply_shows_an_empty_result_without_reviving_old_choices(controller):
+    owner, backend = controller
+    present_temporary_catalogue_offer(owner, backend)
+    assert owner.screenState["reply_playback"]
+
+    present_temporary_catalogue_offer(owner, backend, no_results=True)
+
+    assert owner.screenState["current_reply"]["text"] == "No matching recordings"
+    assert not owner.screenState["current_reply"].get("show_generated_text")
+    assert not owner.screenState["reply_playback"]
+    assert not owner.playReplyChoice("catalogue-reply", "album-1")
+    owner.setViewActive(False)
+    assert not owner.screenState["current_reply"]
+
+
+@pytest.mark.parametrize("root_only", [False, True])
+def test_selected_live_credit_renders_current_text_without_history_read_or_media(controller, root_only):
+    owner, backend = controller
+    _, fixture, answer = setup_reply(owner)
+    if root_only:
+        def direct_response(binding, request):
+            return {key: value for key, value in answer(binding, request).items()
+                    if key not in {"assistant_message", "user_message", "messages"}}
+
+        owner.transport.question.side_effect = direct_response
     before = owner.transport.timeline.call_count
     send(owner, backend)
     reply = owner.state["current_reply"]
     assert reply["text"] == fixture["body"]["text"]
+    assert reply["show_generated_text"] is True
     assert reply["question_text"] == "Who composed this?"
     assert reply["display_sources"][0]["license"] == "CC0-1.0"
     assert owner.state["question_status"] == "current_answer"
     assert owner.transport.timeline.call_count == before
     assert owner._question_receipt == {} and not owner.state["conversation"]
-    assert set(reply) == {"text", "question_text", "reply_id", "session_id", "client_message_id",
+    assert set(reply) == {"text", "show_generated_text", "question_text", "reply_id", "session_id", "client_message_id",
                           "reference", "display_sources", "requires_spotify_attribution", "spotify_source_url"}
 
 

@@ -4,12 +4,12 @@ from unittest.mock import Mock
 import pytest
 
 from djconnect_pi.session_live_impression_photo import (
-    flow_photo_lease,
+    flow_photo_leases,
     original_photo,
     photo_was_withdrawn,
     prepared_photo_lease,
     public_photo,
-    requested_photo_lease,
+    requested_photo_leases,
 )
 from djconnect_pi.session_projection import timestamp
 from djconnect_pi.session_transport import (
@@ -40,8 +40,9 @@ def prepared_photo():
 
 
 def lease(result, *, card_expiry="2026-11-30T10:02:00Z"):
-    return requested_photo_lease(result, "session-a", "moment-a", "nl",
-                                 timestamp("2026-11-30T10:01:00Z"), timestamp(card_expiry))
+    leases = requested_photo_leases(result, "session-a", "moment-a", "nl",
+                                    timestamp("2026-11-30T10:01:00Z"), timestamp(card_expiry))
+    return next(iter(leases), None)
 
 
 def test_original_photo_lease_never_outlives_the_requested_card(prepared_photo):
@@ -59,13 +60,22 @@ def test_original_photo_lease_never_outlives_the_requested_card(prepared_photo):
 
 def test_photo_detail_uses_original_attribution_and_hides_the_managed_path(prepared_photo):
     original = prepared_photo["moment"]["live_impression"]["photos"][0]
-    original.update(caption="An evening at the hall", license="CC BY-SA")
+    original.update(caption="An evening at the hall", license="CC BY-SA", author="Nora")
     frame = public_photo("pixels", lease(prepared_photo))
     assert frame["caption"] == original["caption"]
     assert frame["source_url"] == original["source_url"]
     assert frame["license"] == original["license"] and frame["license_url"] == original["license_url"]
-    assert frame["credit"] == original["credit"]
+    assert frame["credit"] == "Maker · Nora"
     assert "path" not in frame and "deadline" not in frame
+
+
+def test_requested_impression_can_show_a_later_photo_with_its_own_display_grant(prepared_photo):
+    photos = prepared_photo["moment"]["live_impression"]["photos"]
+    original = photos[0]
+    photos.insert(0, {**original, "photo_id": "unlicensed-photo"})
+    assert lease(prepared_photo)["photo_id"] == original["photo_id"]
+    photos.append(dict(original))
+    assert lease(prepared_photo) is None
 
 
 @pytest.mark.parametrize(("field", "value"), [
@@ -87,6 +97,8 @@ def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepar
     sid, mid = "session-a", "moment-a"
     now = timestamp("2026-11-30T10:01:00Z")
     impression = prepared_photo["moment"]["live_impression"]
+    [original] = impression["photos"]
+    impression["photos"].insert(0, {**original, "photo_id": "unlicensed-photo"})
     impression.update(schema_version=1, event={
         "event_id": "event-a", "artist": "Artist", "venue": "Hall", "city": "",
         "date": "2020", "date_precision": "year", "relationship": "same_artist",
@@ -106,19 +118,19 @@ def test_flow_photo_matches_the_native_audience_and_presentation_deadline(prepar
         "session_flow": {"items": [{"item_type": "dj_moment", "moment_id": mid}]},
         "session_media": prepared_photo["session_media"],
     }}
-    assert flow_photo_lease(session, "nl", now) is None
+    assert not flow_photo_leases(session, "nl", now)
     artwork = prepared_photo["session_media"][0]["artwork"]
     artwork["current_display_allowed"] = True
-    assert flow_photo_lease(session, "nl", now)["deadline"] == timestamp(deadline)
+    assert flow_photo_leases(session, "nl", now)[0]["deadline"] == timestamp(deadline)
     artwork["active_flow_display_allowed"] = False
-    assert flow_photo_lease(session, "nl", timestamp(deadline)) is None
+    assert not flow_photo_leases(session, "nl", timestamp(deadline))
     artwork["active_flow_display_allowed"] = True
     artwork["current_display_allowed"] = False
-    assert flow_photo_lease(session, "nl", timestamp(deadline))["deadline"] == timestamp(artwork["expires_at"])
+    assert flow_photo_leases(session, "nl", timestamp(deadline))[0]["deadline"] == timestamp(artwork["expires_at"])
     native["current_moment_id"] = None
-    assert flow_photo_lease(session, "nl", now)["moment_id"] == mid
+    assert flow_photo_leases(session, "nl", now)[0]["moment_id"] == mid
     grant["active_flow_display_allowed"] = False
-    assert flow_photo_lease(session, "nl", now) is None
+    assert not flow_photo_leases(session, "nl", now)
 
 
 def test_retained_photo_accepts_only_the_exact_entry_and_audience(prepared_photo):

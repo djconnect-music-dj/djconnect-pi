@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from threading import Thread
@@ -13,8 +14,11 @@ from unittest.mock import Mock, call, patch
 
 import pytest
 import requests
-from PySide6.QtCore import QCoreApplication, QTimer, QUrl
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QTimer, QUrl
 from shiboken6 import delete, isValid
+from test_session_forecast import CAPS as FORECAST_CAPS
+from test_session_forecast import FRAMES as FORECAST_FRAMES
+from test_session_forecast import session as forecast_session
 
 from djconnect_pi import __version__
 from djconnect_pi.app import (
@@ -26,6 +30,7 @@ from djconnect_pi.app import (
     _DiscoveryReadResult,
     _format_duration,
     _format_logs_for_display,
+    _game_sound_pcm,
     _read_music_dna_import,
     _read_tail_text,
     _track_insight_analysis,
@@ -86,6 +91,56 @@ def close_backend_fixtures(monkeypatch):
 
 def ensure_app() -> QCoreApplication:
     return QCoreApplication.instance() or QCoreApplication([])
+
+
+def test_arcade_games_have_distinct_cues_with_the_same_length_and_channel_layout():
+    games = ("pong", "asteroids", "fly", "pacman")
+    mono = [_game_sound_pcm(game, 430, 55, 16_000) for game in games]
+    assert len(set(mono)) == len(games)
+    for game, cue in zip(games, mono, strict=True):
+        assert len(cue) == 880 * 2 and cue[:2] == cue[-2:] == b"\x00\x00"
+        stereo = _game_sound_pcm(game, 430, 55, 16_000, channels=2)
+        assert stereo == b"".join(cue[index:index + 2] * 2 for index in range(0, len(cue), 2))
+
+
+def test_arcade_audio_releases_finished_sounds_and_bounds_collision_bursts(tmp_path):
+    app = ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._audio_devices = Mock()
+    backend._audio_devices.audioOutputs.return_value = [object()]
+    device = Mock()
+    device.isNull.return_value = False
+    audio_format = Mock()
+    audio_format.sampleRate.return_value = 16_000
+    audio_format.channelCount.return_value = 1
+    multimedia = ModuleType("PySide6.QtMultimedia")
+    multimedia.QMediaDevices = Mock()
+    multimedia.QMediaDevices.defaultAudioOutput.return_value = device
+    multimedia.QAudioFormat = Mock(return_value=audio_format)
+    sinks = [Mock() for _ in range(7)]
+    multimedia.QAudioSink = Mock(side_effect=sinks)
+
+    with patch.dict(sys.modules, {multimedia.__name__: multimedia}), patch.object(QTimer, "singleShot") as schedule:
+        for _ in sinks:
+            backend.playGameSound("hit", "pong")
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert len(backend.findChildren(QBuffer)) == len(backend._game_sound_objects) == 4
+        for sink in sinks[:3]:
+            sink.stop.assert_called_once()
+            sink.deleteLater.assert_called_once()
+
+        schedule.call_args.args[-1]()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert len(backend.findChildren(QBuffer)) == 3
+
+        backend.shutdown()
+        for callback in schedule.call_args_list:
+            callback.args[-1]()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert not backend.findChildren(QBuffer) and not backend._game_sound_objects
+        for sink in sinks:
+            sink.stop.assert_called_once()
+            sink.deleteLater.assert_called_once()
 
 
 def test_backend_exposes_initial_config(tmp_path: Path) -> None:
@@ -220,18 +275,20 @@ def test_websocket_preference_change_withdraws_stale_about_transport(tmp_path, s
     set_preference(False)
     assert not backend.websocketFastPathEnabled and not backend.client.fast_path.cfg.websocket_fast_path_enabled
     assert backend._private_read_context() == owner and not backend.aboutConnectionTransport
-    assert not backend.aboutConnectionOrigin and backend.connectionType == backend.t("local_http_fallback")
+    assert not backend.aboutConnectionOrigin and backend.connectionType == backend.t("ha_connection_unconfirmed")
 
     backend._apply_about_connection_origin(owner, "", elapsed_time(), True)
     assert not backend.aboutConnectionTransport
     backend._apply_about_connection_origin(owner, "https://fixture.invalid", elapsed_time())
     assert backend.aboutConnectionTransport == "ha_transport_https"
+    assert backend.connectionType == backend.t("ha_transport_https")
     set_preference(True)
     backend._apply_about_connection_origin(owner, "https://fixture.invalid", started, True)
     assert backend.websocketFastPathEnabled and not backend.aboutConnectionTransport
     assert backend.connectionType == backend.t("ha_connection_unconfirmed")
     backend._apply_about_connection_origin(owner, "", elapsed_time(), True)
     assert backend.aboutConnectionTransport == "websocket_fast_path"
+    assert backend.connectionType == backend.t("websocket_fast_path")
 
 
 @pytest.mark.parametrize("disabled", [
@@ -630,10 +687,91 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
     else:
         ticket = backend._private_read_context()
         backend.cfg.active_profile_id = "profile-b"
-        backend._musicDiscoveryPlayConfirmed.emit(ticket, "daily", "suggestion", Playback(title="Previous profile"))
+        backend._musicDiscoveryPlayConfirmed.emit(
+            (ticket, backend._music_discovery_consent_epoch), "daily", "suggestion",
+            Playback(title="Previous profile"), time.monotonic(),
+        )
 
     confirmed.assert_not_called()
     assert backend.playback.title == ""
+
+
+def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._sync_config_from_disk = Mock()
+    backend._executor.submit = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+    backend._music_discovery_feed_worker = Mock()
+
+    def respond(_item):
+        backend._apply_playback_status(Playback(title="Newer playback"), backend._about_music_scope(),
+                                       time.monotonic(), {"success": True})
+        return {"success": True, "playback": {"title": "Previous playback"}}
+
+    backend.client.music_discovery_play = Mock(side_effect=respond)
+    confirmed = Mock()
+    backend.musicDiscoveryPlayed.connect(confirmed)
+    backend.playMusicDiscoveryItem(json.dumps({"section_id": "daily", "discovery_item_id": "suggestion"}))
+    backend._executor.submit.call_args.args[0]()
+    assert backend.title == "Newer playback"
+    confirmed.assert_called_once_with("daily", "suggestion")
+    backend._refresh_worker.assert_called_once()
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("stage", ["queued", "different_receipt", "matching_receipt"])
+@pytest.mark.parametrize("action", ["play", "feedback"])
+def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage, action):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._sync_config_from_disk = Mock()
+    backend._executor.submit = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+    backend._music_discovery_feed_worker = Mock()
+    original = "spotify:track:" + "a" * 22
+    replacement = "spotify:track:" + "b" * 22
+    backend._apply_music_discovery_data({"success": True, "feedback_supported": True, "sections": [
+        {"id": "daily", "items": [{"id": "same-id", "title": "Original", "uri": original}]},
+    ]})
+    item, = backend.musicDiscoveryItems
+    def replace_recommendation():
+        backend._apply_music_discovery_data({"success": True, "feedback_supported": True, "sections": [
+            {"id": "daily", "items": [{"id": "same-id", "title": "Replacement", "uri": replacement}]},
+        ]})
+
+    def respond(*_args):
+        if stage == "matching_receipt":
+            replace_recommendation()
+        return {"success": True, "played": True, "feedback": "not_for_me",
+                "item": {"id": "same-id", "uri": original if stage == "matching_receipt" else replacement}}
+
+    confirmed = Mock()
+    if action == "play":
+        backend.musicDiscoveryPlayed.connect(confirmed)
+        operation = backend.client.music_discovery_play = Mock(side_effect=respond)
+        backend.playMusicDiscoveryItem(item["payload"], item["_media_key"])
+    else:
+        backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
+        operation = backend.client.music_discovery_feedback = Mock(side_effect=respond)
+        backend.sendMusicDiscoveryFeedback(item["payload"], "not_for_me", item["_media_key"])
+    job = backend._executor.submit.call_args.args[0]
+    if stage == "queued":
+        replace_recommendation()
+    job()
+    assert operation.call_count == (0 if stage == "queued" else 1)
+    assert confirmed.call_count == (1 if stage == "matching_receipt" else 0)
+    assert [row["title"] for row in backend.musicDiscoveryItems] == [
+        "Original" if stage == "different_receipt" else "Replacement"]
+    backend.shutdown()
 
 
 @pytest.mark.parametrize(("receipt", "accepted"), [
@@ -773,6 +911,248 @@ def test_ask_dj_send_is_not_queued_offline_or_with_an_incompatible_backend(tmp_p
     assert not backend.askDjBusy and backend.askDjMessages == []
 
 
+@pytest.mark.parametrize("change", [None, "other-caption", "other-request", "expired", "expired-at-tap", "closed", "updated"])
+def test_ask_dj_catalogue_choices_require_matching_profile_history_and_a_live_offer(tmp_path, change):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner", explicit_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    backend._run = Mock()
+    backend._send_ask_dj_action_worker = Mock(return_value={"success": True})
+    backend.djSession._clock = Mock(wraps=backend.djSession._clock)
+    backend.djSession._clock.now.return_value = 1000
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    reply = {}
+    track = {"kind": "track", "title": "Alive", "artist": "Pearl Jam", "uri": "spotify:track:fixture",
+             "command": "ask_dj_play_recommendation", "result_set_id": "catalogue", "action_id": "choice"}
+
+    def answer(_binding, _question, request_id, _owner, **_context):
+        reply.update(id="assistant", client_message_id=request_id, role="assistant",
+                     text="1 nummer gevonden.\n1. Alive — Pearl Jam", text_source="qualified_catalog_result",
+                     items=[track], playback_actions=[track])
+        return {"success": True, "assistant_message": reply, "result_set": {"schema_version": 1,
+                "result_set_id": "catalogue", "expires_in": 0 if change == "expired" else 60, "items": [track]}}
+
+    def history(_binding, _owner):
+        if change == "closed":
+            backend.cancelAskDjHistoryOpen()
+        return {"success": True, "history_scope": "profile", "owner_profile_id": "owner", "history_revision": 1,
+                "messages": [{"id": reply["id"], "role": "assistant",
+                    "client_message_id": "other" if change == "other-request" else reply["client_message_id"],
+                    "text": "Andere zoekopdracht" if change == "other-caption" else "1 nummer gevonden."}]}
+
+    transport.standalone_question = Mock(side_effect=answer)
+    transport.standalone_history = Mock(side_effect=history)
+    assert backend.sendAskDjQuestion("Wat heb je van Pearl Jam?")
+    backend._question_executor.submit.call_args.args[0]()
+    [visible] = backend.askDjMessages
+    assert not backend._ask_dj_messages[0]["actions"]
+    if change in {None, "expired-at-tap", "updated"}:
+        assert visible["text"] == "1 nummer gevonden."
+        [item] = visible["items"]
+        assert item["title"] == "Alive" and item["playbackActionIndex"] == 0
+        [action] = visible["actions"]
+        latest = history(None, None)
+        latest["history_revision"] = 2
+        assert backend._apply_ask_dj_data(latest)
+        assert backend.askDjMessages[0]["actions"] == [action]
+        assert not backend.playAskDjCatalogueChoice("id:other", 0, action["payload"])
+        assert backend.playAskDjCatalogueChoice("id:assistant", 0, action["payload"])
+        assert not backend.playAskDjCatalogueChoice("id:assistant", 0, action["payload"])
+        if change == "expired-at-tap":
+            backend.djSession._clock.now.return_value = 1060
+        if change == "updated":
+            latest["history_revision"] = 3
+            latest["messages"][0]["text"] = "Inmiddels gewijzigd."
+            assert backend._apply_ask_dj_data(latest)
+        backend._run.call_args.args[1]()
+        assert backend._send_ask_dj_action_worker.call_count == (0 if change else 1)
+        if not change:
+            assert backend._send_ask_dj_action_worker.call_args.args == (track,)
+        else:
+            assert not backend.askDjMessages[0]["actions"]
+    else:
+        assert not visible["items"] and not visible["actions"]
+        assert not backend.playAskDjCatalogueChoice("id:assistant", 0, json.dumps(track))
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("session_id", ["", "active-session"])
+@pytest.mark.parametrize("session_changes", [False, True])
+def test_standalone_private_catalogue_does_not_depend_on_history(tmp_path, session_id, session_changes):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner", explicit_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    backend._run = Mock()
+    backend.djSession.ask_dj_session_destination = Mock(return_value=session_id)
+    backend.djSession._clock = Mock(wraps=backend.djSession._clock)
+    backend.djSession._clock.now.return_value = 1000
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_history = Mock()
+    track = {"kind": "track", "title": "Alive", "result_set_id": "catalogue", "action_id": "choice"}
+
+    def answer(_binding, _question, request_id, _owner, **_context):
+        return {
+            "success": True, "owner_profile_id": "owner", "client_message_id": request_id,
+            "text": "Filtered recordings", "text_source": "qualified_catalog_result", "is_generated_text": False,
+            "action": "none", "intent": {"intent": "shown_result_list"}, "history_persisted": False,
+            "playback_actions": [track], "result_set": {
+                "schema_version": 1, "result_set_id": "catalogue", "expires_in": 60, "items": [track]},
+            "conversation": {"history_scope": "private_ephemeral", "schema_version": 1, "input_type": "text",
+                             "turn_id": "catalogue-turn", "entry_ids": [],
+                             "context": {"session_id": session_id} if session_id else {}},
+        }
+
+    transport.standalone_question = Mock(side_effect=answer)
+    assert backend.sendAskDjQuestion("Which tracks?")
+    backend._question_executor.submit.call_args.args[0]()
+    assert backend._ask_dj_catalogue_reply[1] == 1060
+    backend.djSession._clock.now.return_value = 1010
+    assert backend.sendAskDjQuestion("Which ones again?")
+    backend._question_executor.submit.call_args.args[0]()
+    assert backend._ask_dj_catalogue_reply[1] == 1060
+    transport.standalone_history.assert_not_called()
+    [visible] = backend.askDjMessages
+    assert visible["text"] == "Filtered recordings" and visible["privateCatalogue"]
+    assert not visible["contextEligible"] and not backend._ask_dj_messages
+    speaker = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
+               "device_id": "speaker-a", "title": "Living room",
+               "result_set_id": "speakers", "action_id": "first-output"}
+
+    def play(_binding, _session, request_id, result_id, action_id):
+        assert _session == (session_id or None)
+        receipt = answer(None, None, request_id, "owner")
+        if (result_id, action_id) == ("catalogue", "choice"):
+            return {**receipt, "action": "select_output", "playback_actions": [speaker], "result_set": {
+                "schema_version": 1, "result_set_id": "speakers", "expires_in": 45, "items": [speaker]}}
+        assert (result_id, action_id) == ("speakers", "first-output")
+        return {**receipt, "action": "play", "selected_action_id": action_id}
+
+    transport.play_reply_choice = Mock(side_effect=play)
+    key = "id:" + visible["id"]
+    [choice] = visible["actions"]
+    assert not backend.playAskDjCatalogueChoice("id:other", 0, choice["payload"])
+    assert backend.playAskDjCatalogueChoice(key, 0, choice["payload"])
+    args = backend._run.call_args
+    if session_changes:
+        backend.djSession.ask_dj_session_destination.return_value = "successor-session"
+        args.args[1]()
+        args.kwargs["done"]()
+        transport.play_reply_choice.assert_not_called()
+        assert not backend.askDjMessages
+        backend.shutdown()
+        return
+    args.args[1]()
+    args.kwargs["done"]()
+    [output] = backend.askDjMessages[0]["actions"]
+    assert output["isOutput"] and output["outputName"] == "Living room"
+    assert backend.playAskDjCatalogueChoice(key, 0, output["payload"])
+    args = backend._run.call_args
+    args.args[1]()
+    args.kwargs["done"]()
+    assert transport.play_reply_choice.call_count == 2
+    assert not backend.askDjMessages[0]["actions"]
+    backend.cancelAskDjHistoryOpen()
+    assert not backend.askDjMessages
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("withdrawal", ["expiry", "revision", "session", "screen"])
+def test_standalone_ask_dj_forecast_withdraws_without_entering_history(tmp_path, withdrawal):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner", explicit_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    controller = backend.djSession
+    frame = FORECAST_FRAMES[0]
+    controller._session = forecast_session(frame)
+    controller._caps = deepcopy(FORECAST_CAPS)
+    controller._clock = Mock(wraps=controller._clock)
+    controller._clock.now.return_value = frame["now"]
+    session_id = controller._session["session_id"]
+    controller.ask_dj_session_destination = Mock(return_value=session_id)
+    transport = controller.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_history = Mock()
+
+    def answer(_binding, _question, request_id, _owner, *, active_session_id):
+        assert active_session_id == session_id
+        return {
+            "success": True, "owner_profile_id": "owner", "client_message_id": request_id,
+            "history_persisted": False, "text_source": "qualified_private_projection",
+            "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+            "text": "Forecast with an unqualified queue",
+            "session_forecast": deepcopy(frame["projection"]),
+            "conversation": {"history_scope": "private_ephemeral", "schema_version": 1, "input_type": "text",
+                             "turn_id": "forecast-turn", "entry_ids": [], "context": {"session_id": session_id}},
+        }
+
+    transport.standalone_question = Mock(side_effect=answer)
+    try:
+        assert backend.sendAskDjQuestion("Show the forecast")
+        backend._question_executor.submit.call_args.args[0]()
+        [visible] = backend.askDjMessages
+        assert visible["text"] == frame["projection"]["summary"]
+        assert visible["privateCatalogue"] and not visible["actions"] and not visible["contextEligible"]
+        assert not backend._ask_dj_messages
+        transport.standalone_history.assert_not_called()
+        if withdrawal == "expiry":
+            controller._clock.now.return_value = backend._ask_dj_catalogue_reply[1]
+            backend._ask_dj_catalogue_timer.timeout.emit()
+        elif withdrawal == "revision":
+            controller._session["broadcast"]["session_forecast"]["revision"] += 1
+            controller.changed.emit()
+        elif withdrawal == "session":
+            controller.ask_dj_session_destination.return_value = "next-session"
+            controller.changed.emit()
+        else:
+            backend.cancelAskDjHistoryOpen()
+        QCoreApplication.processEvents()
+        assert not backend.askDjMessages and backend._ask_dj_catalogue_reply is None
+    finally:
+        backend.shutdown()
+
+
+def test_standalone_horizon_queue_expires_before_the_answer(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    controller = backend.djSession
+    controller._clock = Mock(wraps=controller._clock)
+    controller._clock.now.return_value = 1000
+    controller.ask_dj_session_destination = Mock(return_value="session")
+    controller.ask_dj_observed_reply_valid = Mock(return_value=True)
+    live = {"id": "horizon", "text": "Horizon", "privateCatalogue": True, "privateObservation": {},
+            "catalogueSession": "session", "catalogueResultId": "queue", "choiceDeadline": 1010,
+            "queueSourceUrl": "https://open.spotify.com/track/0000000000000000000001",
+            "actions": [{"payload": "original-choice"}]}
+    try:
+        ticket = backend._private_read_context()
+        assert backend._install_ask_dj_catalogue_reply(ticket, 1060, live)
+        assert backend.askDjMessages[0]["actions"] == live["actions"]
+        assert backend._install_ask_dj_catalogue_reply(ticket, 1060, {**live, "choiceDeadline": 1040})
+        controller._clock.now.return_value = 1010
+        assert not backend.playAskDjCatalogueChoice("id:horizon", 0, "original-choice")
+        backend._ask_dj_catalogue_timer.timeout.emit()
+        [answer] = backend.askDjMessages
+        assert answer["text"] == "Horizon" and not answer["actions"] and not answer["queueSourceUrl"]
+        controller._clock.now.return_value = 1060
+        backend._ask_dj_catalogue_timer.timeout.emit()
+        assert not backend.askDjMessages
+    finally:
+        backend.shutdown()
+
+
 @pytest.mark.parametrize("history_mode", ["unconfirmed", "confirmed_receipt", "unavailable", "stale", "empty"])
 def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path, history_mode):
     ensure_app()
@@ -810,32 +1190,41 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     backend._apply_ask_dj_refresh_result({"success": False})
     assert backend.askDjDeliveryKey == key
     backend._apply_ask_dj_refresh_result({"success": True, "messages": []})
-    assert backend.askDjDeliveryKey == (key if accepted else "")
+    assert backend.askDjDeliveryKey == key
+    assert backend.askDjUnconfirmedQuestion == ("" if accepted else "Is there an answer?")
     assert not backend.askDjBusy and backend.askDjMessages == []
-    if accepted:
-        message_id = transport.standalone_question.call_args.args[2]
-        backend._apply_ask_dj_refresh_result({
-            "success": True,
-            "messages": [
-                {"id": "question", "role": "user", "client_message_id": message_id, "text": "Question"},
-                {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
-            ],
-        })
-        assert backend.askDjDeliveryKey == key
-        answer = {
-            "success": True,
-            "history_revision": 4,
-            "messages": [{"id": "answer", "role": "assistant", "client_message_id": message_id, "text": "Answer"}],
-        }
-        if history_mode == "stale":
-            backend.client.ask_dj_history = Mock(return_value=answer)
-            backend._persist_backend_summary = Mock()
-            backend._poll_ask_dj_history_worker()
-            backend.client.ask_dj_history.assert_called_once_with(3)
-        else:
-            backend._apply_ask_dj_refresh_result(answer)
-        assert not backend.askDjDeliveryKey
-        assert any(message["id"] == "answer" for message in backend.askDjMessages)
+    message_id = transport.standalone_question.call_args.args[2]
+    backend._apply_ask_dj_refresh_result({
+        "success": True,
+        "messages": [
+            {"id": "other-question", "role": "user", "client_message_id": "unrelated", "text": "Is there an answer?"},
+        ],
+    })
+    assert backend.askDjUnconfirmedQuestion == ("" if accepted else "Is there an answer?")
+    backend._apply_ask_dj_refresh_result({
+        "success": True,
+        "messages": [
+            {"id": "question", "role": "user", "client_message_id": message_id, "text": "Question"},
+            {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
+        ],
+    })
+    assert backend.askDjDeliveryKey == key
+    assert not backend.askDjUnconfirmedQuestion
+    answer = {
+        "success": True,
+        "history_revision": 4,
+        "messages": [{"id": "answer", "role": "assistant", "client_message_id": message_id, "text": "Answer"}],
+    }
+    if history_mode == "stale":
+        backend.client.ask_dj_history = Mock(return_value=answer)
+        backend._persist_backend_summary = Mock()
+        backend._poll_ask_dj_history_worker()
+        backend.client.ask_dj_history.assert_called_once_with(3)
+    else:
+        backend._apply_ask_dj_refresh_result(answer)
+    assert not backend.askDjDeliveryKey
+    assert not backend.askDjUnconfirmedQuestion
+    assert any(message["id"] == "answer" for message in backend.askDjMessages)
     transport.standalone_question.assert_called_once()
     unsent.assert_not_called()
 
@@ -954,6 +1343,178 @@ def test_ask_dj_returns_draft_if_profile_cannot_send(tmp_path, monkeypatch, prof
     assert backend.toastText == backend.t(key)
 
 
+@pytest.mark.parametrize("failure", ["denied", "profile_unavailable", "uncertain"])
+def test_ask_dj_restores_a_draft_only_when_submission_rejects_profile_access(tmp_path, failure):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="profile-a")
+    transport.standalone_question = Mock(side_effect=SessionError(failure))
+    transport.standalone_history = Mock()
+    unsent = Mock()
+    backend.askDjUnsentDraft.connect(unsent)
+
+    assert backend.sendAskDjQuestion("Keep this draft")
+    backend._question_executor.submit.call_args.args[0]()
+    transport.standalone_question.assert_called_once()
+    transport.standalone_history.assert_not_called()
+    if failure == "uncertain":
+        unsent.assert_not_called()
+        assert backend.askDjDeliveryKey == "session_question_uncertain"
+    else:
+        unsent.assert_called_once_with("Keep this draft")
+        assert backend.askDjDeliveryKey == "session_profile_missing"
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("session_id", ["", "original-session"])
+def test_ask_dj_message_erasure_uses_the_original_scope_and_waits_for_confirmation(tmp_path, monkeypatch, session_id):
+    from test_session_content_delete import CAPS, preview
+    from test_session_history_delete import NOW, OP
+
+    from djconnect_pi import session_content_delete
+
+    ensure_app()
+    config = tmp_path / "config.json"
+    save_config(config, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                               active_profile_id="owner", explicit_profile_id="owner",
+                               active_profile_type="personal", active_profile_privacy_mode="private"))
+    backend = DJConnectBackend(config)
+    owner = backend.djSession
+    backend._session_executor.submit = Mock()
+    backend._set_backend_available(True)
+    monkeypatch.setattr(owner._clock, "now", lambda: NOW)
+    monkeypatch.setattr(session_content_delete, "operation_id", lambda: OP)
+    owner._session = {"session_id": "unrelated-active-session"}
+    request = backend._ask_dj_context_request = object()
+    backend._apply_ask_dj_delete_capabilities(backend._private_read_context(), request, CAPS)
+    question = {"id": "user-message", "role": "user", "text": "Question"}
+    answer = {"id": "dj-message", "role": "assistant", "text": "Answer"}
+    question["session_turn"] = answer["session_turn"] = {"context": {"session_id": session_id} if session_id else {}}
+    data = {"success": True, "history_scope": "profile", "owner_profile_id": "owner",
+            "messages": [question, answer, {"id": "other", "role": "assistant", "text": "Keep me"}]}
+    assert backend._apply_ask_dj_data(data)
+    transport = owner.transport
+    target = {"kind": "message", "session_id": session_id, "target_id": "dj-message"}
+    transport.capabilities = Mock(return_value=CAPS)
+    transport.prepare_content_delete = Mock(return_value=preview(
+        transport.binding(), target=target, unit={"kind": "exchange", "session_id": session_id, "target_id": "original"},
+        affected_entries=[], unavailable_message_ids=[],
+    ))
+    transport.delete_content = Mock(side_effect=SessionError("uncertain"))
+    transport.content_delete_status = Mock(return_value="completed")
+    owner.setAskDjContentDeleteVisible(True)
+
+    assert not owner.beginContentDelete("message", "unrelated-active-session", "dj-message")
+    ticket = backend._private_read_context()
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "other-request", ("Another question", ""))
+    assert backend.askDjUnrelatedDeletionBlocked
+    assert not owner.beginContentDelete("message", session_id, "dj-message")
+    transport.prepare_content_delete.assert_not_called()
+    backend._apply_ask_dj_delivery(ticket, "")
+    assert owner.beginContentDelete("message", session_id, "dj-message")
+    backend._session_executor.submit.call_args.args[0]()
+    transport.prepare_content_delete.assert_called_once_with(transport.binding(), target)
+    transport.delete_content.assert_not_called()
+    lease = owner.screenState["content_delete"]["lease"]
+    assert lease > 0
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "later-request", ("A new question", ""))
+    assert not owner.confirmContentDelete(lease)
+    transport.delete_content.assert_not_called()
+    backend._apply_ask_dj_delivery(ticket, "")
+    assert owner.beginContentDelete("message", session_id, "dj-message")
+    backend._session_executor.submit.call_args.args[0]()
+    assert owner.confirmContentDelete(owner.screenState["content_delete"]["lease"])
+    backend._session_executor.submit.call_args.args[0]()
+    assert {row["id"] for row in backend.askDjMessages} == {"user-message", "dj-message", "other"}
+    assert owner.checkContentDeleteStatus()
+    backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "status-blocker", ("Keep this question", ""))
+    assert owner.screenState["content_delete"]["status_blocked"]
+    backend._session_executor.submit.call_args.args[0]()
+    transport.content_delete_status.assert_not_called()
+    assert not owner.checkContentDeleteStatus()
+    backend._apply_ask_dj_delivery(ticket, "")
+
+    def completed_during_question(*_args):
+        backend._apply_ask_dj_delivery(ticket, "session_question_uncertain", "receipt-blocker", ("Keep this too", ""))
+        return "completed"
+
+    transport.content_delete_status.side_effect = completed_during_question
+    assert owner.checkContentDeleteStatus()
+    backend._session_executor.submit.call_args.args[0]()
+    assert backend.askDjUnconfirmedQuestion == "Keep this too"
+    assert {row["id"] for row in backend.askDjMessages} == {"user-message", "dj-message", "other"}
+    backend._apply_ask_dj_delivery(ticket, "")
+    assert owner.checkContentDeleteStatus()
+    transport.content_delete_status.assert_called_once()
+    assert transport.content_delete_status.call_args.args[1] is transport.delete_content.call_args.args[1]
+    assert [row["id"] for row in backend.askDjMessages] == ["other"]
+    assert backend._apply_ask_dj_data({**data, "history_revision": 9})
+    assert [row["id"] for row in backend.askDjMessages] == ["other"]
+    backend.shutdown()
+
+
+def test_ask_dj_can_fence_the_original_unconfirmed_request(tmp_path, monkeypatch):
+    from test_session_content_delete import CAPS, preview
+    from test_session_history_delete import NOW, OP
+
+    from djconnect_pi import session_content_delete
+
+    ensure_app()
+    config = tmp_path / "config.json"
+    save_config(config, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                               active_profile_id="owner", explicit_profile_id="owner",
+                               active_profile_type="personal", active_profile_privacy_mode="private"))
+    backend = DJConnectBackend(config)
+    owner = backend.djSession
+    backend._question_executor.submit = Mock()
+    backend._session_executor.submit = Mock()
+    backend._set_backend_available(True)
+    monkeypatch.setattr(owner._clock, "now", lambda: NOW)
+    monkeypatch.setattr(session_content_delete, "operation_id", lambda: OP)
+    request = backend._ask_dj_context_request = object()
+    ticket = backend._private_read_context()
+    backend._apply_ask_dj_context_rows(ticket, request, ("original-session", [], ""))
+    backend._apply_ask_dj_delete_capabilities(ticket, request, CAPS)
+    owner.setAskDjContentDeleteVisible(True)
+    transport = owner.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.standalone_question = Mock(side_effect=SessionError("uncertain"))
+    assert backend.sendAskDjQuestion("Original question")
+    backend._question_executor.submit.call_args.args[0]()
+    request_id = transport.standalone_question.call_args.args[2]
+    assert backend.askDjUnconfirmedDeleteTarget == {"session_id": "original-session", "request_id": request_id}
+    target = {"kind": "request", "session_id": "original-session", "target_id": request_id}
+    transport.capabilities = Mock(return_value=CAPS)
+    transport.prepare_content_delete = Mock(return_value=preview(
+        transport.binding(), target=target,
+        unit={"kind": "attempt", "session_id": "original-session", "target_id": "fenced"},
+        affected_entries=[], removed_message_ids=[], unavailable_message_ids=[],
+    ))
+    transport.delete_content = Mock()
+
+    assert not owner.beginContentDelete("request", "", request_id)
+    assert owner.beginContentDelete("request", "original-session", request_id)
+    backend._session_executor.submit.call_args.args[0]()
+    transport.prepare_content_delete.assert_called_once_with(transport.binding(), target)
+    transport.delete_content.assert_not_called()
+    assert owner.confirmContentDelete(owner.screenState["content_delete"]["lease"])
+    backend._session_executor.submit.call_args.args[0]()
+    assert not backend.askDjUnconfirmedDeleteTarget and not backend.askDjDeliveryKey
+    assert backend._apply_ask_dj_data({"success": True, "messages": [
+        {"id": "late", "role": "assistant", "client_message_id": request_id, "text": "Late answer"},
+        {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
+    ]})
+    assert [row["id"] for row in backend.askDjMessages] == ["other"]
+    transport.standalone_question.assert_called_once()
+    transport.delete_content.assert_called_once()
+    backend.shutdown()
+
+
 def test_ask_dj_does_not_send_without_a_confirmed_session_destination(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -1023,8 +1584,42 @@ def test_ask_dj_followup_uses_question_transport_only_for_original_reply(tmp_pat
     assert not backend.askDjBusy
 
 
+@pytest.mark.parametrize("still_available", [True, False])
+def test_saved_music_origin_asks_in_profile_chat_without_a_session(tmp_path, still_available):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid", language="nl"))
+    backend = DJConnectBackend(config_path)
+    backend._question_executor.submit = Mock()
+    session = backend.djSession
+    session._standalone_saved_composer = Mock(return_value=True)
+    session._standalone_exploration_question = Mock(return_value="Vertel me meer")
+    selected = {"session_id": "saved-session", "entry_id": "saved-moment"}
+    origin = {"can_discover_original": True}
+    session._timeline = {"session": {"session_id": selected["session_id"]}, "entries": [
+        {**selected, "kind": "dj_moment", "text": "A saved music origin story",
+         "retained_until": "2099-01-01T00:00:00Z", "music_origin_display": origin},
+    ]}
+    transport = session.transport
+    transport.private_scope_owner = Mock(return_value="owner")
+    transport.active = Mock(return_value={"success": True, "session": None})
+    transport.standalone_question = Mock(return_value={"success": True})
+    transport.standalone_history = Mock(return_value={"messages": []})
+
+    assert backend.exploreSavedAskDjEntry("saved-session", "saved-moment", True)
+    origin["can_discover_original"] = still_available
+    backend._question_executor.submit.call_args.args[0]()
+    if still_available:
+        transport.standalone_question.assert_called_once()
+        assert transport.standalone_question.call_args.args[1] == "Vertel me over de originele opname"
+        assert transport.standalone_question.call_args.kwargs == {"selected_entry": selected}
+    else:
+        transport.standalone_question.assert_not_called()
+    backend.shutdown()
+
+
 @pytest.mark.parametrize("available_on_selection", [True, False])
-def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, available_on_selection):
+def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, monkeypatch, available_on_selection):
     ensure_app()
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid",
@@ -1048,6 +1643,12 @@ def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, availabl
 
     backend.openAskDjHelp()
     backend._executor.submit.call_args.args[0]()
+    published = {entry["id"]: entry for section in backend.askDjHelpSections for entry in section["examples"]}
+    assert published["play.artist"]["available"]
+    assert not published["discover.artist_tracks"]["available"]
+    reads = backend._executor.submit.call_count
+    backend.selectAskDjHelp("discover.artist_tracks", 6)
+    assert backend._executor.submit.call_count == reads
     backend.selectAskDjHelp("play.artist", 7)
     backend.selectAskDjHelp("play.artist", 8)
     backend._executor.submit.call_args.args[0]()
@@ -1057,6 +1658,20 @@ def test_ask_dj_help_selects_only_a_freshly_confirmed_example(tmp_path, availabl
         selected.assert_called_once_with("Play [artist]", "[artist]", 7)
     else:
         selected.assert_not_called()
+
+    deadline = backend._ask_dj_help_request[1]
+    monkeypatch.setattr("djconnect_pi.app.elapsed_time", lambda: deadline + 0.1)
+    backend._ask_dj_help_timer.timeout.emit()
+    assert not backend.askDjHelpBusy and not backend.askDjSuggestions
+    expired = {entry["id"]: entry for section in backend.askDjHelpSections for entry in section["examples"]}
+    assert expired.keys() == published.keys()
+    assert not any(entry["available"] for entry in expired.values())
+    reads = backend._executor.submit.call_count
+    backend.selectAskDjHelp("play.artist", 9)
+    assert backend._executor.submit.call_count == reads
+    backend.cfg.language = "nl"
+    backend._invalidate_ask_dj_help_if_changed()
+    assert backend.askDjHelpSections == []
 
 
 @pytest.mark.parametrize("artist", ["An artist", "[artist]", ""])
@@ -1171,6 +1786,31 @@ def test_music_dna_parser_accepts_disabled_profile() -> None:
     parsed = parse_music_dna_profile({"success": True, "enabled": False, "profile": {}})
 
     assert parsed == {"enabled": False, "summary": "", "sections": []}
+
+
+def test_music_dna_first_offer_requires_current_confirmation_and_keeps_demo_separate(tmp_path: Path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    try:
+        backend.cfg.paired = True
+        revision = backend.musicDnaContextRevision
+        assert not backend.offerMusicDnaOptIn(revision)
+
+        backend._apply_music_dna_data({"success": True, "enabled": False, "profile": {}})
+        assert backend.offerMusicDnaOptIn(revision)
+        backend.rememberMusicDnaOptIn(revision + 1)
+        assert backend.offerMusicDnaOptIn(revision)
+        backend.rememberMusicDnaOptIn(revision)
+        assert not backend.offerMusicDnaOptIn(revision)
+
+        backend._demo_mode = True
+        assert backend.offerMusicDnaOptIn(revision)
+        backend.setMusicDnaEnabled(True, revision)
+        assert not backend.offerMusicDnaOptIn(revision)
+        persisted = load_config(backend.config_path)
+        assert persisted.music_dna_opt_in_seen and persisted.demo_music_dna_opt_in_seen
+    finally:
+        backend.shutdown()
 
 
 def test_music_dna_updated_at_prefers_profile_date_and_clears_on_failed_read(tmp_path: Path) -> None:
@@ -1297,6 +1937,38 @@ def test_music_dna_shows_signals_from_the_first_available_source(based_on, energ
     assert [row["title"] for row in signals["rows"]] == [title]
     assert "Private hint" not in repr(signals)
     assert parse_music_dna_profile({"enabled": False, "profile": profile})["sections"] == []
+
+
+@pytest.mark.parametrize("conflict", [
+    "none", "identity", "artwork", "wrong_subject", "missing_album", "mixed_signals", "legacy_fields",
+])
+def test_music_dna_signal_artwork_requires_one_matching_recording_and_image(conflict):
+    uri = "spotify:track:" + "a" * 22
+    track = {"title": "Signal", "artist": "Artist", "album": "Album", "uri": uri,
+             "image_subject_uri": uri, "image_url": "https://fixture.invalid/art.jpg"}
+    signal = {"title": " Signal ", "artist": "ARTIST", "album": "album"}
+    duplicate = track.copy()
+    if conflict == "identity":
+        duplicate["uri"] = "spotify:track:" + "b" * 22
+    elif conflict == "artwork":
+        duplicate["image_url"] = "https://fixture.invalid/other.jpg"
+    elif conflict == "wrong_subject":
+        track["image_subject_uri"] = duplicate["image_subject_uri"] = "spotify:track:" + "b" * 22
+    elif conflict == "missing_album":
+        signal.pop("album")
+    elif conflict == "legacy_fields":
+        for field, alias in (("title", "track_name"), ("artist", "artist_name"),
+                             ("album", "album_name"), ("image_url", "album_image_url")):
+            track[alias] = track.pop(field)
+        duplicate = track.copy()
+    profile = {"recent_tracks": [track], "top_tracks_by_range": {"short_term": [duplicate]}, "based_on": [signal]}
+    if conflict == "mixed_signals":
+        profile["based_on"].append({"name": "Style signal"})
+    cards = parse_music_dna_profile({"enabled": True, "profile": profile})["sections"]
+    row, *_ = next(card["rows"] for card in cards if card["key"] == "music_dna_card_basis")
+    assert row["title"] == "Signal"
+    assert row.get("trackArtwork", False) is (conflict != "mixed_signals")
+    assert row.get("imageUrl", "") == ("https://fixture.invalid/art.jpg" if conflict in {"none", "legacy_fields"} else "")
 
 
 def test_music_dna_shows_profile_mood_separately_from_energy():
@@ -1590,6 +2262,20 @@ def test_media_list_parsers_accept_nested_spotify_images() -> None:
     assert playlists[0]["imageUrl"] == "https://example.test/playlist-large.jpg"
 
 
+def test_ask_dj_format_answer_preserves_highlighting_and_escapes_text(tmp_path):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    try:
+        body = "# Recommendations\n## Albums\n- Café <img src='unsafe'>\n\nOrdinary text"
+        assert backend.formatAskDjAnswer(body, "cafe") == (
+            "<b>Recommendations</b><br><b>Albums</b><br>"
+            "•&nbsp;<b><u>Café</u></b> &lt;img src=&#x27;unsafe&#x27;&gt;<br><br>Ordinary text"
+        )
+        assert backend.formatAskDjAnswer("Plain <b>text</b>", "") == ""
+    finally:
+        backend.shutdown()
+
+
 def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", lambda url: f"file:///cache/{url.rsplit('/', 1)[-1]}")
     messages = parse_ask_dj_messages(
@@ -1602,7 +2288,7 @@ def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
                     "dj_text": "Radiohead heeft meerdere albums.",
                     "images": [
                         {"url": "http://ha/api/image/1", "thumbnail_url": "http://ha/api/thumb/1"},
-                        {"image_url": "http://ha/api/album/ten.jpg"},
+                        {"image_url": "http://ha/api/album/ten.jpg", "title": "In Rainbows", "subtitle": " Radiohead "},
                     ],
                     "links": [{"title": "Wikipedia", "url": "http://ha/link", "kind": "wikipedia"}],
                     "sources": [{"name": "MusicBrainz", "url": "http://ha/source", "source": "musicbrainz"}],
@@ -1628,7 +2314,7 @@ def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
     assert messages[1]["text"] == "Radiohead heeft meerdere albums."
     assert messages[1]["images"] == [
         {"url": "file:///cache/1", "title": ""},
-        {"url": "file:///cache/ten.jpg", "title": ""},
+        {"url": "file:///cache/ten.jpg", "title": "In Rainbows", "subtitle": "Radiohead"},
     ]
     assert len(messages[1]["links"]) == 2
     assert [action["kind"] for action in messages[1]["actions"]] == ["track", "confirmation"]
@@ -1907,7 +2593,29 @@ def test_ask_dj_music_dna_summary_is_text_only_with_music_dna_source() -> None:
     assert messages[0]["images"] == []
     assert messages[0]["actions"] == []
     assert messages[0]["audioUrl"] == ""
-    assert messages[0]["links"] == [{"title": "djconnect_music_dna", "url": "", "kind": "djconnect_music_dna", "source": "djconnect_music_dna"}]
+    assert messages[0]["links"] == [{"title": "djconnect_music_dna", "url": "", "kind": "djconnect_music_dna",
+                                     "source": "djconnect_music_dna", "isSource": True}]
+
+
+def test_ask_dj_collapses_repeat_citations_without_hiding_distinct_destinations():
+    first = "https://open.spotify.com/track/first"
+    second = "https://open.spotify.com/track/second"
+    message = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": "Current track",
+        "links": [{"title": "Spotify", "url": first, "kind": "citation"}] * 8
+        + [{"title": "Open first track", "url": first, "kind": "link"}],
+        "sources": [
+            {"title": "Spotify playback context", "url": first, "source": "spotify_playback_context"},
+            {"title": "Spotify", "url": second, "source": "spotify_playback_context"},
+            {"title": "Local catalogue", "source": "catalogue"},
+        ],
+    }]})[0]
+
+    assert [(link["title"], link["url"]) for link in message["links"]] == [
+        ("Spotify", first), ("Open first track", first), ("Spotify", second), ("Local catalogue", ""),
+    ]
+    assert [link["isSource"] for link in message["links"]] == [True, False, True, True]
+    assert [link.get("host") for link in message["links"]] == ["open.spotify.com"] * 3 + [None]
 
 
 def test_ask_dj_recently_played_items_render_as_compact_rows_without_actions(monkeypatch) -> None:
@@ -1984,6 +2692,28 @@ def test_ask_dj_recent_history_suppression_needs_the_producer_intent_and_exact_l
     assert result["displayText"] == expected
     assert result["text"] == text
     assert not result["actions"]
+
+
+@pytest.mark.parametrize(("item_type", "has_rows", "show_strip"), [
+    ("tracks", True, False),
+    ("playlists", True, False),
+    ("unknown", True, True),
+    ("tracks", False, True),
+])
+def test_ask_dj_recent_history_keeps_artwork_in_the_item_rows(monkeypatch, item_type, has_rows, show_strip):
+    cover = "https://example.test/cover.jpg"
+    cache = Mock(return_value=cover)
+    monkeypatch.setattr("djconnect_pi.app.cached_image_url", cache)
+    message = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": "Recent listening",
+        "intent": {"intent": "recently_played_history", "action": "recently_played", "item_type": item_type},
+        "items": [{"title": "Nightdrive", "image_url": cover}] if has_rows else [],
+        "images": [{"url": cover}],
+    }]})[0]
+
+    assert bool(message["images"]) == show_strip
+    assert cache.called == show_strip
+    assert [row["imageUrl"] for row in message["items"]] == ([cover] if has_rows else [])
 
 
 def test_ask_dj_track_insight_renders_music_dna_without_playback_actions() -> None:
@@ -2069,15 +2799,41 @@ def test_track_insight_direct_and_wrapped_response_decode_same_contract() -> Non
 
     for message in (direct, wrapped):
         assert message["trackInsight"] is True
+        assert message["text"] == "A long build."
         assert message["trackInsightData"]["track"]["title"] == "Strobe"
         assert message["trackInsightData"]["visual_profile"]["motion_style"] == "slow_pulse"
-        assert message["items"][0]["title"] == "Confidence"
-        assert message["items"][0]["value"] == "77%"
+        assert message["items"] == []
         titles = [section["title"] for section in message["analysis"]["sections"]]
         assert "Summary" in titles
         assert "Genre" in titles
         assert "Visual profile" not in titles
         assert "Mood context" in titles
+        assert [section["title"] for section in message["trackInsightDetailSections"]] == ["Genre", "Mood context"]
+
+
+def test_track_insight_omits_empty_sections_and_formats_structured_similar_tracks(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._apply_track_insight_data({
+        "track": {"title": "Fixture"},
+        "analysis": {
+            "similar_tracks": [
+                {"title": "First track", "artist": "Artist A", "reason": "Similar arrangement"},
+                {"title": "Second track", "artist": "Artist B"},
+                {"title": "Uncredited track"}, {"text": "Legacy track credit"}, None,
+            ],
+            "sections": [
+                {"id": "missing", "title": "Empty section"},
+                {"id": "present", "title": "Listening notes", "details": ["Listen for the bass"]},
+            ],
+        },
+    })
+    sections = {section["id"]: section for section in backend.trackInsightSections}
+    assert set(sections) == {"similar_tracks", "present"}
+    assert sections["similar_tracks"]["details"] == [
+        "First track - Artist A: Similar arrangement", "Second track - Artist B", "Legacy track credit",
+    ]
+    assert sections["present"]["details"] == ["Listen for the bass"]
 
 
 def test_track_insight_uses_explicit_unmeasured_basis_without_inventing_metrics(tmp_path: Path) -> None:
@@ -2108,7 +2864,7 @@ def test_track_insight_uses_explicit_unmeasured_basis_without_inventing_metrics(
     assert not backend.trackInsightVisualizer
     payload["analysis"].update(basis="other_basis_v1", measured_audio=True)
     backend._apply_track_insight_data(payload)
-    assert backend.trackInsightItems and not backend.trackInsightShareMeters
+    assert not backend.trackInsightItems and not backend.trackInsightShareMeters
     backend._clear_track_insight()
     assert not backend.trackInsightAudioNotice
 
@@ -2132,6 +2888,9 @@ def test_track_insight_visualizer_decodes_backend_visualisation_payload(tmp_path
     )
 
     visualizer = backend.trackInsightVisualizer
+    assert [(item["title"], item["value"]) for item in backend.trackInsightItems] == [
+        ("Energy", "82%"), ("Intensity", "0%"),
+    ]
     assert [(item["title"], item["shareFraction"]) for item in backend.trackInsightShareMeters] == [
         ("Energy", 0.82), ("Intensity", 0.0),
     ]
@@ -2193,11 +2952,17 @@ def test_track_insight_visualizer_replaces_old_state_for_new_response(tmp_path: 
     assert backend.trackInsightVisualizer["colors"] == ["#222222", "#333333"]
 
 
-def test_ask_dj_track_insight_no_track_playing_is_empty_state() -> None:
-    messages = parse_ask_dj_messages({"intent": "track_insight", "track_insight": {"error": "no_track_playing"}})
+@pytest.mark.parametrize(("error", "key", "text"), [
+    ("no_track_playing", "track_insight_no_track", "Er speelt nu geen track."),
+    ("current_track_unavailable", "track_insight_no_track", "Er speelt nu geen track."),
+    ("rate_limited", "track_insight_rate_limited", "Track Insight is even beperkt. Probeer het zo opnieuw."),
+])
+def test_ask_dj_track_insight_error_keeps_a_localized_notice(error, key, text) -> None:
+    messages = parse_ask_dj_messages({"intent": "track_insight", "track_insight": {"error": error}})
 
     assert messages[0]["trackInsight"] is True
-    assert messages[0]["text"] == "Er speelt nu geen track."
+    assert messages[0]["noticeKey"] == key
+    assert messages[0]["text"] == text
     assert messages[0]["actions"] == []
     assert messages[0]["items"] == []
 
@@ -2208,6 +2973,8 @@ def test_track_insight_no_track_and_rate_limit_clear_previous_view(tmp_path: Pat
     backend._apply_track_insight_data({"track": {"title": "Strobe", "artist": "deadmau5"}, "analysis": {"summary": "A long build."}})
 
     assert backend.trackInsightTitle == "Strobe"
+    assert backend.trackInsightText == "A long build."
+    assert backend.trackInsightSections == []
 
     backend._apply_track_insight_data({"success": False, "error": "no_track_playing"})
     assert backend.trackInsightTitle == ""
@@ -2284,6 +3051,17 @@ def test_ask_dj_track_insight_metadata_mode_does_not_reuse_old_artwork(monkeypat
     assert messages[1]["trackInsight"] is True
     assert messages[1]["images"] == []
     assert messages[1]["actions"] == []
+
+def test_ask_dj_history_does_not_restore_queue_choices_from_a_saved_answer():
+    body = "The reported queue is a snapshot."
+    choice = {"kind": "track", "title": "Old queued track", "uri": "spotify:track:0000000000000000000001"}
+    [message] = parse_ask_dj_messages({"messages": [
+        {"role": "assistant", "id": "saved-queue", "text": body,
+         "intent": {"intent": "next_track_info", "action": "queue"},
+         "playback_actions": [choice], "items": [choice]},
+    ]})
+    assert message["text"] == body and not message["actions"] and not message["items"]
+
 
 def test_ask_dj_parser_prefers_canonical_response_messages() -> None:
     messages = parse_ask_dj_messages(
@@ -3309,6 +4087,22 @@ def test_queue_parser_keeps_provider_artist_lists_and_album_aliases() -> None:
     ]
 
 
+def test_queue_artwork_prefers_album_cover_and_skips_unusable_aliases() -> None:
+    rows = parse_queue_items({"queue": [
+        {"title": "First", "albumArtUrl": "https://example.test/cover.jpg",
+         "image_url": "https://example.test/generic.jpg"},
+        {"title": "Second", "album_image_url": {"name": "unavailable"},
+         "image_url": " ", "mediaImageUrl": "https://example.test/alternate.jpg"},
+        {"title": "Third", "album_image_url": {"url": "https://example.test/nested.jpg"}},
+    ]})
+
+    assert [row["imageUrl"] for row in rows] == [
+        "https://example.test/cover.jpg",
+        "https://example.test/alternate.jpg",
+        "https://example.test/nested.jpg",
+    ]
+
+
 def test_queue_parser_keeps_title_only_rows_without_inventing_playback_targets() -> None:
     queue = parse_queue_items({"queue": [
         "Spoken introduction", "spotify:track:title-only", None, " ",
@@ -3322,6 +4116,21 @@ def test_queue_parser_keeps_title_only_rows_without_inventing_playback_targets()
     assert media_item_payload("play_context_at", queue[1]) == {}
     assert media_item_payload("play_context_at", queue[2])["value"]["index"] == 4
     assert parse_queue_items({"queue": ["Placeholder"] * 4}) == []
+
+
+def test_queue_rows_use_provider_identity_when_the_title_is_missing() -> None:
+    queue = parse_queue_items({"queue": [
+        {"title": " ", "name": "Encore", "uri": "spotify:track:encore"},
+        {"uri": "spotify:track:untitled", "id": "provider-id"},
+        {"id": "provider-only"},
+        {"artist": "Artist"},
+    ]})
+
+    assert [item["title"] for item in queue] == [
+        "Encore", "spotify:track:untitled", "provider-only", "",
+    ]
+    assert media_item_payload("play_context_at", queue[1])["value"]["index"] == 1
+    assert media_item_payload("play_context_at", queue[2]) == {}
 
 
 def test_queue_parser_accepts_nested_items_and_preserves_container_context() -> None:
@@ -3481,6 +4290,18 @@ def test_empty_playlists_response_decodes_empty_state() -> None:
     assert parse_playlist_items({"playlists": []}) == []
 
 
+def test_playlist_names_from_legacy_lists_are_playable() -> None:
+    items = parse_playlist_items({"playlists": [
+        " Friday Night ", " ", None, {"name": "Missing target"}, "Friday Night",
+    ]})
+
+    assert [item["title"] for item in items] == ["Friday Night", "Friday Night"]
+    assert [media_item_payload("start_playlist", item)["value"] for item in items] == [
+        "Friday Night", "Friday Night",
+    ]
+    assert items[0]["rowKey"] != items[1]["rowKey"]
+
+
 def test_playlist_explicit_playable_aliases_take_precedence_over_catalog_id() -> None:
     items = parse_playlist_items({"playlists": [
         {"name": "Preferred URI", "uri": "spotify:playlist:uri", "value": "alternate", "id": "row-1"},
@@ -3586,6 +4407,22 @@ def test_queue_parser_compacts_adjacent_duplicates_and_keeps_later_repeats() -> 
 
     assert [item["title"] for item in queue] == ["Track One", "Track Two", "Track One"]
     assert [item["index"] for item in queue] == [4, 5, 6]
+
+
+def test_queue_compacts_alternate_artwork_without_losing_playback_positions():
+    track = {"title": "Repeat", "uri": "spotify:track:fixture", "index": 4}
+    artwork = "https://example.test/first.jpg"
+    later_artwork = "https://example.test/second.jpg"
+    rows = parse_queue_items({"queue": [
+        track, {**track, "image_url": artwork}, {**track, "image_url": later_artwork},
+        {**track, "index": 5, "image_url": later_artwork},
+        {"title": "Another", "uri": "spotify:track:another", "index": 6},
+        {**track, "index": 7},
+    ]})
+
+    assert [row["imageUrl"] for row in rows] == [artwork, later_artwork, "", ""]
+    assert [row["sourceIndex"] for row in rows] == [0, 3, 4, 5]
+    assert [media_item_payload("play_context_at", row)["value"]["index"] for row in rows] == [4, 5, 6, 7]
 
 
 def test_queue_parser_keeps_consecutive_repeats_with_distinct_positions():
@@ -4038,16 +4875,42 @@ def test_backend_requests_temporary_wake_when_playback_resumes(tmp_path: Path) -
     assert wakes == [(10, True)]
 
 
-def test_backend_demo_mode_is_blocked_after_pairing(tmp_path: Path) -> None:
+def test_backend_demo_mode_preserves_pairing_and_reloads_after_exit(tmp_path: Path) -> None:
     ensure_app()
-    backend = DJConnectBackend(tmp_path / "config.json")
-    backend.cfg.paired = True
-    backend.cfg.device_token = "token"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="owner"))
+    backend = DJConnectBackend(config_path)
+    backend._run = Mock()
+    backend.client.command = Mock()
+    backend._apply_ask_dj_data({"success": True, "messages": [{"id": "live", "role": "assistant", "text": "Live history"}]})
+    previous_scope = backend._private_read_context()
 
-    backend.enterDemoMode()
+    assert backend.enterDemoMode()
+    assert backend.demoMode and backend.paired and backend.title == "Midnight City"
+    assert all(row.get("id") != "live" for row in backend.askDjMessages)
+    response_path = tmp_path / "response.json"
+    backend.cfg.dj_response_file = str(response_path)
+    response_path.write_text('{"text": "Live DJ response"}', encoding="utf-8")
+    backend._poll_dj_response_event()
+    assert not backend.djResponseVisible and not response_path.exists()
+    backend.togglePlay()
+    backend.next()
+    backend.djSession.start("chill")
+    backend.pollSharedSettings()
+    backend.refresh()
+    backend._refresh_worker()
+    backend.client.command.assert_not_called()
+    backend._run.assert_not_called()
+    assert backend.djSession.state["session_id"] == "demo-session"
 
-    assert backend.demoMode is False
-    assert backend.title == backend.t("nothing_playing")
+    backend.exitDemoMode()
+    assert not backend.demoMode and backend.paired and backend.title == backend.t("nothing_playing")
+    assert backend.cfg.device_token == load_config(config_path).device_token == "fixture"
+    assert not backend.askDjMessages and not backend.djSession.state["session_id"]
+    assert backend.statusRefreshing and backend._run.call_count == 1
+    assert not backend._apply_ask_dj_data(backend._profile_read_result({"success": True}, previous_scope))
+    backend.shutdown()
 
 
 def test_backend_pairing_exits_demo_mode(tmp_path: Path) -> None:
@@ -4388,6 +5251,81 @@ def test_about_music_availability_requires_current_paired_status(tmp_path):
     assert backend.aboutMusicAvailability == "unconfirmed"
 
 
+def test_about_ai_costs_withdraws_old_profile_and_closed_results(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend._executor = Mock()
+    backend._set_backend_available(True)
+    backend.setAboutAiCostsVisible(True)
+    old = backend._about_ai_costs_ticket
+    old_read = backend._executor.submit.call_args.args[0]
+    assert old is not None and backend.aboutAiCosts == {"state": "loading", "rows": []}
+
+    backend.cfg.active_profile_id = "profile-b"
+    backend.profileChanged.emit()
+    new = backend._about_ai_costs_ticket
+    assert new is not None and new is not old
+    backend.djSession.transport.ai_costs = Mock()
+    old_read()
+    backend.djSession.transport.ai_costs.assert_not_called()
+    rows = [{"channel": "ask_dj", "amount": 1.01, "partial": False}]
+    backend._apply_about_ai_costs(old, rows)
+    assert backend.aboutAiCosts == {"state": "loading", "rows": []}
+    backend._apply_about_ai_costs(new, rows)
+    assert backend.aboutAiCosts == {"state": "ready", "rows": rows}
+
+    backend.setAboutAiCostsVisible(False)
+    backend._apply_about_ai_costs(new, rows)
+    assert backend.aboutAiCosts == {"state": "unavailable", "rows": []}
+
+    backend.setAboutAiCostsVisible(True)
+    closed_read = backend._executor.submit.call_args.args[0]
+    backend.setAboutAiCostsVisible(False)
+    closed_read()
+    backend.djSession.transport.ai_costs.assert_not_called()
+
+
+@pytest.mark.parametrize("outcome", ["recovers", "still_offline", "denied", "closed"])
+def test_about_ai_costs_retries_only_an_open_profile_read_after_transport_loss(tmp_path, outcome):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                                   active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend._executor = Mock()
+    transport = backend.djSession.transport
+    rows = [{"channel": "ask_dj", "amount": 1.01, "partial": False}]
+    transport.ai_costs = Mock(side_effect=[
+        SessionError("denied" if outcome == "denied" else "offline"),
+        SessionError("offline") if outcome == "still_offline" else rows,
+    ])
+    backend._set_backend_available(True)
+
+    with patch.object(QTimer, "singleShot") as schedule:
+        backend.setAboutAiCostsVisible(True)
+        backend._executor.submit.call_args.args[0]()
+        if outcome != "denied":
+            assert backend.aboutAiCosts == {"state": "loading", "rows": []}
+            if outcome == "closed":
+                backend.setAboutAiCostsVisible(False)
+            schedule.call_args.args[-1]()
+            if outcome != "closed":
+                backend._executor.submit.call_args.args[0]()
+            assert schedule.call_count == 1
+        else:
+            schedule.assert_not_called()
+
+    assert transport.ai_costs.call_args_list == [call(transport.binding())] * (
+        2 if outcome in {"recovers", "still_offline"} else 1
+    )
+    assert backend.aboutAiCosts == ({"state": "ready", "rows": rows} if outcome == "recovers"
+                                    else {"state": "unavailable", "rows": []})
+    backend.shutdown()
+
+
 def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -4401,6 +5339,7 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
 
     assert backend.aboutConnectionOrigin == ""
     assert backend.aboutConnectionTransport == "websocket_fast_path"
+    assert backend.aboutConnectionMode == "ha_connection_unconfirmed"
     backend.settingsChanged.emit()
     assert backend.aboutConnectionTransport == "websocket_fast_path"
     clipboard = Mock()
@@ -4420,6 +5359,77 @@ def test_about_websocket_transport_does_not_require_address_proof(tmp_path):
     backend._refresh_worker()
     assert backend.aboutConnectionOrigin == "https://fixture.invalid"
     assert backend.aboutConnectionTransport == "ha_transport_https"
+    assert backend.aboutConnectionMode == "ha_remote_address"
+    assert backend.connectionType == backend.t("ha_transport_https")
+
+    for origin in ("http://homeassistant.local:8123", "http://192.168.1.15:8123", "https://[fd00::f1]"):
+        backend.client.status.return_value = StatusObservation({"success": True}, origin)
+        backend._refresh_worker()
+        assert backend.aboutConnectionMode == "ha_local_address"
+        assert backend.connectionType == backend.t("ha_transport_http" if origin.startswith("http:") else "ha_transport_https")
+
+    backend.client.command.return_value = StatusObservation({"success": True}, "https://fixture.invalid", via_websocket=True)
+    backend._refresh_worker()
+    assert backend.aboutConnectionOrigin == "https://fixture.invalid"
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+    assert backend.aboutConnectionMode == "ha_remote_address"
+
+
+def test_paired_websocket_status_survives_a_supplementary_https_timeout(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    origin = "https://fixture.invalid"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url=origin))
+    backend = DJConnectBackend(config_path)
+    backend.client.command = Mock(return_value=StatusObservation({"success": True}, origin, via_websocket=True))
+    backend.client.playback_from_status = Mock(return_value=Playback(title="Current track", output_device="Receiver",
+                                                                      output_devices=("Receiver",)))
+    backend.client.status = Mock(side_effect=requests.Timeout())
+
+    backend._refresh_worker()
+
+    assert backend.title == "Current track"
+    assert backend.aboutConnectionOrigin == origin
+    assert backend.aboutConnectionTransport == "websocket_fast_path"
+    backend.client.command.return_value = {"success": True}
+    with pytest.raises(requests.Timeout):
+        backend._refresh_worker()
+
+
+def test_ai_backend_status_uses_current_authenticated_device_status(tmp_path):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    origin = "https://fixture.invalid"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url=origin, active_profile_id="profile-a"))
+    backend = DJConnectBackend(config_path)
+    backend.client.command = Mock(return_value={"success": True, "llm_backend_status": "active"})
+    backend.client.playback_from_status = Mock(return_value=Playback(output_device="Speaker", output_devices=("Speaker",)))
+    backend.client.status = Mock(return_value=StatusObservation({"success": True, "llm_backend_status": "active"}))
+
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "unknown"
+    backend.client.status.return_value = StatusObservation({"success": True, "llm_backend_status": "billing"}, origin)
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "billing"
+    scope, read_time = backend._private_read_context(), backend._ai_backend_observed_at
+
+    backend._set_backend_available(False)
+    backend._set_backend_available(True)
+    backend._apply_ai_backend_status(scope, "active", read_time)
+    assert backend.aiBackendStatus == "unknown"
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "billing"
+
+    backend.client.status.return_value = StatusObservation({"success": True, "llm_backend_status": "raw provider message"}, origin)
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "unknown"
+    backend.client.status.return_value = StatusObservation({"success": True, "llm_backend_status": "configured"}, origin)
+    backend._refresh_worker()
+    assert backend.aiBackendStatus == "configured"
+    backend.cfg.active_profile_id = "profile-b"
+    backend.profileChanged.emit()
+    assert backend.aiBackendStatus == "unknown"
+    backend.shutdown()
 
 
 def test_backend_version_mismatch_blocks_ui_and_triggers_update(tmp_path: Path) -> None:
@@ -6065,6 +7075,7 @@ def test_manual_media_list_refresh_reports_outcome(tmp_path, kind, outcome):
 
     refresh(True)
     assert not getattr(backend, failed_property)
+    assert backend.toastText == backend.t("refreshing") and backend.toastIcon == kind
     backend._executor.submit.call_args.args[0]()
 
     items = backend.queueItems if kind == "queue" else backend.playlistItems
@@ -6399,6 +7410,28 @@ def test_playlist_start_reads_back_playback_even_if_the_command_returns_a_track(
     backend._refresh_worker.assert_called_once_with(ticket=ticket)
 
 
+@pytest.mark.parametrize("command", ["play_context_at", "start_playlist"])
+def test_media_start_ack_does_not_replace_newer_independent_playback(tmp_path, command):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    timer = Mock()
+
+    def command_reply(*_args, **_kwargs):
+        backend._apply_playback_status(Playback(title="Newer playback"), backend._about_music_scope(),
+                                       time.monotonic(), {"success": True})
+        return {"success": True, "playback": {"title": "Previous playback"}}
+
+    backend.client.command = Mock(side_effect=command_reply)
+    with patch.object(QTimer, "singleShot", timer):
+        backend.playMediaItem(command, "spotify:track:fixture")
+        backend._executor.submit.call_args.args[0]()
+    assert backend.title == "Newer playback"
+    assert timer.call_args.args[0] == 1100
+    backend.client.command.assert_called_once()
+    backend.shutdown()
+
+
 def test_backend_playlists_are_emitted_before_artwork_cache(tmp_path: Path, monkeypatch) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -6534,6 +7567,49 @@ def test_media_play_during_unrelated_busy_state_dispatches_once(tmp_path: Path) 
     backend._executor.submit.call_args.args[0]()
     assert not backend.mediaPlaybackBusy
     backend._play_media_item_worker.assert_called_once()
+
+
+@pytest.mark.parametrize("kind", ["queue", "playlists"])
+@pytest.mark.parametrize("changed", [False, True])
+def test_queued_media_start_revalidates_its_selected_list_item(tmp_path, kind, changed):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    backend._play_media_item_worker = Mock(return_value=False)
+    if kind == "queue":
+        command = "play_context_at"
+        row = {"uri": "spotify:track:chosen", "contextUri": "spotify:playlist:source", "index": 4}
+        changed_row = {**row, "uri": "spotify:track:replacement"}
+    else:
+        command = "start_playlist"
+        row = {"uri": "spotify:playlist:chosen"}
+        changed_row = {"uri": "spotify:playlist:replacement"}
+    backend._apply_media_list(kind, [row])
+    backend.playMediaItem(command, json.dumps(row), True)
+    backend._apply_media_list(kind, [changed_row if changed else {**row, "imageUrl": "file:///local-cover.jpg"}])
+    backend._executor.submit.call_args.args[0]()
+    assert backend._play_media_item_worker.call_count == (0 if changed else 1)
+    assert not backend.mediaPlaybackBusy
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("new_positions", [[5], [5, 6], [4, 5]])
+def test_queued_playback_follows_a_moved_track_only_when_its_position_is_known(tmp_path, new_positions):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    backend._play_media_item_worker = Mock(return_value=False)
+    row = {"uri": "spotify:track:chosen", "contextUri": "spotify:playlist:source", "index": 4}
+    backend._apply_media_list("queue", [row])
+    backend.playMediaItem("play_context_at", json.dumps(row), True)
+    backend._apply_media_list("queue", [{**row, "index": position} for position in new_positions])
+    backend._executor.submit.call_args.args[0]()
+    if new_positions == [5, 6]:
+        backend._play_media_item_worker.assert_not_called()
+    else:
+        backend._play_media_item_worker.assert_called_once()
+        assert backend._play_media_item_worker.call_args.args[1]["value"]["index"] == new_positions[0]
+    backend.shutdown()
 
 
 def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:

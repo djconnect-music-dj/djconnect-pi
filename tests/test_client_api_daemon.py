@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from djconnect_pi import client_api_daemon
 from djconnect_pi.client_api_daemon import ClientAPIDaemon, _systemd_unit_status
 from djconnect_pi.config import Config, save_config
-from djconnect_pi.ha import HAClient
+from djconnect_pi.ha import HAClient, StatusObservation
 
 
 def test_client_api_daemon_compacts_playable_repeats_and_keeps_original_positions() -> None:
@@ -218,7 +218,7 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
             if command == "status":
                 return {"playback": {"title": "Song"}}
             if command == "devices":
-                return {"devices": [{"name": "Woonkamer"}, {"name": "Keuken"}]}
+                return {"devices": [{"name": "Woonkamer", "id": "speaker-1"}, {"name": "Keuken"}]}
             return {}
 
         def playback_from_status(self, data: dict[str, object]) -> object:
@@ -239,7 +239,46 @@ def test_client_api_daemon_portal_state_loads_output_devices_when_status_omits_t
     assert calls == ["status", "devices"]
     assert state["backend_available"] is True
     assert state["playback"]["output_devices"] == ["Woonkamer", "Keuken"]
+    assert state["playback"]["output_choices"] == [
+        {"name": "Woonkamer", "value": "speaker-1"}, {"name": "Keuken", "value": "Keuken"},
+    ]
     assert state["playback"]["output_device"] == ""
+    assert state["playback"]["volume"] is None
+
+
+def test_client_api_daemon_portal_state_reports_system_language_mode(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    monkeypatch.setattr("djconnect_pi.config.locale.getlocale", lambda: ("fr_FR", "UTF-8"))
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+    save_config(config_path, Config(language_follows_system=True))
+    daemon = ClientAPIDaemon(config_path)
+
+    settings = daemon._portal_state(set())["settings"]
+    assert settings["language_follows_system"] is True
+    assert settings["language"] == "fr"
+
+    save_config(config_path, Config(language="de", language_follows_system=False))
+    settings = daemon._portal_state(set())["settings"]
+    assert settings["language_follows_system"] is False
+    assert settings["language"] == "de"
+
+
+def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(ha_url="http://ha:8123", paired=True, device_token="token"))
+
+    def command(_client, command: str) -> dict[str, object]:
+        assert command == "status"
+        return {"playback": {"device": {"id": "speaker-1", "name": "Woonkamer", "active": True}, "volume": 0}}
+
+    monkeypatch.setattr(HAClient, "command", command)
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda label, unit: {})
+
+    playback = ClientAPIDaemon(config_path)._portal_state(set())["playback"]
+
+    assert playback["output_device"] == "Woonkamer"
+    assert playback["output_device_id"] == "speaker-1"
+    assert playback["volume"] == 0
 
 
 def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path: Path, monkeypatch) -> None:
@@ -280,6 +319,52 @@ def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path:
     assert fast_path["status"] == "running"
     assert fast_path["detail"] == "enabled=true, transport=websocket, commands=2"
     assert "token" not in fast_path["detail"]
+
+
+def test_portal_reports_observed_cloudflare_websocket_status_after_other_reads(tmp_path: Path, monkeypatch) -> None:
+    origin = "https://ha.example.test"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(ha_url=origin, paired=True, device_token="token"))
+    daemon = ClientAPIDaemon(config_path)
+    client = Mock()
+    client.command.side_effect = lambda command, **_: (
+        StatusObservation({"success": True, "playback": {"title": "Song"}}, origin, via_websocket=True)
+        if command == "status" else {"success": True, "queue": []}
+    )
+    client.playback_from_status.side_effect = HAClient(Config()).playback_from_status
+    client.diagnostics.side_effect = lambda: {
+        "fastPathTransport": "websocket" if client.command.call_args.args[0] == "status" else "http",
+        "websocketEnabled": True,
+        "websocketConnected": False,
+    }
+    monkeypatch.setattr(client_api_daemon, "HAClient", lambda _: client)
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+
+    state = daemon._portal_state({"queue"})
+
+    assert client.command.call_args.args == ("queue",)
+    fast_path = next(item for item in state["diagnostics"] if item.get("name") == "HA WebSocket fast path")
+    assert fast_path["status"] == "running"
+    assert fast_path["detail"] == "enabled=true, transport=websocket, commands=0"
+
+
+def test_portal_status_uses_current_language_and_explicit_backend_availability(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(language="fr", ha_url="https://ha.example.test", paired=True, device_token="token"))
+    daemon = ClientAPIDaemon(config_path)
+    client = Mock()
+    client.command.return_value = {"success": True, "backend_available": True}
+    client.playback_from_status.side_effect = HAClient(Config()).playback_from_status
+    client.diagnostics.return_value = {}
+    monkeypatch.setattr(client_api_daemon, "HAClient", lambda _: client)
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+
+    online = daemon._portal_state(set())
+    assert online["backend_available"] is True and online["status_text"] == "Connecté"
+    client.command.return_value = {"success": True, "backend_available": False}
+    unavailable = daemon._portal_state(set())
+    assert unavailable["backend_available"] is False
+    assert unavailable["status_text"] == "Backend musique Home Assistant indisponible."
 
 
 def test_client_api_daemon_portal_state_requests_playlists_with_safe_limit(tmp_path: Path, monkeypatch) -> None:

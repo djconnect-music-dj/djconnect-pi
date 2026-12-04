@@ -1,10 +1,11 @@
 """Drive the real game controls through the application's activity catcher."""
+import math
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -35,6 +36,11 @@ def click(window, point):
     QTest.mousePress(window, Qt.LeftButton, pos=point)
     QTest.qWait(40)
     QTest.mouseRelease(window, Qt.LeftButton, pos=point)
+
+
+def send_key(window, key):
+    for event_type in (QEvent.KeyPress, QEvent.KeyRelease):
+        QCoreApplication.sendEvent(window, QKeyEvent(event_type, key, Qt.NoModifier))
 
 
 QQuickStyle.setStyle("Basic")
@@ -68,6 +74,8 @@ try:
     game = find(content, "gamesPanel")
     start = find(game, "gameStart")
     pad = find(game, "gameDirectionPad")
+    canvas = find(game, "gameCanvas")
+    assert canvas.width() > 0 and abs(canvas.width() / 320 - canvas.height() / 170) < 0.001
     blanking = []
     start_visibility = []
     window.screenBlankedChanged.connect(lambda: blanking.append(window.property("screenBlanked")))
@@ -76,13 +84,20 @@ try:
         ("pong", "up", "paddleY"),
         ("asteroids", "left", "shipX"),
         ("fly", "up", "planeY"),
-        ("pacman", "up", "pacmanDY"),
+        ("pacman", "up", "pacmanTurnDY"),
     ):
         click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
-        # Use the same QML handler as Start to prepare a round for the D-pad test.
-        assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+        QTest.qWait(30)
+        logical_height = 340 if name == "asteroids" else 170
+        assert math.isclose(canvas.width() / canvas.height(), 320 / logical_height)
+        canvas_corner = canvas.mapToScene(QPointF(canvas.width(), canvas.height()))
+        assert canvas_corner.x() <= window.width() and canvas_corner.y() <= window.height()
+        click(window, center(start))
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
+        if name == "pong":
+            click(window, canvas.mapToScene(QPointF(canvas.width() / 2, canvas.height() / 4)).toPoint())
+            assert abs(game.property("paddleY") - 42.5) <= 1
         point = center(find(pad, f"gamePad-{direction}"))
         QTest.mouseMove(window, point)
         QTest.qWait(40)
@@ -101,12 +116,277 @@ try:
         assert not start_visibility, (width, name, start_visibility)
     assert not blanking, blanking
 
+    for name in ("pong", "asteroids", "fly", "pacman"):
+        click(window, center(find(game, f"gameSelect-{name}")))
+        assert game.property("gameId") == name and start.isVisible()
+        assert window.activeFocusItem() == game, (width, name)
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        assert game.property("playing") and not start.isVisible(), (width, name)
+        assert not game.property("asteroidBulletActive") and not game.property("flyShotActive")
+
+    click(window, center(find(game, "gameSelect-asteroids")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    left_pad = find(pad, "gamePad-left")
+    left_pad.forceActiveFocus(Qt.TabFocusReason)
+    assert window.activeFocusItem() == left_pad
+    before = game.property("shipX")
+    QTest.keyClick(window, Qt.Key.Key_Left)
+    assert game.property("shipX") < before
+    after = game.property("shipX")
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("asteroidBulletActive") and game.property("shipX") == after
+
+    click(window, center(find(game, "gameSelect-pong")))
+    down_pad = find(pad, "gamePad-down")
+    down_pad.forceActiveFocus(Qt.TabFocusReason)
+    paddle_y = game.property("paddleY")
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("playing") and game.property("paddleY") == paddle_y
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("paddleY") == paddle_y
+    for name, shot in (("asteroids", "asteroidBulletActive"), ("fly", "flyShotActive")):
+        click(window, center(find(game, f"gameSelect-{name}")))
+        assert start.isVisible()
+        fire = center(find(pad, "gamePad-fire"))
+        click(window, fire)
+        assert game.property("playing") and not start.isVisible() and not game.property(shot)
+        click(window, fire)
+        assert game.property("playing") and game.property(shot)
+
+    click(window, center(find(game, "gameSelect-pong")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    for boundary, velocity in ((6, -2), (164, 2)):
+        game.setProperty("ballX", 160)
+        game.setProperty("ballY", boundary)
+        game.setProperty("ballVY", velocity)
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert game.property("ballY") == boundary
+        assert game.property("ballVY") == -velocity
+    game.setProperty("ballX", 31)
+    game.setProperty("ballY", 30)
+    game.setProperty("ballVX", -3)
+    game.setProperty("ballVY", 2)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    for _ in range(23):
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert (game.property("ballX"), game.property("ballY")) == (28, 32)
+        assert game.property("playing") and not start.isVisible()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("ballX"), game.property("ballY")) == (160, 86)
+    assert game.property("playing") and not start.isVisible()
+
+    click(window, center(find(game, "gameSelect-asteroids")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    stars = game.property("stars")
+    assert stars.property("length").toInt() == 36
+    near_star = stars.property(2)
+    x, y = near_star.property("x").toNumber(), near_star.property("y").toNumber()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert near_star.property("x").toNumber() == x
+    assert math.isclose(near_star.property("y").toNumber(), y + 20 / 30)
+    game.setProperty("reduceMotion", True)
+    still_y = near_star.property("y").toNumber()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert near_star.property("y").toNumber() == still_y
+    game.setProperty("reduceMotion", False)
+    for score, bonus in ((7, 0), (8, 0.18), (16, 0.36), (24, 0.54), (80, 0.54)):
+        game.setProperty("score", score)
+        game.setProperty("asteroidY", 60)
+        game.setProperty("asteroidSpeed", 1.5)
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert math.isclose(game.property("asteroidY"), 61.5 + bonus)
+
+    game.setProperty("asteroidX", game.property("shipX"))
+    game.setProperty("asteroidY", 280)
+    game.setProperty("asteroidShape", 3)
+    frame_timer = next(timer for timer in game.findChildren(QObject)
+                       if timer.metaObject().className() == "QQmlTimer" and timer.property("interval") == 33)
+    assert QMetaObject.invokeMethod(frame_timer, "stop", Qt.DirectConnection)
+    assert QMetaObject.invokeMethod(game, "fire", Qt.DirectConnection)
+    assert game.property("asteroidBulletY") == 290
+    assert game.property("cannonRecoilTicks") == 6
+    flash_position = canvas.mapToScene(QPointF(
+        canvas.width() * game.property("shipX") / 320, canvas.height() * 285 / 340,
+    )).toPoint()
+    QTest.qWait(70)
+    assert window.grabWindow().pixelColor(flash_position).lightness() > 235
+    game.setProperty("reduceMotion", True)
+    QTest.qWait(70)
+    assert window.grabWindow().pixelColor(flash_position).lightness() < 200
+    assert game.property("cannonRecoilTicks") == 6 and game.property("asteroidBulletActive")
+    game.setProperty("reduceMotion", False)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("cannonRecoilTicks") == 5
+    assert game.property("score") == 81 and not game.property("asteroidBulletActive")
+    assert game.property("asteroidY") == 42
+    assert 1.05 <= game.property("asteroidSpeed") <= 1.85
+    assert 10 <= game.property("asteroidSize") <= 18
+    impact = game.property("explosions").property(0)
+    spark_position = canvas.mapToScene(QPointF(
+        canvas.width() * (impact.property("x").toNumber() + 6) / 320,
+        canvas.height() * impact.property("y").toNumber() / 340,
+    )).toPoint()
+    QTest.qWait(70)
+    spark = window.grabWindow().pixelColor(spark_position)
+    tint = QColor(game.property("gameTint"))
+    assert max(abs(getattr(spark, channel)() - getattr(tint, channel)())
+               for channel in ("red", "green", "blue")) < 40
+    game.setProperty("asteroidY", 150)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 81 and game.property("asteroidY") > 150
+    game.setProperty("asteroidY", 320)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 0 and game.property("asteroidY") == 42
+    assert game.property("playing") and not start.isVisible()
+    assert QMetaObject.invokeMethod(frame_timer, "start", Qt.DirectConnection)
+
+    click(window, center(find(game, "gameSelect-fly")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    sky_star = game.property("stars").property(0)
+    sky_star.setProperty("x", 100)
+    game.setProperty("obstacleX", 200)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    moving_star_x = sky_star.property("x").toNumber()
+    assert moving_star_x < 100 and game.property("obstacleX") == 196
+    game.setProperty("reduceMotion", True)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert sky_star.property("x").toNumber() == moving_star_x
+    assert game.property("obstacleX") == 192 and game.property("playing")
+    game.setProperty("reduceMotion", False)
+    for score, scenery_speed in ((7, 4), (8, 5), (24, 7), (32, 8), (80, 8)):
+        game.setProperty("score", score)
+        game.setProperty("obstacleX", 200)
+        sky_star.setProperty("x", 100)
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert math.isclose(100 - sky_star.property("x").toNumber(),
+                            (100 - moving_star_x) * scenery_speed / 4)
+    game.setProperty("score", 0)
+    game.setProperty("obstacleX", 25)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 1 and game.property("obstacleX") == 310
+    game.setProperty("obstacleX", 142)
+    game.setProperty("obstacleY", game.property("planeY"))
+    game.setProperty("flyShotActive", True)
+    game.setProperty("flyShotX", 129)
+    obstacle_color = game.property("obstacleColor").name()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 2 and not game.property("flyShotActive")
+    blast = game.property("explosions").property(0)
+    assert blast.property("tint").toString() == obstacle_color
+    assert blast.property("duration").toInt() == 18
+    game.setProperty("obstacleX", 72)
+    game.setProperty("obstacleShape", 4)
+    game.setProperty("obstacleY", game.property("planeY"))
+    game.setProperty("flyShotActive", True)
+    game.setProperty("flyShotX", 270)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 0 and not game.property("flyShotActive")
+    assert game.property("explosions").property(1).property("duration").toInt() == 26
+    for _ in range(25):
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert game.property("obstacleX") == 68
+        assert game.property("playing") and not start.isVisible()
+    assert game.property("explosions").property("length").toInt() == 1
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("obstacleX") == 310
+    assert game.property("explosions").property("length").toInt() == 0
+    assert game.property("playing") and not start.isVisible()
+
+    click(window, center(find(game, "gameSelect-pacman")))
+    assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    intersection_x = game.property("pacmanPelletOriginX") + game.property("pacmanPelletSpacingX")
+    intersection_y = game.property("pacmanPelletOriginY") + game.property("pacmanPelletSpacingY")
+    game.setProperty("pacmanX", intersection_x - 2)
+    game.setProperty("pacmanY", intersection_y)
+    send_key(window, Qt.Key.Key_Down)
+    assert (game.property("pacmanDX"), game.property("pacmanDY")) == (1, 0)
+    assert (game.property("pacmanTurnDX"), game.property("pacmanTurnDY")) == (0, 1)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (intersection_x, intersection_y)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (intersection_x, intersection_y + 4)
+    send_key(window, Qt.Key.Key_Up)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (intersection_x, intersection_y)
+    last_column_x = game.property("pacmanPelletOriginX") + (
+        game.property("pacmanPelletColumns") - 1
+    ) * game.property("pacmanPelletSpacingX")
+    game.setProperty("pacmanX", last_column_x)
+    send_key(window, Qt.Key.Key_Right)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert (game.property("pacmanX"), game.property("pacmanY")) == (last_column_x, intersection_y)
+
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
+    test_pellet_x = game.property("pacmanPelletOriginX")
+    test_pellet_y = game.property("pacmanPelletOriginY")
+    game.setProperty("pacmanX", test_pellet_x)
+    game.setProperty("pacmanY", test_pellet_y + 3)
+    game.setProperty("ghostX", 210)
+    game.setProperty("ghostY", 126)
+    game.setProperty("score", 24)
+    assert game.setProperty("pellets", engine.evaluate("[0]"))
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 24  # The pellet is five units away, outside the pickup radius.
+    assert math.isclose(game.property("ghostX"), 210 - 1.28)
+    game.setProperty("ghostVulnerableTicks", 20)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert math.isclose(game.property("ghostX"), 210 - 1.28 - 1.02)
+
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
+    last_pellet_x = intersection_x
+    last_pellet_y = game.property("pacmanPelletOriginY")
+    assert game.setProperty("pellets", engine.evaluate("[1]"))
+    game.setProperty("pacmanX", last_pellet_x)
+    game.setProperty("pacmanY", last_pellet_y + 4)
+    game.setProperty("pacmanDX", 0)
+    game.setProperty("pacmanDY", -1)
+    game.setProperty("pacmanTurnDX", 0)
+    game.setProperty("pacmanTurnDY", -1)
+    game.setProperty("ghostX", 210)
+    game.setProperty("ghostVulnerableTicks", 20)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 1
+    assert game.property("pellets").property("length").toInt() == game.property("pelletCount")
+    assert game.property("pacmanX") == last_pellet_x and game.property("pacmanY") == last_pellet_y
+    assert (game.property("pacmanDX"), game.property("pacmanDY")) == (0, -1)
+    expected_ghost_x = game.property("pacmanPelletOriginX") + (
+        game.property("pacmanPelletColumns") - 2
+    ) * game.property("pacmanPelletSpacingX")
+    assert game.property("ghostX") == expected_ghost_x and game.property("ghostY") == intersection_y
+    assert game.property("ghostVulnerableTicks") == 0
+    assert game.property("playing") and not start.isVisible()
+
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
+    power_x = game.property("pacmanPelletOriginX")
+    power_y = game.property("pacmanPelletOriginY")
+    assert game.setProperty("pellets", engine.evaluate("[0, 1]"))
+    game.setProperty("pacmanX", power_x)
+    game.setProperty("pacmanY", power_y + 4)
+    game.setProperty("pacmanDX", 0)
+    game.setProperty("pacmanDY", -1)
+    game.setProperty("pacmanTurnDX", 0)
+    game.setProperty("pacmanTurnDY", -1)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 1 and game.property("ghostVulnerableTicks") == 300
+    game.setProperty("ghostX", power_x)
+    game.setProperty("ghostY", power_y)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 6 and game.property("ghostVulnerableTicks") == 299
+    for ticks, blinking in ((300, False), (60, False), (48, True), (42, False), (36, True), (0, False)):
+        game.setProperty("ghostVulnerableTicks", ticks)
+        assert game.property("ghostBlinking") is blinking
+    game.setProperty("ghostVulnerableTicks", 0)
+    game.setProperty("ghostX", power_x)
+    game.setProperty("ghostY", power_y)
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("score") == 0 and game.property("deathTicks") > 0
+
     backend.setScreenTimeoutSeconds(1)
     for index in range(6):
         direction = -1 if index % 2 == 0 else 1
         key = Qt.Key_Left if direction < 0 else Qt.Key_Right
         QTest.keyClick(window, key)
-        assert game.property("pacmanDX") == direction
+        assert game.property("pacmanTurnDX") == direction
         QTest.qWait(240)
         assert game.property("playing") and not start.isVisible()
     assert not blanking, blanking

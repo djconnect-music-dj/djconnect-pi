@@ -7,6 +7,8 @@ import tempfile
 from importlib.resources import files
 from pathlib import Path
 
+import pytest
+
 
 def test_qml_files_are_packaged() -> None:
     qml_root = files("djconnect_pi.qml")
@@ -50,9 +52,9 @@ def test_qml_has_blocking_pairing_and_splash_views() -> None:
     assert "djconnect.pair(djconnect.pairingCode)" not in main_qml
     assert 'root.tr("waiting_for_ha")' in main_qml
     assert 'root.tr("start_demo_mode")' in main_qml
-    assert "id: startDemoButton" in main_qml
-    assert "ctx.arc(width / 2, height / 2, s * 0.38, 0, Math.PI * 2)" in main_qml
-    assert "ctx.lineTo(width * 0.68, height * 0.5)" in main_qml
+    assert pairing_panel.index('root.tr("waiting_for_ha")') < pairing_panel.index("id: startDemoButton")
+    demo_button = pairing_panel[pairing_panel.index("id: startDemoButton"):]
+    assert 'iconName: "play_circle"' in demo_button and "primary: true" not in demo_button
     assert "djconnect.pairingSuccessVisible" in main_qml
     assert 'root.tr("pairing_success_title")' in main_qml
     assert "djconnect.startAfterPairing()" in main_qml
@@ -94,17 +96,17 @@ def test_qml_has_touch_games_panel() -> None:
     assert "function pacmanPelletX(pellet)" in games_qml
     assert "function pacmanPelletY(pellet)" in games_qml
     assert "function pacmanMaxX()" in games_qml
-    assert "Math.min(pacmanMaxX(), pacmanX + pacmanDX * 4)" in games_qml
     assert "property int ghostVulnerableTicks" in games_qml
-    assert "ghostVulnerableTicks = 210" in games_qml
-    assert "for (var i = 0; i < pacmanPelletColumns * pacmanPelletRows; i++) pellets.push(i)" in games_qml
+    assert "readonly property int pacmanPowerTicks: 300" in games_qml
+    assert "ghostVulnerableTicks = pacmanPowerTicks" in games_qml
+    assert "for (var i = 0; i < pelletCount; i++) pellets.push(i)" in games_qml
     assert 'objectName: "gameCanvas"' in games_qml
     assert "Layout.minimumHeight: 120" in games_qml
     assert "setScore(score + 5)" in games_qml
-    assert 'root.ghostVulnerableTicks > 0 ? (ghostBlink ? "#e0f2fe" : "#3b82f6")' in games_qml
+    assert 'root.ghostVulnerableTicks > 0 ? (root.ghostBlinking ? "#e0f2fe" : "#3b82f6")' in games_qml
     assert "property int deathTicks" in games_qml
     assert "function playSfx(kind)" in games_qml
-    assert "djconnect.playGameSound(kind)" in games_qml
+    assert "djconnect.playGameSound(kind, root.gameId)" in games_qml
 
 
 def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None:
@@ -236,9 +238,9 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "artist: item.artist || \"\"" in main_qml
     assert "album: item.album || \"\"" in main_qml
     assert "text: panel.trackQueue ? panel.queueSubtitle(mediaRow.modelData)" in main_qml
-    assert "djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData))" in main_qml
+    assert "djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData), true)" in main_qml
     assert 'onClicked: root.activeScreen = "now"' not in main_qml[main_qml.index('visible: root.activeScreen === "queue"') : main_qml.index('visible: root.activeScreen === "playlists"')]
-    assert 'readonly property bool hasPlayableUri: String(modelData.uri || "").trim().length > 0' in media_list_component
+    assert 'readonly property bool hasPlayableUri: !!panel.playableUri(modelData)' in media_list_component
     assert "enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading" in media_list_component
     assert "&& !panel.modelUpdatePending && !djconnect.mediaPlaybackBusy" in media_list_component
     assert "visible: panel.matches.length === 0" in main_qml
@@ -314,8 +316,11 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "seekPointer.lease > 0 ? seekPointer.draftMs : djconnect.pendingSeekPositionMilliseconds" in main_qml
     assert "previewMs >= 0 ? previewMs : djconnect.compactPlaybackPositionMilliseconds" in main_qml
     assert "value: playbackPosition.displayedPositionMs" in main_qml
-    assert "djconnect.commitPlaybackSeekMilliseconds(ticket, targetAt(mouse.x))" in main_qml
-    assert "djconnect.commitPlaybackSeekMilliseconds(lease, Math.round(value))" in main_qml
+    playback_position = main_qml[main_qml.index("component PlaybackPositionControl:") : now_start]
+    assert "commitTarget(ticket, targetAt(mouse.x))" in playback_position
+    assert "seekPointer.commitTarget(lease, Math.round(value))" in playback_position
+    assert "Math.abs(target - djconnect.compactPlaybackPositionMilliseconds) < 500" in playback_position
+    assert "djconnect.commitPlaybackSeekMilliseconds(ticket, target)" in playback_position
     assert "djconnect.progressLabel" in main_qml
     assert 'iconName: djconnect.playing ? "pause" : "play"' in main_qml
     assert 'iconName: "previous"' in main_qml
@@ -393,7 +398,8 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "id: askDjClearButton" in ask_dj_block
     assert 'ToolTip.text: root.tr("ask_dj_clear_chat")' in ask_dj_block
     assert 'iconName: "trash"' in ask_dj_block
-    assert "enabled: !askDjPanel.historyOffline && !djconnect.askDjBusy && djconnect.askDjMessages.length > 0" in ask_dj_block
+    assert "visible: askDjPanel.hasSavedMessages" in ask_dj_block
+    assert "enabled: visible && !askDjPanel.historyOffline && !djconnect.askDjBusy" in ask_dj_block
     assert "root.askDjClearConfirmOpen = true" in ask_dj_block
     assert "id: askDjClearConfirmPanel" in main_qml
     assert "visible: root.askDjClearConfirmOpen" in main_qml
@@ -454,11 +460,15 @@ def test_qml_ask_dj_track_insight_has_compact_readonly_rendering() -> None:
 
     assert "modelData.trackInsight && modelData.musicDnaMatch" in ask_dj_block
     assert 'root.tr("music_dna_match") + " " + (modelData.musicDnaMatch || "")' in ask_dj_block
-    assert "modelData.trackInsight && modelData.items && modelData.items.length > 0" in ask_dj_block
-    assert 'color: "#00000000"' in ask_dj_block
-    assert "modelData.value || \"\"" in ask_dj_block
+    metric_block = ask_dj_block[
+        ask_dj_block.index("modelData.trackInsight && modelData.items && modelData.items.length > 0")
+        : ask_dj_block.index("visible: !!modelData.trackInsightDetailSections")
+    ]
+    assert "trackInsightMetricContent.implicitWidth" in metric_block
+    assert 'modelData.value || ""' in metric_block
+    assert "Button {" not in metric_block and "TapHandler {" not in metric_block
     assert "[modelData.source || \"\", modelData.confidence || \"\"].filter" in ask_dj_block
-    assert "modelData.analysis.sections && modelData.analysis.sections.length > 0" in ask_dj_block
+    assert "modelData.trackInsightDetailSections.length > 0" in ask_dj_block
     assert "root.trackInsightLabel(modelData.title || modelData.kind || \"\")" in ask_dj_block
     assert "root.trackInsightLabel(modelData.title || modelData.id || modelData.kind || \"\")" in ask_dj_block
     assert "!modelData.trackInsight && modelData.items && modelData.items.length > 0" in ask_dj_block
@@ -527,6 +537,7 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert "loading: djconnect.trackInsightLoading" in panel
     assert "LoadingSpinner {" not in panel
     assert "djconnect.refreshTrackInsight()" in panel
+    assert "canRefresh: trackInsightPanel.canRequestAnalysis && trackInsightPanel.hasAnalysis" in panel
     assert 'root.tr("track_insight_empty")' in panel
     assert "djconnect.trackInsightError" in panel
     assert "djconnect.trackInsightTitle" in panel
@@ -585,10 +596,10 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert "onClicked: discoveryDetail.showRecommendation(modelData)" in discover_block
     detail = discover_block[discover_block.index("id: discoveryDetail"):]
     assert "djconnect.playMusicDiscoveryItem" not in discover_block[:discover_block.index("id: discoveryDetail")]
-    assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload)" in detail
+    assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload, discoveryDetail.item._media_key" in detail
     assert "discoveryDetail.item.playable" in detail
     assert "djconnect.musicDiscoveryFeedbackSupported" in detail
-    assert "djconnect.sendMusicDiscoveryFeedback(item.payload, value)" in detail
+    assert "djconnect.sendMusicDiscoveryFeedback(item.payload, value, item._media_key" in detail
     assert 'labelsForCodes(item.reasonSources, "music_discovery_source_")' in detail
     assert "item.qualityScore" in detail
     assert "modelData.relevance" not in discover_block
@@ -631,12 +642,16 @@ def test_qml_music_dna_opt_in_submits_only_in_confirmation_sheet() -> None:
     assert "else djconnect.setMusicDnaEnabled(true, revision)" in sheet
 
 
-def test_qml_stop_demo_button_returns_to_pairing_flow() -> None:
+def test_qml_demo_changes_return_to_session_or_show_unpaired_setup() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
 
-    assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("demo_mode")' in main_qml
-    assert "djconnect.exitDemoMode()" in main_qml
-    assert 'root.activeScreen = "now"' in main_qml
+    leave_demo = main_qml.split("function leaveDemoMode()", 1)[1].split("component AppPageToolbar", 1)[0]
+    assert 'djconnect.exitDemoMode()\n        root.activeScreen = "session"' in leave_demo
+    demo_button = main_qml.split('objectName: "settingsDemoMode"', 1)[1].split('objectName: "settingsWebSocketFastPath"', 1)[0]
+    assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")' in demo_button
+    assert 'if (djconnect.enterDemoMode()) {\n                            root.activeScreen = "session"' in demo_button
+    assert "visible: !root.splashVisible && !djconnect.paired && !djconnect.demoMode" in main_qml
+    assert "onStopDemoRequested: root.leaveDemoMode()" in main_qml.split("id: sharedSessionScreen", 1)[1]
 
 
 def test_qml_screen_blanking_wakes_on_tap() -> None:
@@ -893,11 +908,116 @@ def test_qml_offscreen_smoke_loads() -> None:
     assert "Error:" not in result.stderr
 
 
+def test_qml_ask_dj_recovers_history_only_on_the_open_page(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/ask_dj_reconnect_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"ask-dj-{width}.json")],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -> None:
+    directory = Path(__file__).parent
+    probe = directory / "probes/ask_dj_content_delete_readback.py"
+    python_paths = [str(directory), *filter(None, [os.environ.get("PYTHONPATH")])]
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"ask-dj-delete-{width}.json")],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(python_paths),
+                 "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_introduction_tracks_the_highlighted_control(width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_introduction_highlight.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/persona_reaction_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"persona-{width}.json")],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("outcome", ["uncertain", "speaker"])
+def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome: str) -> None:
+    directory = Path(__file__).parent
+    probe = directory / "probes/session_reply_playback_readback.py"
+    python_paths = [str(directory), *filter(None, [os.environ.get("PYTHONPATH")])]
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"reply-play-{width}.json"), outcome],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(python_paths),
+                 "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_music_canvas_opens_each_screen_with_presentation_settings_collapsed() -> None:
+    probe = Path(__file__).parent / "probes/music_canvas_settings_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width)],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
     probe = Path(__file__).parent / "probes/flow_delete_swipe_readback.py"
     for width in (720, 1200):
         result = subprocess.run(
             [sys.executable, str(probe), str(width)],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/vibecast_lookup_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width), str(tmp_path / f"vibecast-{width}.json")],
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,

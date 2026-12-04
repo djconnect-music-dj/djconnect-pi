@@ -71,6 +71,30 @@ def test_uuid7_and_owner_read_have_exact_closed_identity(owner):
     assert cfg.mood == 99
 
 
+@pytest.mark.parametrize(
+    "withdraw_confirmation",
+    [None, "activated", "output_choice_confirmed", "accepted_contract_version"],
+)
+@pytest.mark.parametrize("output", ["text_only", "ha_speaker", "both", "client_device"])
+def test_text_reaction_requires_confirmed_output_in_the_active_session(owner, withdraw_confirmation, output):
+    client, _, get = owner
+    data = fixture()
+    assert client.read()["text_reaction_context"]["announcement_output"] == "client_device"
+
+    snapshot = data["snapshot"]
+    session = snapshot["session"]
+    session["settings"]["announcement_output"] = output
+    if withdraw_confirmation:
+        snapshot.pop(withdraw_confirmation)
+    get.return_value = response(data)
+    assert client.read()["text_reaction_context"] == (
+        {} if withdraw_confirmation else {
+            "session_id": session["session_id"], "generation": session["generation"],
+            "revision": session["revision"], "announcement_output": output,
+        }
+    )
+
+
 def test_track_insight_style_changes_on_confirmed_profile_revision_only(owner):
     client, _, get = owner
     original = client.read()

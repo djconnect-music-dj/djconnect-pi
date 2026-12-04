@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from re import fullmatch
+from time import monotonic
 from uuid import uuid4
 
 from PySide6.QtCore import (
@@ -40,6 +41,8 @@ FEATURES = {
     "matte_size": "per_screen_matte_size",
     "frame_finish": "frame_matching_matte",
 }
+MAX_SELECTED_TARGETS = 16
+UNVERSIONED_PREVIEW_INTERVAL = 15
 
 
 def revision(value):
@@ -60,7 +63,7 @@ def validate_snapshot(data):
                 and data["contract_version"] == 1 and digest(data["binding"]) and revision(data["revision"])
                 and type(prefs["enabled"]) is bool
                 and type(targets) is list and len(ids) == len(targets) <= 64
-                and type(selected) is list and len(set(selected)) == len(selected) <= 16
+                and type(selected) is list and len(set(selected)) == len(selected) <= MAX_SELECTED_TARGETS
                 and set(selected) <= ids
                 and prefs["composition"] in CHOICES["composition"]
                 and prefs["matte"] in CHOICES["matte"][:3]
@@ -135,6 +138,7 @@ class MusicCanvas(QObject):
         self.preview_key = None
         self.preview_read = None
         self.preview_render = None
+        self.last_idle_preview = None
         self.shown_artwork_revision = None
         self.requested_previews = {}
         self.requested_previews_scope = None
@@ -196,8 +200,10 @@ class MusicCanvas(QObject):
             item["show_setup_hint"] = item["adapter"] == "switchbot" and item["needs_geometry"] and not can_manage
         result.update({
             "selected": prefs["selected_targets"], "enabled": prefs["enabled"],
+            "selection_full": prefs["enabled"] and len(prefs["selected_targets"]) == MAX_SELECTED_TARGETS,
             "targets": targets,
             "detail_open": bool(self.target_id),
+            "detail_target_id": self.target_id,
             "can_open_screen": confirmed and result["can_navigate"],
             "can_manage": confirmed and can_manage,
             "needs_provider": confirmed and snapshot.get("image_generation_available") is not True,
@@ -218,7 +224,8 @@ class MusicCanvas(QObject):
             style["matte"] = "frame"
         item = self.project_target(target)
         item.update({
-            "screen": target["screen"], "style": style,
+            "screen": {key: value for key, value in target["screen"].items() if value is not None},
+            "style": style,
             "preview_available": target.get("preview_available") is True,
             "presentation_available": "presentation_overrides" in prefs,
             "per_screen": snapshot.get("per_screen_composition_and_cadence") is True,
@@ -228,7 +235,7 @@ class MusicCanvas(QObject):
             "can_request_artwork": self.can_request_artwork(target),
             "artwork_pending": self.artwork_pending(target),
             "needs_setup": target["state"] in {"discovered", "needs_setup", "canvas_manual_takeover"}
-                or not {"width", "height", "orientation"} <= target["screen"].keys(),
+                or item["needs_geometry"],
             "remote_cleanup": target.get("remote_cleanup") is True,
             "forgetting": target.get("forgetting") is True,
             "allow_remaining": self.cleanup_failed == target["id"],
@@ -308,6 +315,7 @@ class MusicCanvas(QObject):
 
     def clear_preview(self):
         self.shown_artwork_revision = None
+        self.last_idle_preview = None
         self.drop_preview_image()
 
     def drop_preview_image(self):
@@ -351,7 +359,7 @@ class MusicCanvas(QObject):
         targets = prefs["selected_targets"].copy() if prefs["enabled"] else []
         if target_id in targets:
             targets.remove(target_id)
-        elif len(targets) < 16:
+        elif len(targets) < MAX_SELECTED_TARGETS:
             targets.append(target_id)
         else:
             return
@@ -569,7 +577,7 @@ class MusicCanvas(QObject):
         if snapshot is not None or not keep_snapshot:
             self.snapshot = snapshot
         target = self.current_target() if self.snapshot else None
-        if snapshot and target is None:
+        if (snapshot is not None and target is None) or (snapshot is None and not keep_snapshot):
             self.target_id = ""
         if snapshot is not None and read_connection == self.connection_generation and not self.owner._connection_offline:
             self.requested_previews = {
@@ -589,6 +597,12 @@ class MusicCanvas(QObject):
             elif snapshot is not None:
                 self.refresh_preview(target)
 
+    def preview_observation_key(self, target):
+        if target is None or target.get("preview_available") is not True:
+            return None
+        return (self.snapshot["binding"], target["id"], target.get("preview_revision"),
+                target.get("artwork_preview_revision"))
+
     def refresh_preview(self, target):
         if target is None or target.get("preview_available") is not True:
             self.clear_preview()
@@ -597,11 +611,17 @@ class MusicCanvas(QObject):
         request = self.requested_previews.get(target["id"])
         if request and request[2] == artwork_revision:
             return
-        key = (self.snapshot["binding"], target["id"], target.get("preview_revision"), artwork_revision)
+        key = self.preview_observation_key(target)
         if self.preview_read is not None and self.preview_read[0] == key:
             return
         if key == self.preview_key and (key[2] is not None or self.preview_render is not None):
             return
+        if key[2] is None and not self.artwork_pending(target):
+            now = monotonic()
+            if (self.last_idle_preview and self.last_idle_preview[0] == key
+                    and now - self.last_idle_preview[1] < UNVERSIONED_PREVIEW_INTERVAL):
+                return
+            self.last_idle_preview = (key, now)
         body = {"target_id": target["id"]}
         expected_revision = self.unshown_artwork_revision(target)
         if expected_revision is not None:
@@ -627,12 +647,14 @@ class MusicCanvas(QObject):
         if self.preview_read is not ticket or self.scope != scope or self.basis() != scope:
             return
         self.preview_read = None
+        target = self.current_target() if self.snapshot else None
+        key = ticket[0]
+        if key != self.preview_observation_key(target):
+            return
         if preview is None:
-            target = self.current_target()
-            if target is not None and not self.artwork_pending(target):
+            if not self.artwork_pending(target):
                 self.drop_preview_image()
             return
-        key = ticket[0]
         self.preview_render = None
         if key[3] is not None and key[3] != self.shown_artwork_revision:
             # Distinguish the loads even if the decoded JPEG bytes are identical.
@@ -650,9 +672,7 @@ class MusicCanvas(QObject):
         generation, scope, key, expected_source = self.preview_render
         target = self.current_target()
         if (source != expected_source or generation != self.generation or scope != self.scope or scope != self.basis()
-                or target is None or target.get("preview_available") is not True
-                or key != (self.snapshot["binding"], target["id"], target.get("preview_revision"),
-                           target.get("artwork_preview_revision"))):
+                or key != self.preview_observation_key(target)):
             return
         self.preview_render = None
         if ready:

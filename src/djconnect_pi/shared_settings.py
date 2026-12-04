@@ -355,6 +355,24 @@ class SharedSettingsClient:
         data = self._snapshot
         snap = data["snapshot"]
         session = snap.get("session")
+        selection_required = bool(
+            data.get("migration", {}).get("requires_review")
+            or (session and session.get("selection_required"))
+        )
+        output = ((session or {}).get("settings") or {}).get("announcement_output")
+        text_reaction_context = {}
+        if (
+            session and not selection_required
+            and snap.get("activated") is True
+            and snap.get("output_choice_confirmed") is True
+            and type(snap.get("accepted_contract_version")) is int
+            and snap["accepted_contract_version"] == 3
+            and output in CHOICES["announcement_output"]
+        ):
+            text_reaction_context = {
+                key: session[key] for key in ("session_id", "generation", "revision")
+            }
+            text_reaction_context["announcement_output"] = output
         allowed = data["allowed_values"]
         options = {k: [v for v in CHOICES[k] if v in allowed[k]] for k in CHOICES}
         voice = allowed["voice"]
@@ -386,13 +404,11 @@ class SharedSettingsClient:
             "operation_pending": self._pending is not None,
             "operation_unknown": self._unknown,
             "values": deepcopy((session or {}).get("settings") or snap["defaults"]),
+            "text_reaction_context": text_reaction_context,
             "options": options,
             "active": bool(session),
             "writable": data["writable_fields"],
-            "selection_required": bool(
-                data.get("migration", {}).get("requires_review")
-                or (session and session.get("selection_required"))
-            ),
+            "selection_required": selection_required,
             "voice_available": data.get("voice_availability", {}).get("available")
             is True,
             "speaker_available": data.get("announcement_output", {}).get(

@@ -24,17 +24,32 @@ READ = "djconnect/read"
 EXECUTE = "djconnect/operation/execute"
 STATUS = "djconnect/operation/status"
 SETTINGS_UPDATE = "djconnect/profile/settings/update"
+PERSONA_REACTION = "session/persona/reaction"
+PERSONA_REACTION_CANCEL = PERSONA_REACTION + "/cancel"
+PERSONA_REACTION_OBSERVE = "djconnect/persona/reaction/observe"
+FORECAST_READ = "session/forecast"
+MOMENT_SPEAKER_PLAY = "session/speech/play"
+TRACK_INSIGHT = "track_insight"
+TRACK_INSIGHT_NO_RESULT = frozenset({
+    (401, "unauthorized"), (403, "history_not_allowed"), (403, "track_insight_target_forbidden"),
+    (403, "track_insight_target_withdrawn"), (404, "no_track_playing"), (404, "current_track_unavailable"),
+    (409, "track_insight_context_changed"), (410, "track_insight_target_expired"),
+    (410, "track_insight_target_withdrawn"), (429, "rate_limited"), (503, "current_track_unavailable"),
+})
 ASK_DJ_AGENT_UNAVAILABLE = "conversation_agent_scope_unqualified"
 READ_COMMANDS = frozenset({"status", "devices", "queue", "playlists", "search_tracks",
                            "search_albums", "search_playlists", "search_media"})
 WRITE_COMMANDS = frozenset({"play", "play_uris", "pause", "next", "previous", "set_output",
                             "set_volume", "volume_delta", "set_shuffle", "set_repeat", "seek_relative",
-                            "ask_dj_play_recommendation", "ask_dj_followup_response"})
+                            "save_current_track", "set_current_track_favorite",
+                            "ask_dj_play_recommendation", "ask_dj_play_recommendation_on_output",
+                            "ask_dj_play_request_on_output", "ask_dj_followup_response"})
 READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "session/broadcast/recover",
+                             FORECAST_READ,
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
-WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command",
-                              "profile/settings"})
+WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command", TRACK_INSIGHT,
+                              "profile/settings", PERSONA_REACTION_CANCEL, MOMENT_SPEAKER_PLAY})
 AUTHORITY_ERRORS = frozenset({"invalid_identity", "unauthorized", "pairing_revoked",
                               "profile_changed", "profile_unavailable", "profile_device_mismatch",
                               "profile_access_denied"})
@@ -60,6 +75,7 @@ class PairedWriteConfirmed(PairedUnavailable):
 class PairedReply:
     status: int
     body: dict
+    authenticated_origin: str = ""
 
 
 def tls_origin(url):
@@ -86,6 +102,14 @@ def _object(value):
 
 def _version(data, key):
     return type(data.get(key)) is int and data[key] == 1
+
+
+def supports_persona_reactions(policy):
+    return (
+        all(_supports(policy, "commands", command) for command in (EXECUTE, PERSONA_REACTION_OBSERVE))
+        and all(_supports(policy, "action_operations", operation)
+                for operation in (PERSONA_REACTION, PERSONA_REACTION_CANCEL))
+    )
 
 
 def _receive(socket, *, limit=65_536):
@@ -278,9 +302,10 @@ class PairedWebSocket:
                     or (not settings_write and not _supports(policy, operation_field, operation))
                     or (command and not _supports(policy, command_field, command))):
                 return None
-            # Moments and Settings accept closed payloads plus socket identity.
+            # These operations accept only their typed payload plus socket identity.
             body = dict(payload)
-            if ticket[3] and not operation.startswith(("ask_dj/moments", "profile/settings")):
+            if (ticket[3] and operation not in (FORECAST_READ, PERSONA_REACTION_CANCEL, MOMENT_SPEAKER_PLAY)
+                    and not operation.startswith(("ask_dj/moments", "profile/settings"))):
                 body.setdefault("profile_id", ticket[3])
             with self._actions(ticket, install, policy, timeout) as (socket, auth):
                 if (not _supports(auth, "commands", frame_type)
@@ -321,6 +346,14 @@ class PairedWebSocket:
                 receipt = _object(result.get("operation_receipt"))
                 if not self._receipt_matches(receipt, active_envelope):
                     raise PairedUnavailable("missing_operation_receipt")
+                # Core journals these typed analysis failures as unknown. Report the no-result response
+                # from the original authenticated socket without treating it as a confirmed analysis.
+                status, error = response["status"], result.get("error")
+                if (operation == TRACK_INSIGHT and not response["success"] and result.get("success") is False
+                        and isinstance(error, str) and (status, error) in TRACK_INSIGHT_NO_RESULT
+                        and receipt.get("phase") == "unknown" and receipt.get("response_status") == status
+                        and receipt.get("error") == error):
+                    return PairedReply(status, result)
                 if receipt.get("phase") not in ("confirmed", "rejected", "cancelled") or (
                         result.get("result_available") is False and receipt.get("phase") == "confirmed"):
                     raise PairedUnavailable("operation_result_unavailable")
@@ -328,7 +361,7 @@ class PairedWebSocket:
                 raise PairedUnavailable("operation_result_unavailable")
             return PairedReply(response["status"], result or {
                 "success": False, "error": _error_code(response),
-            })
+            }, authenticated_origin=ticket[0])
         except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError) as exc:
             if write and sent:
                 if settings_write:
@@ -349,6 +382,67 @@ class PairedWebSocket:
     def _receipt_matches(receipt, envelope):
         return (_version(receipt, "contract_version") and receipt.get("operation_id") == envelope["operation_id"]
                 and receipt.get("operation_epoch") == envelope["operation_epoch"])
+
+    def watch_persona_reaction(self, ticket, operation_id, payload, current, admit, withdraw):
+        """Send the original reaction once and publish only under its live observer."""
+        if ticket is None or not current():
+            return
+        sent = False
+        deadline = None
+        session_id = payload["session"]["session_id"]
+        try:
+            install, policy, _ = self._qualify(ticket)
+            if not supports_persona_reactions(policy):
+                return
+            with self._actions(ticket, install, policy, 5) as (socket, auth):
+                if not supports_persona_reactions(auth) or not current():
+                    return
+                envelope = {"contract_version": 1, "operation_id": operation_id,
+                            "operation_epoch": auth["operation_epoch"]}
+                sent = True
+                _send(socket, {"id": 1, "type": EXECUTE, "operation": PERSONA_REACTION,
+                               **envelope, "payload": payload}, limit=8192)
+                response = self._result(ticket, socket, auth, 1)
+                result = _object(response.get("result"))
+                receipt = _object(result.get("operation_receipt"))
+                if (response["status"] != 200 or not response["success"] or result.get("success") is not True
+                        or not self._receipt_matches(receipt, envelope) or receipt.get("phase") != "confirmed"
+                        or not current()):
+                    return
+                _send(socket, {"id": 2, "type": PERSONA_REACTION_OBSERVE,
+                               "payload": {**envelope, "session_id": session_id}}, limit=8192)
+                response = self._result(ticket, socket, auth, 2)
+                observation_result = _object(response.get("result"))
+                observation = _object(observation_result.get("reaction_observation"))
+                if (response["status"] != 200 or not response["success"] or not current()
+                        or observation_result.get("success") is not True
+                        or not _version(observation, "contract_version")
+                        or type(observation.get("observation_id")) is not int or observation["observation_id"] != 2
+                        or observation.get("reaction_id") != operation_id or observation.get("session_id") != session_id
+                        or observation.get("state") != "valid" or observation.get("cache_policy") != "private,no-store"):
+                    return
+                deadline = admit(result, observation)
+                if deadline is None:
+                    return
+                socket.settimeout(0.25)
+                while current() and monotonic() < deadline:
+                    self._require_current(ticket)
+                    try:
+                        _receive(socket)
+                    except websocket.WebSocketTimeoutException:
+                        continue
+                    # The observation has no update frames. Any frame ends local admission.
+                    break
+        except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError):
+            pass
+        finally:
+            withdraw()
+            if sent and self.ticket() == ticket:
+                reason = "completed" if deadline is not None and monotonic() >= deadline else "dismissed"
+                with suppress(PairedUnavailable):
+                    self.request(PERSONA_REACTION_CANCEL, {"contract_version": 1, "session_id": session_id,
+                                "reaction_id": operation_id, "reason": reason}, write=True, timeout=2,
+                                current=lambda: self.ticket() == ticket)
 
     def _reconcile(self, ticket, install, policy, envelope, timeout):
         # A status response is evidence about the original effect. It does not

@@ -15,7 +15,12 @@ PORTAL_I18N_KEYS = (
     "not_paired",
     "nothing_playing",
     "volume",
+    "session_volume_reduce",
+    "repeat_off",
+    "repeat_one",
+    "repeat_context",
     "output_device",
+    "session_output_switch_unconfirmed",
     "none",
     "refresh",
     "refreshing",
@@ -48,6 +53,11 @@ PORTAL_I18N_KEYS = (
     "save_failed",
     "language_saved",
     "log_level_saved",
+    "log_level_off",
+    "log_level_debug",
+    "log_level_info",
+    "log_level_warning",
+    "log_level_error",
     "brightness_saved",
     "screen_timeout_saved",
     "empty_queue",
@@ -141,6 +151,7 @@ def index_html(version: str) -> bytes:
     .control-button.active {{ border-color:var(--brand-focus); background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
     .volume-head {{ display:flex; align-items:center; justify-content:space-between; color:var(--brand-accent); font-size:26px; font-weight:850; margin:18px 0 6px; }}
     .volume-controls {{ display:grid; grid-template-columns:56px 1fr 56px; gap:10px; align-items:center; }}
+    #volumeReduce {{ grid-column:1 / -1; }}
     button, select, input {{
       min-height:48px; border-radius:8px; border:1px solid var(--line);
       background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end));
@@ -156,11 +167,12 @@ def index_html(version: str) -> bytes:
     .key {{ color:var(--muted); font-weight:800; }}
     .value {{ overflow-wrap:anywhere; }}
     .list {{ display:grid; gap:10px; max-height:480px; overflow:auto; }}
-    .item {{ display:grid; grid-template-columns:64px 1fr 58px; gap:12px; align-items:center; min-height:76px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--brand-background); }}
+    .item {{ display:grid; grid-template-columns:64px minmax(0,1fr) 58px; gap:12px; align-items:center; min-height:76px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--brand-background); text-align:left; }}
+    .item:disabled {{ opacity:.45; }}
     .thumb {{ width:64px; height:64px; border-radius:8px; object-fit:cover; background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); display:flex; align-items:center; justify-content:center; color:var(--text); font-size:24px; }}
-    .item-title {{ font-size:18px; font-weight:850; overflow-wrap:anywhere; }}
-    .item-sub {{ color:var(--muted); font-size:14px; margin-top:2px; overflow-wrap:anywhere; }}
-    .play {{ border-radius:50%; min-height:54px; width:54px; padding:0; font-size:22px; }}
+    .item-title {{ display:block; font-size:18px; font-weight:850; overflow-wrap:anywhere; }}
+    .item-sub {{ display:block; color:var(--muted); font-size:14px; font-weight:400; margin-top:2px; overflow-wrap:anywhere; }}
+    .play {{ display:grid; place-items:center; border-radius:50%; height:54px; width:54px; font-size:22px; background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
     .game-wrap {{ display:grid; gap:10px; }}
     .game-tabs {{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }}
     .game-tabs button.active {{ border-color:var(--brand-focus); background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
@@ -211,8 +223,13 @@ def index_html(version: str) -> bytes:
         <button class="control-button" onclick="toggleRepeat()" id="repeatButton">↻</button>
       </div>
       <div class="grid" style="margin-top:14px">
-        <div class="volume-head"><span data-i18n="volume">Volume</span><span id="volumePercent">0%</span></div>
-        <div class="volume-controls"><button onclick="adjustVolume(-10)">-10</button><input id="volume" type="range" min="0" max="60" value="30" onchange="cmd('set_volume',{{value:Number(this.value)}})"><button onclick="adjustVolume(10)">+10</button></div>
+        <div class="volume-head"><span data-i18n="volume">Volume</span><span id="volumePercent">—</span></div>
+        <div class="volume-controls">
+          <button id="volumeDecrease" onclick="adjustVolume(-10)" disabled>-10</button>
+          <input id="volume" type="range" min="0" max="60" value="0" disabled>
+          <button id="volumeIncrease" onclick="adjustVolume(10)" disabled>+10</button>
+          <button id="volumeReduce" onclick="reduceVolume()" data-i18n="session_volume_reduce" hidden disabled></button>
+        </div>
         <label><span data-i18n="output_device">Uitvoerapparaat</span> <select id="outputs" onchange="selectOutput(this.value)"></select></label>
         <button id="refreshButton" onclick="refreshAll(true)" data-i18n="refresh">Verversen</button>
       </div>
@@ -230,7 +247,7 @@ def index_html(version: str) -> bytes:
       <div class="game-wrap">
         <div id="gameTabs" class="game-tabs"></div>
         <div class="game-hud"><span id="gameName">Paddle Rally</span><span><span data-i18n="score">Score</span> <span id="gameScore">0</span> · <span data-i18n="high">Beste</span> <span id="gameHigh">0</span></span></div>
-        <canvas id="gameCanvas" width="320" height="170"></canvas>
+        <canvas id="gameCanvas" width="320" height="170" tabindex="0"></canvas>
         <div id="gameControls" class="game-controls"></div>
         <div id="gameHelp" class="sub"></div>
       </div>
@@ -239,7 +256,13 @@ def index_html(version: str) -> bytes:
       <h2 data-i18n="settings">Instellingen</h2>
       <div class="grid">
         <label><span data-i18n="language">Language</span> <select id="language" onchange="saveSettings(t('language_saved'), this.value)"><option value="system" data-i18n="system_language">System language</option>{language_options}</select></label>
-        <label><span data-i18n="log_level">Logniveau</span> <select id="logLevel" onchange="saveSettings(t('log_level_saved'))"><option value="OFF" data-i18n="off">uit</option><option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label>
+        <label><span data-i18n="log_level">Logniveau</span> <select id="logLevel" onchange="saveLogLevel(this.value)">
+          <option value="OFF" data-i18n="log_level_off">Uit</option>
+          <option value="DEBUG" data-i18n="log_level_debug">Debug</option>
+          <option value="INFO" data-i18n="log_level_info">Info</option>
+          <option value="WARNING" data-i18n="log_level_warning">Waarschuwing</option>
+          <option value="ERROR" data-i18n="log_level_error">Fout</option>
+        </select></label>
         <label><span data-i18n="brightness">Schermhelderheid</span> <input id="brightness" type="range" min="10" max="100" oninput="saveSettingsDebounced(t('brightness_saved'))" onchange="saveSettings(t('brightness_saved'))"></label>
         <label><span data-i18n="screen_off">Scherm uit na seconden</span> <select id="timeout" onchange="saveSettings(t('screen_timeout_saved'))"><option>30</option><option>60</option><option>90</option><option>120</option><option>180</option><option>240</option><option>300</option><option>600</option></select></label>
         <label><span data-i18n="websocket_fast_path">WebSocket fast path</span> <input id="websocketFastPath" type="checkbox" onchange="saveSettings()"></label>
@@ -268,6 +291,8 @@ def index_html(version: str) -> bytes:
 let state = {{}};
 let settingsTimer = 0;
 let toastTimer = 0;
+let nextStateRead = 0;
+let appliedStateRead = 0;
 const I18N = {portal_i18n_json};
 function currentLanguage() {{ return state.settings?.language || 'en'; }}
 function t(key) {{ const lang = currentLanguage(); return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }}
@@ -289,21 +314,63 @@ async function api(path, options={{}}) {{
   if (!res.ok || data.success === false) throw new Error(data.message || data.error || `HTTP ${{res.status}}`);
   return data;
 }}
+function postCommand(command, payload) {{
+  return api('/api/portal/command', {{method:'POST', body:JSON.stringify({{command, ...payload}})}});
+}}
+async function readPortalState(include, preserveLists=false) {{
+  const read = ++nextStateRead;
+  const data = await api('/api/portal/state?include=' + include);
+  if (read < appliedStateRead) return;
+  appliedStateRead = read;
+  render(preserveLists ? {{...state, ...data, queue:state.queue, playlists:state.playlists, logs:state.logs}} : data);
+}}
 function playCommand() {{ return state.playback && state.playback.is_playing ? 'pause' : 'play'; }}
-function toggleShuffle() {{ cmd('set_shuffle', {{value: !(state.playback && state.playback.shuffle)}}); }}
+function toggleShuffle() {{
+  cmd('set_shuffle', {{value: !state.playback?.shuffle}}, document.getElementById('shuffleButton'));
+}}
 function toggleRepeat() {{
   const current = (state.playback && state.playback.repeat_state) || 'off';
-  cmd('set_repeat', {{value: current === 'off' ? 'context' : current === 'context' ? 'track' : 'off'}});
+  const value = current === 'off' ? 'track' : current === 'track' ? 'context' : 'off';
+  cmd('set_repeat', {{value}}, document.getElementById('repeatButton'));
 }}
-async function cmd(command, payload={{}}) {{
+async function cmd(command, payload={{}}, pendingControl=null) {{
+  if (pendingControl?.disabled) return;
+  if (pendingControl) pendingControl.disabled = true;
   try {{
-    await api('/api/portal/command', {{method:'POST', body:JSON.stringify(Object.assign({{command}}, payload))}});
+    await postCommand(command, payload);
     toast(t('command_sent'));
-    setTimeout(refreshAll, 450);
-  }} catch (err) {{ toast(`${{t('command_failed')}}: ${{err.message}}`); }}
+    if (pendingControl) {{
+      await new Promise(resolve => setTimeout(resolve, 450));
+      await refreshAll();
+    }} else setTimeout(refreshAll, 450);
+  }} catch (err) {{
+    toast(`${{t('command_failed')}}: ${{err.message}}`);
+  }} finally {{
+    if (pendingControl) pendingControl.disabled = false;
+  }}
 }}
-function selectOutput(value) {{
-  cmd('set_output', {{value}});
+async function selectOutput(value) {{
+  if (outputSelector.disabled) return;
+  outputSelector.disabled = true;
+  syncVolume();
+  try {{
+    await postCommand('set_output', {{value}});
+    for (const delay of [450, 350, 700]) {{
+      await new Promise(resolve => setTimeout(resolve, delay));
+      await readPortalState('settings', true);
+      if (state.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
+        toast(t('command_sent'));
+        return;
+      }}
+    }}
+    toast(t('session_output_switch_unconfirmed'));
+  }} catch (err) {{
+    toast(`${{t('command_failed')}}: ${{err.message}}`);
+  }} finally {{
+    outputSelector.disabled = false;
+    renderOutputs(state.playback || {{}});
+    syncVolume();
+  }}
 }}
 function setBusy(id, busy, label) {{
   const el = document.getElementById(id);
@@ -347,14 +414,32 @@ function saveSettingsDebounced(message) {{
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => saveSettings(message), 220);
 }}
+function saveLogLevel(level) {{
+  const label = t('log_level_' + level.toLowerCase());
+  return saveSettings(t('log_level_saved').replace('{{level}}', () => label));
+}}
+function escapeHtml(value) {{
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}}
 function itemHtml(item, command) {{
-  const art = item.imageUrl ? `<img class="thumb" src="${{item.imageUrl}}" alt="">` : `<div class="thumb">♪</div>`;
-  const title = item.title || '-';
-  const sub = item.subtitle || '';
+  const art = item.imageUrl ? `<img class="thumb" src="${{escapeHtml(item.imageUrl)}}" alt="">` : `<span class="thumb" aria-hidden="true">♪</span>`;
+  const title = escapeHtml(item.title || '-');
+  const sub = escapeHtml(item.subtitle || '');
   const usable = !!item.uri;
-  const encoded = encodeURIComponent(JSON.stringify(item));
-  const action = usable ? `playMedia('${{command}}','${{encoded}}')` : '';
-  return `<div class="item" role="button" tabindex="0" ${{usable ? `onclick="${{action}}"` : 'aria-disabled="true" style="opacity:.45"'}}>${{art}}<div><div class="item-title">${{title}}</div><div class="item-sub">${{sub}}</div></div><button class="play" ${{usable ? `onclick="event.stopPropagation();${{action}}"` : 'disabled'}}>▶</button></div>`;
+  const encoded = encodeURIComponent(JSON.stringify(item)).replaceAll("'", '%27');
+  const action = usable ? `onclick="playMedia('${{command}}','${{encoded}}')"` : 'disabled';
+  const play = usable ? '<span class="play" aria-hidden="true">▶</span>' : '';
+  return `<button type="button" class="item" ${{action}}>${{art}}<span><span class="item-title">${{title}}</span><span class="item-sub">${{sub}}</span></span>${{play}}</button>`;
+}}
+const mediaMarkup = {{}};
+function renderMediaList(id, items, command, emptyKey) {{
+  const markup = items.length ? items.map(item => itemHtml(item, command)).join('')
+    : `<div class="sub">${{escapeHtml(t(emptyKey))}}</div>`;
+  /* Keep the same button focused across an unchanged status refresh. */
+  if (mediaMarkup[id] === markup) return;
+  document.getElementById(id).innerHTML = markup;
+  mediaMarkup[id] = markup;
 }}
 function mediaPayload(command, item) {{
   const uri = item.uri || item.value || '';
@@ -470,18 +555,105 @@ function renderGameShell() {{
   document.getElementById('gameControls').innerHTML=dirs.map(d=>`<button onclick="gameMove(${{d[1]}},${{d[2]}})">${{d[0]}}</button>`).join('')+(game.id==='asteroids'||game.id==='fly'?`<button onclick="gameFire()">${{t('fire')}}</button>`:'')+`<button onclick="gameReset()">${{t('reset')}}</button>`;
   drawGame();
 }}
-document.addEventListener('keydown', e=>{{ if(e.key==='ArrowUp')gameMove(0,-1); else if(e.key==='ArrowDown')gameMove(0,1); else if(e.key==='ArrowLeft')gameMove(-1,0); else if(e.key==='ArrowRight')gameMove(1,0); else if(e.key===' ')gameFire(); }});
-document.addEventListener('pointerdown', e=>{{ if(e.target&&e.target.id==='gameCanvas'){{const r=e.target.getBoundingClientRect(); const gx=(e.clientX-r.left)/r.width*320, gy=(e.clientY-r.top)/r.height*170; if(game.id==='pong')game.paddleY=Math.max(42,Math.min(126,gy)); else if(game.id==='asteroids')game.shipX=Math.max(24,Math.min(296,gx)); else if(game.id==='fly')game.planeY=Math.max(52,Math.min(138,gy)); else gameMove(Math.abs(gx-game.pacX)>Math.abs(gy-game.pacY)?(gx<game.pacX?-1:1):0,Math.abs(gx-game.pacX)>Math.abs(gy-game.pacY)?0:(gy<game.pacY?-1:1)); }}}});
+const gameSurface = document.getElementById('gameCanvas');
+gameSurface.addEventListener('keydown', event => {{
+  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+  const key = event.key;
+  if ((key === 'ArrowUp' || key === 'ArrowDown') && game.id !== 'asteroids') {{
+    gameMove(0, key === 'ArrowUp' ? -1 : 1);
+  }} else if ((key === 'ArrowLeft' || key === 'ArrowRight') && (game.id === 'asteroids' || game.id === 'pacman')) {{
+    gameMove(key === 'ArrowLeft' ? -1 : 1, 0);
+  }} else if (key === ' ' && (game.id === 'asteroids' || game.id === 'fly')) {{
+    gameFire();
+  }} else {{
+    return;
+  }}
+  event.preventDefault();
+}});
+gameSurface.addEventListener('pointerdown', event => {{
+  gameSurface.focus({{preventScroll: true}});
+  const rect = gameSurface.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width * 320;
+  const y = (event.clientY - rect.top) / rect.height * 170;
+  if (game.id === 'pong') game.paddleY = Math.max(42, Math.min(126, y));
+  else if (game.id === 'asteroids') game.shipX = Math.max(24, Math.min(296, x));
+  else if (game.id === 'fly') game.planeY = Math.max(52, Math.min(138, y));
+  else if (Math.abs(x - game.pacX) > Math.abs(y - game.pacY)) gameMove(x < game.pacX ? -1 : 1, 0);
+  else gameMove(0, y < game.pacY ? -1 : 1);
+}});
+const volumeSlider = document.getElementById('volume');
+const outputSelector = document.getElementById('outputs');
+const volumeDecrease = document.getElementById('volumeDecrease');
+const volumeIncrease = document.getElementById('volumeIncrease');
+const volumeReduce = document.getElementById('volumeReduce');
+let volumeDrag;
+function showVolume(percent) {{
+  document.getElementById('volumePercent').textContent = `${{percent}}%`;
+}}
+function reportedVolume() {{
+  const volume = state.playback?.volume;
+  return state.paired && Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
+}}
+function syncVolume(volume = reportedVolume()) {{
+  const available = volume !== null && !outputSelector.disabled;
+  const aboveLimit = available && volume > 60;
+  volumeSlider.hidden = volumeDecrease.hidden = volumeIncrease.hidden = aboveLimit;
+  volumeSlider.disabled = !available || aboveLimit;
+  volumeDecrease.disabled = volumeSlider.disabled || volume === 0;
+  volumeIncrease.disabled = volumeSlider.disabled || volume === 60;
+  volumeReduce.hidden = volumeReduce.disabled = !aboveLimit;
+  if (volumeSlider.disabled && volumeDrag) volumeDrag.cancelled = true;
+  volumeSlider.value = available ? Math.min(60, volume) : 0;
+  if (available) showVolume(volume);
+  else document.getElementById('volumePercent').textContent = '—';
+}}
+function volumeOutputKey(playback) {{
+  if (playback?.output_device_id) return `id:${{playback.output_device_id}}`;
+  return `name:${{playback?.output_device || ''}}`;
+}}
+volumeSlider.addEventListener('pointerdown', event => {{
+  if (!event.isPrimary || event.button !== 0) return;
+  volumeDrag = {{pointerId:event.pointerId, output:volumeOutputKey(state.playback), cancelled:false}};
+}});
+function finishVolumeDrag(event) {{
+  const drag = volumeDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (event.type === 'pointercancel') drag.cancelled = true;
+  /* The native change event may run after pointerup in the same gesture. */
+  setTimeout(() => {{
+    if (volumeDrag !== drag) return;
+    volumeDrag = undefined;
+    if (drag.cancelled) syncVolume();
+  }}, 0);
+}}
+window.addEventListener('pointerup', finishVolumeDrag);
+window.addEventListener('pointercancel', finishVolumeDrag);
+volumeSlider.addEventListener('input', () => {{
+  if (volumeDrag?.cancelled) syncVolume();
+  else showVolume(volumeSlider.value);
+}});
+volumeSlider.addEventListener('change', () => {{
+  if (volumeSlider.disabled || volumeDrag?.cancelled) syncVolume();
+  else cmd('set_volume', {{value:Number(volumeSlider.value)}});
+}});
 function adjustVolume(delta) {{
-  const current = Number(document.getElementById('volume').value || 0);
+  const current = Number(volumeSlider.value);
   const value = Math.max(0, Math.min(60, current + delta));
-  document.getElementById('volume').value = value;
-  document.getElementById('volumePercent').textContent = `${{Math.round(value / 60 * 100)}}%`;
+  if (!volumeSlider.disabled && value !== current) setVolume(value);
+}}
+function reduceVolume() {{
+  if (volumeReduce.disabled) return;
+  volumeReduce.disabled = true;
+  setVolume(60);
+}}
+function setVolume(value) {{
+  volumeSlider.value = value;
+  showVolume(value);
   cmd('set_volume', {{value}});
 }}
 function diagnosticsHtml(item) {{
-  const status = item.status || 'unknown';
-  return `<div class="diag"><div><div class="diag-name">${{item.name || '-'}}</div><div class="diag-detail">${{item.detail || ''}}</div></div><span class="chip ${{status}}">${{status}}</span></div>`;
+  const status = escapeHtml(item.status || 'unknown');
+  return `<div class="diag"><div><div class="diag-name">${{escapeHtml(item.name || '-')}}</div><div class="diag-detail">${{escapeHtml(item.detail || '')}}</div></div><span class="chip ${{status}}">${{status}}</span></div>`;
 }}
 function render(data) {{
   state = data;
@@ -492,41 +664,66 @@ function render(data) {{
   document.getElementById('title').textContent = playback.title || t('nothing_playing');
   document.getElementById('artist').textContent = playback.artist || '';
   document.getElementById('art').src = playback.image_url || '';
-  const volume = Math.min(60, playback.volume ?? 30);
-  document.getElementById('volume').value = volume;
-  document.getElementById('volumePercent').textContent = `${{Math.round(volume / 60 * 100)}}%`;
+  const volume = reportedVolume();
+  if (volumeDrag && (volume === null || volume > 60 || volumeDrag.output !== volumeOutputKey(playback))) {{
+    volumeDrag.cancelled = true;
+  }}
+  if (!volumeDrag || volumeDrag.cancelled) syncVolume(volume);
   document.getElementById('playButton').textContent = playback.is_playing ? '⏸' : '▶';
   document.getElementById('shuffleButton').classList.toggle('active', !!playback.shuffle);
-  document.getElementById('repeatButton').classList.toggle('active', (playback.repeat_state || 'off') !== 'off');
-  const outputs = document.getElementById('outputs');
-  const selectedOutput = playback.output_device;
-  outputs.innerHTML = '';
-  const none = document.createElement('option');
-  none.value = ''; none.textContent = t('none'); none.selected = !selectedOutput;
-  outputs.appendChild(none);
-  for (const name of (playback.output_devices || [])) {{
-    const option = document.createElement('option');
-    option.value = name; option.textContent = name; option.selected = name === selectedOutput;
-    outputs.appendChild(option);
-  }}
-  document.getElementById('queue').innerHTML = (data.queue || []).length ? data.queue.map(i => itemHtml(i,'play_context_at')).join('') : `<div class="sub">${{t('empty_queue')}}</div>`;
-  document.getElementById('playlists').innerHTML = (data.playlists || []).length ? data.playlists.map(i => itemHtml(i,'start_playlist')).join('') : `<div class="sub">${{t('empty_playlists')}}</div>`;
+  const repeat = document.getElementById('repeatButton');
+  const repeatTrack = playback.repeat_state === 'track';
+  const repeatContext = playback.repeat_state === 'context';
+  repeat.classList.toggle('active', repeatTrack || repeatContext);
+  repeat.textContent = repeatTrack ? '↻¹' : '↻';
+  repeat.title = t(repeatTrack ? 'repeat_one' : repeatContext ? 'repeat_context' : 'repeat_off');
+  repeat.setAttribute('aria-label', repeat.title);
+  renderOutputs(playback);
+  renderMediaList('queue', data.queue || [], 'play_context_at', 'empty_queue');
+  renderMediaList('playlists', data.playlists || [], 'start_playlist', 'empty_playlists');
   document.getElementById('language').value = data.settings?.language_follows_system ? 'system' : data.settings?.language || 'en';
   document.getElementById('logLevel').value = data.settings?.log_level || 'OFF';
   document.getElementById('brightness').value = data.settings?.screen_brightness_percent || 100;
   document.getElementById('timeout').value = String(data.settings?.screen_timeout_seconds ?? 120);
   document.getElementById('websocketFastPath').checked = data.settings?.websocket_fast_path_enabled !== false;
-  document.getElementById('about').innerHTML = Object.entries(data.about || {{}}).map(([k,v]) => `<div class="row"><span class="key">${{k}}</span><span class="value">${{v || '-'}}</span></div>`).join('');
+  document.getElementById('about').innerHTML = Object.entries(data.about || {{}}).map(([k,v]) => `<div class="row"><span class="key">${{escapeHtml(k)}}</span><span class="value">${{escapeHtml(v || '-')}}</span></div>`).join('');
   document.getElementById('diagnostics').innerHTML = (data.diagnostics || []).length ? data.diagnostics.map(diagnosticsHtml).join('') : `<div class="sub">${{t('no_diagnostics')}}</div>`;
   const logsOff = document.getElementById('logLevel').value === 'OFF';
   document.getElementById('logSection').hidden = logsOff;
   document.getElementById('logs').textContent = logsOff ? '' : (data.logs || '');
 }}
+function renderOutputs(playback) {{
+  const outputs = outputSelector;
+  const selectedOutput = playback.output_device;
+  const choices = playback.output_choices?.length ? playback.output_choices
+    : (playback.output_devices || []).map(name => ({{name,value:name}}));
+  const matchingNames = choices.filter(choice => choice.name === selectedOutput);
+  const matchingId = choices.find(choice => choice.value === playback.output_device_id);
+  const confirmedOutput = matchingId?.value || (matchingNames.length === 1
+    && (!playback.output_device_id || matchingNames[0].value === selectedOutput) ? matchingNames[0].value : '');
+  outputs.dataset.confirmedOutput = confirmedOutput;
+  const inventory = JSON.stringify([t('none'), choices]);
+  if (outputs.dataset.inventory !== inventory) {{
+    outputs.replaceChildren();
+    const none = document.createElement('option');
+    none.value = ''; none.textContent = t('none');
+    outputs.appendChild(none);
+    for (const choice of choices) {{
+      const option = document.createElement('option');
+      const duplicateName = choices.some(other => other.name === choice.name && other.value !== choice.value);
+      option.value = choice.value;
+      option.textContent = duplicateName ? choice.name + ' · ' + choice.value : choice.name;
+      outputs.appendChild(option);
+    }}
+    outputs.dataset.inventory = inventory;
+  }}
+  if (!outputs.disabled && outputs.value !== confirmedOutput) outputs.value = confirmedOutput;
+}}
 async function refreshAll(showBusy=false) {{
   if (showBusy) setBusy('refreshButton', true, t('refreshing'));
   try {{
     const include = state.settings?.log_level === 'OFF' ? 'queue,playlists' : 'queue,playlists,logs';
-    render(await api('/api/portal/state?include=' + include));
+    await readPortalState(include);
     if (!document.getElementById('logSection').hidden) scrollLogsToBottom();
     if (showBusy) toast(t('refreshed'));
   }}

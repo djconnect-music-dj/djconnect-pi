@@ -15,6 +15,10 @@ from djconnect_pi.paired_websocket import (
     BROADCAST,
     BROADCAST_PATH,
     EXECUTE,
+    MOMENT_SPEAKER_PLAY,
+    PERSONA_REACTION,
+    PERSONA_REACTION_CANCEL,
+    PERSONA_REACTION_OBSERVE,
     READ,
     RECOVER,
     SETTINGS_UPDATE,
@@ -22,6 +26,7 @@ from djconnect_pi.paired_websocket import (
     SUBSCRIBE,
     PairedDenied,
     PairedWebSocket,
+    PairedWriteUnconfirmed,
 )
 from djconnect_pi.session_transport import SessionError, SessionTransport
 from djconnect_pi.shared_settings import SharedSettingsClient
@@ -130,6 +135,64 @@ def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connec
                              "payload": {"profile_id": "owner", "language": "nl-NL"}}
 
 
+@pytest.mark.parametrize("observation_id", [2, True, 3])
+def test_persona_reaction_requires_original_live_observer(connection, monkeypatch, observation_id):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "commands", [*POLICY["commands"], PERSONA_REACTION_OBSERVE])
+    monkeypatch.setitem(POLICY, "action_operations",
+                        [*POLICY["action_operations"], PERSONA_REACTION, PERSONA_REACTION_CANCEL])
+    accepted = {"success": True, "persona_reaction": {"text": "Test"}, "operation_receipt": {
+        "contract_version": 1, "operation_id": "original", "operation_epoch": "epoch", "phase": "confirmed",
+    }}
+    observation = {"contract_version": 1, "observation_id": observation_id, "reaction_id": "original",
+                   "session_id": "active", "state": "valid", "cache_policy": "private,no-store"}
+    socket = Socket([result(accepted), {**result({"success": True, "reaction_observation": observation}), "id": 2},
+                     {"type": "event", "event_type": "session/persona/reaction/withdrawn"}])
+    connect.return_value = socket
+    adapter = PairedWebSocket(lambda: cfg)
+    callbacks = Mock()
+    callbacks.admit.return_value = float("inf")
+    adapter.request = callbacks.cancel
+    payload = {"contract_version": 1, "session": {"session_id": "active"}, "kind": "playful"}
+
+    adapter.watch_persona_reaction(
+        adapter.ticket(), "original", payload, lambda: True, callbacks.admit, callbacks.withdraw)
+
+    assert [frame["type"] for frame in socket.sent] == ["auth", EXECUTE, PERSONA_REACTION_OBSERVE]
+    assert socket.sent[1]["payload"] == payload
+    assert socket.sent[2]["payload"] == {
+        "contract_version": 1, "operation_id": "original", "operation_epoch": "epoch", "session_id": "active",
+    }
+    if observation_id == 2:
+        callbacks.admit.assert_called_once_with(accepted, observation)
+    else:
+        callbacks.admit.assert_not_called()
+    assert [entry[0] for entry in callbacks.mock_calls][-2:] == ["withdraw", "cancel"]
+    assert callbacks.cancel.call_args.args == (PERSONA_REACTION_CANCEL, {
+        "contract_version": 1, "session_id": "active", "reaction_id": "original", "reason": "dismissed",
+    })
+
+
+def test_oversized_active_read_reports_the_paired_socket_limit_without_https_fallback(connection, monkeypatch):
+    cfg, _, connect = connection
+    socket = Socket([{
+        "type": "result", "id": 1, "connection_id": "connection", "success": False,
+        "status": 413, "error": {"code": "projection_too_large"},
+    }])
+    connect.return_value = socket
+    https = Mock()
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.request", https)
+    transport = SessionTransport(lambda: cfg, paired_websocket=PairedWebSocket(lambda: cfg))
+
+    with pytest.raises(SessionError, match="^session_projection_too_large$"):
+        transport.active(transport.binding())
+
+    connect.assert_called_once()
+    assert len(socket.sent) == 2  # Authenticate, then read the active Session.
+    assert socket.sent[1]["operation"] == "session/active"
+    https.assert_not_called()
+
+
 def test_existing_device_pairing_can_read_active_session_without_a_local_profile(connection):
     cfg, _, connect = connection
     cfg.explicit_profile_id = cfg.active_profile_id = ""
@@ -142,8 +205,36 @@ def test_existing_device_pairing_can_read_active_session_without_a_local_profile
     assert socket.sent[1]["payload"] == {"language": "nl-NL"}
 
 
-def test_after_send_loss_reconciles_original_without_https_fallback(connection, monkeypatch):
+def test_paired_status_preserves_the_authenticated_tls_origin(connection):
     cfg, _, connect = connection
+    connect.return_value = Socket([result({"success": True})])
+    client = HAClient(cfg)
+
+    status = client.command("status")
+
+    assert status.via_websocket and status.authenticated_origin == ORIGIN
+    assert connect.call_args.args == ("wss://ha-dev.example.test" + ACTION_PATH,)
+
+
+def test_horizon_prefers_the_paired_socket_with_an_exact_read_payload(connection, monkeypatch):
+    cfg, http, connect = connection
+    monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "session/forecast"])
+    forecast = {"session_id": "active", "revision": 42}
+    socket = Socket([result({"success": True, "contract_version": 1, "session_id": "active", "forecast": forecast})])
+    connect.return_value = socket
+    transport = SessionTransport(lambda: cfg, paired_websocket=PairedWebSocket(lambda: cfg))
+
+    assert transport.forecast(transport.binding(), "active") == forecast
+    assert connect.call_args.args == ("wss://ha-dev.example.test" + ACTION_PATH,)
+    assert socket.sent[1] == {"id": 1, "type": READ, "operation": "session/forecast",
+                             "payload": {"contract_version": 1, "session_id": "active"}}
+    http.request.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["next", "set_current_track_favorite"])
+def test_after_send_loss_reconciles_original_without_https_fallback(connection, monkeypatch, command):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], command])
     mutation = Socket([websocket.WebSocketConnectionClosedException()])
     def receipt(phase):
         def response(frame):
@@ -160,12 +251,163 @@ def test_after_send_loss_reconciles_original_without_https_fallback(connection, 
     client = HAClient(cfg)
     client.active_session_id = lambda: "active"
     with pytest.raises(DJConnectError):
-        client.command("next")
+        client.command(command, **({"value": False} if command == "set_current_track_favorite" else {}))
     sent, status = mutation.sent[1], recovery.sent[1]
     assert sent["type"] == EXECUTE and sent["payload"]["session_id"] == "active"
+    assert sent["payload"]["command"] == command
     assert status == {**{k: sent[k] for k in ("contract_version", "operation_id", "operation_epoch")},
                       "id": 1, "type": STATUS}
     assert recovery.sent[2] == {**status, "id": 2}
+    https.assert_not_called()
+
+
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_moment_speaker_uses_the_original_paired_socket_operation(connection, monkeypatch, lost_reply):
+    cfg, http, connect = connection
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], MOMENT_SPEAKER_PLAY])
+    payload = {"contract_version": 3, "client_type": "raspberry_pi", "device_id": cfg.device_id,
+               "reference": {"session_id": "active", "moment_id": "original-moment"},
+               "processor": "ha_configured", "target": "ha_speaker", "intent": "manual"}
+
+    def confirmed(frame):
+        return result({"success": True, "operation_receipt": {"contract_version": 1,
+            "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    mutation = Socket([websocket.WebSocketConnectionClosedException() if lost_reply else confirmed])
+    recovery = Socket([confirmed])
+    connect.side_effect = [mutation, recovery] if lost_reply else [mutation]
+    transport = PairedWebSocket(lambda: cfg)
+    if lost_reply:
+        with pytest.raises(PairedWriteUnconfirmed):
+            transport.request(MOMENT_SPEAKER_PLAY, payload, write=True)
+        readback = recovery.sent[1]
+        assert readback["type"] == STATUS and readback["operation_id"] == mutation.sent[1]["operation_id"]
+    else:
+        assert transport.request(MOMENT_SPEAKER_PLAY, payload, write=True).status == 200
+    assert mutation.sent[1]["operation"] == MOMENT_SPEAKER_PLAY
+    assert mutation.sent[1]["payload"] == payload
+    assert len(mutation.sent) == 2
+    http.post.assert_called_once()  # Owner context discovery only.
+
+
+def test_favorites_use_the_paired_session_and_preserve_playback_readback(connection, monkeypatch):
+    cfg, _, connect = connection
+    commands = ["save_current_track", "set_current_track_favorite"]
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], *commands])
+    https = Mock(side_effect=AssertionError("HTTPS must not carry a qualified paired action"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    adapter = PairedWebSocket(lambda: cfg)
+    transport = SessionTransport(lambda: cfg, paired_websocket=adapter, active_session_id=lambda: "active")
+
+    def confirmed(frame):
+        return result({"success": True, "playback": {"favorite_status": frame["payload"].get("value", True)},
+            "operation_receipt": {"contract_version": 1, "operation_id": frame["operation_id"],
+                                  "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    saved, removed = Socket([confirmed]), Socket([confirmed])
+    connect.side_effect = [saved, removed]
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    assert client.command("save_current_track")["playback"]["favorite_status"] is True
+    assert transport.playback_favorite(transport.binding(), False)["playback"]["favorite_status"] is False
+    for socket, command in zip((saved, removed), commands, strict=True):
+        sent = socket.sent[1]
+        assert sent["type"] == EXECUTE and sent["operation"] == "command"
+        assert sent["payload"]["session_id"] == "active" and sent["payload"]["command"] == command
+    assert removed.sent[1]["payload"]["value"] is False
+    https.assert_not_called()
+
+
+@pytest.mark.parametrize("status,error", [(200, ""), (503, "current_track_unavailable"), (429, "rate_limited"), (None, "")])
+def test_current_track_insight_uses_paired_operation_without_restarting_analysis(connection, monkeypatch, status, error):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], "track_insight"])
+    https = Mock(side_effect=AssertionError("HTTPS must not replay a dispatched Track Insight request"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    analysis = {"summary": "Track Insight fixture"}
+
+    def receipt(frame):
+        doc = {"success": False, "error": error} if error else {"analysis": analysis}
+        return result({**doc, "operation_receipt": {"contract_version": 1,
+            "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"],
+            "phase": "unknown" if error else "confirmed", "response_status": status, "error": error}}, status or 200)
+
+    mutation = Socket([receipt if status else websocket.WebSocketConnectionClosedException()])
+    recovery = Socket([receipt])
+    connect.side_effect = [mutation] if status else [mutation, recovery]
+    client = HAClient(cfg)
+
+    if status:
+        observed = client.current_track_insight(force_refresh=True)
+        if error:
+            assert observed["error"] == error
+        else:
+            assert observed["analysis"] == analysis
+    else:
+        with pytest.raises(DJConnectError):
+            client.current_track_insight(force_refresh=True)
+        assert recovery.sent[1]["type"] == STATUS
+        assert recovery.sent[1]["operation_id"] == mutation.sent[1]["operation_id"]
+    sent = mutation.sent[1]
+    assert sent["type"] == EXECUTE and sent["operation"] == "track_insight"
+    assert sent["payload"]["track_insight_subject"] == {"schema_version": 1, "mode": "current"}
+    assert sent["payload"]["force_refresh"] is True
+    assert not {"session_id", "track", "uri"} & sent["payload"].keys()
+    https.assert_not_called()
+
+
+def test_moment_track_insight_keeps_exact_subject_on_the_paired_socket(connection, monkeypatch):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], "track_insight"])
+    reference = {"schema_version": 1, "session_id": "active", "moment_id": "moment", "action_id": "insight-moment"}
+    media = "spotify:track:" + "a" * 22
+    doc = {"subject": {"mode": "explicit", "reference": reference, "media_identity": media, "expires_in": 120},
+           "track": {"uri": media, "media_identity": media}}
+
+    def receipt(frame):
+        return result({**doc, "operation_receipt": {"contract_version": 1, "operation_id": frame["operation_id"],
+                       "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    socket = Socket([receipt])
+    connect.return_value = socket
+    transport = SessionTransport(lambda: cfg, paired_websocket=PairedWebSocket(lambda: cfg))
+    assert transport.moment_track_insight(transport.binding(), reference)["subject"] == doc["subject"]
+    assert socket.sent[1]["operation"] == "track_insight"
+    assert socket.sent[1]["payload"]["track_insight_target"] == reference
+
+
+@pytest.mark.parametrize("command", ["ask_dj_play_recommendation_on_output", "ask_dj_play_request_on_output"])
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_ask_dj_speaker_choice_uses_same_paired_session_and_never_replays(connection, monkeypatch, command, lost_reply):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], command])
+    https = Mock(side_effect=AssertionError("HTTPS must not replay a dispatched speaker choice"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    action = {"kind": "output", "command": command, "title": "Keuken",
+              "value": {"output": "fixture-output", "original_request": {"kind": "track", "uri": "spotify:track:fixture"}}}
+
+    def confirmed(frame):
+        return result({"success": True, "operation_receipt": {"contract_version": 1,
+            "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"], "phase": "confirmed"}})
+
+    mutation = Socket([websocket.WebSocketConnectionClosedException() if lost_reply else confirmed])
+    recovery = Socket([confirmed])
+    connect.side_effect = [mutation, recovery] if lost_reply else [mutation]
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "active"
+    if lost_reply:
+        with pytest.raises(DJConnectError):
+            client.ask_dj_action(action)
+    else:
+        assert client.ask_dj_action(action)["success"] is True
+
+    sent = mutation.sent[1]
+    assert sent["type"] == EXECUTE and sent["operation"] == "command"
+    assert sent["payload"]["session_id"] == "active"
+    assert sent["payload"]["command"] == command and sent["payload"]["value"] == action
+    if lost_reply:
+        status = recovery.sent[1]
+        assert status["type"] == STATUS and status["operation_id"] == sent["operation_id"]
     https.assert_not_called()
 
 

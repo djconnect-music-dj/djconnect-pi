@@ -15,28 +15,55 @@ GlassSheet {
     ].includes(target.status)
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})
+    readonly property string targetId: state.detail_target_id || ""
+    readonly property bool matteSizeAvailable: !!target.matte_size_available && !!style.matte && style.matte !== "off"
+    readonly property bool frameFinishAvailable: !!target.frame_available && style.matte === "frame"
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
-    property bool confirmForget: false
+    readonly property string forgetActionText: tr(target.allow_remaining || target.forgetting ? "forget_anyway" : "forget")
+    property bool presentationSettingsOpen: false
+    property string expandedChoice: ""
+    property string screenOrientation: "portrait"
     property var input: null
+    onInputChanged: if (input) Qt.callLater(keepInputVisible)
+    onTargetIdChanged: {
+        presentationSettingsOpen = false
+        expandedChoice = ""
+        screenOrientation = "portrait"
+    }
+    onPresentationSettingsOpenChanged: if (!presentationSettingsOpen) expandedChoice = ""
 
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
     function showCanvas() { if (controller && controller.open()) open() }
     function status(key) { return tr("state_" + key) }
+    function keepInputVisible() {
+        if (!input || !input.visible || !keypad.visible || scroller.height <= 0) return
+        const margin = 10
+        const top = input.mapToItem(scroller, 0, 0).y
+        const bottom = top + input.height
+        const adjustment = top < margin ? top - margin
+            : Math.max(0, bottom - (scroller.height - margin))
+        if (adjustment === 0) return
+        const first = scroller.originY
+        const last = first + Math.max(0, scroller.contentHeight - scroller.height)
+        scroller.contentY = Math.max(first, Math.min(last, scroller.contentY + adjustment))
+    }
     function selectScreen(id) {
         if (!controller.select(id)) return
-        widthInput.clear()
-        heightInput.clear()
-        orientation.currentIndex = 0
+        widthInput.text = ""
+        heightInput.text = ""
         input = null
         scroller.contentY = 0
     }
 
     onClosed: {
+        forgetConfirmation.close()
         input = null
+        presentationSettingsOpen = false
+        expandedChoice = ""
         if (controller && controller.opened) controller.close()
     }
     onForgettableTargetIdChanged: {
-        confirmForget = false
+        forgetConfirmation.close()
         if (cleanup) cleanup.checked = false
     }
     Connections {
@@ -56,35 +83,107 @@ GlassSheet {
         required property string setting
         required property string selection
         required property var choices
+        property string optionPrefix: setting + "_"
+        property var applyChoice: value => panel.controller.setChoice(setting, value)
+        readonly property bool expanded: panel.expandedChoice === setting
         spacing: 4
         Layout.fillWidth: true
-        CanvasText { text: panel.tr(field.setting) }
-        BrandComboBox {
+        function choose(value) {
+            panel.expandedChoice = ""
+            if (value !== selection) applyChoice(value)
+        }
+        RowLayout {
             Layout.fillWidth: true
-            implicitHeight: panel.compact ? 54 : 62
-            font.pixelSize: panel.compact ? 18 : 23
-            Accessible.name: panel.tr(field.setting)
-            enabled: !!panel.state.can_edit
-            model: field.choices.map(function(value) { return panel.tr(field.setting + "_" + value) })
-            currentIndex: field.choices.indexOf(field.selection)
-            onActivated: function(index) {
-                const choice = field.choices[index]
-                if (choice !== field.selection)
-                    panel.controller.setChoice(field.setting, choice)
-                currentIndex = Qt.binding(() => field.choices.indexOf(field.selection))
+            spacing: 12
+            CanvasText {
+                objectName: "musicCanvasChoiceLabel-" + field.setting
+                text: panel.tr(field.setting)
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 0
+                Accessible.ignored: true
+            }
+            GlassButton {
+                objectName: "musicCanvasChoice-" + field.setting
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                Layout.minimumWidth: 52
+                implicitHeight: Math.max(panel.compact ? 54 : 62, contentItem.implicitHeight + topPadding + bottomPadding)
+                font.pixelSize: panel.compact ? 18 : 23
+                tertiary: true
+                textAlignment: Text.AlignRight
+                wrapText: true
+                text: field.selection ? panel.tr(field.optionPrefix + field.selection) : ""
+                Accessible.name: panel.tr(field.setting)
+                Accessible.description: text
+                enabled: !!panel.state.can_edit
+                rightPadding: 48
+                onClicked: panel.expandedChoice = field.expanded ? "" : field.setting
+                FeatureIcon {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 24; height: 24
+                    iconName: "chevron_right"
+                    rotation: field.expanded ? -90 : 90
+                }
+            }
+        }
+        Repeater {
+            model: field.expanded ? field.choices : []
+            GlassButton {
+                required property string modelData
+                objectName: "musicCanvasOption-" + field.setting + "-" + modelData
+                Layout.fillWidth: true
+                implicitHeight: panel.compact ? 48 : 56
+                font.pixelSize: panel.compact ? 18 : 23
+                tertiary: true
+                textAlignment: Text.AlignLeft
+                wrapText: true
+                iconName: modelData === field.selection ? "checkmark" : ""
+                text: panel.tr(field.optionPrefix + modelData)
+                enabled: !!panel.state.can_edit
+                onClicked: field.choose(modelData)
             }
         }
     }
-    component GeometryInput: TextField {
+    component GeometryInput: RowLayout {
+        id: geometryRow
+        required property string field
+        property alias text: numberInput.text
         Layout.fillWidth: true
-        Layout.minimumHeight: 48
-        maximumLength: 4
-        inputMethodHints: Qt.ImhDigitsOnly
-        validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
-        Accessible.name: placeholderText
-        selectByMouse: true
-        id: geometryInput
-        TapHandler { onTapped: panel.input = geometryInput }
+        spacing: 12
+        CanvasText {
+            objectName: "musicCanvasGeometryLabel-" + geometryRow.field
+            text: panel.tr(geometryRow.field)
+            Accessible.ignored: true
+        }
+        TextField {
+            id: numberInput
+            objectName: "musicCanvasGeometryInput-" + geometryRow.field
+            Layout.preferredWidth: panel.compact ? 100 : 130
+            Layout.minimumHeight: 48
+            maximumLength: 4
+            horizontalAlignment: Text.AlignRight
+            inputMethodHints: Qt.ImhDigitsOnly
+            validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
+            Accessible.name: panel.tr(geometryRow.field)
+            selectByMouse: true
+            TapHandler { onTapped: panel.input = numberInput }
+            onActiveFocusChanged: {
+                if (activeFocus && panel.input) {
+                    panel.input = numberInput
+                } else if (panel.input === numberInput) {
+                    Qt.callLater(function() {
+                        if (!numberInput.activeFocus && panel.input === numberInput) panel.input = null
+                    })
+                }
+            }
+            onAccepted: if (panel.input === numberInput) panel.input = null
+            Keys.onEscapePressed: event => {
+                event.accepted = panel.input === numberInput
+                if (event.accepted) panel.input = null
+            }
+        }
     }
 
     contentItem: ColumnLayout {
@@ -104,17 +203,20 @@ GlassSheet {
             }
             CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
             BusyIndicator {
+                objectName: "musicCanvasListProgress"
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
-                running: !!panel.state.busy && !!panel.state.loaded
+                running: !!panel.state.busy && !!panel.state.loaded && !panel.state.detail_open
                 visible: running
                 Accessible.name: panel.tr("working")
             }
             GlassButton {
-                iconName: "close"
+                objectName: "musicCanvasHideKeypad"
+                visible: keypad.visible
+                iconName: "chevron_down"
                 implicitWidth: 52
-                Accessible.name: panel.tr("done")
-                onClicked: panel.close()
+                Accessible.name: panel.translate ? panel.translate("keyboard_hide") : ""
+                onClicked: panel.input = null
             }
         }
 
@@ -138,6 +240,8 @@ GlassSheet {
 
         Flickable {
             id: scroller
+            objectName: "musicCanvasScroll"
+            onHeightChanged: if (panel.input) Qt.callLater(panel.keepInputVisible)
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -159,6 +263,12 @@ GlassSheet {
                     color: BrandTheme.colors.warning
                 }
 
+                CanvasText {
+                    objectName: "musicCanvasDescription"
+                    visible: !panel.state.detail_open
+                    text: panel.tr("description")
+                    color: BrandTheme.colors.muted
+                }
                 BusyIndicator {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredHeight: 42
@@ -169,13 +279,15 @@ GlassSheet {
                 }
                 CanvasText {
                     visible: !!panel.state.loaded && !panel.state.detail_open
-                    text: panel.tr("description")
-                    color: BrandTheme.colors.muted
-                }
-                CanvasText {
-                    visible: !!panel.state.loaded && !panel.state.detail_open
                     text: panel.tr(panel.state.targets && panel.state.targets.length ? "choose_screens" : "no_screens")
                     font.bold: true
+                }
+                CanvasText {
+                    objectName: "musicCanvasSelectionFull"
+                    visible: !!panel.state.selection_full && !panel.state.detail_open
+                        && panel.state.targets.length > panel.state.selected.length
+                    text: panel.tr("selection_full")
+                    color: BrandTheme.colors.muted
                 }
                 Repeater {
                     model: panel.state.loaded && !panel.state.detail_open ? panel.state.targets : []
@@ -183,40 +295,90 @@ GlassSheet {
                         id: screenRow
                         required property var modelData
                         Layout.fillWidth: true
-                        BrandSwitch {
+                        GlassButton {
+                            id: screenToggle
                             objectName: "musicCanvasScreenToggle"
                             Layout.alignment: Qt.AlignTop
+                            Layout.preferredWidth: 52
                             Layout.topMargin: (screenSettings.implicitHeight - implicitHeight) / 2
-                            enabled: !!panel.state.can_edit
-                            checked: !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0
+                            padding: 8
+                            checkable: true
+                            readonly property bool selectedInSnapshot: !!panel.state.enabled
+                                && panel.state.selected.indexOf(screenRow.modelData.id) >= 0
+                            enabled: !!panel.state.can_edit && (selectedInSnapshot || !panel.state.selection_full)
+                            checked: selectedInSnapshot
+                            Accessible.role: Accessible.CheckBox
                             Accessible.name: panel.tr("enabled") + " · " + screenRow.modelData.name
+                            contentItem: Item {
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 26; height: width
+                                    radius: width / 2
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: screenToggle.checked ? BrandTheme.colors.text : BrandTheme.colors.muted
+                                    FeatureIcon {
+                                        anchors.centerIn: parent
+                                        width: 20; height: width
+                                        iconName: "checkmark"
+                                        visible: screenToggle.checked
+                                    }
+                                }
+                            }
                             onClicked: {
                                 panel.controller.toggleTarget(screenRow.modelData.id)
-                                checked = Qt.binding(() => !!panel.state.enabled && panel.state.selected.indexOf(screenRow.modelData.id) >= 0)
+                                checked = Qt.binding(() => selectedInSnapshot)
                             }
                         }
-                        ColumnLayout {
+                        GlassButton {
+                            id: screenSettings
+                            objectName: "musicCanvasScreenSettings"
                             Layout.fillWidth: true
-                            spacing: 4
-                            GlassButton {
-                                id: screenSettings
-                                objectName: "musicCanvasScreenSettings"
-                                Layout.fillWidth: true
-                                text: screenRow.modelData.name + " · " + panel.status(screenRow.modelData.status)
-                                Accessible.name: text
-                                iconName: "chevron_right"
-                                implicitHeight: panel.compact ? 56 : 68
-                                wrapText: true
-                                textAlignment: Text.AlignLeft
-                                enabled: !!panel.state.can_open_screen
-                                onClicked: panel.selectScreen(screenRow.modelData.id)
-                            }
-                            CanvasText {
-                                objectName: "musicCanvasScreenSetupHint"
-                                visible: !!screenRow.modelData.show_setup_hint
-                                text: panel.tr("switchbot_ha_setup")
-                                font.pixelSize: panel.compact ? 14 : 18
-                                color: BrandTheme.colors.muted
+                            text: screenRow.modelData.name
+                            selectionFill: screenToggle.selectedInSnapshot
+                                ? BrandTheme.alpha(BrandTheme.colors.actionAccent, "32") : "transparent"
+                            implicitHeight: Math.max(panel.compact ? 58 : 68,
+                                                     contentItem.implicitHeight + topPadding + bottomPadding)
+                            Accessible.name: (panel.translate ? panel.translate("settings") : "") + " · " + text
+                            Accessible.description: panel.status(screenRow.modelData.status)
+                                + (setupHint.visible ? " · " + setupHint.text : "")
+                            enabled: !!panel.state.can_open_screen
+                            onClicked: panel.selectScreen(screenRow.modelData.id)
+                            contentItem: RowLayout {
+                                spacing: 12
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 3
+                                    CanvasText {
+                                        objectName: "musicCanvasScreenName"
+                                        text: screenSettings.text
+                                        font.bold: true
+                                        Accessible.ignored: true
+                                    }
+                                    CanvasText {
+                                        objectName: "musicCanvasScreenState"
+                                        text: panel.status(screenRow.modelData.status)
+                                        color: BrandTheme.colors.muted
+                                        font.pixelSize: panel.compact ? 16 : 20
+                                        Accessible.ignored: true
+                                    }
+                                    CanvasText {
+                                        id: setupHint
+                                        objectName: "musicCanvasScreenSetupHint"
+                                        visible: !!screenRow.modelData.show_setup_hint
+                                        text: panel.tr("switchbot_ha_setup")
+                                        font.pixelSize: panel.compact ? 14 : 18
+                                        color: BrandTheme.colors.muted
+                                        Accessible.ignored: true
+                                    }
+                                }
+                                FeatureIcon {
+                                    iconName: "chevron_right"
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    Accessible.ignored: true
+                                }
                             }
                         }
                     }
@@ -225,15 +387,24 @@ GlassSheet {
                     visible: !!panel.target.id
                     Layout.fillWidth: true
                     spacing: 12
-                    CanvasText {
-                        text: panel.target.name || ""
-                        font.bold: true
-                        font.pixelSize: panel.compact ? 22 : 30
-                    }
-                    CanvasText {
-                        objectName: "musicCanvasTargetStatus"
-                        text: panel.target.status ? panel.status(panel.target.status) : ""
-                        color: BrandTheme.colors.muted
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        CanvasText {
+                            objectName: "musicCanvasTargetName"
+                            text: panel.target.name || ""
+                            horizontalAlignment: Text.AlignHCenter
+                            font.bold: true
+                            font.pixelSize: panel.compact ? 22 : 30
+                            Accessible.role: Accessible.Heading
+                        }
+                        CanvasText {
+                            objectName: "musicCanvasTargetStatus"
+                            visible: text.length > 0
+                            text: panel.target.status ? panel.status(panel.target.status) : ""
+                            horizontalAlignment: Text.AlignHCenter
+                            color: BrandTheme.colors.muted
+                        }
                     }
                     CanvasText {
                         objectName: "musicCanvasTargetStatusHelp"
@@ -282,39 +453,70 @@ GlassSheet {
                             }
                         }
                     }
-                    CanvasChoice {
-                        visible: !!panel.target.presentation_available && !!panel.target.per_screen
-                        setting: "composition"; selection: panel.style.composition || ""
-                        choices: ["central", "free", "full"]
+                    GlassButton {
+                        id: presentationSettings
+                        objectName: "musicCanvasPresentationSettings"
+                        visible: !!panel.target.presentation_available || panel.matteSizeAvailable || panel.frameFinishAvailable
+                        Layout.fillWidth: true
+                        tertiary: true
+                        textAlignment: Text.AlignLeft
+                        text: panel.translate ? panel.translate("settings") : ""
+                        rightPadding: 48
+                        onClicked: panel.presentationSettingsOpen = !panel.presentationSettingsOpen
+
+                        FeatureIcon {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 24; height: 24
+                            iconName: "chevron_right"
+                            rotation: panel.presentationSettingsOpen ? 90 : 0
+                        }
                     }
-                    CanvasChoice {
-                        visible: !!panel.target.presentation_available && !!panel.target.per_screen
-                        setting: "cadence"; selection: panel.style.cadence || ""
-                        choices: ["track", "900", "1800", "3600"]
-                    }
-                    CanvasChoice {
-                        visible: !!panel.target.presentation_available
-                        setting: "matte"; selection: panel.style.matte || ""
-                        choices: panel.target.frame_available ? ["off", "matching", "contrast", "frame"] : ["off", "matching", "contrast"]
-                    }
-                    CanvasChoice {
-                        visible: !!panel.target.matte_size_available && !!panel.style.matte && panel.style.matte !== "off"
-                        setting: "matte_size"; selection: panel.style.matte_size || ""
-                        choices: ["small", "medium", "large"]
-                    }
-                    CanvasChoice {
-                        visible: !!panel.target.frame_available && panel.style.matte === "frame"
-                        setting: "frame_finish"; selection: panel.style.frame_finish || ""
-                        choices: ["white", "teak", "walnut", "sand_gold", "terracotta"]
-                    }
-                    BrandSwitch {
-                        visible: !!panel.target.presentation_available
-                        enabled: !!panel.state.can_edit
-                        text: panel.tr("show_track_title")
-                        checked: !!panel.style.show_track_title
-                        onClicked: {
-                            panel.controller.setTrackTitle(checked)
-                            checked = Qt.binding(() => !!panel.style.show_track_title)
+                    Loader {
+                        objectName: "musicCanvasPresentationFields"
+                        active: presentationSettings.visible && panel.presentationSettingsOpen
+                        visible: active
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: item ? item.implicitHeight : 0
+                        sourceComponent: ColumnLayout {
+                            spacing: 12
+                            CanvasChoice {
+                                visible: !!panel.target.presentation_available && !!panel.target.per_screen
+                                setting: "composition"; selection: panel.style.composition || ""
+                                choices: ["central", "free", "full"]
+                            }
+                            CanvasChoice {
+                                visible: !!panel.target.presentation_available && !!panel.target.per_screen
+                                setting: "cadence"; selection: panel.style.cadence || ""
+                                choices: ["track", "900", "1800", "3600"]
+                            }
+                            CanvasChoice {
+                                visible: !!panel.target.presentation_available
+                                setting: "matte"; selection: panel.style.matte || ""
+                                choices: panel.target.frame_available ? ["off", "matching", "contrast", "frame"] : ["off", "matching", "contrast"]
+                            }
+                            CanvasChoice {
+                                visible: panel.frameFinishAvailable
+                                setting: "frame_finish"; selection: panel.style.frame_finish || ""
+                                choices: ["white", "teak", "walnut", "sand_gold", "terracotta"]
+                            }
+                            CanvasChoice {
+                                visible: panel.matteSizeAvailable
+                                setting: "matte_size"; selection: panel.style.matte_size || ""
+                                choices: ["small", "medium", "large"]
+                            }
+                            BrandSwitch {
+                                objectName: "musicCanvasTrackTitle"
+                                visible: !!panel.target.presentation_available
+                                enabled: !!panel.state.can_edit
+                                text: panel.tr("show_track_title")
+                                checked: !!panel.style.show_track_title
+                                onClicked: {
+                                    panel.controller.setTrackTitle(checked)
+                                    checked = Qt.binding(() => !!panel.style.show_track_title)
+                                }
+                            }
                         }
                     }
 
@@ -328,40 +530,50 @@ GlassSheet {
                         enabled: !!panel.state.can_edit_geometry
                         Layout.fillWidth: true
                         spacing: 8
-                        CanvasText {
-                            text: panel.tr(panel.target.adapter === "samsung" ? "tv_permission" : "screen_setup")
-                        }
                         GlassButton {
                             visible: panel.target.adapter === "switchbot" && widthInput.visible && heightInput.visible && orientation.visible
                             Layout.fillWidth: true
                             text: panel.tr("switchbot_13_portrait")
                             wrapText: true
-                            onClicked: { widthInput.text = "1200"; heightInput.text = "1600"; orientation.currentIndex = 0; panel.input = null }
+                            onClicked: {
+                                widthInput.text = "1200"
+                                heightInput.text = "1600"
+                                panel.screenOrientation = "portrait"
+                                panel.expandedChoice = ""
+                                panel.input = null
+                            }
                         }
                         GeometryInput {
                             id: widthInput
                             visible: panel.geometry.width === undefined
-                            placeholderText: panel.tr("width")
+                            field: "width"
                         }
                         GeometryInput {
                             id: heightInput
                             visible: panel.geometry.height === undefined
-                            placeholderText: panel.tr("height")
+                            field: "height"
                         }
-                        BrandComboBox {
+                        CanvasChoice {
                             id: orientation
                             visible: panel.geometry.orientation === undefined
-                            Layout.fillWidth: true
-                            Accessible.name: panel.tr("orientation")
-                            model: [panel.tr("portrait"), panel.tr("landscape")]
+                            setting: "orientation"
+                            selection: panel.screenOrientation
+                            choices: ["portrait", "landscape"]
+                            optionPrefix: ""
+                            applyChoice: value => panel.screenOrientation = value
+                        }
+                        CanvasText {
+                            text: panel.tr(panel.target.adapter === "samsung" ? "tv_permission" : "screen_setup")
+                            color: BrandTheme.colors.muted
                         }
                         GlassButton {
+                            objectName: "musicCanvasConnect"
                             Layout.fillWidth: true
                             enabled: !!panel.state.can_edit
                             text: panel.tr("connect")
                             onClicked: {
                                 panel.input = null
-                                panel.controller.setup(widthInput.text, heightInput.text, orientation.currentIndex === 0 ? "portrait" : "landscape")
+                                panel.controller.setup(widthInput.text, heightInput.text, panel.screenOrientation)
                             }
                         }
                     }
@@ -384,36 +596,13 @@ GlassSheet {
                             text: panel.tr("cleanup_remote")
                             Layout.fillWidth: true
                         }
-                        CanvasText {
-                            objectName: "musicCanvasForgetTitle"
-                            visible: panel.confirmForget
-                            text: panel.tr("forget") + " — " + (panel.target.name || "")
-                            font.bold: true
-                        }
-                        CanvasText {
-                            objectName: "musicCanvasForgetDetail"
-                            visible: panel.confirmForget
-                            text: panel.tr("forget_detail")
-                        }
                         GlassButton {
                             objectName: "musicCanvasForget"
                             Layout.fillWidth: true
-                            text: panel.tr(panel.target.allow_remaining || panel.target.forgetting ? "forget_anyway" : "forget")
+                            text: panel.forgetActionText
                             wrapText: true
                             tint: BrandTheme.colors.danger
-                            onClicked: {
-                                if (panel.confirmForget) {
-                                    panel.controller.forget(cleanup.checked)
-                                    panel.confirmForget = false
-                                } else panel.confirmForget = true
-                            }
-                        }
-                        GlassButton {
-                            objectName: "musicCanvasCancelForget"
-                            visible: panel.confirmForget
-                            Layout.fillWidth: true
-                            text: panel.tr("cancel")
-                            onClicked: panel.confirmForget = false
+                            onClicked: forgetConfirmation.open()
                         }
                     }
                 }
@@ -431,12 +620,23 @@ GlassSheet {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: body.width
             Layout.topMargin: 8
-            Layout.bottomMargin: 12
             text: panel.tr("new_artwork")
             iconName: "image"
             busy: !!panel.target.artwork_pending
             enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
+            opacity: enabled || busy ? 1 : 0.4
             onClicked: panel.controller.newArtwork()
+        }
+        GlassButton {
+            objectName: "musicCanvasDone"
+            visible: !keypad.visible
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: body.width
+            Layout.topMargin: 8
+            Layout.bottomMargin: 12
+            text: panel.tr("done")
+            primary: true
+            onClicked: panel.close()
         }
         GridLayout {
             id: keypad
@@ -448,6 +648,7 @@ GlassSheet {
                 model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫", "✓"]
                 GlassButton {
                     required property string modelData
+                    objectName: "musicCanvasKeypad-" + modelData
                     Layout.fillWidth: true
                     implicitWidth: 44
                     implicitHeight: 46
@@ -467,6 +668,44 @@ GlassSheet {
                         entry.cursorPosition = start
                     }
                 }
+            }
+        }
+    }
+
+    GlassPopup {
+        id: forgetConfirmation
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(panel.width - 36, 500)
+        padding: 20
+        modal: true
+        focus: true
+        background: GlassSurface { elevated: true }
+        contentItem: ColumnLayout {
+            spacing: 12
+            CanvasText {
+                objectName: "musicCanvasForgetTitle"
+                text: panel.tr("forget") + " — " + (panel.target.name || "")
+                font.bold: true
+            }
+            CanvasText { text: panel.tr("forget_detail") }
+            GlassButton {
+                objectName: "musicCanvasConfirmForget"
+                Layout.fillWidth: true
+                enabled: !!panel.forgettableTargetId && !!panel.state.can_edit
+                text: panel.forgetActionText
+                wrapText: true
+                tint: BrandTheme.colors.danger
+                onClicked: {
+                    forgetConfirmation.close()
+                    panel.controller.forget(cleanup.visible && cleanup.checked)
+                }
+            }
+            GlassButton {
+                objectName: "musicCanvasCancelForget"
+                Layout.fillWidth: true
+                text: panel.tr("cancel")
+                onClicked: forgetConfirmation.close()
             }
         }
     }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import logging
 import math
@@ -17,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from html import escape
 from importlib.resources import files
 from itertools import islice
 from pathlib import Path
@@ -107,7 +109,19 @@ from .queue_projection import (
     queue_track_uri,
 )
 from .session_controller import SessionController
+from .session_current_reply import (
+    catalogue_caption,
+    current_catalogue_reply,
+    current_previous_track_reply,
+    current_queue_reply,
+    forecast_queue_notice,
+    frozen_playback_offer,
+    is_direct_queue_answer,
+    is_forecast_observation,
+    observed_queue_offer,
+)
 from .session_history_view import (
+    accepted_question,
     ask_dj_history_matches,
     contribution_question,
     conversation_entries,
@@ -130,6 +144,7 @@ from .session_playback_control import reference as session_playback_reference
 from .session_projection import (
     active_session,
     history_page,
+    session_playback,
     timestamp,
     track_insight_verified_credit,
     volume_observation,
@@ -139,6 +154,7 @@ from .session_transport import (
     ASK_DJ_AGENT_UNAVAILABLE,
     SessionBinding,
     SessionError,
+    deletion_identifier,
     session_profile_id,
 )
 from .shared_settings import MOOD_VALUES, SettingsError
@@ -153,6 +169,7 @@ LOG_LINE_RE = re.compile(
 LOG_LEVEL_SHORT = {"DEBUG": "DBG", "INFO": "INF", "WARNING": "WRN", "ERROR": "ERR", "CRITICAL": "ERR"}
 LOG_DISPLAY_MAX_BYTES = 80_000
 GAME_SOUND_SAMPLE_RATE = 16_000
+GAME_SOUND_MAX_ACTIVE = 4
 DISPLAY_WAKE_DEBOUNCE_SECONDS = 0.8
 MEDIA_ARTWORK_CACHE_LIMIT = 6
 MUSIC_DNA_IMPORT_MAX_BYTES = 8 * 1024 * 1024
@@ -252,6 +269,8 @@ class DJConnectBackend(QObject):
     statusTextChanged = Signal()
     backendAvailableChanged = Signal()
     aboutMusicAvailabilityChanged = Signal()
+    aboutAiCostsChanged = Signal()
+    aiBackendStatusChanged = Signal()
     aboutConnectionOriginChanged = Signal()
     connectionTypeChanged = Signal()
     titleChanged = Signal()
@@ -292,14 +311,14 @@ class DJConnectBackend(QObject):
     _statusRefreshFinished = Signal()
     _mediaListFinished = Signal(str, object, bool)
     _mediaPlaybackFinished = Signal()
-    _mediaPlaybackObserved = Signal(object, object, bool)
+    _mediaPlaybackObserved = Signal(object, object, bool, float)
     _mediaPlaybackReadbackRequested = Signal(str, object)
     askDjChanged = Signal()
     askDjFavoriteConfirmed = Signal(str, str)
     askDjUnsentDraft = Signal(str)
     _askDjUnsentDraftReady = Signal(object, str)
     _askDjBusyQuestionReady = Signal(object, object)
-    _askDjDeliveryReady = Signal(object, str, str)
+    _askDjDeliveryReady = Signal(object, str, str, object)
     musicDnaChanged = Signal()
     profileExportProgress = Signal(int, bool, str)
     musicDiscoveryChanged = Signal()
@@ -355,14 +374,17 @@ class DJConnectBackend(QObject):
     _controlOutputsFinished = Signal(object, object, bool)
     _backendAvailableReady = Signal(bool)
     _aboutMusicAvailabilityReady = Signal(object, object, float)
+    _aiBackendStatusReady = Signal(object, str, float)
+    _aboutAiCostsReady = Signal(object, object, bool)
     _aboutConnectionReady = Signal(object, str, float, bool)
     _toastReady = Signal(str, int, str)
     _updateCheckFinished = Signal(str)
     _askDjReady = Signal(object)
-    _askDjQuestionHistoryReady = Signal(object, object, str)
+    _askDjQuestionHistoryReady = Signal(object, object, str, object)
     _askDjActionFinished = Signal(object, object, str)
     _askDjFavoriteReady = Signal(object, object, str, str)
     _askDjContextReady = Signal(object, object, object)
+    _askDjDeleteCapabilitiesReady = Signal(object, object, object)
     _askDjContextWithdrawn = Signal(object, object)
     _askDjRefreshReady = Signal(object)
     _askDjClearReady = Signal(object)
@@ -378,7 +400,7 @@ class DJConnectBackend(QObject):
     _musicDnaMutationFinished = Signal(object, object)
     _musicDnaReadbackFinished = Signal()
     _musicDiscoveryActionContextWithdrawn = Signal(object, str)
-    _musicDiscoveryPlayConfirmed = Signal(object, str, str, object)
+    _musicDiscoveryPlayConfirmed = Signal(object, str, str, object, float)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
     _musicDiscoveryActionFailed = Signal(object, str, str, str)
     _trackInsightReady = Signal(object)
@@ -420,6 +442,7 @@ class DJConnectBackend(QObject):
         self._logs_read_error = ""
         self._logs_visible = False
         self._demo_mode = False
+        self._demo_session_introduction_seen = False
         self._demo_favorite_uris: set[str] = set()
         self._demo_progress = QTimer(self)
         self._demo_progress.setInterval(1000)
@@ -427,6 +450,9 @@ class DJConnectBackend(QObject):
         self._queue_items: list[dict[str, object]] = []
         self._playlist_items: list[dict[str, object]] = []
         self._ask_dj_messages: list[dict[str, object]] = []
+        self._ask_dj_catalogue_reply = None
+        self._ask_dj_catalogue_deadlines = {}
+        self._ask_dj_catalogue_generation = 0
         self._ask_dj_withdrawn_ids: set[str] = set()
         self._ask_dj_withdrawn_entries: set[tuple[str, str]] = set()
         self._ask_dj_history_open = None
@@ -436,6 +462,10 @@ class DJConnectBackend(QObject):
         self._ask_dj_history_revision = 0
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
+        self._ask_dj_unconfirmed_submission = None
+        self._ask_dj_delete_capabilities = None
+        self._ask_dj_deleted_ids = set()
+        self._ask_dj_deleted_request_ids = set()
         self._ask_dj_clear_unconfirmed = False
         self._ask_dj_history_denied_context = None
         self._ask_dj_busy_question: _AskDjBusyQuestion | None = None
@@ -524,6 +554,13 @@ class DJConnectBackend(QObject):
         self._update_check_running = False
         self._update_check_status = ""
         self._about_music_availability = None
+        self._ai_backend_observation = None
+        self._ai_backend_observed_at = 0.0
+        self._about_ai_costs_visible = False
+        self._about_ai_costs_scope = None
+        self._about_ai_costs_state = "unavailable"
+        self._about_ai_costs_rows = []
+        self._about_ai_costs_ticket = None
         self._about_connection_origin = None
         self._about_connection_request_time = 0.0
         self._about_music_request_time = 0.0
@@ -537,6 +574,8 @@ class DJConnectBackend(QObject):
         self._shared_settings.owner_context = self._session_controller.scope_context
         self._shared_owner_context = self._shared_settings.context()
         self._session_controller.ownerScopeChanged.connect(self._session_owner_changed)
+        self._session_controller.contentWithdrawn.connect(self._apply_ask_dj_content_withdrawal)
+        self.askDjChanged.connect(self._session_controller._content_delete.ask_dj_changed)
         self._session_controller.askDjEntryOpenFailed.connect(self._show_ask_dj_history_open_failed)
         self._control_volume_serial = 0
         self._playback_seek_epoch = 0
@@ -612,6 +651,8 @@ class DJConnectBackend(QObject):
         self._controlOutputsFinished.connect(self._finish_control_outputs)
         self._backendAvailableReady.connect(self._set_backend_available)
         self._aboutMusicAvailabilityReady.connect(self._apply_about_music_availability)
+        self._aiBackendStatusReady.connect(self._apply_ai_backend_status)
+        self._aboutAiCostsReady.connect(self._apply_about_ai_costs)
         self._aboutConnectionReady.connect(self._apply_about_connection_origin)
         for signal in (self.profileChanged, self.pairedChanged, self.demoModeChanged,
                        self.versionMismatchChanged, self.backendAvailableChanged, self.settingsChanged):
@@ -625,17 +666,22 @@ class DJConnectBackend(QObject):
         self._askDjActionFinished.connect(self._finish_ask_dj_action)
         self._askDjFavoriteReady.connect(self._apply_ask_dj_favorite_confirmation)
         self._askDjContextReady.connect(self._apply_ask_dj_context_rows)
+        self._askDjDeleteCapabilitiesReady.connect(self._apply_ask_dj_delete_capabilities)
         self._askDjContextWithdrawn.connect(self._apply_ask_dj_context_withdrawal)
         self._askDjUnsentDraftReady.connect(self._restore_unsent_ask_dj_draft)
         self._askDjBusyQuestionReady.connect(self._apply_ask_dj_busy_question)
         self._askDjDeliveryReady.connect(self._apply_ask_dj_delivery)
         self._askDjRefreshReady.connect(self._apply_ask_dj_refresh_result)
         self._askDjClearReady.connect(self._apply_ask_dj_clear_result)
+        self._ask_dj_catalogue_timer = QTimer(self)
+        self._ask_dj_catalogue_timer.setSingleShot(True)
+        self._ask_dj_catalogue_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._ask_dj_catalogue_timer.timeout.connect(self._expire_ask_dj_catalogue_reply)
         self._askDjHelpReady.connect(self._apply_ask_dj_help)
         self._ask_dj_help_timer = QTimer(self)
         self._ask_dj_help_timer.setSingleShot(True)
         self._ask_dj_help_timer.setTimerType(Qt.TimerType.PreciseTimer)
-        self._ask_dj_help_timer.timeout.connect(self.closeAskDjHelp)
+        self._ask_dj_help_timer.timeout.connect(self._expire_ask_dj_help)
         for signal in (self.profileChanged, self.pairedChanged, self.languageChanged,
                        self.backendAvailableChanged, self.demoModeChanged, self.versionMismatchChanged,
                        self.settingsChanged):
@@ -659,6 +705,8 @@ class DJConnectBackend(QObject):
         self._track_insight_style = self._current_track_insight_style()
         self._session_controller.changed.connect(self._observe_track_insight_style)
         self._session_controller.changed.connect(self._invalidate_ask_dj_help_if_changed)
+        self._session_controller.changed.connect(
+            self._withdraw_stale_ask_dj_observation, Qt.ConnectionType.QueuedConnection)
         self.sharedSettingsChanged.connect(self._observe_track_insight_style)
         self._sharedSettingsReady.connect(self._apply_shared_settings)
         self._shared_settings_timer = QTimer(self)
@@ -859,7 +907,75 @@ class DJConnectBackend(QObject):
 
     @Property("QVariantList", notify=askDjChanged)
     def askDjMessages(self) -> list[dict[str, object]]:
-        return self._ask_dj_messages
+        live = self._current_ask_dj_catalogue_reply()
+        if live is None:
+            return self._ask_dj_messages
+        if live.get("privateCatalogue"):
+            return [{key: value for key, value in live.items() if key not in {"privateObservation", "choiceDeadline"}},
+                    *self._ask_dj_messages]
+        return [
+            {**message, "items": live["items"], "actions": live["actions"], "liveCatalogue": True,
+             "queueSourceUrl": live.get("queueSourceUrl", "")}
+            if _matches_ask_dj_catalogue_reply(message, live) else message
+            for message in self._ask_dj_messages
+        ]
+
+    def _current_ask_dj_catalogue_reply(self):
+        receipt = self._ask_dj_catalogue_reply
+        if receipt and self._application_foreground and self._backend_available:
+            ticket, deadline, live = receipt
+            session = live.get("catalogueSession")
+            now = self._session_controller._clock.now()
+            if (ticket == self._private_read_context() and (deadline is None or deadline > now)
+                    and (not (live.get("privateCatalogue") or live.get("boundQueue"))
+                         or session == self._session_controller.ask_dj_session_destination())
+                    and ("privateObservation" not in live
+                         or self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"]))):
+                choice_deadline = live.get("choiceDeadline")
+                return self._without_ask_dj_queue_choices(live) if choice_deadline is not None and choice_deadline <= now else live
+        return None
+
+    @staticmethod
+    def _without_ask_dj_queue_choices(live):
+        body = {**live, "actions": [], "queueSourceUrl": "", "queueNoticeKey": "", "catalogueResultId": None}
+        body.pop("choiceDeadline", None)
+        return body
+
+    def _schedule_ask_dj_catalogue_expiry(self, deadline, live):
+        deadlines = [value for value in (deadline, live.get("choiceDeadline")) if value is not None]
+        if deadlines:
+            remaining = max(0, min(deadlines) - self._session_controller._clock.now())
+            self._ask_dj_catalogue_timer.start(min(math.ceil(remaining * 1000), 2_147_483_647))
+        else:
+            self._ask_dj_catalogue_timer.stop()
+
+    @Slot()
+    def _expire_ask_dj_catalogue_reply(self):
+        receipt = self._ask_dj_catalogue_reply
+        if not receipt:
+            return
+        live = self._current_ask_dj_catalogue_reply()
+        if live is None:
+            self._clear_ask_dj_catalogue_reply()
+            return
+        self._ask_dj_catalogue_reply = (receipt[0], receipt[1], live)
+        self._schedule_ask_dj_catalogue_expiry(receipt[1], live)
+        if live is not receipt[2]:
+            self.askDjChanged.emit()
+
+    @Slot()
+    def _withdraw_stale_ask_dj_observation(self):
+        receipt = self._ask_dj_catalogue_reply
+        if (receipt and ("privateObservation" in receipt[2] or receipt[2].get("boundQueue"))
+                and self._current_ask_dj_catalogue_reply() is None):
+            self._clear_ask_dj_catalogue_reply()
+
+    def _clear_ask_dj_catalogue_reply(self, *, notify=True):
+        if self._ask_dj_catalogue_reply is not None:
+            self._ask_dj_catalogue_reply = None
+            self._ask_dj_catalogue_timer.stop()
+            if notify:
+                self.askDjChanged.emit()
 
     @Slot(result=float)
     def askDjHistoryClock(self) -> float:
@@ -880,6 +996,40 @@ class DJConnectBackend(QObject):
             return {}
         return reference
 
+    def ask_dj_content_delete_capabilities(self):
+        stored = self._ask_dj_delete_capabilities
+        return (stored[1] if stored and stored[0] == self._private_read_context()
+                and self._application_foreground and self._backend_available and not self._version_mismatch_visible
+                and self.personalProfileExportAllowed and self.cfg.active_profile_privacy_mode == "private"
+                and not self.askDjHistoryDenied else {})
+
+    def ask_dj_content_delete_target(self, message_id):
+        if self._ask_dj_busy:
+            return None
+        row = next((message for message in self._ask_dj_messages if message.get("id") == message_id), {})
+        session_id = row.get("deletionSessionId")
+        return ("message", session_id, message_id) if isinstance(session_id, str) else None
+
+    def ask_dj_content_delete_view(self):
+        return self._ask_dj_context_request
+
+    def ask_dj_content_delete_preserves_other_work(self, selected):
+        if self._ask_dj_busy or self._ask_dj_busy_question:
+            return False
+        pending = self.askDjUnconfirmedDeleteTarget
+        return not pending or selected == ("request", pending["session_id"], pending["request_id"])
+
+    @Property(bool, notify=askDjChanged)
+    def askDjUnrelatedDeletionBlocked(self):
+        return not self.ask_dj_content_delete_preserves_other_work(None)
+
+    @Property("QVariantMap", notify=askDjChanged)
+    def askDjUnconfirmedDeleteTarget(self):
+        if self._ask_dj_busy or not self.askDjUnconfirmedQuestion or not self._ask_dj_delivery_message_id:
+            return {}
+        return {"session_id": self._ask_dj_unconfirmed_submission[1],
+                "request_id": self._ask_dj_delivery_message_id}
+
     @Slot(str, str, str, result="QVariantMap")
     def askDjSelectedContributionPreview(self, message_id, session_id, entry_id):
         selected = {"session_id": session_id, "entry_id": entry_id}
@@ -894,6 +1044,8 @@ class DJConnectBackend(QObject):
 
     @Slot()
     def cancelAskDjHistoryOpen(self):
+        self._ask_dj_catalogue_generation += 1
+        self._clear_ask_dj_catalogue_reply()
         self._ask_dj_history_open = None
         self._ask_dj_context_request = None
         self._ask_dj_context_page = None
@@ -924,11 +1076,17 @@ class DJConnectBackend(QObject):
         return self._send_ask_dj_question(question, reply_id, session_id, entry_id, restore_draft=False)
 
     @Slot(str, str, result=bool)
-    def exploreSavedAskDjEntry(self, session_id, entry_id):
+    @Slot(str, str, bool, result=bool)
+    def exploreSavedAskDjEntry(self, session_id, entry_id, discover_original=False):
         selected = {"session_id": session_id, "entry_id": entry_id}
-        question = self._session_controller.saved_exploration_question(selected)
+
+        def current_question():
+            return self._session_controller.saved_exploration_question(selected, discover_original=discover_original)
+
+        question = current_question()
         return self._send_ask_dj_question(question, "", session_id, entry_id,
-                                          restore_draft=False, from_archive=True)
+                                          restore_draft=False, from_archive=True,
+                                          source_current=lambda: current_question() == question)
 
     @Slot(str, str, result=bool)
     def canAskAboutSavedEntry(self, session_id, entry_id):
@@ -974,6 +1132,22 @@ class DJConnectBackend(QObject):
     @Slot(str, str, result=str)
     def highlightAskDjMessage(self, body: str, query: str) -> str:
         return local_highlighted_text(body, query)
+
+    @Slot(str, str, result=str)
+    def formatAskDjAnswer(self, body: str, query: str) -> str:
+        lines = body.split("\n")
+        if not any(line.startswith(("# ", "## ", "- ")) for line in lines):
+            return local_highlighted_text(body, query)
+
+        formatted = []
+        for line in lines:
+            marker, separator, text = line.partition(" ")
+            if separator and marker in {"#", "##", "-"}:
+                content = local_highlighted_text(text, query) or escape(text)
+                formatted.append(f"•&nbsp;{content}" if marker == "-" else f"<b>{content}</b>")
+            else:
+                formatted.append(local_highlighted_text(line, query) or escape(line))
+        return "<br>".join(formatted)
 
     @Slot(str, float, result=str)
     def formatAskDjTimestamp(self, created_at: str, now_ms: float) -> str:
@@ -1039,9 +1213,15 @@ class DJConnectBackend(QObject):
 
     @Property("QVariantList", notify=askDjHelpChanged)
     def askDjHelpSections(self) -> list:
-        if self._ask_dj_help_is_current(self._ask_dj_help_request):
+        request = self._ask_dj_help_request
+        if not self._ask_dj_help_context_matches(request):
+            return []
+        if elapsed_time() < request[1]:
             return self._ask_dj_help_sections
-        return []
+        return [
+            {**section, "examples": [{**example, "available": False} for example in section["examples"]]}
+            for section in self._ask_dj_help_sections
+        ]
 
     @Property(bool, notify=askDjHelpChanged)
     def askDjHelpBusy(self) -> bool:
@@ -1064,6 +1244,30 @@ class DJConnectBackend(QObject):
     @Property(bool, notify=musicDnaChanged)
     def musicDnaConsentKnown(self) -> bool:
         return self._music_dna_consent_known
+
+    def _music_dna_opt_in_setting(self) -> str:
+        return "demo_music_dna_opt_in_seen" if self._demo_mode else "music_dna_opt_in_seen"
+
+    @Slot(int, result=bool)
+    def offerMusicDnaOptIn(self, revision: int) -> bool:
+        if (revision != self._music_dna_context_revision or not (self._demo_mode or self.cfg.paired)
+                or not self._music_dna_loaded or not self._music_dna_consent_known
+                or self._music_dna_error or self._music_dna_busy
+                or getattr(self.cfg, self._music_dna_opt_in_setting())):
+            return False
+        if self._music_dna_enabled:
+            self.rememberMusicDnaOptIn(revision)
+            return False
+        return True
+
+    @Slot(int)
+    def rememberMusicDnaOptIn(self, revision: int) -> None:
+        if revision != self._music_dna_context_revision or not (self._demo_mode or self.cfg.paired):
+            return
+        key = self._music_dna_opt_in_setting()
+        if not getattr(self.cfg, key):
+            setattr(self.cfg, key, True)
+            save_config(self.config_path, self.cfg)
 
     @Property(int, notify=musicDnaChanged)
     def musicDnaContextRevision(self) -> int:
@@ -1370,7 +1574,8 @@ class DJConnectBackend(QObject):
 
     @Property("QVariantList", notify=trackInsightChanged)
     def trackInsightSections(self) -> list[dict[str, object]]:
-        return self._track_insight_sections
+        shown = (self._track_insight_text, self._track_insight_verified_credit.get("context"))
+        return _track_insight_detail_sections(self._track_insight_sections, shown)
 
     @Property("QVariantMap", notify=trackInsightChanged)
     def trackInsightVisualizer(self) -> dict[str, object]:
@@ -1414,6 +1619,10 @@ class DJConnectBackend(QObject):
         if self._pending_playback_mode and self._pending_playback_mode[1] == "repeat":
             return str(self._pending_playback_mode[2])
         return self.playback.repeat
+
+    @Property(str, notify=repeatChanged)
+    def nextPlaybackRepeatMode(self) -> str:
+        return REPEAT_NEXT.get(self.repeat, "off")
 
     @Property(bool, notify=playbackModePendingChanged)
     def playbackModePending(self) -> bool:
@@ -1640,12 +1849,7 @@ class DJConnectBackend(QObject):
     def connectionType(self) -> str:
         if not self.paired:
             return self.tr_key("not_connected_value")
-        if not self.cfg.websocket_fast_path_enabled:
-            return self.tr_key("local_http_fallback")
-        observation = self._current_about_connection()
-        if observation is None:
-            return self.tr_key("ha_connection_unconfirmed")
-        return self.tr_key("websocket_fast_path" if observation[2] else "local_http_fallback")
+        return self.tr_key(self.aboutConnectionTransport or "ha_connection_unconfirmed")
 
     @Property(str, notify=settingsChanged)
     def musicBackendName(self) -> str:
@@ -1673,10 +1877,115 @@ class DJConnectBackend(QObject):
     def _reconcile_about_status(self):
         if self._about_music_availability is not None and self.aboutMusicAvailability == "unconfirmed":
             self._about_music_availability = None
+        if self._ai_backend_observation is not None and self.aiBackendStatus == "unknown":
+            self._invalidate_ai_backend_status()
         if self._about_connection_origin is not None and self._current_about_connection() is None:
             self._about_connection_origin = None
             self.aboutConnectionOriginChanged.emit()
         self.aboutMusicAvailabilityChanged.emit()
+        self._refresh_about_ai_costs()
+
+    def _ai_backend_status_scope(self):
+        if (self._application_foreground and self.paired and self._backend_available
+                and not (self._demo_mode or self._version_mismatch_visible or self._shutting_down)):
+            return self._private_read_context()
+        return None
+
+    @Property(str, notify=aiBackendStatusChanged)
+    def aiBackendStatus(self):
+        observation = self._ai_backend_observation
+        if observation and observation[0] == self._ai_backend_status_scope():
+            return observation[1]
+        return "unknown"
+
+    @Slot(object, str, float)
+    def _apply_ai_backend_status(self, scope, status, started):
+        if scope is None or scope != self._ai_backend_status_scope() or started < self._ai_backend_observed_at:
+            return
+        self._ai_backend_observed_at = started
+        # Only the Core vocabulary can become a presentation key.
+        observed = ((scope, status) if status in {"active", "configured", "billing", "unavailable", "configuration_required"}
+                    else None)
+        if observed != self._ai_backend_observation:
+            self._ai_backend_observation = observed
+            self.aiBackendStatusChanged.emit()
+
+    def _invalidate_ai_backend_status(self):
+        self._ai_backend_observed_at = elapsed_time()
+        if self._ai_backend_observation is not None:
+            self._ai_backend_observation = None
+            self.aiBackendStatusChanged.emit()
+
+    @Property("QVariantMap", notify=aboutAiCostsChanged)
+    def aboutAiCosts(self):
+        return {"state": self._about_ai_costs_state, "rows": self._about_ai_costs_rows}
+
+    @Slot(bool)
+    def setAboutAiCostsVisible(self, visible):
+        self._about_ai_costs_visible = visible
+        self._refresh_about_ai_costs()
+
+    def _current_about_ai_costs_scope(self):
+        if (self._about_ai_costs_visible and self._application_foreground and not self._demo_mode
+                and self.paired and self.cfg.ha_url and self._backend_available and not self._version_mismatch_visible
+                and not self._shutting_down):
+            return self._private_read_context()
+        return None
+
+    def _refresh_about_ai_costs(self):
+        scope = self._current_about_ai_costs_scope()
+        if scope == self._about_ai_costs_scope:
+            return
+        self._about_ai_costs_scope = scope
+        self._about_ai_costs_rows = []
+        self._about_ai_costs_state = "unavailable"
+        self._about_ai_costs_ticket = None
+        if scope is not None:
+            transport = self._session_controller.transport
+            binding = transport.binding()
+            if binding.profile_id and binding.profile_id == binding.resolved_profile_id and not binding.private_session:
+                ticket = self._about_ai_costs_ticket = object()
+                self._about_ai_costs_state = "loading"
+                self._read_about_ai_costs(ticket, binding, allow_retry=True)
+        self.aboutAiCostsChanged.emit()
+
+    def _about_ai_costs_read_current(self, ticket):
+        return (ticket is not None and ticket is self._about_ai_costs_ticket
+                and self._about_ai_costs_scope == self._current_about_ai_costs_scope())
+
+    def _read_about_ai_costs(self, ticket, binding, *, allow_retry):
+        if not self._about_ai_costs_read_current(ticket):
+            return
+        transport = self._session_controller.transport
+
+        def read():
+            if not self._about_ai_costs_read_current(ticket):
+                return
+            try:
+                rows = transport.ai_costs(binding)
+            except SessionError as exc:
+                self._aboutAiCostsReady.emit(ticket, None, allow_retry and exc.category == "offline")
+            else:
+                self._aboutAiCostsReady.emit(ticket, rows, False)
+
+        self._executor.submit(read)
+
+    @Slot(object, object, bool)
+    def _apply_about_ai_costs(self, ticket, rows, retry=False):
+        if not self._about_ai_costs_read_current(ticket):
+            return
+        if retry:
+            binding = self._session_controller.transport.binding()
+            QTimer.singleShot(1000, self,
+                              lambda: self._read_about_ai_costs(ticket, binding, allow_retry=False))
+            return
+        self._about_ai_costs_ticket = None
+        self._about_ai_costs_rows = rows or []
+        if rows is None:
+            self._about_ai_costs_state = "unavailable"
+        else:
+            self._about_ai_costs_state = "ready" if rows else "empty"
+        self.aboutAiCostsChanged.emit()
 
     @Slot(object, object, float)
     def _apply_about_music_availability(self, scope, available, started):
@@ -1699,6 +2008,19 @@ class DJConnectBackend(QObject):
     def aboutConnectionOrigin(self) -> str:
         observation = self._current_about_connection()
         return observation[1] if observation is not None else ""
+
+    @Property(str, notify=aboutConnectionOriginChanged)
+    def aboutConnectionMode(self) -> str:
+        host = (urlsplit(self.aboutConnectionOrigin).hostname or "").rstrip(".")
+        if not host:
+            return "ha_connection_unconfirmed"
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            local = "." not in host or host.endswith((".local", ".lan", ".home.arpa"))
+        else:
+            local = not address.is_global
+        return "ha_local_address" if local else "ha_remote_address"
 
     @Property(str, notify=aboutConnectionOriginChanged)
     def aboutConnectionTransport(self) -> str:
@@ -2008,6 +2330,22 @@ class DJConnectBackend(QObject):
         save_config(self.config_path, self.cfg)
         self.settingsChanged.emit()
 
+    @Slot(str, result=bool)
+    def claimSessionIntroduction(self, session_id: str) -> bool:
+        runtime = self.djSession.runtimeHeader
+        if not session_id or runtime["session_id"] != session_id or runtime["runtime_state"] != "active":
+            return False
+        if self._demo_mode:
+            if self._demo_session_introduction_seen:
+                return False
+            self._demo_session_introduction_seen = True
+        else:
+            if self.cfg.session_introduction_seen is True:
+                return False
+            self.cfg.session_introduction_seen = True
+            save_config(self.config_path, self.cfg)
+        return True
+
     @Slot(int)
     def setScreenTimeoutSeconds(self, value: int) -> None:
         value = max(0, int(value))
@@ -2122,7 +2460,7 @@ class DJConnectBackend(QObject):
         self.settingsChanged.emit()
         if applied:
             _LOGGER.info("User changed log level to %s", level)
-            label = self.tr_key("off") if level == DEFAULT_LOG_LEVEL else level
+            label = self.tr_key(f"log_level_{level.lower()}")
             self.showToastForContext(self.tr_key("log_level_saved", level=label), "diagnostics")
         return applied
 
@@ -2190,7 +2528,7 @@ class DJConnectBackend(QObject):
     @Slot(str)
     def pair(self, pair_code: str) -> None:
         if self._demo_mode:
-            self.exitDemoMode()
+            self._leave_demo_mode()
         code = pair_code.strip()
         if not code:
             self._set_status_text(self.tr_key("enter_pairing_code"))
@@ -2459,14 +2797,20 @@ class DJConnectBackend(QObject):
             if not foreground:
                 self.cancelPlaybackSeek()
                 self.closeAskDjHelp()
-                if self._ask_dj_busy_question:
-                    self._ask_dj_busy_question = None
-                    self._ask_dj_delivery_key = ""
-                    self._ask_dj_delivery_message_id = ""
+                self._invalidate_ai_backend_status()
+                self._ask_dj_catalogue_generation += 1
+                self._clear_ask_dj_catalogue_reply()
+                if self._ask_dj_busy_question or self._ask_dj_unconfirmed_submission:
+                    self._ask_dj_unconfirmed_submission = None
+                    if self._ask_dj_busy_question:
+                        self._ask_dj_busy_question = None
+                        self._ask_dj_delivery_key = ""
+                        self._ask_dj_delivery_message_id = ""
                     self.askDjChanged.emit()
                 self._track_insight_revision += 1
                 self._clear_track_insight()
         self._session_controller.setForeground(foreground)
+        self._refresh_about_ai_costs()
         self._sync_compact_playback_progress()
         self._invalidate_output_choice()
         self._invalidate_playback_mode()
@@ -2503,6 +2847,8 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if not renewing:
                 self._show_demo_track_insight()
+            if manual:
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "trackinsight")
             return
         self._sync_config_from_disk()
         if self._shutting_down or not self.trackInsightPlaybackAvailable or not self._application_foreground:
@@ -3240,11 +3586,18 @@ class DJConnectBackend(QObject):
             return
         self._run("set_output", lambda: self._set_output_worker(value, previous))
 
-    @Slot()
-    def enterDemoMode(self) -> None:
-        if self.paired or self._demo_mode:
-            return
+    @Slot(result=bool)
+    def enterDemoMode(self) -> bool:
+        if (self._demo_mode or self._busy or self._refresh_pending or self._ask_dj_busy
+                or self._shared_settings_inflight or self.djSession.busy or self.djSession.questionBusy):
+            return False
         self._demo_mode = True
+        self._clear_profile_scoped_caches(preserve_session=True)
+        self.playback = Playback()
+        if self._dj_response_visible:
+            self._dj_response_visible = False
+            self._dj_response_text = ""
+            self.djResponseChanged.emit()
         self._queue_items = demo_queue_items()
         self._playlist_items = demo_playlist_items()
         self.playback.output_device = ""
@@ -3258,9 +3611,16 @@ class DJConnectBackend(QObject):
         _LOGGER.info("User entered local demo mode")
         self.showToastForContext(self.tr_key("demo_active"), "playback")
         self._set_status_text(self.tr_key("demo_active"))
+        return True
 
     @Slot()
     def exitDemoMode(self) -> None:
+        if self._demo_mode:
+            self._leave_demo_mode()
+            if self.paired:
+                self.refresh()
+
+    def _leave_demo_mode(self) -> None:
         if not self._demo_mode:
             return
         self._demo_mode = False
@@ -3269,9 +3629,9 @@ class DJConnectBackend(QObject):
         self._clear_profile_scoped_caches(preserve_session=True)
         self._queue_items = []
         self._playlist_items = []
+        self.playback = Playback()
         self.demoModeChanged.emit()
         self.mediaListsChanged.emit()
-        self.playback = Playback()
         self.favoriteChanged.emit()
         self.titleChanged.emit()
         self.artistChanged.emit()
@@ -3285,7 +3645,7 @@ class DJConnectBackend(QObject):
         self.outputDeviceChanged.emit()
         _LOGGER.info("User exited local demo mode")
         self.showToastForContext(self.tr_key("exit_demo"), "connectivity")
-        self._set_status_text(self.tr_key("ready_to_pair"))
+        self._set_status_text(self.tr_key("paired" if self.paired else "ready_to_pair"))
 
     @Slot()
     def quitApp(self) -> None:
@@ -3340,12 +3700,23 @@ class DJConnectBackend(QObject):
                 frozenset(key for key, value in (cfg.music_backend_capabilities or {}).items() if value is True),
                 subject, False)
 
-    def _ask_dj_help_is_current(self, request):
+    def _ask_dj_help_context_matches(self, request):
         return (request is not None and self._ask_dj_help_request is request
-                and elapsed_time() < request[1] and request[0] == self._ask_dj_help_context(request[2]))
+                and request[0] == self._ask_dj_help_context(request[2]))
+
+    def _ask_dj_help_is_current(self, request):
+        return self._ask_dj_help_context_matches(request) and elapsed_time() < request[1]
 
     def _invalidate_ask_dj_help_if_changed(self):
-        if self._ask_dj_help_request is not None and not self._ask_dj_help_is_current(self._ask_dj_help_request):
+        if self._ask_dj_help_request is not None and not self._ask_dj_help_context_matches(self._ask_dj_help_request):
+            self.closeAskDjHelp()
+
+    def _expire_ask_dj_help(self):
+        if self._ask_dj_help_context_matches(self._ask_dj_help_request):
+            self._ask_dj_help_busy = False
+            self._ask_dj_suggestions = []
+            self.askDjHelpChanged.emit()
+        else:
             self.closeAskDjHelp()
 
     @Slot()
@@ -3362,7 +3733,7 @@ class DJConnectBackend(QObject):
             return
         for section in self.askDjHelpSections:
             for entry in section["examples"]:
-                if entry["id"] == entry_id:
+                if entry["id"] == entry_id and entry["available"]:
                     context, _, surface = self._ask_dj_help_request
                     self._read_ask_dj_help(surface, (edit_revision, entry, ()), context)
                     return
@@ -3445,7 +3816,7 @@ class DJConnectBackend(QObject):
             edit_revision, entry, original = selection
             if original and all(suggestion in candidates for suggestion in original):
                 self.askDjSuggestionSelected.emit(entry["text"], edit_revision)
-            elif not original and any(entry in section["examples"] for section in sections):
+            elif not original and entry["available"] and any(entry in section["examples"] for section in sections):
                 self.askDjHelpSelected.emit(entry["text"], entry["placeholder"], edit_revision)
 
     @Slot()
@@ -3632,8 +4003,7 @@ class DJConnectBackend(QObject):
             if source_current is not None and not source_current():
                 return False
             if from_archive:
-                return (self.canAskAboutSavedEntry(session_id, entry_id)
-                        and (restore_draft or text == self._session_controller.saved_exploration_question(selected)))
+                return self.canAskAboutSavedEntry(session_id, entry_id)
             return selected is None or self.askDjContextEntry(reply_id) == selected
 
         if not reference_current():
@@ -3663,6 +4033,7 @@ class DJConnectBackend(QObject):
             question_context["active_session_id"] = destination
         if selected is not None:
             question_context["selected_entry"] = selected
+        catalogue_generation = self._ask_dj_catalogue_generation
 
         def current():
             return (not self._shutting_down and self._application_foreground and not self._demo_mode
@@ -3674,6 +4045,7 @@ class DJConnectBackend(QObject):
 
         def send():
             accepted = False
+            response = None
             try:
                 if not current():
                     return
@@ -3684,7 +4056,7 @@ class DJConnectBackend(QObject):
                         restore_unsent()
                         key = ("session_profile_missing" if exc.category in {"denied", "unpaired", "profile_unavailable"}
                                else "ask_dj_profile_check_failed")
-                        self._askDjDeliveryReady.emit(ticket, key, "")
+                        self._askDjDeliveryReady.emit(ticket, key, "", None)
                     return
                 if not current():
                     return
@@ -3693,18 +4065,18 @@ class DJConnectBackend(QObject):
                     self._toastReady.emit(self.tr_key("session_profile_missing"), 5000, "askdj")
                     return
                 if retry and owner != retry.owner:
-                    self._askDjDeliveryReady.emit(ticket, "session_profile_missing", "")
+                    self._askDjDeliveryReady.emit(ticket, "session_profile_missing", "", None)
                     return
                 if from_archive or retry:
                     try:
                         active = active_session(transport.active(binding, isolated=True))
                     except SessionError:
                         restore_unsent()
-                        self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_unavailable", "")
+                        self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_unavailable", "", None)
                         return
                     if (from_archive and active) or (retry and active.get("session_id", "") != retry.destination):
                         restore_unsent()
-                        self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "")
+                        self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "", None)
                         return
                 if not current():
                     return
@@ -3713,25 +4085,90 @@ class DJConnectBackend(QObject):
                     self._toastReady.emit(self.tr_key("session_question_reference_unavailable"), 5000, "askdj")
                     return
                 try:
-                    transport.standalone_question(binding, text, message_id, owner, **question_context)
+                    controller = self._session_controller
+                    playback_at_submission = controller.ask_dj_playback_anchor()
+                    response = transport.standalone_question(binding, text, message_id, owner, **question_context)
                 except SessionError as exc:
                     if exc.code != "operation_confirmed":
                         raise
                 accepted = True
                 if not current():
                     return
+                conversation = response.get("conversation") if isinstance(response, dict) else None
+                if isinstance(conversation, dict) and conversation.get("history_scope") == "private_ephemeral":
+                    request = {"text": text, "session_id": destination or "", "client_message_id": message_id}
+                    reply, offer = current_catalogue_reply(response, conversation, request, now=controller._clock.now())
+                    if not reply and question_context.get("active_session_id"):
+                        reply = controller.ask_dj_forecast_reply(response, conversation, request)
+                    if (not reply and not destination and not from_archive and is_forecast_observation(response, conversation)
+                            and response["session_forecast"] is None):
+                        fresh = active_session(transport.active(binding, isolated=True))
+                        if current():
+                            reply = controller.ask_dj_forecast_reply(response, conversation, request, session=fresh)
+                    if not reply and not from_archive:
+                        reply = current_queue_reply(response, conversation, request, owner, now=controller._clock.now())
+                    if not reply and not from_archive:
+                        entry = controller.read_previous_track_entry(binding, response, conversation, request["session_id"])
+                        if entry is not None and current():
+                            fresh = active_session(transport.active(binding, isolated=True))
+                            if playback_at_submission == session_playback(fresh).get("item_id"):
+                                reply = current_previous_track_reply(response, conversation, request, fresh, entry,
+                                                                     now=controller._clock.now())
+                    queue_notice = {}
+                    if "forecast_reference" in reply or "queue_reference" in reply:
+                        now = controller._clock.now()
+                        offer = observed_queue_offer(response, reply, owner, now=now)
+                        queue_notice = forecast_queue_notice(response, reply, owner, now=now)
+                    presentation = None
+                    if reply:
+                        live = _ask_dj_message({"role": "assistant", "id": "current-" + message_id,
+                            "client_message_id": message_id, "text": reply["text"]})
+                        if live:
+                            deadline = offer.get("deadline")
+                            forecast, previous = reply.get("forecast_reference"), reply.get("previous_track")
+                            if queue := reply.get("queue_reference"):
+                                live["privateObservation"] = reply
+                                deadline = queue["deadline"]
+                            elif "forecast_reference" in reply or previous:
+                                live["privateObservation"] = reply
+                                deadline = previous["deadline"] if previous else timestamp((forecast or {}).get("valid_until"))
+                            if offer.get("queue_source_url"):
+                                live.update(choiceDeadline=offer["deadline"], queueSourceUrl=offer["queue_source_url"],
+                                            showQueueHeading=offer["show_queue_heading"])
+                            elif queue_notice:
+                                live.update(choiceDeadline=queue_notice["deadline"], queueNoticeKey=queue_notice["key"])
+                            presentation = (deadline, {**live, "privateCatalogue": True,
+                                "catalogueSession": destination or "",
+                                "catalogueResultId": offer.get("result_id"),
+                                "actions": _private_catalogue_actions(offer) if offer else [],
+                                "liveCatalogue": True,
+                                "catalogueSources": reply["display_sources"],
+                                "requiresSpotifyAttribution": reply["requires_spotify_attribution"],
+                                "spotifySourceUrl": reply["spotify_source_url"]})
+                    if current():
+                        self._askDjQuestionHistoryReady.emit(
+                            ticket, None, message_id, (catalogue_generation, presentation))
+                    return
+                offer = _ask_dj_catalogue_offer(response, message_id, now=self._session_controller._clock.now())
+                if not offer and not from_archive:
+                    offer = _ask_dj_retained_queue_offer(response, message_id, binding, owner, destination or "",
+                                                         now=self._session_controller._clock.now())
                 history = transport.standalone_history(binding, owner)
                 if current():
-                    self._askDjQuestionHistoryReady.emit(ticket, history, message_id)
+                    self._askDjQuestionHistoryReady.emit(ticket, history, message_id, (catalogue_generation, offer))
             except SessionError as exc:
                 if ticket == self._private_read_context() and self._application_foreground:
+                    if not accepted and exc.category in {"denied", "unpaired", "profile_unavailable"}:
+                        restore_unsent()
+                        self._askDjDeliveryReady.emit(ticket, "session_profile_missing", "", None)
+                        return
                     if not accepted and selected is not None and exc.category == "reference_unavailable":
                         restore_unsent()
                         self._askDjContextWithdrawn.emit(ticket, (selected["session_id"], selected["entry_id"]))
                         return
                     if not accepted and destination and exc.category == "session_changed":
                         restore_unsent()
-                        self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "")
+                        self._askDjDeliveryReady.emit(ticket, "ask_dj_destination_changed", "", None)
                         return
                     if not accepted and exc.category == "conversation_busy" and not from_archive and restore_draft:
                         self._askDjBusyQuestionReady.emit(ticket, _AskDjBusyQuestion(
@@ -3741,7 +4178,9 @@ class DJConnectBackend(QObject):
                     if not accepted and exc.code == ASK_DJ_AGENT_UNAVAILABLE:
                         key = "session_question_agent_unavailable"
                     track_answer = accepted or exc.category == "uncertain"
-                    self._askDjDeliveryReady.emit(ticket, key, message_id if track_answer else "")
+                    unconfirmed = ((text, question_context.get("active_session_id", ""))
+                                   if restore_draft and key == "session_question_uncertain" and track_answer else None)
+                    self._askDjDeliveryReady.emit(ticket, key, message_id if track_answer else "", unconfirmed)
 
         def execute():
             try:
@@ -3749,6 +4188,7 @@ class DJConnectBackend(QObject):
             finally:
                 self._set_ask_dj_busy(False)
 
+        self._clear_ask_dj_catalogue_reply(notify=False)
         self._set_ask_dj_busy(True)
         self._question_executor.submit(execute)
         return True
@@ -3780,6 +4220,11 @@ class DJConnectBackend(QObject):
             return "ask_dj_history_access_denied"
         return "ask_dj_clear_unconfirmed" if self._ask_dj_clear_unconfirmed else self._ask_dj_delivery_key
 
+    @Property(str, notify=askDjChanged)
+    def askDjUnconfirmedQuestion(self) -> str:
+        return (self._ask_dj_unconfirmed_submission[0] if self._ask_dj_unconfirmed_submission
+                and self._application_foreground and self.askDjDeliveryKey == "session_question_uncertain" else "")
+
     def _ask_dj_has_answer(self, message_id: str) -> bool:
         return any(
             message.get("client_message_id") == message_id
@@ -3788,23 +4233,61 @@ class DJConnectBackend(QObject):
             for message in self._ask_dj_messages
         )
 
-    @Slot(object, object, str)
-    def _apply_ask_dj_question_history(self, ticket, history, message_id: str) -> None:
-        if not self._application_foreground or ticket != self._private_read_context():
+    @Slot(object, object, str, object)
+    def _apply_ask_dj_question_history(self, ticket, history, message_id: str, catalogue_reply) -> None:
+        if (not self._application_foreground or ticket != self._private_read_context()
+                or message_id in self._ask_dj_deleted_request_ids):
+            return
+        generation, offer = catalogue_reply
+        if history is None:
+            if generation != self._ask_dj_catalogue_generation:
+                return
+            installed = offer is not None and self._install_ask_dj_catalogue_reply(ticket, *offer)
+            self._apply_ask_dj_delivery(ticket, "" if installed else "session_question_accepted_unavailable")
             return
         applied = self._apply_ask_dj_data(self._profile_read_result(history, ticket))
         if applied and self._ask_dj_has_answer(message_id):
+            if offer and generation == self._ask_dj_catalogue_generation and ticket == self._private_read_context():
+                deadline, live = offer
+                if any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages):
+                    self._install_ask_dj_catalogue_reply(ticket, deadline, live)
             self._apply_ask_dj_delivery(ticket, "")
         else:
             self._apply_ask_dj_delivery(ticket, "session_question_accepted_unavailable", message_id)
 
-    @Slot(object, str, str)
-    def _apply_ask_dj_delivery(self, ticket, key: str, message_id: str = "") -> None:
+    def _install_ask_dj_catalogue_reply(self, ticket, deadline, live):
+        if "privateObservation" in live and not self._session_controller.ask_dj_observed_reply_valid(live["privateObservation"]):
+            return False
+        choice_deadline = live.get("choiceDeadline")
+        result_deadline = choice_deadline if choice_deadline is not None else deadline
+        result_id = live.get("catalogueResultId")
+        if result_id and result_deadline is not None:
+            key = ticket, result_id
+            deadlines = self._ask_dj_catalogue_deadlines
+            result_deadline = min(result_deadline, deadlines.get(key, float("inf")))
+            if key not in deadlines and len(deadlines) == 32:
+                del deadlines[next(iter(deadlines))]
+            deadlines[key] = result_deadline
+        now = self._session_controller._clock.now()
+        if choice_deadline is None:
+            deadline = result_deadline
+        else:
+            live = (self._without_ask_dj_queue_choices(live) if result_deadline <= now
+                    else {**live, "choiceDeadline": result_deadline})
+        if deadline is not None and deadline <= now:
+            return False
+        self._ask_dj_catalogue_reply = (ticket, deadline, live)
+        self._schedule_ask_dj_catalogue_expiry(deadline, live)
+        return True
+
+    @Slot(object, str, str, object)
+    def _apply_ask_dj_delivery(self, ticket, key: str, message_id: str = "", unconfirmed=None) -> None:
         if (not self._application_foreground or self._shutting_down or self._demo_mode
                 or ticket != self._private_read_context()):
             return
         self._ask_dj_delivery_key = key
         self._ask_dj_delivery_message_id = message_id
+        self._ask_dj_unconfirmed_submission = unconfirmed
         if key != "session_question_busy":
             self._ask_dj_busy_question = None
         self.askDjChanged.emit()
@@ -3818,8 +4301,90 @@ class DJConnectBackend(QObject):
 
     @Slot(str, result=bool)
     def sendAskDjAction(self, action_payload: str) -> bool:
+        return self._send_ask_dj_action(action_payload)
+
+    @Slot(str, int, str, result=bool)
+    def playAskDjCatalogueChoice(self, message_key: str, action_index: int, payload: str) -> bool:
+        live = self._current_ask_dj_catalogue_reply()
+        if (not live or _ask_dj_message_action_key(live) != message_key
+                or not 0 <= action_index < len(live["actions"]) or live["actions"][action_index]["payload"] != payload):
+            return False
+
+        def current():
+            return (self._current_ask_dj_catalogue_reply() is live
+                    and (live.get("privateCatalogue")
+                         or any(_matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages)))
+
+        if live.get("privateCatalogue") or live.get("boundQueue"):
+            return self._play_bound_ask_dj_catalogue_choice(live, payload, current)
+        return current() and self._send_ask_dj_action(payload, source_current=current)
+
+    def _play_bound_ask_dj_catalogue_choice(self, live, payload, current):
+        session_id = live["catalogueSession"] or None
+        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or not current():
+            return False
+        transport = self._session_controller.transport
+        try:
+            binding = transport.binding()
+        except SessionError:
+            return False
+        action = json.loads(payload)
+        identity = _ask_dj_result_identity(action)
+        if not identity or not all(identity):
+            return False
+        result_id, action_id = identity
+        command = object()
+        ticket, deadline, _ = self._ask_dj_catalogue_reply
+        choice_deadline = live.get("choiceDeadline", deadline)
+        generation = self._ask_dj_catalogue_generation
+        notice = ""
+
+        def worker():
+            nonlocal notice
+            if not current():
+                return
+            message_id = "pi-play-" + uuid4().hex
+            next_actions, next_deadline, next_result = [], choice_deadline, result_id
+            try:
+                if binding != transport.binding():
+                    return
+                data = transport.play_reply_choice(binding, session_id, message_id, result_id, action_id)
+                accepted_question(data, binding, {"session_id": session_id, "client_message_id": message_id})
+                if data.get("action") == "select_output":
+                    offer = frozen_playback_offer(data, data.get("playback_actions"),
+                        now=self._session_controller._clock.now(), output=True)
+                    if offer and not _is_output_action(action) and offer["result_id"] != result_id:
+                        next_actions = _private_catalogue_actions(offer)
+                        next_deadline = min(choice_deadline, offer["deadline"])
+                        next_result = offer["result_id"]
+                    else:
+                        notice = "session_output_unavailable"
+                elif data.get("selected_action_id") != action_id:
+                    notice = "session_uncertain"
+                else:
+                    notice = "session_playback_sent"
+            except SessionError as exc:
+                notice = "session_uncertain" if exc.category == "uncertain" else "ask_dj_action_rejected"
+            if current():
+                updated = {**live, "actions": next_actions, "catalogueResultId": next_result}
+                if live.get("boundQueue"):
+                    updated["queueSourceUrl"] = ""
+                if "choiceDeadline" in live:
+                    updated = ({**updated, "choiceDeadline": next_deadline, "queueSourceUrl": ""} if next_actions
+                               else self._without_ask_dj_queue_choices(updated))
+                    next_deadline = deadline
+                self._askDjQuestionHistoryReady.emit(ticket, None, live["client_message_id"],
+                    (generation, (next_deadline, updated)))
+
+        self._ask_dj_action_request = command
+        self._set_ask_dj_busy(True)
+        self._run(self.tr_key("ask_dj"), worker,
+                  done=lambda: self._askDjActionFinished.emit(command, ticket, notice))
+        return True
+
+    def _send_ask_dj_action(self, action_payload: str, *, source_current=None) -> bool:
         self._sync_config_from_disk()
-        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action():
+        if self._ask_dj_busy or not self._ask_dj_can_dispatch_action() or (source_current and not source_current()):
             return False
         try:
             action = json.loads(action_payload)
@@ -3841,7 +4406,7 @@ class DJConnectBackend(QObject):
 
         def send_action() -> None:
             nonlocal notice_key
-            if not self._ask_dj_can_dispatch_action():
+            if not self._ask_dj_can_dispatch_action() or (source_current and not source_current()):
                 return
             if favorite_context is not None and favorite_context != self._ask_dj_favorite_context():
                 return
@@ -4037,6 +4602,8 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if action == "settings":
                 self._set_demo_music_dna(bool(payload["enabled"]))
+            elif show_toast and action == "profile":
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "musicdna")
             return
         confirmation_context = self._private_read_context() if revision is not None else None
         self._sync_config_from_disk()
@@ -4096,7 +4663,8 @@ class DJConnectBackend(QObject):
         self.musicDiscoveryChanged.emit()
 
     @Slot(str)
-    def playMusicDiscoveryItem(self, payload: str) -> None:
+    @Slot(str, str)
+    def playMusicDiscoveryItem(self, payload: str, expected_media: str = "") -> None:
         ticket = self._private_read_context()
         if not self._demo_mode:
             self._sync_config_from_disk()
@@ -4129,12 +4697,14 @@ class DJConnectBackend(QObject):
         self.musicDiscoveryChanged.emit()
         self._run(
             self.tr_key("music_discovery"),
-            lambda: self._music_discovery_play_worker(item, ticket=ticket, consent_epoch=consent_epoch),
+            lambda: self._music_discovery_play_worker(item, ticket=ticket, consent_epoch=consent_epoch,
+                                                       expected_media=expected_media),
             done=lambda: self._clear_music_discovery_playing(playing),
         )
 
     @Slot(str, str)
-    def sendMusicDiscoveryFeedback(self, payload: str, feedback: str) -> None:
+    @Slot(str, str, str)
+    def sendMusicDiscoveryFeedback(self, payload: str, feedback: str, expected_media: str = "") -> None:
         ticket = self._private_read_context()
         self._sync_config_from_disk()
         if (self._demo_mode or not self.paired or self._music_discovery_busy or self._music_dna_blocks_discover()
@@ -4157,7 +4727,8 @@ class DJConnectBackend(QObject):
         self._set_music_discovery_busy(True)
         self._run(
             self.tr_key("music_discovery"),
-            lambda: self._music_discovery_feedback_worker(item, feedback_value, ticket=ticket, consent_epoch=consent_epoch),
+            lambda: self._music_discovery_feedback_worker(item, feedback_value, ticket=ticket,
+                consent_epoch=consent_epoch, expected_media=expected_media),
             done=lambda: self._set_music_discovery_busy(False),
         )
 
@@ -4167,6 +4738,8 @@ class DJConnectBackend(QObject):
         if self._demo_mode:
             if action == "accept":
                 self._set_demo_music_dna(True)
+            elif action == "refresh":
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "discover")
             return
         confirmation_context = self._private_read_context() if revision is not None else None
         self._sync_config_from_disk()
@@ -4345,7 +4918,8 @@ class DJConnectBackend(QObject):
         self._show_toast(message, 5000, "updates")
 
     @Slot(str, str)
-    def playMediaItem(self, command: str, item: str) -> None:
+    @Slot(str, str, bool)
+    def playMediaItem(self, command: str, item: str, from_list: bool = False) -> None:
         if self._media_playback_busy:
             return
         command = command.strip()
@@ -4354,6 +4928,9 @@ class DJConnectBackend(QObject):
             return
         if command not in {"play_context_at", "start_playlist"}:
             _LOGGER.warning("Ignoring unsupported media item command from touch UI: %s", command)
+            return
+        if from_list and not self._resolve_media_list_selection(command, payload):
+            self.showToastForContext(self.tr_key("media_choice_changed"), "media_start")
             return
         starting_key = "media_playlist_starting" if command == "start_playlist" else "media_track_starting"
         self.showToastForContext(self.tr_key(starting_key), "media_start")
@@ -4369,7 +4946,13 @@ class DJConnectBackend(QObject):
 
         def start():
             nonlocal acknowledged
-            acknowledged = self._play_media_item_worker(command, payload, scope=scope)
+            if not self._media_playback_current(scope):
+                return
+            current_payload = self._resolve_media_list_selection(command, payload) if from_list else payload
+            if not current_payload:
+                self._toastReady.emit(self.tr_key("media_choice_changed"), 3500, "media_start")
+                return
+            acknowledged = self._play_media_item_worker(command, current_payload, scope=scope)
 
         def finish_start():
             if acknowledged:
@@ -4379,6 +4962,21 @@ class DJConnectBackend(QObject):
 
         self._run(command, start, done=finish_start)
 
+    def _resolve_media_list_selection(self, command, payload):
+        if command == "start_playlist":
+            return payload if any(row.get("uri") == payload["uri"] for row in self._playlist_items) else {}
+        target = payload["value"]
+        position = target.get("index")
+        matches = []
+        for row in self._queue_items:
+            command_payload = media_item_payload(command, row)
+            candidate = command_payload.get("value", {})
+            if candidate.get("uri") == target["uri"] and candidate.get("context_uri") == target.get("context_uri"):
+                if position is not None and candidate.get("index") == position:
+                    return command_payload
+                matches.append(command_payload)
+        return matches[0] if len(matches) == 1 else {}
+
     def _media_playback_scope(self):
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
                 self.cfg.music_target_player.get("id", ""))
@@ -4387,11 +4985,11 @@ class DJConnectBackend(QObject):
         return (not self._demo_mode and not self._shutting_down and self._application_foreground
                 and not self._version_mismatch_visible and (scope is None or scope == self._media_playback_scope()))
 
-    @Slot(object, object, bool)
-    def _apply_media_playback_observation(self, scope, playback, suppress_navigation):
+    @Slot(object, object, bool, float)
+    def _apply_media_playback_observation(self, scope, playback, suppress_navigation, started):
         if self._media_playback_current(scope):
             self._media_playback_navigation_scope = scope if suppress_navigation else None
-            if playback is not None:
+            if playback is not None and not self._playback_status_is_newer_than(started):
                 self._apply_playback(playback)
 
     @Slot()
@@ -4539,8 +5137,9 @@ class DJConnectBackend(QObject):
         self.gameHighScoresChanged.emit()
 
     @Slot(str)
-    def playGameSound(self, kind: str) -> None:
-        if not self.localAudioOutputAvailable:
+    @Slot(str, str)
+    def playGameSound(self, kind: str, game: str = "pong") -> None:
+        if self._shutting_down or not self.localAudioOutputAvailable:
             return
         try:
             from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
@@ -4551,6 +5150,7 @@ class DJConnectBackend(QObject):
             "start": (220, 90),
             "move": (180, 45),
             "fire": (760, 65),
+            "collect": (660, 60),
             "pellet": (520, 45),
             "power": (300, 110),
             "ghost": (880, 90),
@@ -4572,17 +5172,26 @@ class DJConnectBackend(QObject):
             audio_format.setSampleFormat(QAudioFormat.Int16)
             if not device.isFormatSupported(audio_format):
                 audio_format = device.preferredFormat()
-            data = _square_wave_pcm(frequency, duration_ms, audio_format.sampleRate())
+                audio_format.setSampleFormat(QAudioFormat.Int16)
+                if not device.isFormatSupported(audio_format):
+                    return
+            data = _game_sound_pcm(game, frequency, duration_ms, audio_format.sampleRate(), audio_format.channelCount())
             if not data:
                 return
-            buffer = QBuffer(self)
-            buffer.setData(QByteArray(data))
-            buffer.open(QIODevice.ReadOnly)
+            if len(self._game_sound_objects) >= GAME_SOUND_MAX_ACTIVE:
+                self._cleanup_game_sound(*self._game_sound_objects[0])
             sink = QAudioSink(device, audio_format, self)
-            sink.setVolume(0.04)
-            sink.start(buffer)
+            buffer = QBuffer(self)
             self._game_sound_objects.append((sink, buffer))
-            QTimer.singleShot(duration_ms + 250, lambda: self._cleanup_game_sound(sink, buffer))
+            try:
+                buffer.setData(QByteArray(data))
+                buffer.open(QIODevice.ReadOnly)
+                sink.setVolume(0.04)
+                sink.start(buffer)
+                QTimer.singleShot(duration_ms + 250, self, lambda: self._cleanup_game_sound(sink, buffer))
+            except Exception:
+                self._cleanup_game_sound(sink, buffer)
+                raise
         except Exception as exc:  # noqa: BLE001 - optional game audio must not affect the renderer lifecycle
             _LOGGER.debug("Game sound skipped: %s", exc)
 
@@ -4594,12 +5203,13 @@ class DJConnectBackend(QObject):
     def _cleanup_game_sound(self, sink: object, buffer: QBuffer) -> None:
         if (sink, buffer) not in self._game_sound_objects:
             return
+        self._game_sound_objects.remove((sink, buffer))
         try:
-            if hasattr(sink, "stop"):
-                sink.stop()
-            buffer.close()
+            sink.stop()
         finally:
-            self._game_sound_objects = [(s, b) for s, b in self._game_sound_objects if s is not sink and b is not buffer]
+            buffer.close()
+            buffer.deleteLater()
+            sink.deleteLater()
 
     def _show_toast(self, text: str, duration_ms: int = 2000, context: str = "") -> None:
         text = text.strip()
@@ -4641,15 +5251,21 @@ class DJConnectBackend(QObject):
     @Slot()
     @Slot(bool)
     def loadQueue(self, manual: bool = False) -> None:
-        if not self._demo_mode:
-            self._start_media_list_load("queue", self._load_queue_worker, manual=manual)
+        if self._demo_mode:
+            if manual:
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "queue")
+            return
+        self._start_media_list_load("queue", self._load_queue_worker, manual=manual)
 
     @Slot()
     @Slot(bool)
     def loadPlaylists(self, manual: bool = False) -> None:
         if self._demo_mode:
-            self._playlist_items = demo_playlist_items()
-            self.mediaListsChanged.emit()
+            if manual:
+                self.showToastForContext(self.tr_key("demo_media_refresh"), "playlists")
+            else:
+                self._playlist_items = demo_playlist_items()
+                self.mediaListsChanged.emit()
             return
         self._start_media_list_load("playlists", self._load_playlists_worker, manual=manual)
 
@@ -4660,6 +5276,8 @@ class DJConnectBackend(QObject):
         self._media_loads_in_flight.add(kind)
         self._media_list_load_failures.discard(kind)
         self.mediaActivityChanged.emit()
+        if manual:
+            self.showToastForContext(self.tr_key("refreshing"), kind)
         _LOGGER.info("User requested %s from touch UI", kind)
         context = self._private_read_context()
         failed = True
@@ -4707,7 +5325,7 @@ class DJConnectBackend(QObject):
         self._pairingReady.emit(True, self.tr_key("paired"))
 
     def _refresh_worker(self, *, ticket=None, seek_scope=None) -> None:
-        if ticket is not None and ticket != self._private_read_context():
+        if self._demo_mode or (ticket is not None and ticket != self._private_read_context()):
             return
         version_context = self._version_recovery_context()
         started = time.monotonic()
@@ -4720,8 +5338,9 @@ class DJConnectBackend(QObject):
         if ticket is not None and ticket != self._private_read_context():
             return
         about_scope = self._about_music_scope()
-        active_origin = ""
+        ai_backend_status = ""
         status_via_websocket = isinstance(data, StatusObservation) and data.via_websocket
+        active_origin = data.authenticated_origin if status_via_websocket else ""
         music_available = data.get("music_backend_available") if data.get("success") is not False else None
         compatible_status = confirms_ha_version(self.cfg.version, data)
         self._persist_backend_summary()
@@ -4753,10 +5372,20 @@ class DJConnectBackend(QObject):
         if self.paired:
             if ticket is not None and ticket != self._private_read_context():
                 return
-            status = self.client.status(playback, queue_items=self._queue_items)
+            try:
+                status = self.client.status(playback, queue_items=self._queue_items)
+            except (requests.ConnectionError, requests.Timeout):
+                if not (status_via_websocket and active_origin and data.get("success") is True):
+                    raise
+                _LOGGER.debug("Supplementary device status unavailable after authenticated WebSocket status")
+                status = {}
             compatible_status = compatible_status or confirms_ha_version(self.cfg.version, status)
             if isinstance(status, StatusObservation):
-                active_origin = status.authenticated_origin
+                if not status_via_websocket:
+                    active_origin = status.authenticated_origin
+                if (status.authenticated_origin and status.get("success") is True
+                        and isinstance(status.get("llm_backend_status"), str)):
+                    ai_backend_status = status["llm_backend_status"]
             self._persist_backend_summary()
         if playback.image_url:
             playback.image_url = cached_image_url(playback.image_url, timeout_seconds=3)
@@ -4785,6 +5414,7 @@ class DJConnectBackend(QObject):
                 self._artworkStatusReady.emit(artwork_ticket, started, observed_at, data)
             self._aboutConnectionReady.emit(about_binding, active_origin, about_started, status_via_websocket)
             self._aboutMusicAvailabilityReady.emit(about_scope, music_available, about_started)
+            self._aiBackendStatusReady.emit(about_binding, ai_backend_status, about_started)
         _LOGGER.info("Refresh completed in %.0fms", _elapsed_ms(started))
 
     def _command_worker(self, command: str, **payload: object) -> None:
@@ -4847,7 +5477,7 @@ class DJConnectBackend(QObject):
             return False
         self._persist_backend_summary()
         self._mediaPlaybackObserved.emit(scope, self.client.playback_from_status(data) if has_playback else None,
-                                         command == "play_context_at")
+                                         command == "play_context_at", started)
         _LOGGER.info("Media item command %s acknowledged in %.0fms", command, _elapsed_ms(started))
         return True
 
@@ -4979,6 +5609,7 @@ class DJConnectBackend(QObject):
             caps = transport.capabilities(binding, isolated=True)
             if not current():
                 return
+            self._askDjDeleteCapabilitiesReady.emit(ticket, request, caps)
             if session._supports_history(caps) and session._supports_contextual_dialogue(caps):
                 active = active_session(transport.active(binding, isolated=True))
                 if not active:
@@ -5015,6 +5646,29 @@ class DJConnectBackend(QObject):
             self._ask_dj_context_page = (ticket, *result)
         self.askDjChanged.emit()
 
+    @Slot(object, object, object)
+    def _apply_ask_dj_delete_capabilities(self, ticket, request, capabilities):
+        if (request is not None and request is self._ask_dj_context_request and ticket == self._private_read_context()
+                and self._application_foreground):
+            self._ask_dj_delete_capabilities = (ticket, capabilities)
+            self._session_controller.changed.emit()
+
+    @Slot(object)
+    def _apply_ask_dj_content_withdrawal(self, preview):
+        identifiers = set(preview.removed) | set(preview.unavailable)
+        self._ask_dj_deleted_ids.update(identifiers)
+        kind, _, target_id = preview.selected
+        if kind == "request":
+            self._ask_dj_deleted_request_ids.add(target_id)
+        self._ask_dj_messages = [
+            message for message in self._ask_dj_messages if message.get("id") not in identifiers
+            and message.get("client_message_id") not in self._ask_dj_deleted_request_ids
+        ]
+        if kind == "request" and target_id == self._ask_dj_delivery_message_id:
+            self._apply_ask_dj_delivery(self._private_read_context(), "")
+        else:
+            self.askDjChanged.emit()
+
     @Slot(object)
     def _apply_ask_dj_refresh_result(self, data: object) -> None:
         if self._demo_mode or not self._profile_result_current(data):
@@ -5025,8 +5679,7 @@ class DJConnectBackend(QObject):
         if refreshed and self._ask_dj_clear_unconfirmed:
             self._ask_dj_clear_unconfirmed = False
             self.askDjChanged.emit()
-        if (refreshed and self._ask_dj_delivery_key and (not self._ask_dj_delivery_message_id
-                or self._ask_dj_delivery_key == "session_question_uncertain")):
+        if refreshed and self._ask_dj_delivery_key and not self._ask_dj_delivery_message_id:
             self._apply_ask_dj_delivery(self._private_read_context(), "")
         key = ("ask_dj_history_updated" if refreshed else "ask_dj_history_access_denied"
             if self.askDjHistoryDenied else "ask_dj_history_refresh_failed")
@@ -5346,9 +5999,19 @@ class DJConnectBackend(QObject):
         ))
         self.musicDnaChanged.emit()
 
-    def _music_discovery_play_worker(self, item: dict[str, object], *, ticket, consent_epoch) -> None:
-        if not self._discovery_action_current(ticket, consent_epoch):
+    def _discovery_selection_current(self, item, expected_media):
+        return not expected_media or any(
+            recommendation.get("sectionId") == item.get("section_id")
+            and recommendation.get("discoveryItemId") == item.get("discovery_item_id")
+            and recommendation.get("_media_key") == expected_media
+            for recommendation in self._music_discovery_items
+        )
+
+    def _music_discovery_play_worker(self, item: dict[str, object], *, ticket, consent_epoch, expected_media="") -> None:
+        if (not self._discovery_action_current(ticket, consent_epoch)
+                or not self._discovery_selection_current(item, expected_media)):
             return
+        started = time.monotonic()
         try:
             data = self.client.music_discovery_play(item)
         except (AuthenticationError, ProtocolVersionMismatch):
@@ -5368,7 +6031,8 @@ class DJConnectBackend(QObject):
         receipt_item = data.get("item")
         legacy_receipt = not {"played", "item", "action_outcome", "music_dna_feedback_recorded"}.intersection(data)
         acknowledged = (legacy_receipt or (data.get("played") is True and isinstance(receipt_item, dict)
-                                           and receipt_item.get("id") == item_id))
+                                           and receipt_item.get("id") == item_id
+                                           and _discovery_receipt_media_matches(receipt_item, expected_media)))
         outcome = data.get("action_outcome")
         state = outcome.get("state") if isinstance(outcome, dict) else None
         if (data.get("success") is not True or data.get("enabled") is False or data.get("error")
@@ -5388,7 +6052,7 @@ class DJConnectBackend(QObject):
         playback = self.client.playback_from_status(data) if _contains_playback_payload(data) else None
         self._musicDiscoveryPlayConfirmed.emit(
             (ticket, consent_epoch), section_id, item_id,
-            playback if playback and (playback.uri or playback.title) else None,
+            playback if playback and (playback.uri or playback.title) else None, started,
         )
         # The acknowledgement can still carry the provider's previous playback.
         for read in (self._load_queue_worker, self._refresh_worker):
@@ -5402,17 +6066,20 @@ class DJConnectBackend(QObject):
                 _LOGGER.debug("Discovery playback readback failed: %s", type(exc).__name__)
         self._music_discovery_feed_worker(ticket=ticket, consent_epoch=consent_epoch)
 
-    @Slot(object, str, str, object)
-    def _apply_music_discovery_play(self, action_context, section_id: str, item_id: str, playback: Playback | None) -> None:
+    @Slot(object, str, str, object, float)
+    def _apply_music_discovery_play(self, action_context, section_id: str, item_id: str,
+                                    playback: Playback | None, started: float) -> None:
         if not self._discovery_action_current(*action_context):
             return
-        if playback is not None:
+        if playback is not None and not self._playback_status_is_newer_than(started):
             self._apply_playback(playback)
         self.musicDiscoveryPlayed.emit(section_id, item_id)
         self._show_toast(self.tr_key("play"), 1800, "playback")
 
-    def _music_discovery_feedback_worker(self, item: dict[str, object], feedback: str, *, ticket, consent_epoch) -> None:
-        if not self._discovery_action_current(ticket, consent_epoch):
+    def _music_discovery_feedback_worker(self, item: dict[str, object], feedback: str, *,
+                                         ticket, consent_epoch, expected_media="") -> None:
+        if (not self._discovery_action_current(ticket, consent_epoch)
+                or not self._discovery_selection_current(item, expected_media)):
             return
         try:
             result = self.client.music_discovery_feedback(item, feedback)
@@ -5433,7 +6100,8 @@ class DJConnectBackend(QObject):
         receipt_item = result.get("item")
         legacy_receipt = not {"feedback", "item", "action_outcome", "music_dna_feedback_recorded"}.intersection(result)
         acknowledged = (legacy_receipt or (result.get("feedback") == feedback and isinstance(receipt_item, dict)
-                                           and receipt_item.get("id") == item_id))
+                                           and receipt_item.get("id") == item_id
+                                           and _discovery_receipt_media_matches(receipt_item, expected_media)))
         outcome = result.get("action_outcome")
         if (result.get("success") is not True or result.get("enabled") is False or result.get("error")
                 or not acknowledged or (isinstance(outcome, dict) and outcome.get("state") in ("unknown", "not_dispatched"))):
@@ -5442,7 +6110,7 @@ class DJConnectBackend(QObject):
             )
             return
         self._persist_backend_summary()
-        media_key = None if legacy_receipt else _discovery_media_key(receipt_item.get("uri"))
+        media_key = expected_media or (None if legacy_receipt else _discovery_media_key(receipt_item.get("uri")))
         self._musicDiscoveryFeedbackAccepted.emit(
             (ticket, consent_epoch), section_id, item_id, media_key,
         )
@@ -5452,12 +6120,13 @@ class DJConnectBackend(QObject):
     def _remove_music_discovery_item(self, action_context, section_id: str, item_id: str, media_key: str | None) -> None:
         if not self._discovery_action_current(*action_context):
             return
-        self._set_music_discovery_items([
-            item for item in self._music_discovery_items
-            if (item.get("sectionId"), item.get("discoveryItemId")) != (section_id, item_id)
-            and not (media_key is not None and (item.get("discoveryItemId") == item_id
-                     or (media_key and item.get("_media_key") == media_key)))
-        ])
+        if media_key:
+            remaining = [item for item in self._music_discovery_items if item.get("_media_key") != media_key]
+        else:
+            remaining = [item for item in self._music_discovery_items
+                         if item.get("discoveryItemId") != item_id
+                         or (media_key is None and item.get("sectionId") != section_id)]
+        self._set_music_discovery_items(remaining)
         self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id)
 
     @Slot(object, str, str, str)
@@ -5548,7 +6217,7 @@ class DJConnectBackend(QObject):
 
     def _forget_pairing(self) -> None:
         if self._demo_mode:
-            self.exitDemoMode()
+            self._leave_demo_mode()
         self._shared_settings_epoch += 1
         self._shared_settings_state = {}
         self.sharedSettingsChanged.emit()
@@ -5762,6 +6431,10 @@ class DJConnectBackend(QObject):
             playback.output_device_details = self.playback.output_device_details
         self._apply_playback_status(playback, self._about_music_scope(), started, status)
 
+    def _playback_status_is_newer_than(self, started):
+        status = self._playback_status_read
+        return bool(status and status[0] == self._about_music_scope() and status[1] > started)
+
     @Slot(object, object, float, object)
     def _apply_playback_status(self, playback, scope, started, status):
         if (self._shutting_down or self._demo_mode or self._version_mismatch_visible
@@ -5935,6 +6608,8 @@ class DJConnectBackend(QObject):
         if trimmed_count > 0:
             self._ask_dj_messages = _sort_ask_dj_messages_newest_first(_sort_ask_dj_messages(self._ask_dj_messages)[trimmed_count:])
         messages = parse_ask_dj_messages(data)
+        for message in messages:
+            message["deletionSessionId"] = None
         if (data.get("history_scope") == "profile" and self.cfg.active_profile_id
                 and data.get("owner_profile_id") == self.cfg.active_profile_id
                 and self.personalProfileExportAllowed and self.cfg.active_profile_privacy_mode == "private"
@@ -5949,15 +6624,23 @@ class DJConnectBackend(QObject):
                 self._ask_dj_messages = [message for message in self._ask_dj_messages if message.get("id") not in withdrawn]
             now = self._session_controller._clock.now()
             for message in messages:
+                row = by_id.get(message.get("id"), {})
+                if message.get("role") in {"user", "assistant"} and message.get("messageKind") not in {"system", "status"}:
+                    message["deletionSessionId"] = _ask_dj_message_delete_session(row)
                 if message.get("role") == "assistant":
-                    row = by_id.get(message.get("id"), {})
                     message["contextEligible"] = (row.get("role") == "assistant"
                         and row.get("message_kind", "assistant") == "assistant")
                     message["historicalMatches"] = [
                         match for match in ask_dj_history_matches(row.get("historical_matches"), now=now)
                         if (match["session_id"], match["entry_id"]) not in self._ask_dj_withdrawn_entries
                     ]
-        messages = [message for message in messages if message.get("id") not in self._ask_dj_withdrawn_ids]
+        messages = [message for message in messages if message.get("id") not in self._ask_dj_withdrawn_ids
+                    and message.get("id") not in self._ask_dj_deleted_ids
+                    and message.get("client_message_id") not in self._ask_dj_deleted_request_ids]
+        if self._ask_dj_unconfirmed_submission and any(
+                message.get("role") == "user" and message.get("client_message_id") == self._ask_dj_delivery_message_id
+                for message in messages):
+            self._ask_dj_unconfirmed_submission = None
         if messages:
             self._merge_ask_dj_messages(messages, limit=_int_value(data.get("history_limit"), 100))
         else:
@@ -5994,18 +6677,28 @@ class DJConnectBackend(QObject):
                     index_by_key[key] = len(merged) - 1
         latest_messages = _sort_ask_dj_messages(merged)[-max(1, limit):]
         self._ask_dj_messages = _sort_ask_dj_messages_newest_first(latest_messages)
+        live = self._current_ask_dj_catalogue_reply()
+        if live and not live.get("privateCatalogue") and not any(
+                _matches_ask_dj_catalogue_reply(row, live) for row in self._ask_dj_messages):
+            self._clear_ask_dj_catalogue_reply(notify=False)
         self.askDjChanged.emit()
 
     def _clear_ask_dj_cache(self, *, reset_revisions: bool = True) -> None:
+        self._clear_ask_dj_catalogue_reply(notify=False)
+        self._ask_dj_catalogue_deadlines.clear()
         self._ask_dj_messages = []
         self._ask_dj_context_page = None
         if reset_revisions:
             self._ask_dj_context_request = None
             self._ask_dj_destination_loading = False
+            self._ask_dj_delete_capabilities = None
+            self._ask_dj_deleted_ids.clear()
+            self._ask_dj_deleted_request_ids.clear()
         self._ask_dj_withdrawn_ids.clear()
         self._ask_dj_withdrawn_entries.clear()
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
+        self._ask_dj_unconfirmed_submission = None
         self._ask_dj_clear_unconfirmed = False
         self._ask_dj_busy_question = None
         self._ask_dj_poll_error_count = 0
@@ -6053,6 +6746,7 @@ class DJConnectBackend(QObject):
         self.closeAskDjHelp()
         self._clear_profile_scoped_caches(preserve_session=True)
         self._invalidate_shared_settings_if_context_changed()
+        self._refresh_about_ai_costs()
         timer = getattr(self, "_settings_reconcile_timer", None)
         if timer is not None:
             timer.start()
@@ -6581,7 +7275,11 @@ class DJConnectBackend(QObject):
         if not value:
             self._about_music_request_time = elapsed_time()
             self._about_connection_request_time = self._about_music_request_time
+            self._invalidate_ai_backend_status()
         self._backend_available = value
+        if not value:
+            self._ask_dj_catalogue_generation += 1
+            self._clear_ask_dj_catalogue_reply()
         self.backendAvailableChanged.emit()
 
     def _persist_backend_summary(self) -> None:
@@ -6641,6 +7339,7 @@ class DJConnectBackend(QObject):
     def shutdown(self) -> None:
         self._shutting_down = True
         self.cancelTrackInsightClip()
+        self.stopGameSounds()
         self._game_settings.sync()
         self.closeAskDjHelp()
         self._edge_back_gesture.cancel()
@@ -6674,7 +7373,7 @@ class DJConnectBackend(QObject):
         except (OSError, json.JSONDecodeError) as exc:
             _LOGGER.warning("Failed to read local DJ response event file: %s", exc)
             return
-        if isinstance(data, dict):
+        if isinstance(data, dict) and not self._demo_mode:
             _LOGGER.info("Displaying DJ response from local API daemon event")
             self._show_dj_response(data)
 
@@ -6880,17 +7579,35 @@ def _elapsed_ms(started: float) -> float:
     return (time.monotonic() - started) * 1000
 
 
-def _square_wave_pcm(frequency: int, duration_ms: int, sample_rate: int) -> bytes:
-    if sample_rate <= 0:
+def _game_sound_pcm(game: str, frequency: int, duration_ms: int, sample_rate: int, channels: int = 1) -> bytes:
+    if sample_rate <= 0 or duration_ms <= 0 or channels <= 0:
         return b""
     sample_count = max(1, int(sample_rate * duration_ms / 1000))
-    period = max(1, int(sample_rate / max(1, frequency)))
-    amplitude = 1400
+    phase = 0.0
+    base_step = max(1, frequency) / sample_rate
+    attack_samples = max(1, sample_rate // 333)
+    last_sample = max(1, sample_count - 1)
     data = bytearray()
     for index in range(sample_count):
-        envelope = 1.0 - (index / sample_count)
-        value = int((amplitude if (index % period) < period / 2 else -amplitude) * envelope)
-        data.extend(value.to_bytes(2, "little", signed=True))
+        progress = index / last_sample
+        cycle = phase % 1
+        pitch = 1.0
+        if game == "asteroids":
+            wave = 0.9 if cycle < 0.24 else -0.35
+            pitch = 1.35 - 0.9 * progress
+        elif game == "fly":
+            wave = 1 - 4 * abs(cycle - 0.5)
+            pitch = 0.8 + 0.85 * progress
+        elif game == "pacman":
+            angle = cycle * math.tau
+            wave = 0.7 * math.sin(angle) + 0.25 * math.sin(3 * angle)
+            pitch = 1.0 if progress < 0.5 else 1.4
+        else:
+            wave = 1.0 if cycle < 0.5 else -1.0
+        envelope = min(1.0, index / attack_samples) * (1.0 - progress)
+        value = int(1400 * wave * envelope)
+        data.extend(value.to_bytes(2, "little", signed=True) * channels)
+        phase += base_step * pitch
     return bytes(data)
 
 
@@ -6996,7 +7713,7 @@ def _parse_playlist_snapshot(data: dict[str, object]) -> list[dict[str, object]]
     raw_items = _first_present(data, ("playlists", "items"))
     if not isinstance(raw_items, list):
         return None
-    items = [parsed for item in raw_items[:100] if isinstance(item, dict) and (parsed := _playlist_item(item))]
+    items = [parsed for item in raw_items[:100] if (parsed := _playlist_item(item))]
     return _identify_playlist_rows(items)
 
 
@@ -7014,7 +7731,12 @@ def _identify_playlist_rows(items: list[dict[str, object]]) -> list[dict[str, ob
     return items
 
 
-def _playlist_item(item: dict[str, object]) -> dict[str, object] | None:
+def _playlist_item(item: object) -> dict[str, object] | None:
+    if isinstance(item, str):
+        # Older playlist lists contain names that Core resolves on selection.
+        item = {"name": item, "value": item}
+    if not isinstance(item, dict):
+        return None
     title = media_display_name(item, ("name", "title", "display_title", "track_name"))
     uri = playlist_command_target(item)
     if not title or not uri:
@@ -7037,9 +7759,10 @@ def _queue_item(item: object, fallback_context: str = "") -> dict[str, object] |
         item = {"title": item}
     if not isinstance(item, dict):
         return None
-    title = str(item.get("title") or item.get("name") or item.get("display_title") or item.get("track_name") or "")
-    artist, album = queue_artist_and_album(item)
     uri = queue_track_uri(item)
+    title = media_display_name(item, ("title", "name", "display_title", "track_name"))
+    title = title or uri or media_display_name(item, ("id",))
+    artist, album = queue_artist_and_album(item)
     context_uri = queue_context_uri(item) or fallback_context
     index = item.get("index")
     image_url = _queue_image_url_from(item)
@@ -7143,6 +7866,20 @@ def _contains_playback_payload(data: dict[str, object]) -> bool:
     )
 
 
+def _ask_dj_message_delete_session(row):
+    try:
+        deletion_identifier(row.get("id"), 200)
+        turn = row.get("session_turn")
+        if turn is None:
+            return ""
+        if not isinstance(turn, dict) or not isinstance(turn.get("context"), dict):
+            return None
+        session_id = turn["context"].get("session_id")
+        return "" if session_id is None or session_id == "" else deletion_identifier(session_id, 200)
+    except SessionError:
+        return None
+
+
 def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     if item.get("status") == "source_withdrawn":
         return None
@@ -7151,23 +7888,32 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     kind = str(item.get("message_kind") or item.get("kind") or "").strip().lower()
     recent_history = _is_recently_played_history(item)
     track_insight = _is_track_insight(item)
+    notice_key = ""
     if not text and track_insight:
-        text = _track_insight_text(item)
+        notice_key = _track_insight_notice_key(item)
+        text = translate("nl", notice_key) if notice_key else _track_insight_text(item)
     if _ask_dj_message_is_empty(item, text, user_text, track_insight):
         return None
     role, text = _ask_dj_message_role_and_text(role, kind, text, user_text)
-    actions = _ask_dj_message_actions(item, track_insight)
+    intent = item.get("intent") or assistant_payload.get("intent")
+    queue_answer = (role == "assistant" and isinstance(intent, dict)
+                    and intent.get("intent") == "next_track_info")
+    actions = [] if queue_answer else _ask_dj_message_actions(item, track_insight)
     text = _ask_dj_display_text(text, actions)
     track_insight_data = _track_insight_data(item) if track_insight else {}
-    items = _ask_dj_message_items(
+    items = [] if queue_answer else _ask_dj_message_items(
         item, assistant_payload, track_insight_data, track_insight, recent_history,
         actions if role == "assistant" else [],
     )
-    display_text = _ask_dj_catalogue_text(
-        text, items, item.get("text_source") or assistant_payload.get("text_source"),
-        item.get("intent") or assistant_payload.get("intent"),
-    ) if role == "assistant" and not track_insight else text
+    text_source = item.get("text_source") or assistant_payload.get("text_source")
+    display_text = _ask_dj_catalogue_text(text, items, text_source, intent) if role == "assistant" and not track_insight else text
+    has_recent_history_rows = (
+        role == "assistant" and bool(items) and not track_insight and isinstance(intent, dict)
+        and intent.get("intent") == "recently_played_history" and intent.get("action") == "recently_played"
+        and intent.get("item_type") in ("tracks", "albums", "artists", "playlists")
+    )
     announcement = _ask_dj_announcement(item)
+    generated = item.get("is_generated_text", assistant_payload.get("is_generated_text"))
     message = _ask_dj_message_metadata(item)
     message.update(
         {
@@ -7176,8 +7922,10 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "origin": str(item.get("origin") or ""),
         "text": text,
         "displayText": display_text,
+        "showGeneratedText": not notice_key and role == "assistant" and kind not in {"system", "status"}
+            and generated is True and str(text_source or "").strip().lower() != "fallback",
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
-        "images": _ask_dj_images(item.get("images")),
+        "images": [] if has_recent_history_rows else _ask_dj_images(item.get("images")),
         "items": items,
         "links": _ask_dj_links(item.get("links"), item.get("sources")),
         "actions": actions,
@@ -7194,6 +7942,11 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         }
     )
     message["displayTime"] = _ask_dj_display_time(message["created_at"])
+    if track_insight:
+        message["trackInsightDetailSections"] = _track_insight_detail_sections(
+            message["analysis"].get("sections", []), (display_text,))
+    if notice_key:
+        message["noticeKey"] = notice_key
     return message
 
 
@@ -7221,6 +7974,68 @@ def _ask_dj_message_content(item: dict[str, object]) -> tuple[dict[str, object],
         or ""
     ).strip()
     return assistant_payload, text, str(item.get("user_message") or "").strip()
+
+
+def _private_catalogue_actions(offer):
+    return [_ask_dj_action({**choice, "kind": offer["kinds"][action_id], "action_id": action_id,
+                            "result_set_id": offer["result_id"]})
+            for action_id, choice in offer["choices"].items()]
+
+
+def _ask_dj_catalogue_offer(response, message_id, *, now):
+    if not isinstance(response, dict) or response.get("success") is not True:
+        return None
+    assistant = response.get("assistant_message")
+    if (not isinstance(assistant, dict) or assistant.get("text_source") != "qualified_catalog_result"
+            or assistant.get("role") != "assistant" or assistant.get("client_message_id") != message_id
+            or assistant.get("message_kind", "assistant") != "assistant"
+            or not isinstance(assistant.get("id"), str) or not assistant["id"]):
+        return None
+    wire_actions = assistant.get("playback_actions")
+    offer = frozen_playback_offer(response, wire_actions, now=now)
+    message = _ask_dj_message(assistant) if offer else None
+    if not message or not message["text"]:
+        return None
+    offered = response["result_set"]["items"]
+    identities = {(offer["result_id"], choice_id) for choice_id in offer["choices"]}
+    actions = [item for item in wire_actions[:51]
+               if isinstance(item, dict) and item in offered and _ask_dj_result_identity(item) in identities]
+    presentation = _ask_dj_message({**assistant, "playback_actions": actions, "confirmation_actions": []})
+    if not presentation or not presentation["actions"]:
+        return None
+    return offer["deadline"], {**message, "actions": presentation["actions"], "items": presentation["items"],
+                                "catalogueResultId": offer["result_id"]}
+
+
+def _ask_dj_retained_queue_offer(response, message_id, binding, owner, session_id, *, now):
+    if not isinstance(response, dict) or response.get("success") is not True or not is_direct_queue_answer(response):
+        return None
+    try:
+        receipt = accepted_question(response, binding, {"session_id": session_id or None, "client_message_id": message_id})
+    except SessionError:
+        return None
+    assistant = response.get("assistant_message")
+    if (response.get("owner_profile_id") != owner or response.get("history_persisted") is False
+            or receipt.get("history_scope") != "profile" or len(receipt["entry_ids"]) != (2 if session_id else 0)
+            or not isinstance(assistant, dict) or assistant.get("role") != "assistant"
+            or assistant.get("message_kind", "assistant") != "assistant"
+            or assistant.get("client_message_id") != message_id
+            or assistant.get("text") != response.get("text") or assistant.get("playback_actions") != response.get("playback_actions")):
+        return None
+    offer = observed_queue_offer(response, {"queue_reference": True, "reply_id": receipt.get("turn_id")}, owner, now=now)
+    message = _ask_dj_message(assistant) if offer else None
+    if not message or not message["id"] or not message["text"]:
+        return None
+    return offer["deadline"], {**message, "actions": _private_catalogue_actions(offer), "items": [],
+                               "catalogueResultId": offer["result_id"], "catalogueSession": session_id,
+                               "boundQueue": True, "queueSourceUrl": offer["queue_source_url"]}
+
+
+def _matches_ask_dj_catalogue_reply(archived, live):
+    return (archived.get("role") == "assistant" and archived.get("id") == live["id"]
+            and archived.get("messageKind") == "assistant"
+            and archived.get("client_message_id") == live["client_message_id"]
+            and archived.get("text") in (live["text"], live["displayText"]))
 
 
 def _ask_dj_message_is_empty(item: dict[str, object], text: str, user_text: str, track_insight: bool) -> bool:
@@ -7329,18 +8144,26 @@ def _track_insight_payload(item: dict[str, object]) -> dict[str, object]:
     return payload if isinstance(payload, dict) else item
 
 
-def _track_insight_text(item: dict[str, object]) -> str:
+def _track_insight_notice_key(item: dict[str, object]) -> str:
     payload = _track_insight_payload(item)
     error = str(payload.get("error") or item.get("error") or "").strip()
-    if error == "no_track_playing":
-        return "Er speelt nu geen track."
-    if error == "rate_limited":
-        return "Track Insight is even beperkt. Probeer het zo opnieuw."
+    return {
+        "no_track_playing": "track_insight_no_track",
+        "current_track_unavailable": "track_insight_no_track",
+        "rate_limited": "track_insight_rate_limited",
+    }.get(error, "")
+
+
+def _track_insight_text(item: dict[str, object]) -> str:
+    payload = _track_insight_payload(item)
     analysis = payload.get("analysis")
-    if isinstance(analysis, dict) and _track_insight_unmeasured(analysis):
-        explanation = analysis.get("full_text") or analysis.get("summary")
-        if isinstance(explanation, str) and explanation.strip():
-            return explanation.strip()
+    if isinstance(analysis, dict):
+        fields = (("full_text", "summary", "fullText") if _track_insight_unmeasured(analysis)
+                  else ("summary", "full_text", "fullText"))
+        for field in fields:
+            explanation = analysis.get(field)
+            if isinstance(explanation, str) and explanation.strip():
+                return explanation.strip()
     track = payload.get("track")
     if isinstance(track, dict):
         title = str(track.get("title") or track.get("name") or "").strip()
@@ -7595,7 +8418,8 @@ def _track_insight_analysis_sections(analysis: dict[str, object], track: object)
     why = _string_list(analysis.get("why_it_fits") or analysis.get("whyItFits") or analysis.get("reasons"))
     if why:
         sections.append(_track_insight_section("why_it_fits", "music_dna", "Why it fits you", details=why))
-    return [*sections, *_ask_dj_analysis_sections(analysis.get("sections"))]
+    return sections + [section for section in _ask_dj_analysis_sections(analysis.get("sections"))
+                       if section["body"] or section["details"]]
 
 
 def _track_insight_primary_sections(analysis: dict[str, object], track: object) -> list[dict[str, object]]:
@@ -7615,12 +8439,34 @@ def _track_insight_primary_sections(analysis: dict[str, object], track: object) 
     return sections
 
 
+def _track_insight_detail_sections(sections, summaries):
+    return [section for section in sections if not (
+        section.get("id") == "summary" and section.get("body") in summaries
+        and not any(section.get(key) for key in ("details", "source", "confidence"))
+    )]
+
+
 def _track_insight_detail_section(analysis: dict[str, object], key: str, title: str) -> dict[str, object] | None:
-    details = _string_list(analysis.get(key))
-    body = str(analysis.get(key) or "").strip() if not details else ""
+    raw = analysis.get(key)
+    if key == "similar_tracks" and isinstance(raw, list):
+        details = [label for item in raw if (label := _track_insight_similar_track_label(item))][:8]
+    else:
+        details = _string_list(raw)
+    body = bounded_text(raw).strip() if not details else ""
     if not body and not details:
         return None
     return _track_insight_section(key, key, title, body=body, details=details)
+
+
+def _track_insight_similar_track_label(item: object) -> str:
+    if isinstance(item, dict):
+        title = bounded_text(item.get("title"), 512).strip()
+        artist = bounded_text(item.get("artist"), 512).strip()
+        if title and artist:
+            reason = bounded_text(item.get("reason"), 512).strip()
+            return f"{title} - {artist}: {reason}" if reason else f"{title} - {artist}"
+        item = item.get("text")
+    return bounded_text(item, 1024).strip()
 
 
 def _track_insight_context_sections(mood_context: object, music_dna: object) -> list[dict[str, object]]:
@@ -7703,24 +8549,44 @@ def _ask_dj_images(value: object) -> list[dict[str, object]]:
             continue
         url = _image_url_from(item)
         if url:
-            images.append({"url": cached_image_url(url), "title": str(item.get("title") or item.get("alt") or "")})
+            image = {"url": cached_image_url(url), "title": str(item.get("title") or item.get("alt") or "")}
+            subtitle = item.get("subtitle")
+            if isinstance(subtitle, str) and subtitle.strip():
+                image["subtitle"] = subtitle.strip()
+            images.append(image)
     return images[:6]
 
 
-def _ask_dj_links(*values: object) -> list[dict[str, object]]:
+def _ask_dj_links(raw_links: object, raw_sources: object) -> list[dict[str, object]]:
     links: list[dict[str, object]] = []
-    for value in values:
+    seen_sources: set[str] = set()
+    source_kinds = {"source", "sources", "citation", "citations", "reference", "references", "bron", "bronnen"}
+    for value, is_source_list in ((raw_links, False), (raw_sources, True)):
         if not isinstance(value, list):
             continue
         for item in value:
             if isinstance(item, str):
-                links.append({"title": item, "url": item, "kind": "link"})
-            elif isinstance(item, dict):
-                url = str(item.get("url") or item.get("href") or "").strip()
-                source = str(item.get("source") or "").strip()
-                title = str(item.get("title") or item.get("label") or item.get("name") or source or item.get("kind") or url).strip()
-                if url or title:
-                    links.append({"title": title, "url": url, "kind": str(item.get("kind") or source or "source"), "source": source})
+                item = {"title": item, "url": item, "kind": "link"}
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or item.get("href") or "").strip()
+            source = str(item.get("source") or "").strip()
+            title = str(item.get("title") or item.get("label") or item.get("name") or source or url or item.get("kind") or "").strip()
+            kind = str(item.get("kind") or source or "source")
+            is_source = is_source_list or kind.strip().casefold() in source_kinds or source.casefold() in source_kinds
+            if url and is_source:
+                if url in seen_sources:
+                    continue
+                seen_sources.add(url)
+            if url or title:
+                link = {"title": title, "url": url, "kind": kind, "source": source, "isSource": is_source}
+                try:
+                    destination = urlsplit(url)
+                    if destination.scheme in {"http", "https"} and destination.hostname:
+                        link["host"] = destination.hostname
+                except ValueError:
+                    pass
+                links.append(link)
     return links[:8]
 
 
@@ -7846,28 +8712,23 @@ def _track_insight_items(data: dict[str, object]) -> list[dict[str, object]]:
                 "musicDna": True,
             }
         )
-    if isinstance(analysis, dict) and not _track_insight_unmeasured(analysis):
-        for key, title in (("energy", "Energy"), ("danceability", "Danceability"), ("intensity", "Intensity"), ("confidence", "Confidence")):
+    if (isinstance(analysis, dict) and not _track_insight_unmeasured(analysis)
+            and not bounded_text(analysis.get("basis"), 128).strip() and not data.get("verifiedCredit")):
+        for key, title in (("energy", "Energy"), ("danceability", "Danceability"), ("intensity", "Intensity")):
             raw = analysis.get(key)
-            if raw not in (None, ""):
-                value = _metric_percent(raw)
-                items.append(
-                    {
-                        "title": title,
-                        "subtitle": "",
-                        "value": value,
-                        "time": "",
-                        "kind": "track_insight_metric",
-                        "source": "",
-                        "confidence": "",
-                        "imageUrl": "",
-                        "trackInsightMetric": True,
-                        "musicDna": False,
-                    }
-                )
-                if (key != "confidence" and not bounded_text(analysis.get("basis"), 128).strip()
-                        and not data.get("verifiedCredit") and type(raw) in (int, float) and 0 <= raw <= 1):
-                    items[-1]["shareFraction"] = float(raw)
+            if type(raw) in (int, float) and 0 <= raw <= 1:
+                percent = round(raw * 100)
+                share = {"shareFraction": float(raw)}
+            elif type(raw) is int and 1 < raw <= 100:
+                # The older response expressed metrics as whole percentages.
+                percent, share = raw, {}
+            else:
+                continue
+            items.append({
+                "title": title, "subtitle": "", "value": f"{percent}%", "time": "",
+                "kind": "track_insight_metric", "source": "", "confidence": "", "imageUrl": "",
+                "trackInsightMetric": True, "musicDna": False, **share,
+            })
     if isinstance(music_dna, dict):
         traits = _string_list(music_dna.get("traits") or music_dna.get("signals"))
         for trait in traits[:4]:
@@ -7928,16 +8789,6 @@ def _string_list(value: object) -> list[str]:
         if text:
             result.append(text)
     return result[:8]
-
-
-def _metric_percent(value: object) -> str:
-    if isinstance(value, (int, float)):
-        numeric = float(value)
-        if 0.0 <= numeric <= 1.0:
-            return f"{round(numeric * 100)}%"
-        if 1.0 < numeric <= 100.0:
-            return f"{round(numeric)}%"
-    return str(value).strip()
 
 
 def _ask_dj_actions(playback_actions: object, confirmation_actions: object) -> list[dict[str, object]]:
@@ -8065,10 +8916,14 @@ def _image_url_from(item: dict[str, object]) -> str:
 
 
 def _queue_image_url_from(item: dict[str, object]) -> str:
-    for key in ("album_image_url", "image_url", "thumbnail_url", "imageUrl", "thumbnailUrl"):
-        value = item.get(key)
-        if value:
-            return str(value)
+    for key in (
+        "album_image_url", "albumImageUrl", "album_art_url", "albumArtUrl",
+        "media_image_url", "mediaImageUrl", "image_url", "imageUrl",
+        "thumbnail_url", "thumbnailUrl", "entity_picture",
+    ):
+        url = _image_url_value(item.get(key))
+        if url:
+            return url
     return _image_url_from(item)
 
 
@@ -8217,23 +9072,21 @@ def _ask_dj_display_text(text: str, actions: list[dict[str, object]]) -> str:
 def _ask_dj_catalogue_text(
     text: str, items: list[dict[str, object]], text_source: object, intent: object,
 ) -> str:
+    if not items:
+        return text
     recent = (isinstance(intent, dict) and intent.get("intent") == "recently_played_history"
               and intent.get("action") == "recently_played")
-    if not items or (text_source != "qualified_catalog_result" and not recent):
-        return text
+    if not recent:
+        return catalogue_caption(text, items) if text_source == "qualified_catalog_result" else text
     duplicate_lines = set()
-    for index, item in enumerate(items, start=1):
+    for item in items:
         kind = str(item.get("kind") or "").lower()
         title = " ".join(str(item.get("title") or "").split())
         if not title or kind not in {"track", "album", "artist", "playlist"}:
             return text
         subtitle = " ".join(str(item.get("subtitle") or "").split())
-        if recent:
-            detail = (f"{subtitle} - {title}" if kind == "track" else f"{title} - {subtitle}") if subtitle else title
-            duplicate_lines.update((f"- {detail}", f"• {detail}"))
-        else:
-            detail = f"{title} — {subtitle}" if subtitle and subtitle != title else title
-            duplicate_lines.add(f"{index}. {detail}")
+        detail = (f"{subtitle} - {title}" if kind == "track" else f"{title} - {subtitle}") if subtitle else title
+        duplicate_lines.update((f"- {detail}", f"• {detail}"))
     return "\n".join(line for line in text.splitlines() if " ".join(line.split()) not in duplicate_lines).strip()
 
 
@@ -8450,8 +9303,8 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
             count = item.get("play_count", item.get("count"))
             row = {"title": title, "subtitle": subtitle, "value": item.get("formatted") or "",
                    "count": count if type(count) is int and count >= 0 else None}
-            if artwork and item.get("image_subject_uri") == item.get("uri") and item.get("image_subject_uri"):
-                row.update(_discovery_artwork(item, ha_url))
+            if artwork:
+                row.update(_music_dna_track_artwork(item, ha_url))
             result.append(row)
         return result
 
@@ -8475,16 +9328,27 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
         return rows(items, artwork=artwork, limit=limit, title_fields=("title", "name", "track_name", "subtitle"),
                     subtitle_field="subtitle")
 
-    def signal_rows(items):
+    def signal_rows(items, *, track_artwork=None, require_track_artist=True):
         if not isinstance(items, list):
             return []
+
+        def track_title(item):
+            return bounded_text(item.get("title"), 256).strip() if isinstance(item, dict) else ""
+
+        def track_artist(item):
+            return (bounded_text(item.get("artist"), 256).strip()
+                    or bounded_text(item.get("artist_name"), 256).strip())
+
+        show_tracks = track_artwork is not None and (
+            not require_track_artist or all(track_title(item) and track_artist(item) for item in items)
+        )
         result = []
         for item in items:
             if not isinstance(item, dict):
                 continue
             titles = (bounded_text(item.get(key), 256).strip() for key in ("title", "name", "value"))
             primary = next(filter(None, titles), "")
-            artist = bounded_text(item.get("artist"), 256).strip() or bounded_text(item.get("artist_name"), 256).strip()
+            artist = track_artist(item)
             album = bounded_text(item.get("album"), 256).strip()
             genres = item.get("genres")
             styles = ""
@@ -8492,7 +9356,12 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
                 styles = ", ".join(filter(None, (bounded_text(genre, 128).strip() for genre in genres[:2])))
             labels = [label for label in (primary, artist, album, styles) if label]
             if labels:
-                result.append({"title": labels[0], "subtitle": " · ".join(labels[1:])})
+                row = {"title": labels[0], "subtitle": " · ".join(labels[1:])}
+                if show_tracks and track_title(item):
+                    row["trackArtwork"] = True
+                    if artist and album:
+                        row.update(track_artwork.get(tuple(label.casefold() for label in (primary, artist, album)), {}))
+                result.append(row)
                 if len(result) == 4:
                     break
         return result
@@ -8629,9 +9498,44 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
     ]
     card("feedback", "sparkles", groups=groups, entries=[
         {"labelKey": label, "title": str(value)} for label, value in totals if type(value) is int and value >= 0])
-    card("basis", "waveform", entries=signal_rows(profile.get("based_on"))
-         or signal_rows(energy.get("recent_signals")) or signal_rows(profile.get("recommendation_signals")))
+    known_tracks = [tracks, profile.get("recent_favorite_tracks"),
+                    *(top_tracks.get(term) for term in ("short_term", "medium_term", "long_term"))]
+    track_artwork = _music_dna_signal_artwork(known_tracks, ha_url)
+    card("basis", "waveform", entries=signal_rows(profile.get("based_on"), track_artwork=track_artwork)
+         or signal_rows(energy.get("recent_signals"), track_artwork=track_artwork, require_track_artist=False)
+         or signal_rows(profile.get("recommendation_signals"), track_artwork=track_artwork))
     return cards
+
+
+def _music_dna_signal_artwork(track_lists, ha_url):
+    fields = (("title", "track_name", "name"), ("artist", "artist_name"), ("album", "album_name"))
+    matches = {}
+    for items in track_lists:
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict):
+                continue
+            key = tuple(bounded_text(media_display_name(item, names), 256).strip().casefold() for names in fields)
+            uri = item.get("uri")
+            if not all(key) or not isinstance(uri, str) or not uri:
+                continue
+            identities, images = matches.setdefault(key, (set(), {}))
+            identities.add(uri)
+            artwork = _music_dna_track_artwork(item, ha_url)
+            if artwork.get("imageUrl"):
+                image = (artwork["imageUrl"], artwork["imageExpiresAt"], artwork["imageSourceUrl"])
+                images[image] = artwork
+    return {key: next(iter(images.values())) for key, (identities, images) in matches.items()
+            if len(identities) == len(images) == 1}
+
+
+def _music_dna_track_artwork(item, ha_url):
+    subject = item.get("image_subject_uri")
+    if not isinstance(subject, str) or not subject or subject != item.get("uri"):
+        return {}
+    source = item.get("image_url")
+    if source is None and item.get("album_image_url") is not None:
+        item = {**item, "image_url": item["album_image_url"]}
+    return _discovery_artwork(item, ha_url)
 
 
 def parse_music_discovery_feed(data: dict[str, object], *, ha_url: str = "") -> dict[str, object]:
@@ -8713,6 +9617,10 @@ def _discovery_media_key(uri: object) -> str:
     if not isinstance(uri, str) or not re.fullmatch(r"spotify:(?:track|album|artist|playlist):[A-Za-z0-9]{22}", uri):
         return ""
     return hashlib.sha256(uri.encode()).hexdigest()
+
+
+def _discovery_receipt_media_matches(item, expected_media):
+    return not expected_media or "uri" not in item or _discovery_media_key(item["uri"]) == expected_media
 
 
 def _music_discovery_item(raw: dict[str, object], *, section_id: str, section_title: str, ha_url: str) -> dict[str, object] | None:

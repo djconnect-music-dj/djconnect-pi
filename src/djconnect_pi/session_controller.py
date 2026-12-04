@@ -23,21 +23,32 @@ from PySide6.QtCore import (
 
 from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
-from .i18n import locale_for_language, translate
+from .i18n import format_duration_minutes, locale_for_language, translate
 from .music_canvas import MusicCanvas
+from .persona_reaction import PersonaReaction
+from .moment_speaker import MomentSpeaker
 from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
 from .session_content_delete_control import ContentDeleteControl
 from .session_current_reply import (
+    current_catalogue_reply,
+    current_forecast_reply,
+    current_previous_track_reply,
+    current_queue_reply,
     current_reply,
+    forecast_queue_notice,
     frozen_playback_offer,
     moment_reference,
+    observed_queue_offer,
+    previous_track_observation,
+    previous_track_reference,
     refresh_moment_reference,
     reply_playback_offer,
     reply_valid,
 )
 from .session_forecast import ForecastReceiver, forecast_supported
+from .session_forecast import projection as forecast_projection
 from .session_forecast_image import ForecastImages
 from .session_history_delete_control import HistoryDeleteControl
 from .session_history_summary import archive_session_summary, saved_session_summary
@@ -67,6 +78,7 @@ from .session_projection import (
     moment_insight_palette,
     requested_moment_provenance,
     session_current_idle,
+    session_persona_observation,
     session_playback,
     text,
     timestamp,
@@ -124,6 +136,12 @@ def _conversation_answer_observed(rows, request_id, now):
                for row in rows)
 
 
+def _conversation_question_entry(rows, request_id, now):
+    return next((row["entry_id"] for row in rows if row["role"] == "user" and row.get("input_type") == "text"
+                 and row.get("client_message_id") == request_id and row["text"].strip()
+                 and (timestamp(row.get("retained_until")) or 0) > now), "")
+
+
 class SessionController(QObject):
     changed = Signal()
     refreshingChanged = Signal()
@@ -153,15 +171,19 @@ class SessionController(QObject):
     historyUpdated = Signal()
     archiveRefreshFinished = Signal(bool)
     runtimeRefreshFinished = Signal(bool)
+    sessionStarted = Signal(str)
     savedRefreshFinished = Signal(bool)
     archiveInvalidated = Signal()
     archivePositioned = Signal(str, float)
     timelineUpdated = Signal(str)
     timelinePositioned = Signal(str, float)
     selectionInvalidated = Signal()
+    contentWithdrawn = Signal(object)
     contextCleared = Signal()
     ownerScopeChanged = Signal()
     momentInsightChanged = Signal()
+    personaReactionChanged = Signal()
+    momentSpeakerChanged = Signal()
     _momentInsightReady = Signal(object, object, object)
     _ready = Signal(object)
     _pairedBroadcast = Signal(object, str)
@@ -197,6 +219,9 @@ class SessionController(QObject):
         self._conversation = []
         self._retained_flow = []
         self._flow_read_failed = False
+        self._flow_confirmed_empty = False
+        self._flow_retry_earlier = False
+        self._flow_started_at = ""
         self._flow_window = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
@@ -231,6 +256,7 @@ class SessionController(QObject):
         self._error = ""
         self._connection_offline = False
         self._saved_open_retry = None
+        self._saved_reading_positions = {}
         self._serial = 0
         self._running = 0
         self._running_action = ""
@@ -243,7 +269,8 @@ class SessionController(QObject):
         self._caps = {}
         self._music_canvas = MusicCanvas(self)
         self._requested_moments = RequestedMoments(self)
-        self._requested_moments.flowVisibilityChanged.connect(self.changed.emit)
+        # A scope change can close the Moment while QML is evaluating screenState.
+        self._requested_moments.flowVisibilityChanged.connect(self.changed.emit, Qt.ConnectionType.QueuedConnection)
         self._loaded = False
         self._history_loaded = False
         self._history_cursor = ""
@@ -303,6 +330,11 @@ class SessionController(QObject):
         self._vibecast = VibeCastSender(self)
         self.changed.connect(self._vibecast.sync)
         self.contextCleared.connect(self._vibecast.hide)
+        self._persona_reaction = PersonaReaction(self)
+        self._persona_reaction.changed.connect(self.personaReactionChanged.emit)
+        self._moment_speaker = MomentSpeaker(self)
+        self._moment_speaker.changed.connect(self.momentSpeakerChanged.emit)
+        self._requested_moments.changed.connect(self._moment_speaker.changed.emit)
         self._withdrawn_content_scope = None
         self._withdrawn_moments = set()
         self._withdrawn_entries = {}
@@ -361,6 +393,7 @@ class SessionController(QObject):
             "forecast_supported": (session.get("session_id") == "demo-session" and session.get("runtime_state") == "active")
                 if self.backend.demoMode else not revoked and forecast_supported(session, self._caps),
             "mood": session.get("selected_mood", ""),
+            "vibescape_persona": session_persona_observation(session, demo=self.backend.demoMode),
             "profile_confirmation_required": not (bool(session_profile_id(self.backend.cfg)) or bootstrap),
         }, session, revoked
 
@@ -391,6 +424,10 @@ class SessionController(QObject):
     @Property(str, notify=artworkPlaybackPresentationChanged)
     def artworkToggleCommand(self):
         return self._playback_control.artwork_toggle_command()
+
+    @Property(int, notify=artworkPlaybackPresentationChanged)
+    def observedSessionVolume(self):
+        return self._playback_control.observed_session_volume()
 
     def artwork_status_ticket(self):
         return self._playback_control.artwork_status_ticket()
@@ -468,14 +505,22 @@ class SessionController(QObject):
         timeline_current = not revoked and (self._saved_timeline_binding is None
             or self.backend.demoMode or self._history_binding_current(self._saved_timeline_binding))
         playback = self._demo_playback() if self.backend.demoMode else session_playback(session)
+        retained_scope = self._retained_conversation_scope()
+        started_at = text(session.get("started_at"), 64)
+        if timestamp(started_at) is None and not revoked and retained_scope:
+            started_at = self._flow_started_at
         return {**header,
-            "started_at": text(session.get("started_at"), 64),
+            "started_at": started_at,
             "playback": playback,
             "current_moment_idle": self._current_moment_idle(session, self._clock.now()),
             "flow_read_failed": active_history and self._flow_read_failed,
-            "retained_conversation_actions_available": self._retained_conversation_scope() is not None,
-            "current_reply_actions_available": not revoked and bool(self._current_reply) and self._active_conversation_scope() is not None,
+            "flow_confirmed_empty": bool(not revoked and retained_scope and self._flow_confirmed_empty and not flow),
+            "retained_conversation_actions_available": retained_scope is not None,
+            "current_reply_actions_available": not revoked and bool(self._current_reply.get("reference"))
+                and self._active_conversation_scope() is not None,
             "question_recovery": {} if revoked else self._question_recovery(),
+            "unconfirmed_question": {} if revoked else self._unconfirmed_question_view(),
+            "question_delete_target": {} if revoked else self.question_delete_target(),
             "reply_playback": {} if revoked else self._reply_playback_view(),
             "submitted_question_target": {} if revoked else self._submitted_question_target(header["session_id"]),
             "moment_insight_offer": self.moment_insight_offer(),
@@ -492,7 +537,8 @@ class SessionController(QObject):
                 and bool(contribution_question(self._caps, self.backend.cfg.language)),
             "standalone_exploration": not revoked and bool(self._standalone_exploration_question()),
             "standalone_saved_composer": not revoked and self._standalone_saved_composer(),
-            "flow_more": active_history and self._incomplete_flow_limit == 20,
+            "flow_more": active_history and self._can_expand_flow(),
+            "flow_retry_earlier": bool(retained_scope and self._can_expand_flow() and self._flow_retry_earlier),
             "flow_history_hint": active_history and self._incomplete_flow_limit == 50,
             **({
                 "flow_rows": self._flow_rows(header["session_id"], revoked),
@@ -543,15 +589,7 @@ class SessionController(QObject):
         end = _saved_end_timestamp(session)
         if start is None or end is None or end < start:
             return ""
-        hours, minutes = divmod(int((end - start) // 60), 60)
-        language = self.backend.cfg.language
-        if hours and minutes:
-            return translate(language, "session_duration_hours_minutes").replace("%1", str(hours)).replace("%2", str(minutes))
-        if hours:
-            return translate(language, "session_duration_hours").replace("%1", str(hours))
-        if minutes:
-            return translate(language, "session_duration_minutes").replace("%1", str(minutes))
-        return translate(language, "session_duration_subminute")
+        return format_duration_minutes(self.backend.cfg.language, int((end - start) // 60))
 
     @Slot("QVariantMap", result=str)
     def formatArchiveTiming(self, session):
@@ -622,6 +660,10 @@ class SessionController(QObject):
     def flowImpressionPhoto(self):
         return self._flow_impression_images.snapshot()
 
+    @Slot(str, str, str)
+    def selectFlowImpressionPhoto(self, session_id, moment_id, photo_id):
+        self._flow_impression_images.select(session_id, moment_id, photo_id)
+
     @Property("QVariantMap", notify=savedImpressionPhotoChanged)
     def savedImpressionPhoto(self):
         return self._saved_impression_images.state()
@@ -632,8 +674,9 @@ class SessionController(QObject):
         self._retained_entry_artwork.set_view(view)
 
     @Slot(str, str, result=bool)
-    def showSavedImpressionPhoto(self, session_id, entry_id):
-        return self._saved_impression_images.select(session_id, entry_id)
+    @Slot(str, str, str, result=bool)
+    def showSavedImpressionPhoto(self, session_id, entry_id, photo_id=""):
+        return self._saved_impression_images.select(session_id, entry_id, photo_id)
 
     @Slot(bool)
     def setMomentArtworkVisible(self, visible):
@@ -784,8 +827,9 @@ class SessionController(QObject):
         return self._vibecast.action("resolve", code)
 
     @Slot(result=bool)
-    def approveVibeCast(self):
-        return self._vibecast.action("approve")
+    @Slot(bool, result=bool)
+    def approveVibeCast(self, live=False):
+        return self._vibecast.action("approve", live)
 
     @Slot(result=bool)
     def stopVibeCast(self):
@@ -794,6 +838,30 @@ class SessionController(QObject):
     @Slot(result=bool)
     def disconnectVibeCastDisplay(self):
         return self._vibecast.action("disconnect")
+
+    @Slot(bool, result=bool)
+    def setVibeCastParty(self, enabled):
+        return self._vibecast.action("remote_party", enabled)
+
+    @Slot(str, result=bool)
+    def setVibeCastView(self, mode):
+        return mode in ("flow", "vibescape") and self._vibecast.action("remote_mode", mode)
+
+    @Slot(float, result=bool)
+    def setVibeCastDynamics(self, value):
+        return 0 <= value <= 1 and self._vibecast.action("remote_dynamics", value)
+
+    @Property(float, notify=changed)
+    def vibeCastVisitDynamics(self):
+        return self._vibecast.visit_dynamics()
+
+    @Slot(bool)
+    def setVibeCastVisit(self, active):
+        self._vibecast.set_visit(active)
+
+    @Slot(float)
+    def commitVibeCastVisitDynamics(self, value):
+        self._vibecast.commit_visit_dynamics(value)
 
     @Slot()
     def refreshVibeCast(self):
@@ -812,6 +880,13 @@ class SessionController(QObject):
         if not visible:
             self._content_delete.cancel()
         self._visibility_notify.start()
+
+    @Slot(bool)
+    def setAskDjContentDeleteVisible(self, visible):
+        if self._content_delete.ask_dj_visible != visible:
+            self._content_delete.ask_dj_visible = visible
+            self._content_delete.cancel()
+            self._visibility_notify.start()
 
     @Slot(str, str, str, result=bool)
     def beginContentDelete(self, kind, session_id, identifier):
@@ -923,6 +998,7 @@ class SessionController(QObject):
         # dependent search/detail or queued archive read may survive the receipt.
         # Active Flow, Session, settings and playback are separate owners.
         self._clear_archive(notify=False)
+        self._saved_reading_positions.clear()
         self._timeline = {}
         self._saved_timeline_binding = None
         self._saved_summary_binding = None
@@ -941,6 +1017,7 @@ class SessionController(QObject):
     @Slot()
     def shutdownImages(self):
         self._stop_paired_broadcast()
+        self._persona_reaction.set_surface(False)
         self._visibility_notify.stop()
         self._requested_moments.shutdown()
         self._flow_impression_images.shutdown()
@@ -1039,6 +1116,42 @@ class SessionController(QObject):
     def questionBusy(self):
         return bool(self._question_running)
 
+    @Property(bool, notify=personaReactionChanged)
+    def personaReactionAvailable(self):
+        return self._persona_reaction.available
+
+    @Property(int, notify=personaReactionChanged)
+    def personaReactionScopeGeneration(self):
+        return self._persona_reaction.scope_generation
+
+    @Property(str, notify=personaReactionChanged)
+    def personaReactionText(self):
+        return self._persona_reaction.text
+
+    @Slot(bool)
+    def setPersonaReactionSurface(self, visible):
+        self._persona_reaction.set_surface(visible)
+
+    @Slot(str)
+    def requestPersonaReaction(self, kind):
+        self._persona_reaction.request(kind)
+
+    @Slot()
+    def dismissPersonaReaction(self):
+        self._persona_reaction.dismiss()
+
+    @Property("QVariantMap", notify=momentSpeakerChanged)
+    def momentSpeaker(self):
+        return self._moment_speaker.state()
+
+    @Slot(str)
+    def setMomentSpeakerSurface(self, surface):
+        self._moment_speaker.set_surface(surface)
+
+    @Slot(str)
+    def playMomentOnSpeaker(self, moment_id):
+        self._moment_speaker.play(moment_id)
+
     def _withdraw_question(self):
         self._clear_question_recovery()
         self._reply_playback = {}
@@ -1069,6 +1182,7 @@ class SessionController(QObject):
         self._bootstrap_binding = None
         self._bootstrap_owner = ""
         self._bootstrap_private = False
+        self._saved_reading_positions.clear()
         self._archive_delete.hide(reset=True)
         self._content_delete.cancel()
         self._playback_control.hide(reset=True)
@@ -1231,6 +1345,13 @@ class SessionController(QObject):
             self._history_loaded = True
         elif action == "timeline" and value in self._demo_archives:
             self._timeline = deepcopy(self._demo_archives[value])
+            self.changed.emit()
+            _, reading = self._saved_reading_positions.get(value, (None, {}))
+            if any(row["entry_id"] == reading.get("entry_id") for row in self._timeline["entries"]):
+                self.timelinePositioned.emit(reading["entry_id"], reading["offset"])
+            else:
+                self.timelineUpdated.emit("")
+            return
         elif action in {"timeline_page", "timeline_refresh"}:
             timeline = self._visible_demo_timeline(value["session_id"])
             if not timeline:
@@ -1260,6 +1381,8 @@ class SessionController(QObject):
             return
         self._loaded = True
         self.changed.emit()
+        if action == "start":
+            self.sessionStarted.emit(self._session["session_id"])
 
     def _visible_demo_timeline(self, session_id):
         if self._session.get("session_id") == session_id:
@@ -1377,8 +1500,8 @@ class SessionController(QObject):
         self._expire()
         cfg = self.backend.cfg
         if (not self._forecast_visible or not self._view_active or not self._foreground
-                or not cfg.paired or not cfg.device_token or self.backend.demoMode or self._running
-                or self.busy or self._question_running
+                or not cfg.paired or not cfg.device_token or self.backend.demoMode or self._connection_offline
+                or self._running or self.busy or self._question_running
                 or effective_session_refresh_seconds(cfg) <= _FORECAST_REFRESH_LEAD_SECONDS):
             return
         forecast = self._forecast
@@ -1413,6 +1536,9 @@ class SessionController(QObject):
         offer_expired = bool(self._reply_playback and self._reply_playback["deadline"] <= now)
         if offer_expired:
             self._reply_playback = {}
+        queue_notice_expired = self._current_reply.get("queue_notice", {}).get("deadline", float("inf")) <= now
+        if queue_notice_expired:
+            self._current_reply.pop("queue_notice", None)
         if receipt_expired:
             self._question_receipt = {}
             self._question_status = ""
@@ -1422,7 +1548,7 @@ class SessionController(QObject):
         self._forecast_dirty = False
         handoff_changed = self._forecast.expire_handoff(self._forecast_owner_scope(), now)
         horizon_changed = self._horizon_preview.expire(self._horizon_scope(session_playback(self._session)), now)
-        changed = (headers_expired or forecast_changed or receipt_expired or offer_expired or idle_changed
+        changed = (headers_expired or forecast_changed or receipt_expired or offer_expired or queue_notice_expired or idle_changed
                    or handoff_changed or horizon_changed or projected != self._moments or self._current_reply_dirty)
         self._current_reply_dirty = False
         if self._pending_question and not self._pending_question_valid():
@@ -1486,7 +1612,8 @@ class SessionController(QObject):
         try:
             return (self._composer_supported() and self._foreground
                 and self._current_reply_binding == self.transport.binding()
-                and reply_valid(self._current_reply, self._session, now=self._clock.now()))
+                and (self._current_reply.get("reference") or self._active_conversation_scope() is not None)
+                and self._observed_reply_valid(self._current_reply))
         except SessionError:
             return False
 
@@ -1495,7 +1622,13 @@ class SessionController(QObject):
             return {}
         pending = self._pending_question
         if pending.get("session_id") == session_id:
-            return {"session_id": session_id, "client_message_id": pending["client_message_id"], "kind": "pending"}
+            request_id = pending["client_message_id"]
+            if self._retained_conversation_scope() == (self._pending_question_binding, session_id):
+                entry_id = _conversation_question_entry(self._conversation, request_id, self._clock.now())
+                if entry_id:
+                    return {"session_id": session_id, "client_message_id": request_id,
+                            "kind": "retained", "entry_id": entry_id}
+            return {"session_id": session_id, "client_message_id": request_id, "kind": "pending"}
         reply = self._current_reply
         if reply.get("session_id") == session_id and reply.get("client_message_id"):
             return {"session_id": session_id, "client_message_id": reply["client_message_id"], "kind": "current"}
@@ -1531,6 +1664,39 @@ class SessionController(QObject):
         if self._foreground and self._composer_supported():
             return self.runtimeHeader["session_id"]
         return ""
+
+    def ask_dj_forecast_reply(self, response, receipt, request, *, session=None):
+        return current_forecast_reply(response, receipt, request, self._session if session is None else session, self._caps,
+                                      now=self._clock.now(), language=self.backend.cfg.language)
+
+    def ask_dj_observed_reply_valid(self, reply):
+        return (reply["session_id"] == self.ask_dj_session_destination()
+                and self._observed_reply_valid(reply))
+
+    def _observed_reply_valid(self, reply):
+        previous = reply.get("previous_track", {})
+        return ((not previous.get("entry_id") or bool(self._without_withdrawn_entries([previous])))
+                and reply_valid(reply, self._session, now=self._clock.now(), caps=self._caps))
+
+    def ask_dj_playback_anchor(self):
+        return session_playback(self._session).get("item_id")
+
+    def read_previous_track_entry(self, binding, response, receipt, session_id):
+        observation = previous_track_observation(response, receipt)
+        if observation.get("state") == "unknown":
+            return {}
+        reference = previous_track_reference(observation, session_id)
+        if not reference:
+            return None
+        source_session_id, entry_id = reference
+        try:
+            opened = self.transport.open_entry(binding, source_session_id, entry_id)
+            opened_entry(opened, source_session_id, entry_id, now=self._clock.now())
+            return opened["entry"] if opened["read_only"] == (not session_id) else None
+        except SessionError as exc:
+            if exc.category in {"denied", "unpaired", "context_changed"}:
+                raise
+            return None
 
     def ask_dj_context_entry(self, message_id, context_rows):
         if not message_id or not self._foreground:
@@ -1579,21 +1745,36 @@ class SessionController(QObject):
         self._unconfirmed_question = None
         return had_record
 
+    def _record_question_delivery(self, scope, request_id):
+        self._question_status = "accepted_unavailable"
+        self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
+            "request_id": request_id, "action": "refresh", "error": "", "delivery_confirmed": True}
+
     def _reply_playback_view(self):
         offer, receipt = self._reply_playback, self._question_receipt
-        scope = self._retained_conversation_scope() if offer else None
-        if (not scope or scope != (offer["binding"], receipt.get("session_id"))
-                or offer["deadline"] <= self._clock.now()):
+        if not offer or offer["deadline"] <= self._clock.now():
             return {}
-        entry_id = confirmed_question_entry(self._conversation, receipt)
-        if not entry_id:
-            return {}
-        entry = self._entry_selection_row({"session_id": scope[1], "entry_id": entry_id}, "flow")
-        if not entry or entry.get("origin_message_id") != offer["origin"] or entry.get("text") != offer["text"]:
-            return {}
-        return {"entry_id": entry_id, "choices": [
-            {"id": action_id, "title": title} for action_id, title in offer["choices"].items()
-        ], "sending": self._reply_playback_busy, "output": offer["output"]}
+        entry_id = offer.get("reply_id")
+        if entry_id:
+            reply = self._current_reply
+            if (self._active_conversation_scope() != (offer["binding"], reply.get("session_id"))
+                    or reply.get("reply_id") != entry_id or not self._current_reply_valid()):
+                return {}
+        else:
+            scope = self._retained_conversation_scope()
+            if not scope or scope != (offer["binding"], receipt.get("session_id")):
+                return {}
+            entry_id = confirmed_question_entry(self._conversation, receipt)
+            if not entry_id:
+                return {}
+            entry = self._entry_selection_row({"session_id": scope[1], "entry_id": entry_id}, "flow")
+            if (not entry or entry.get("origin_message_id") != offer["origin"]
+                    or entry.get("text") not in (offer["text"], offer["caption"])):
+                return {}
+        return {"entry_id": entry_id, "choices": [dict(choice) for choice in offer["choices"].values()],
+                "sending": self._reply_playback_busy, "output": offer["output"],
+                **({"queue_source_url": offer["queue_source_url"], "show_queue_heading": offer["show_queue_heading"]}
+                   if offer.get("queue_source_url") and not offer["output"] else {})}
 
     def _remember_reply_playback(self, offer, binding):
         result_id = offer["result_id"]
@@ -1607,12 +1788,12 @@ class SessionController(QObject):
     @Slot(str, str, result=bool)
     def playReplyChoice(self, entry_id, action_id):
         offer = self._reply_playback
-        if (self.busy or self.refreshing or self.questionBusy or self._reply_playback_busy
+        if (self.busy or self.questionBusy or self._reply_playback_busy
                 or self._reply_playback_view().get("entry_id") != entry_id
                 or action_id not in offer.get("choices", {})):
             return False
         self._launch("reply_playback", {"entry_id": entry_id, "action_id": action_id,
-            "result_id": offer["result_id"], "session_id": self._question_receipt["session_id"],
+            "result_id": offer["result_id"], "session_id": self._session["session_id"],
             "client_message_id": "pi-play-" + uuid4().hex})
         return self._reply_playback_busy == action_id
 
@@ -1645,6 +1826,24 @@ class SessionController(QObject):
                 self._question_status = "reference_unavailable"
                 return {}
         return {"action": record["action"], "request_id": record["request_id"]}
+
+    def question_delete_target(self):
+        recovery = self._question_recovery()
+        record = self._unconfirmed_question
+        if not (recovery and record and record["error"] == "uncertain" and not record.get("delivery_confirmed")):
+            return {}
+        return {"session_id": record["scope"][1], "request_id": recovery["request_id"]}
+
+    def _unconfirmed_question_view(self):
+        recovery = self._question_recovery()
+        record = self._unconfirmed_question
+        if not (recovery and record and record["error"] == "uncertain" and record.get("text")):
+            return {}
+        return {"text": record["text"]}
+
+    def withdraw_question_status(self, session_id, request_id):
+        if self.question_delete_target() == {"session_id": session_id, "request_id": request_id}:
+            self._question_status = ""
 
     @Slot(str, result=str)
     def reviewUnconfirmedQuestion(self, request_id):
@@ -1698,7 +1897,7 @@ class SessionController(QObject):
 
     def _authorized_current_reply(self):
         reply = self._current_reply
-        scope = self._active_conversation_scope() if reply else None
+        scope = self._active_conversation_scope() if reply.get("reference") else None
         if not scope or not self._current_reply_valid() or self._current_reply_binding != scope[0]:
             return None
         return scope, reply
@@ -1877,8 +2076,13 @@ class SessionController(QObject):
 
     @Slot(str, str, str, result=bool)
     def discoverMusicOrigin(self, session_id, contribution_id, source):
-        if session_id != self._session.get("session_id"):
+        if source != "timeline" and session_id != self._session.get("session_id"):
             return False
+        question = translate(self.backend.cfg.language, "music_origin_discover_question")
+        if source == "requested":
+            reference = self._requested_moments.dialogue_reference(session_id, contribution_id, discover_original=True)
+            return bool(reference and self._explore_contribution(reference["selected"], question=question,
+                                                                 live_reference=reference))
         if source == "moment":
             selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": contribution_id}
             row = next((card for card in live_presentations(self._session, now=self._clock.now())
@@ -1886,15 +2090,15 @@ class SessionController(QObject):
             selection_source = ""
         elif source in ("flow", "timeline"):
             selected = {"kind": "selected_entry", "session_id": session_id, "entry_id": contribution_id}
+            if source == "timeline" and not self._entry_exploration_valid(selected, source):
+                return False
             row = self._entry_selection_row(selected, source)
             selection_source = source
         else:
             return False
         origin = (row or {}).get("music_origin_display", {})
-        if not origin.get("has_original"):
+        if not origin.get("can_discover_original"):
             return False
-        target = " — ".join(value for value in (origin["target_title"], origin["target_artist"]) if value)
-        question = translate(self.backend.cfg.language, "music_origin_discover_question", target=target)
         return self._explore_contribution(selected, selection_source=selection_source, question=question)
 
     def _explore_entry(self, session_id, entry_id, source):
@@ -1903,9 +2107,16 @@ class SessionController(QObject):
             return False
         return self._explore_contribution(selected, selection_source=source)
 
-    def saved_exploration_question(self, selected):
-        return (self._standalone_exploration_question()
-                if self.saved_question_available(selected) else "")
+    def saved_exploration_question(self, selected, *, discover_original=False):
+        if not self.saved_question_available(selected):
+            return ""
+        question = self._standalone_exploration_question()
+        if not question or not discover_original:
+            return question
+        row = self._entry_selection_row(selected, "timeline")
+        if not row or not row.get("music_origin_display", {}).get("can_discover_original"):
+            return ""
+        return translate(self.backend.cfg.language, "music_origin_discover_question")
 
     def _standalone_saved_composer(self):
         return (not self.backend.demoMode and self._foreground
@@ -2294,10 +2505,29 @@ class SessionController(QObject):
 
     @Slot(str)
     def expandFlow(self, session_id):
-        if (session_id and session_id == self._session.get("session_id") and self._incomplete_flow_limit == 20
+        if (session_id and session_id == self._session.get("session_id") and self._can_expand_flow()
                 and self._session.get("runtime_state") == "active" and self._history_supported()
                 and not self.backend.demoMode and not self._question_running):
             self._launch("refresh", session_id)
+
+    def _can_expand_flow(self):
+        return (self._incomplete_flow_limit == 20
+                or (self._incomplete_flow_limit == 50 and len(self._flow_window or ()) == 3))
+
+    @Slot(str, result=bool)
+    def continueFlowHistory(self, session_id):
+        scope = self._retained_conversation_scope()
+        if not scope or scope[1] != session_id or self._incomplete_flow_limit != 50:
+            return False
+        now = self._clock.now()
+        rows = (item["contribution"] for item in reversed(self._flow_rows(session_id, False)) if not item["bulletin"])
+        oldest = next((row for row in rows if row["session_id"] == session_id
+                       and row.get("kind") != "dj_publication" and row.get("state") != "source_withdrawn"
+                       and (timestamp(row.get("retained_until")) or 0) > now), None)
+        if not oldest:
+            return False
+        self.openEntry(session_id, oldest["entry_id"])
+        return self._running_action == "open_entry"
 
     @Slot(str)
     def start(self, mood):
@@ -2470,19 +2700,25 @@ class SessionController(QObject):
             self._launch("timeline_extend", value)
 
     def _read_timeline_prefix(self, binding, session_id, pages, view_epoch, serial):
-        if type(pages) is not int or not 1 <= pages <= 5:
-            raise SessionError("invalid")
-        cursor, revision, rows, seen_ids, seen_cursors = "", None, [], set(), set()
         def check():
             if (not self._foreground or self._view_epoch != view_epoch or self._running != serial
                     or self.transport.binding() != binding):
                 raise SessionError("context_changed")
+        return self._read_timeline_pages(binding, session_id, pages, check)
+
+    def _read_timeline_pages(self, binding, session_id, pages, check, *, limit=20):
+        if type(pages) is not int or not 1 <= pages <= 5:
+            raise SessionError("invalid")
+        cursor, revision, rows, seen_ids, seen_cursors = "", None, [], set(), set()
         for number in range(pages):
             check()
-            page = history_page(self.transport.timeline(binding, session_id, window=None, cursor=cursor),
-                session_id=session_id, now=self._clock.now())
+            request = {"window": None, "cursor": cursor}
+            if limit != 20:
+                request["limit"] = limit
+            page = history_page(self.transport.timeline(binding, session_id, **request), session_id=session_id,
+                                now=self._clock.now())
             check()
-            if len(page["entries"]) > 20 or (revision is not None and page["revision"] != revision):
+            if len(page["entries"]) > limit or (revision is not None and page["revision"] != revision):
                 raise SessionError("invalid")
             revision = page["revision"]
             for row in page["entries"]:
@@ -2538,7 +2774,24 @@ class SessionController(QObject):
                     else next((row["entry_id"] for row in self._timeline.get("entries", [])), "")})
 
     @Slot()
-    def closeSaved(self):
+    @Slot(str, float)
+    def closeSaved(self, entry_id="", offset=0):
+        header = self._timeline.get("session", {})
+        sid = header.get("session_id")
+        demo = self.backend.demoMode
+        if (sid and (demo or (private_scope_allowed(self) and header.get("read_only") is True))
+                and isfinite(offset) and abs(offset) <= 1_000_000
+                and any(row["entry_id"] == entry_id and row.get("state") != "source_withdrawn"
+                        for row in self.screenState.get("timeline", {}).get("entries", []))):
+            try:
+                binding = None if demo else self.transport.binding()
+            except SessionError:
+                pass
+            else:
+                self._saved_reading_positions.pop(sid, None)
+                self._saved_reading_positions[sid] = (binding, {"entry_id": entry_id, "offset": offset})
+                if len(self._saved_reading_positions) > 20:
+                    self._saved_reading_positions.pop(next(iter(self._saved_reading_positions)))
         self._view_epoch += 1
         self._saved_open_retry = None
         self._timeline = {}
@@ -2608,6 +2861,13 @@ class SessionController(QObject):
                 "query": self._search["query"], "pages": self._search.get("_pages", 1) + 1})
 
     @Slot()
+    def prefetchSearch(self):
+        if (self._search.get("next_cursor") and self._search.get("_pages", 1) < 5
+                and len(self._search.get("matches", ())) < 100):
+            self._launch("search_more", {"session_id": self._search["session_id"],
+                "query": self._search["query"], "pages": 5, "match_target": 100}, background=True)
+
+    @Slot()
     def refreshSearch(self):
         if "matches" in self._search and self._search.get("query"):
             self._launch("search_refresh", {"session_id": self._search["session_id"],
@@ -2670,6 +2930,7 @@ class SessionController(QObject):
     def _read_search(self, binding, value, view_epoch):
         # Re-read all displayed pages: no old body survives solely through pagination.
         cursor, rows, seen_cursors, revision = "", [], set(), None
+        match_target = value.get("match_target")
         for number in range(min(5, max(1, value.get("pages", 1)))):
             if not self._foreground or self._view_epoch != view_epoch:
                 raise SessionError("context_changed")
@@ -2688,7 +2949,7 @@ class SessionController(QObject):
                 raise SessionError("invalid")
             if cursor:
                 seen_cursors.add(cursor)
-            if not cursor:
+            if not cursor or (match_target is not None and len(rows) >= match_target):
                 break
         return {**page, "matches": rows, "returned_count": len(rows), "_pages": number + 1}
 
@@ -2822,18 +3083,28 @@ class SessionController(QObject):
         saved_deadline = None
         if saved_revalidation and self._confirmed_saved_timeline(value["session_id"], binding):
             saved_deadline = self._timeline["_session_deadline"]
+        reading = {}
+        if action == "timeline" and private_binding_allowed(binding):
+            position_binding, position = self._saved_reading_positions.get(value, (None, {}))
+            if position_binding == binding:
+                reading = position
         keep_saved_error = saved_deadline is not None and not manual_refresh and self._error == "offline"
         view_epoch = self._view_epoch
         receipt_snapshot = deepcopy(self._question_receipt)
         selection_source = value.get("selection_source") if action == "question" and value.get("preserve_selection") else self._selection_source
         flow_window = self._flow_window
+        expanded_rows = self._retained_flow
+        incomplete_flow_limit = self._incomplete_flow_limit
+        flow_started_at = self._flow_started_at
         recovery = self._unconfirmed_question
         recovery_scope = recovery["scope"] if recovery else None
         recovery_request_id = recovery["request_id"] if recovery else ""
         expand_session = value if action == "refresh" else ""
         def read_flow(sid, receipt, *, optional=False):
             expanding = bool(expand_session and expand_session == sid and view_epoch == self._view_epoch)
-            limit = 50 if expanding or flow_window == (binding, sid, 50) else 20
+            existing = flow_window if flow_window and flow_window[:2] == (binding, sid) else ()
+            wide_tail = bool(existing and existing[2] == 50)
+            limit = 50 if expanding or wide_tail else 20
             recovery_id = recovery_request_id if recovery_scope == (binding, sid) else ""
             try:
                 projection = self._read_conversation(binding, sid, receipt, check_conversation_read,
@@ -2841,9 +3112,49 @@ class SessionController(QObject):
             except SessionError as exc:
                 if not optional or exc.category in {"denied", "unpaired", "context_changed"}:
                     raise
+                # Keep the already admitted range during a transport outage while refreshing it.
+                if action == "refresh" and exc.category == "offline" and existing:
+                    check_conversation_read()
+                    now = self._clock.now()
+                    retained = [row for row in expanded_rows if (timestamp(row.get("retained_until")) or 0) > now]
+                    return {"flow_read_failed": True, "flow_window": existing, "retained_flow": retained,
+                            "conversation": conversation_entries({"entries": retained}),
+                            "incomplete_flow_limit": incomplete_flow_limit, "flow_started_at": flow_started_at}
                 # A confirmed Runtime can render without the retained Flow window.
                 return {"flow_read_failed": True}
-            return {**projection, "flow_window": (binding, sid, limit), "flow_expanded": expanding}
+            window = (binding, sid, limit)
+            revision = projection.get("flow_revision")
+            revalidating_expanded_flow = bool(revision and len(existing) == 5 and existing[4] and existing[3] != revision)
+            if len(existing) == 5 and existing[3] == revision:
+                window = existing
+                if existing[4]:
+                    now = self._clock.now()
+                    fresh_tail = {row["entry_id"]: row for row in projection["retained_flow"]}
+                    older = [fresh_tail.get(row["entry_id"], row) for row in expanded_rows
+                             if (timestamp(row.get("retained_until")) or 0) > now]
+                    projection = {**projection, "retained_flow": older,
+                                  "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
+            elif revision and ((expanding and wide_tail) or revalidating_expanded_flow):
+                try:
+                    prefix = self._read_timeline_pages(binding, sid, 5, check_conversation_read, limit=50)
+                except SessionError as exc:
+                    if exc.category in {"denied", "unpaired", "context_changed"}:
+                        raise
+                else:
+                    if prefix["revision"] == revision and prefix.get("coverage") == "saved_entries_only":
+                        older = prefix["entries"]
+                        if prefix.get("next_cursor"):
+                            window = (*window, revision, False)
+                        elif "next_cursor" in prefix:
+                            now = self._clock.now()
+                            tail_ids = {(row["entry_id"], row["order"]) for row in projection["retained_flow"]
+                                        if (timestamp(row.get("retained_until")) or 0) > now}
+                            if tail_ids <= {(row["entry_id"], row["order"]) for row in older}:
+                                window = (*window, revision, True)
+                                projection = {**projection, "retained_flow": older,
+                                              "conversation": conversation_entries({"entries": older}), "incomplete_flow_limit": 0}
+                projection["flow_retry_earlier"] = len(window) == 3
+            return {**projection, "flow_window": window, "flow_expanded": expanding or revalidating_expanded_flow}
         self._serial += 1
         serial = self._serial
         if action == "question":
@@ -3009,6 +3320,7 @@ class SessionController(QObject):
                     if not speaker_scope:
                         result["question_attempt"] = "refresh" if value.get("selected") else "review"
                     result["question_review_generation"] = review_generation
+                    playback_at_submission = self.ask_dj_playback_anchor()
                     response = self.transport.question(binding, value)
                     receipt = accepted_question(response, binding, value)
                     result["question_accepted"] = True
@@ -3016,10 +3328,14 @@ class SessionController(QObject):
                         "client_message_id": value["client_message_id"], "turn_id": receipt["turn_id"],
                         "entry_ids": receipt["entry_ids"]}
                     if not speaker_scope:
-                        result["reply_playback"] = reply_playback_offer(response, receipt, value, now=self._clock.now())
+                        result["reply_playback"] = reply_playback_offer(response, receipt, value, binding.resolved_profile_id,
+                                                                        now=self._clock.now())
                     result["expected_session_id"] = value["session_id"]
                     if question_epoch != self._question_epoch or not self._foreground:
                         raise SessionError("context_changed")
+                    check_conversation_read()
+                    previous_entry = None if speaker_scope else self.read_previous_track_entry(
+                        binding, response, receipt, value["session_id"])
                     check_conversation_read()
                     fresh = active_session(self.transport.active(binding))
                     if fresh.get("session_id") != value["session_id"]:
@@ -3034,7 +3350,26 @@ class SessionController(QObject):
                         result["speaker_choices"] = self._playback_control.speaker_choices(response, speaker_scope[2][4])
                     if receipt.get("history_scope") == "private_ephemeral":
                         result["private_response"] = True
-                        result["current_reply"] = current_reply(response, binding, value, fresh, now=self._clock.now())
+                        reply, offer = ({}, {}) if speaker_scope else current_catalogue_reply(
+                            response, receipt, value, now=self._clock.now())
+                        if not reply and not speaker_scope:
+                            reply = current_forecast_reply(response, receipt, value, fresh, self._caps,
+                                                           now=self._clock.now(), language=binding.language)
+                            now = self._clock.now()
+                            if not reply:
+                                reply = current_queue_reply(response, receipt, value, binding.resolved_profile_id, now=now)
+                            if reply:
+                                offer = observed_queue_offer(response, reply, binding.resolved_profile_id, now=now)
+                                if notice := forecast_queue_notice(response, reply, binding.resolved_profile_id, now=now):
+                                    reply["queue_notice"] = notice
+                        if not reply and previous_entry is not None and playback_at_submission == session_playback(fresh).get("item_id"):
+                            reply = current_previous_track_reply(response, receipt, value, fresh, previous_entry,
+                                                                 now=self._clock.now())
+                        result["current_reply"] = reply
+                        if not result["current_reply"]:
+                            result["current_reply"] = current_reply(response, binding, value, fresh, now=self._clock.now())
+                        if offer:
+                            result["reply_playback"] = offer
                     else:
                         result.update(read_flow(value["session_id"], result["question_receipt"], optional=bool(speaker_scope)))
                 elif action in {"history", "history_more", "history_refresh"}:
@@ -3046,7 +3381,24 @@ class SessionController(QObject):
                             raise SessionError("unsupported")
                     result["history"] = self._read_history(binding, value, view_epoch)
                 elif action == "timeline":
-                    result["timeline"] = presented_history(history_page(self.transport.timeline(binding, value), session_id=value, now=self._clock.now()))
+                    sid = value
+                    if reading:
+                        try:
+                            response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=reading["entry_id"])
+                            decoded = history_page(response, session_id=sid, now=self._clock.now())
+                        except SessionError as exc:
+                            if exc.category != "unavailable" or exc.code != "history_unavailable":
+                                raise
+                        else:
+                            if any(row["entry_id"] == reading["entry_id"] and row.get("state") != "source_withdrawn"
+                                   for row in decoded["entries"]):
+                                result["timeline"] = presented_history(decoded)
+                                result["reading_restore"] = reading
+                    if "timeline" not in result:
+                        if self._view_epoch != view_epoch:
+                            raise SessionError("context_changed")
+                        response = self.transport.timeline(binding, sid)
+                        result["timeline"] = presented_history(history_page(response, session_id=sid, now=self._clock.now()))
                 elif action == "timeline_extend":
                     result["timeline"] = self._read_timeline_prefix(binding, value["session_id"], value["pages"], view_epoch, serial)
                     result["timeline_trail"] = []
@@ -3144,13 +3496,52 @@ class SessionController(QObject):
                         result["timeline"]["_opened_from_ask_dj"] = True
                 else:
                     if action == "start":
-                        self.transport.start(binding, value)
+                        try:
+                            start_reply = self.transport.start(binding, value)
+                        except SessionError as start_error:
+                            if start_error.category != "uncertain":
+                                raise
+                            # The original write may have succeeded. Confirm it through the current Session only.
+                            check_conversation_read()
+                            try:
+                                recovered = read_active()
+                            except SessionError as read_error:
+                                if read_error.category in {"denied", "unpaired", "context_changed"}:
+                                    raise
+                                raise start_error from None
+                            check_conversation_read()
+                            if recovered.get("runtime_state") != "active":
+                                raise
+                            result["session"] = recovered
+                        else:
+                            if isinstance(start_reply, dict) and start_reply.get("session") is not None:
+                                check_conversation_read()
+                                try:
+                                    started = active_session(start_reply)
+                                except SessionError:
+                                    # A fresh read can still recover older or incomplete acknowledgements.
+                                    pass
+                                else:
+                                    if started.get("runtime_state") == "active":
+                                        result["session"] = started
                     elif action == "end":
-                        self.transport.end(binding, value)
+                        end_reply = self.transport.end(binding, value)
+                        ended = end_reply.get("session") if isinstance(end_reply, dict) else None
+                        if (isinstance(ended, dict) and ended.get("session_id") == value
+                                and ended.get("runtime_state") == "ended"):
+                            check_conversation_read()
+                            try:
+                                result["session"] = active_session(end_reply)
+                            except SessionError:
+                                pass
+                            else:
+                                self._ready.emit(result)
+                                return
                     # A pure current read, never a write replay or optimistic local Session.
                     if action == "refresh":
                         check_conversation_read()
-                    result["session"] = read_active()
+                    if "session" not in result:
+                        result["session"] = read_active()
                     if action == "refresh":
                         check_conversation_read()
                     try:
@@ -3161,6 +3552,35 @@ class SessionController(QObject):
                         result["capabilities"] = {}
                     caps = result["capabilities"]
                     sid = result["session"].get("session_id")
+                    session = result["session"]
+                    broadcast = session.get("broadcast")
+                    if (action == "refresh" and self._forecast_visible and not binding.private_session
+                            and binding.profile_id and binding.profile_id == binding.resolved_profile_id
+                            and view_epoch == self._view_epoch and sid and isinstance(broadcast, dict)
+                            and forecast_supported(session, caps)
+                            and (manual_refresh or "session_forecast" not in broadcast)):
+                        check_conversation_read()
+                        try:
+                            forecast = self.transport.forecast(binding, sid)
+                        except SessionError as exc:
+                            if exc.category in {"denied", "unpaired", "context_changed"}:
+                                raise
+                            if exc.category == "offline" and self._forecast_visible and view_epoch == self._view_epoch:
+                                result["forecast_transport_interrupted"] = True
+                        else:
+                            check_conversation_read()
+                            if self._forecast_visible and view_epoch == self._view_epoch:
+                                candidate = {**session, "broadcast": {**broadcast, "session_forecast": forecast}}
+                                now = self._clock.now()
+                                active = forecast_projection(session, caps, now)
+                                fresh = forecast_projection(candidate, caps, now)
+                                if fresh and (
+                                    active is None or fresh["revision"] > active["revision"]
+                                    or (fresh["revision"] == active["revision"]
+                                        and active["state"] in ("ready", "limited")
+                                        and fresh["state"] in ("empty", "expired", "withdrawn"))
+                                ):
+                                    result["session"] = candidate
                     if sid and caps.get("capabilities", {}).get("session_conversation_history") is True and caps.get("contract_versions", {}).get("session_history_entries") == 2:
                         result["receipt_update"] = receipt_snapshot
                         result.update(read_flow(sid, receipt_snapshot, optional=True))
@@ -3267,6 +3687,8 @@ class SessionController(QObject):
             if current and not show_outputs and error not in {"context_changed", "denied"}:
                 if result.get("reply_playback_output_required"):
                     key = "session_output_unavailable"
+                elif error == "reply_choice_unavailable":
+                    key = "ask_dj_playback_choice_unavailable"
                 elif error:
                     key = "session_uncertain" if error == "uncertain" else "ask_dj_action_rejected"
                 else:
@@ -3281,6 +3703,7 @@ class SessionController(QObject):
             self.changed.emit()
             return
         manual_runtime_refresh = result.get("manual_runtime_refresh") and result["view_epoch"] == self._view_epoch
+        started_in_view = result["action"] == "start" and result["view_epoch"] == self._view_epoch
         if (result.get("receipt_update") and result["question_epoch"] == self._question_epoch
                 and result["receipt_update"].get("client_message_id") == self._question_receipt.get("client_message_id")):
             self._question_receipt = result["receipt_update"]
@@ -3339,9 +3762,7 @@ class SessionController(QObject):
                 if observed and _conversation_answer_observed(self._conversation, request_id, self._clock.now()):
                     self._question_status = "accepted"
                 else:
-                    self._question_status = "accepted_unavailable"
-                    self._unconfirmed_question = {"scope": scope, "epoch": self._question_epoch,
-                        "request_id": request_id, "action": "refresh", "error": "", "delivery_confirmed": True}
+                    self._record_question_delivery(scope, request_id)
                     self._reconcile_question = True
                 self.changed.emit()
                 self._reconcile_if_idle()
@@ -3352,14 +3773,19 @@ class SessionController(QObject):
                     and scope == (pending_binding, pending.get("session_id"))):
                 request_id = pending["client_message_id"]
                 observed = self._flow_window and self._flow_window[:2] == scope
-                if observed and _conversation_answer_observed(self._conversation, request_id, self._clock.now()):
+                now = self._clock.now()
+                if observed and _conversation_answer_observed(self._conversation, request_id, now):
                     self._question_status = "accepted"
+                    self.changed.emit()
+                    return
+                if observed and _conversation_question_entry(self._conversation, request_id, now):
+                    self._record_question_delivery(scope, request_id)
                     self.changed.emit()
                     return
                 if not (observed and _conversation_request_observed(self._retained_flow, request_id)):
                     body = (_conversation_draft_text(pending["text"], pending["text"])
-                            if recovery == "review" and error == "uncertain" else "")
-                    action = "retry" if can_retry else "review" if body else "refresh"
+                            if error == "uncertain" else "")
+                    action = "retry" if can_retry else "review" if recovery == "review" and body else "refresh"
                     self._unconfirmed_question = {
                         "scope": scope, "epoch": self._question_epoch, "request_id": request_id,
                         "action": action, "text": body, "error": error, "retry": retry,
@@ -3377,6 +3803,12 @@ class SessionController(QObject):
                 self._question_reference = {}
                 self._current_reply = result.get("current_reply", {})
                 self._current_reply_binding = result["binding"]
+                if self._current_reply.get("catalogue_deadline") is not None:
+                    known = self._reply_playback
+                    if known.get("reply_id") == self._current_reply["reply_id"]:
+                        self._current_reply = {**self._current_reply, "catalogue_deadline": known["deadline"]}
+                    else:
+                        self._current_reply = {}
                 if not self._current_reply_valid():
                     self._current_reply = {}
                     self._current_reply_binding = None
@@ -3451,6 +3883,7 @@ class SessionController(QObject):
                 self._bootstrap_owner = owner
                 self._bootstrap_private = True
                 self._owner_epoch += 1
+                self._saved_reading_positions.clear()
                 self._caps = {}
                 self.ownerScopeChanged.emit()
                 if self._view_epoch == result["view_epoch"]:
@@ -3551,6 +3984,7 @@ class SessionController(QObject):
             self._last_runtime_read = None
             scope_changed = self._bootstrap_binding is not None
             self._owner_epoch += 1
+            self._saved_reading_positions.clear()
             self._bootstrap_binding = None
             self._bootstrap_owner = ""
             self._bootstrap_private = False
@@ -3597,6 +4031,7 @@ class SessionController(QObject):
                 self._bootstrap_private = result.get("bootstrap_private", False)
                 if old_scope != (new_owner, self._bootstrap_private):
                     self._owner_epoch += 1
+                    self._saved_reading_positions.clear()
                     scope_changed = True
                     self._clear_archive(notify=False)
                     self._timeline = {}
@@ -3620,7 +4055,8 @@ class SessionController(QObject):
                 self._moments = live_presentations(self._session, now=self._clock.now())
                 self._caps = result.get("capabilities", self._caps)
                 owner_scope = self._forecast_owner_scope() if result["view_epoch"] == self._view_epoch else None
-                self._forecast.receive(self._session, self._caps, self._clock.now(), owner_scope=owner_scope)
+                self._forecast.receive(self._session, self._caps, self._clock.now(), owner_scope=owner_scope,
+                    preserve_transport=self._forecast_visible and result.get("forecast_transport_interrupted", False))
                 if result["view_epoch"] == self._view_epoch:
                     playback = session_playback(self._session)
                     self._horizon_preview.receive(
@@ -3717,6 +4153,10 @@ class SessionController(QObject):
             self.runtimeRefreshFinished.emit("session" in result and "error" not in result
                                              and not result.get("flow_read_failed"))
         if "session" in result and "error" not in result:
+            if started_in_view:
+                started_session = self.active_session_id()
+                if started_session:
+                    self.sessionStarted.emit(started_session)
             if result["action"] == "refresh" and result["view_epoch"] == self._view_epoch:
                 self._vibecast.refresh_toolbar()
             self._observe_contribution_wake(result)
@@ -3772,12 +4212,21 @@ class SessionController(QObject):
         return entry_id if first_confirmation else ""
 
     def _apply_retained_flow(self, result):
-        if result.get("flow_expanded"):
+        read_failed = result.get("flow_read_failed") is True
+        if (result.get("flow_expanded") or (read_failed != self._flow_read_failed
+                and self._flow_window and result.get("flow_window")
+                and self._flow_window[:2] == result["flow_window"][:2])):
             self.flowExpansionAboutToChange.emit()
-        self._flow_read_failed = result.get("flow_read_failed") is True
-        self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
-        self._flow_window = result.get("flow_window")
+        self._flow_read_failed = read_failed
+        self._flow_confirmed_empty = result.get("flow_confirmed_empty") is True
+        self._flow_started_at = result.get("flow_started_at", "")
+        incoming_window = result.get("flow_window")
+        keep_earlier_retry = incoming_window and incoming_window == self._flow_window and self._flow_retry_earlier
         self._incomplete_flow_limit = result.get("incomplete_flow_limit", 0)
+        self._flow_retry_earlier = (self._incomplete_flow_limit == 50
+                and bool(result.get("flow_retry_earlier", keep_earlier_retry)))
+        self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
+        self._flow_window = incoming_window
         record = self._unconfirmed_question
         if (record and record.get("reference_unavailable") and self._flow_window
                 and self._flow_window[:2] == record["scope"]):
@@ -3785,9 +4234,13 @@ class SessionController(QObject):
             return
         if (record and self._flow_window and self._flow_window[:2] == record["scope"]
                 and result.get("question_recovery_readback") == record["request_id"]):
-            if _conversation_answer_observed(self._conversation, record["request_id"], self._clock.now()):
+            now = self._clock.now()
+            request_id = record["request_id"]
+            if _conversation_answer_observed(self._conversation, request_id, now):
                 self._question_status = "accepted"
                 self._clear_question_recovery()
+            elif record["error"] == "uncertain" and _conversation_question_entry(self._conversation, request_id, now):
+                self._record_question_delivery(record["scope"], request_id)
             elif not record.get("delivery_confirmed"):
                 self._clear_question_recovery()
 
@@ -3806,13 +4259,17 @@ class SessionController(QObject):
         # Withdrawal rows may identify the request on the wire, but presentation
         # strips that identifier and keeps the body unavailable.
         recovery_observed = recovery_id and _conversation_request_observed(page["entries"], recovery_id)
+        started_at = text(page["session"].get("started_at"), 64)
         def projection(entries):
-            incomplete = (page.get("window") == "tail"
+            bounded_tail = (page.get("window") == "tail"
                     and page.get("coverage") == "bounded_saved_entry_window"
                     and type(page.get("window_limit")) is int and page["window_limit"] == limit
-                    and page.get("scan_complete") is False and page.get("next_cursor") is None)
+                    and page.get("next_cursor") is None)
             return {"retained_flow": entries, "conversation": conversation_entries({"entries": entries}),
-                    "incomplete_flow_limit": limit if incomplete else 0,
+                    "flow_revision": page["revision"],
+                    "flow_started_at": started_at if timestamp(started_at) is not None else "",
+                    "flow_confirmed_empty": bounded_tail and not entries and page.get("scan_complete") is True,
+                    "incomplete_flow_limit": limit if bounded_tail and page.get("scan_complete") is False else 0,
                     "question_recovery_readback": recovery_id if recovery_observed else ""}
         if (receipt.get("session_id") != session_id or len(receipt.get("entry_ids", [])) != 2
                 or confirmed_question_entry(rows, receipt)):

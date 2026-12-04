@@ -333,6 +333,14 @@ Item {
                         gesturePolicy: TapHandler.DragThreshold
                         onLongPressed: view.selectLogLine(entry.index, entry.modelData)
                     }
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        gesturePolicy: TapHandler.DragThreshold
+                        property int pressedRevision: -1
+                        onPressedChanged: if (pressed) pressedRevision = view.backend.logsRevision
+                        onTapped: if (pressedRevision === view.backend.logsRevision)
+                            view.selectLogLine(entry.index, entry.modelData)
+                    }
                     Text {
                         text: entry.index + 1
                         font.family: "monospace"; font.pixelSize: view.compact ? 16 : 20

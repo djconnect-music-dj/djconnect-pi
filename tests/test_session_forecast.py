@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_notice, observed_queue_offer, reply_valid
 from djconnect_pi.session_forecast import ForecastReceiver, projection
-from djconnect_pi.session_projection import session_playback
+from djconnect_pi.session_projection import session_playback, timestamp
 
 ROOT = Path(__file__).parent / 'fixtures/session_core'
 RAW = (ROOT / 'forecast-v1.json').read_bytes()
@@ -30,6 +31,120 @@ def session(frame):
 def test_producer_fixture_provenance():
     assert hashlib.sha256(RAW).hexdigest() == json.loads((ROOT / 'forecast-provenance.json').read_text())['sha256']
     assert len(FRAMES) == 20
+
+
+def test_current_ask_dj_forecast_reply_uses_the_active_projection_until_it_changes():
+    frame = FRAMES[0]
+    current = session(frame)
+    now = frame["now"]
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+        "text": "Forecast plus the current queue",
+        "session_forecast": deepcopy(current["broadcast"]["session_forecast"]),
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
+    request = {"session_id": current["session_id"], "text": "Show the forecast", "client_message_id": "forecast-turn"}
+
+    reply = current_forecast_reply(response, receipt, request, current, CAPS, now=now, language="en")
+
+    assert reply["text"] == frame["projection"]["summary"]
+    assert reply_valid(reply, current, now=now, caps=CAPS)
+    current["broadcast"]["session_forecast"]["revision"] += 1
+    assert not reply_valid(reply, current, now=now, caps=CAPS)
+    assert not current_forecast_reply(response, receipt, request, current, CAPS, now=now, language="en")
+
+
+@pytest.mark.parametrize("state", ["empty", "expired", "withdrawn"])
+def test_current_ask_dj_forecast_exports_no_unadmitted_queue_or_withdrawn_content(state):
+    frame = FRAMES[0]
+    current = session(frame)
+    wire = current["broadcast"]["session_forecast"]
+    wire["state"] = state
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+        "text": "No forecast followed by queue prose", "session_forecast": deepcopy(wire),
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
+    request = {"session_id": current["session_id"], "text": "Show the forecast", "client_message_id": "forecast-turn"}
+
+    reply = current_forecast_reply(response, receipt, request, current, CAPS, now=frame["now"], language="nl")
+
+    if state == "withdrawn":
+        assert not reply
+    else:
+        assert reply["text"] == "Er is geen actuele Horizon voor deze sessie."
+        assert not reply["requires_spotify_attribution"]
+        wire["revision"] += 1
+        assert not reply_valid(reply, current, now=frame["now"], caps=CAPS)
+
+
+def test_current_ask_dj_forecast_requires_confirmed_absence_outside_a_session():
+    response = {
+        "history_persisted": False, "text_source": "qualified_private_projection",
+        "action": "none", "is_generated_text": False, "intent": {"intent": "session_forecast_information"},
+        "text": "No current session followed by queue prose", "session_forecast": None,
+    }
+    receipt = {"history_scope": "private_ephemeral", "entry_ids": [], "turn_id": "forecast-reply"}
+    request = {"session_id": "", "text": "Show the forecast", "client_message_id": "forecast-turn"}
+    frame = FRAMES[0]
+    now = frame["now"]
+
+    reply = current_forecast_reply(response, receipt, request, {}, CAPS, now=now, language="nl")
+
+    assert reply["text"] == "Er is geen actieve DJ-sessie met een Horizon."
+    assert reply_valid(reply, {}, now=now, caps=CAPS)
+    assert not reply_valid(reply, session(frame), now=now, caps=CAPS)
+    assert not current_forecast_reply(response, receipt, request, session(frame), CAPS, now=now, language="nl")
+    response.pop("session_forecast")
+    assert not current_forecast_reply(response, receipt, request, {}, CAPS, now=now, language="nl")
+
+
+def test_forecast_queue_choices_use_only_the_owned_observation_through_its_deadline():
+    now = datetime(2026, 12, 3, 18, tzinfo=UTC).timestamp()
+    uri = "spotify:track:0000000000000000000001"
+    actions = [{"id": f"queue:{position}:{uri}", "kind": "track", "uri": uri, "title": "Repeat",
+                "queue_position": position, "result_set_id": "queue-offer", "action_id": f"occurrence-{position}"}
+               for position in (1, 3)]
+    response = {
+        "result_set": {"schema_version": 1, "result_set_id": "queue-offer", "expires_in": 60, "items": actions},
+        "items": actions, "playback_actions": actions,
+        "queue_observation": {"schema_version": 1, "state": "partial", "owner_profile_id": "owner",
+                              "coverage": "bounded_provider_snapshot", "as_of": "2026-12-03T18:00:00Z",
+                              "valid_until": "2026-12-03T18:00:20Z"},
+    }
+    reply = {"reply_id": "forecast-reply", "forecast_reference": {}}
+
+    offer = observed_queue_offer(response, reply, "owner", now=now)
+
+    assert offer["deadline"] == now + 20
+    assert list(offer["choices"]) == ["occurrence-1", "occurrence-3"]
+    assert not observed_queue_offer(response, reply, "other-owner", now=now)
+    assert not observed_queue_offer(response, reply, "owner", now=now + 20)
+    response["result_set"]["items"] = actions[:1]
+    assert not observed_queue_offer(response, reply, "owner", now=now)
+
+
+@pytest.mark.parametrize(("state", "key"), [
+    ("known_empty", "session_forecast_queue_empty"), ("unavailable", "session_forecast_queue_unavailable"),
+    ("unsupported", "session_forecast_queue_unsupported"), ("stale", None), ("withdrawn", None),
+])
+def test_forecast_queue_notice_distinguishes_fresh_empty_from_an_unavailable_queue(state, key):
+    observed = "2026-12-03T18:00:00Z"
+    now = timestamp(observed)
+    response = {"items": [], "playback_actions": [],
+                "queue_observation": {"schema_version": 1, "state": state, "owner_profile_id": "owner",
+                                      "coverage": "bounded_provider_snapshot", "as_of": observed,
+                                      "valid_until": "2026-12-03T18:00:20Z"}}
+    reply = {"reply_id": "forecast-reply", "forecast_reference": {}}
+    assert forecast_queue_notice(response, reply, "owner", now=now) == (
+        {"key": key, "deadline": now + 20} if key else {}
+    )
+    assert not forecast_queue_notice(response, reply, "other-owner", now=now)
+    assert not forecast_queue_notice(response, reply, "owner", now=now + 20)
+    response["items"] = [{"kind": "track"}]
+    assert not forecast_queue_notice(response, reply, "owner", now=now)
 
 
 @pytest.mark.parametrize('frame', FRAMES)
@@ -68,6 +183,29 @@ def test_current_horizon_metadata_requires_the_admitted_playing_item_and_source(
     assert snapshot()["sections"] == receiver.snapshot()["sections"]
     assert receiver.expire(receiver.deadline)
     assert "now_playing" not in snapshot()
+
+
+def test_horizon_hides_the_track_bound_forecast_while_paused_and_restores_its_original_lease():
+    frame = FRAMES[0]
+    current = session(frame)
+    now = frame['now']
+    receiver = ForecastReceiver()
+
+    def observe(state, observed_at):
+        current['broadcast']['playback']['state'] = state
+        receiver.receive(current, CAPS, observed_at)
+        return receiver.snapshot(session_id=current['session_id'], playback=session_playback(current))
+
+    original = observe('playing', now)
+    assert original['sections'] and original['source_url']
+    assert observe('paused', now + 1) == {'state': 'empty', 'sections': []}
+    assert observe('playing', now + 2) == original
+
+    unanchored = current['broadcast']['session_forecast']
+    unanchored.pop('current_anchor')
+    unanchored['sections'] = [row for row in unanchored['sections'] if row['id'] != 'current']
+    unanchored['revision'] += 1
+    assert observe('paused', now + 3)['sections']
 
 
 def test_horizon_track_handoff_only_keeps_direction_until_its_original_deadline():
