@@ -3151,6 +3151,26 @@ def set_vibecast_runtime_fixture(owner, backend):
     owner.transport.capabilities.return_value = {"success": True, **owner._caps}
 
 
+def test_vibecast_distinguishes_an_unavailable_screen_from_an_expired_status(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses, slot="unavailable")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+
+    before = owner.state["vibecast"]
+    assert before["has_share"] and not before["can_select_screen"]
+    assert not before["screen_status_unknown"]
+    assert owner._vibecast._display_status_timer.isActive()
+
+    clock[0] += 4
+    after = owner.state["vibecast"]
+    assert after["has_share"] and not after["can_select_screen"]
+    assert after["screen_status_unknown"]
+
+
 def test_vibecast_remote_changes_party_for_the_confirmed_share(vibecast_sender):
     owner, backend, responses = vibecast_sender
     set_vibecast_runtime_fixture(owner, backend)

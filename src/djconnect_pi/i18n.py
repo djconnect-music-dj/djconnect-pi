@@ -2913,6 +2913,10 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Esta sesión se está compartiendo. Introduce un código para añadir una pantalla.",
     ),
     "vibecast_display_active": ("VibeCast is active", "VibeCast is actief", "VibeCast ist aktiv", "VibeCast est actif", "VibeCast está activo"),
+    "vibecast_screen_status_unknown": (
+        "Screen status is unavailable.", "Schermstatus niet beschikbaar.",
+        "Bildschirmstatus nicht verfügbar.", "État de l’écran indisponible.", "Estado de la pantalla no disponible.",
+    ),
     "vibecast_remote_control": ("Remote control", "Afstandsbediening", "Fernbedienung", "Télécommande", "Control remoto"),
     "vibecast_remote_back": ("Back", "Terug", "Zurück", "Retour", "Volver"),
     "vibecast_party_mode": ("Party Mode", "Partymodus", "Partymodus", "Mode fête", "Modo fiesta"),

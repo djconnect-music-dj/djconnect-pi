@@ -287,6 +287,9 @@ class VibeCastSender(QObject):
                           and time.monotonic() < self._active_display_until)
         observation = self.context.live_observation if self.context else None
         revision = self.observed_revision(self.context)
+        screen_status_unknown = bool(current and self.context and self.context.advertises_live_status
+            and (observation is None or observation.slot is None or observation.revision != revision
+                 or time.monotonic() >= observation.deadline))
         can_stop_screen = bool(current and not self.running and self.owner._view_active and not self.owner._connection_offline
                                and observation and self.context.screen_stop_target()
                                and (display_active or observation.slot == "reserved")
@@ -308,6 +311,7 @@ class VibeCastSender(QObject):
             "share_remaining": (format_duration_minutes(self.owner.backend.cfg.language, int(remaining // 60))
                                 if remaining > 0 else ""),
             "display_active": display_active,
+            "screen_status_unknown": screen_status_unknown,
             "remote": {"party": remote.information, "mode": remote.mode, "dynamics": remote.dynamics}
                 if remote is not None else {},
             "remote_notice": self.remote_notice if current else "",
@@ -474,8 +478,9 @@ class VibeCastSender(QObject):
         self._clear_display_status()
         self._display_status_revision = (issuer, observation.revision)
         remaining = math.ceil((observation.deadline - time.monotonic()) * 1000)
-        if show_active and observation.active and remaining > 0:
-            self._active_display_until = observation.deadline
+        if remaining > 0:
+            if show_active and observation.active:
+                self._active_display_until = observation.deadline
             self._display_status_timer.start(remaining)
         return True
 

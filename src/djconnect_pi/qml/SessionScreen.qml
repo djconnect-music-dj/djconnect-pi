@@ -6758,8 +6758,10 @@ Item {
                         const status = staleLookup ? (sender.has_share ? "active" : "ready") : sender.status
                         if (status === "loading") return screen.tr("loading")
                         if (screen.connectionOffline) return screen.tr("session_connection_offline")
-                        if (!vibeCastPanel.sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status))
-                            return screen.tr(vibeCastPanel.sender.display_active ? "vibecast_display_active" : "vibecast_screen_unavailable")
+                        if (!sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status)) {
+                            if (sender.display_active) return screen.tr("vibecast_display_active")
+                            return screen.tr(sender.screen_status_unknown ? "vibecast_screen_status_unknown" : "vibecast_screen_unavailable")
+                        }
                         if (status === "screen_unavailable")
                             return screen.tr(vibeCastPanel.sender.has_share ? "vibecast_active" : "vibecast_ready")
                         if (status === "confirm" && vibeCastPanel.sender.has_share)

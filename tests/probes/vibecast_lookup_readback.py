@@ -129,6 +129,10 @@ try:
     assert status.property("text") == backend.t("vibecast_display_active")
     assert item("sessionVibeCastTitle").property("text") == "VibeCast"
     assert not code.isVisible() and code.property("text") == ""
+    publish(screen_status_unknown=True, display_active=False, status="active")
+    assert status.property("text") == backend.t("vibecast_screen_status_unknown") and not code.isVisible()
+    publish(screen_status_unknown=False)
+    assert status.property("text") == backend.t("vibecast_screen_unavailable")
     publish(can_select_screen=True, display_active=False, has_share=False, status="ready")
     assert code.isVisible() and not item("sessionVibeCastResolve").isEnabled()
     approvals = []
