@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication, QKeyEvent
+from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -220,6 +220,16 @@ try:
     assert game.property("asteroidY") == 42
     assert 1.05 <= game.property("asteroidSpeed") <= 1.85
     assert 10 <= game.property("asteroidSize") <= 18
+    impact = game.property("explosions").property(0)
+    spark_position = canvas.mapToScene(QPointF(
+        canvas.width() * (impact.property("x").toNumber() + 6) / 320,
+        canvas.height() * impact.property("y").toNumber() / 340,
+    )).toPoint()
+    QTest.qWait(70)
+    spark = window.grabWindow().pixelColor(spark_position)
+    tint = QColor(game.property("gameTint"))
+    assert max(abs(getattr(spark, channel)() - getattr(tint, channel)())
+               for channel in ("red", "green", "blue")) < 40
     game.setProperty("asteroidY", 150)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 81 and game.property("asteroidY") > 150

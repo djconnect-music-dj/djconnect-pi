@@ -476,7 +476,7 @@ Rectangle {
                 if (asteroidBulletY < 36) asteroidBulletActive = false
                 else if (Math.abs(asteroidX - shipX) < hitRadius && Math.abs(asteroidY - asteroidBulletY) < hitRadius) {
                     asteroidBulletActive = false
-                    addExplosion(asteroidX, asteroidY, "#ff6fb3")
+                    addExplosion(asteroidX, asteroidY, MoodTheme.moodColor(gameMood, "gradientMid"))
                     playSfx("explode")
                     setScore(score + 1)
                     resetAsteroid()
@@ -917,13 +917,25 @@ Rectangle {
                         for (var ex = 0; ex < root.explosions.length; ex++) {
                             var boom = root.explosions[ex]
                             const progress = boom.age / boom.duration
-                            var radius = 4 + progress * 27
+                            const meteor = root.gameId === "asteroids"
+                            const radius = meteor ? 4 + progress * 9 : 4 + progress * 27
                             ctx.strokeStyle = boom.tint
                             ctx.globalAlpha = 1 - progress
-                            ctx.lineWidth = 3
+                            ctx.lineWidth = meteor ? 2 : 3
                             ctx.beginPath()
                             ctx.arc(rx(boom.x), ry(boom.y), size(radius), 0, Math.PI * 2)
                             ctx.stroke()
+                            if (meteor) {
+                                const distance = 6 + progress * 18
+                                ctx.fillStyle = root.gameTint
+                                for (let spark = 0; spark < 8; spark++) {
+                                    const angle = spark * Math.PI / 4
+                                    ctx.beginPath()
+                                    ctx.arc(rx(boom.x + Math.cos(angle) * distance),
+                                        ry(boom.y + Math.sin(angle) * distance), size(2), 0, Math.PI * 2)
+                                    ctx.fill()
+                                }
+                            }
                             ctx.globalAlpha = 1
                         }
                     }
