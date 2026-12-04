@@ -16,7 +16,7 @@ class MomentSpeaker(QObject):
         self.surface = False
         self._surface_epoch = 0
         self.pending = None
-        self.uncertain = None
+        self.uncertain = {}
         self._result.connect(self._finish)
         owner.changed.connect(self.changed.emit)
         for name in ("sharedSettingsChanged", "settingsChanged"):
@@ -71,11 +71,12 @@ class MomentSpeaker(QObject):
     def state(self):
         return {"available": self._context() is not None,
                 "pending": self.pending[1] if self.pending else "",
-                "uncertain": self.uncertain[1] if self.uncertain and self.uncertain == self._scope(self.uncertain[1]) else ""}
+                "uncertain": [moment_id for moment_id, scope in self.uncertain.items()
+                              if scope == self._scope(moment_id)]}
 
     def play(self, moment_id):
         scope = self._scope(moment_id)
-        if scope is None or self.pending is not None or scope == self.uncertain:
+        if scope is None or self.pending is not None or scope == self.uncertain.get(moment_id):
             return
         self.pending = scope
         surface_epoch = self._surface_epoch
@@ -90,17 +91,17 @@ class MomentSpeaker(QObject):
             try:
                 reply = self.owner._paired_ws.request(MOMENT_SPEAKER_PLAY, payload, write=True, timeout=20,
                     current=lambda: surface_epoch == self._surface_epoch and scope == self._scope(moment_id))
-                descriptor = reply.body.get("session_speech") if reply is not None else None
-                if (reply is not None and reply.status == 200 and reply.body.get("success") is True
-                        and isinstance(descriptor, dict) and descriptor.get("reference") == payload["reference"]
-                        and "audio_reference" not in descriptor
-                        and reply.body.get("delivery") == {
-                            "ha_speaker": "queued", "local": "not_requested", "audible": "not_proven"}):
-                    outcome = "session_speaker_replay_queued"
+                if reply is not None and reply.status == 200 and reply.body.get("success") is True:
+                    descriptor = reply.body.get("session_speech")
+                    outcome = "session_speaker_replay_uncertain"
+                    if (isinstance(descriptor, dict) and descriptor.get("reference") == payload["reference"]
+                            and "audio_reference" not in descriptor and reply.body.get("delivery") == {
+                                "ha_speaker": "queued", "local": "not_requested", "audible": "not_proven"}):
+                        outcome = "session_speaker_replay_queued"
             except PairedDenied:
                 pass
             except PairedWriteUnconfirmed:
-                outcome = "session_uncertain"
+                outcome = "session_speaker_replay_uncertain"
             self._result.emit(scope, outcome)
 
         self.changed.emit()
@@ -110,8 +111,10 @@ class MomentSpeaker(QObject):
         if self.pending != scope:
             return
         self.pending = None
-        if outcome == "session_uncertain":
-            self.uncertain = scope
+        if outcome == "session_speaker_replay_uncertain":
+            now = self.owner._clock.now()
+            self.uncertain = {moment_id: value for moment_id, value in self.uncertain.items() if value[3] > now}
+            self.uncertain[scope[1]] = scope
         if scope == self._scope(scope[1]):
             backend = self.owner.backend
             backend.showToastForContext(backend.tr_key(outcome), "session")

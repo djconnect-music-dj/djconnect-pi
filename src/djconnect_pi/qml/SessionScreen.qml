@@ -645,10 +645,11 @@ Item {
         GlassButton {
             objectName: "sessionMomentPlayOnSpeaker"
             readonly property var speaker: screen.owner ? (screen.owner.momentSpeaker || {}) : ({})
+            readonly property bool uncertain: (speaker.uncertain || []).includes(modelData.moment_id)
             visible: liveSources.ready && !liveCard.requestedResult && !!modelData.speaker_replay && speaker.available
-            enabled: !speaker.pending && speaker.uncertain !== modelData.moment_id
+            enabled: !speaker.pending && !uncertain
             busy: speaker.pending === modelData.moment_id
-            text: screen.tr("session_speaker_replay")
+            text: screen.tr(uncertain ? "session_speaker_replay_uncertain" : "session_speaker_replay")
             iconName: "speaker"
             wrapText: true
             onClicked: screen.owner.playMomentOnSpeaker(modelData.moment_id)
