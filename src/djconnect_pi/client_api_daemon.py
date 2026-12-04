@@ -117,13 +117,14 @@ class ClientAPIDaemon:
                                              and status.via_websocket and bool(status.authenticated_origin))
                 # Other portal reads may use a different transport from status.
                 fast_path_diagnostics = client.diagnostics()
+                backend_available = status.get("success") is not False and status.get("backend_available") is not False
+                status_text = translate(self.cfg.language, "connected" if backend_available else "backend_unavailable")
                 playback = client.playback_from_status(status)
                 raw_playback = status.get("playback")
                 if not isinstance(raw_playback, dict):
                     raw_playback = status
                 if (
-                    status.get("success") is not False and status.get("backend_available") is not False
-                    and 0 <= playback.volume <= 100
+                    backend_available and 0 <= playback.volume <= 100
                     and (playback.volume_output_id or any(
                         raw_playback.get(key) or raw_playback.get(key) == 0
                         for key in ("volume", "volume_percent")
@@ -142,14 +143,12 @@ class ClientAPIDaemon:
                     queue = _parse_queue_items(client.command("queue", limit=100))
                 if "playlists" in include:
                     playlists = _parse_playlist_items(client.command("playlists", limit=100))
-                backend_available = True
-                status_text = "Verbonden"
-            except AuthenticationError as exc:
+            except AuthenticationError:
                 backend_available = False
-                status_text = f"Home Assistant autorisatie mislukt: {exc}"
-            except BackendUnavailable as exc:
+                status_text = translate(self.cfg.language, "ha_auth_failed")
+            except BackendUnavailable:
                 backend_available = False
-                status_text = f"Backend niet beschikbaar: {exc}"
+                status_text = translate(self.cfg.language, "backend_unavailable")
             except DJConnectError as exc:
                 backend_available = False
                 status_text = str(exc)

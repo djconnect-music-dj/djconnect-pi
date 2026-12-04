@@ -348,6 +348,25 @@ def test_portal_reports_observed_cloudflare_websocket_status_after_other_reads(t
     assert fast_path["detail"] == "enabled=true, transport=websocket, commands=0"
 
 
+def test_portal_status_uses_current_language_and_explicit_backend_availability(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(language="fr", ha_url="https://ha.example.test", paired=True, device_token="token"))
+    daemon = ClientAPIDaemon(config_path)
+    client = Mock()
+    client.command.return_value = {"success": True, "backend_available": True}
+    client.playback_from_status.side_effect = HAClient(Config()).playback_from_status
+    client.diagnostics.return_value = {}
+    monkeypatch.setattr(client_api_daemon, "HAClient", lambda _: client)
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+
+    online = daemon._portal_state(set())
+    assert online["backend_available"] is True and online["status_text"] == "Connecté"
+    client.command.return_value = {"success": True, "backend_available": False}
+    unavailable = daemon._portal_state(set())
+    assert unavailable["backend_available"] is False
+    assert unavailable["status_text"] == "Backend musique Home Assistant indisponible."
+
+
 def test_client_api_daemon_portal_state_requests_playlists_with_safe_limit(tmp_path: Path, monkeypatch) -> None:
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(ha_url="http://ha:8123", paired=True, device_token="token"))
