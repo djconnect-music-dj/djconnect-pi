@@ -11,6 +11,8 @@ Rectangle {
     property bool routeOpen: false
     property bool foreground: false
     readonly property bool gameplayActive: routeOpen && visible && foreground
+    property bool reduceMotion: GlassStyle.reduceMotion
+    onReduceMotionChanged: if (gameCanvas) gameCanvas.requestPaint()
     visible: routeOpen
     color: BrandTheme.colors.background
     SessionMoodCanvas { anchors.fill: parent; mood: root.gameMood; activeSession: true }
@@ -276,6 +278,18 @@ Rectangle {
 
     function resetStars() {
         stars = []
+        if (gameId === "asteroids") {
+            for (let index = 0; index < 36; index++) {
+                const layer = index % 3
+                stars.push({
+                    x: 10 + (index * 73) % 300, y: (index * 97 + 31) % boardHeight,
+                    speed: [5, 11, 20][layer] / 30, phase: index * 1.71,
+                    radius: [0.5, 0.8, 1.15][layer], opacity: [0.32, 0.5, 0.76][layer],
+                    trail: [0, 0, 5.5][layer]
+                })
+            }
+            return
+        }
         for (var i = 0; i < 32; i++) {
             stars.push({ x: Math.random() * 320, y: 30 + Math.random() * (boardHeight - 40),
                 speed: 0.35 + Math.random() * 1.8, phase: Math.random() * 6.28 })
@@ -401,12 +415,18 @@ Rectangle {
         }
         if (hitPulseTicks > 0) hitPulseTicks -= 1
         if (wallPulseTicks > 0) wallPulseTicks -= 1
-        for (var s = 0; s < stars.length; s++) {
-            stars[s].x -= stars[s].speed * (gameId === "fly" ? 1.8 : 0.45)
-            stars[s].phase += 0.08
-            if (stars[s].x < 0) {
-                stars[s].x = 320
-                stars[s].y = 30 + Math.random() * (boardHeight - 40)
+        if (!reduceMotion && gameId === "asteroids") {
+            for (const star of stars) {
+                star.y = (star.y + star.speed) % boardHeight
+                star.phase += 0.03
+            }
+        } else if (gameId === "fly") {
+            for (const star of stars) {
+                star.x -= star.speed * 1.8
+                if (star.x < 0) {
+                    star.x = 320
+                    star.y = 30 + Math.random() * (boardHeight - 40)
+                }
             }
         }
         if (gameId === "pong") {
@@ -668,12 +688,18 @@ Rectangle {
                         if (root.gameId === "asteroids" || root.gameId === "fly") {
                             for (var st = 0; st < root.stars.length; st++) {
                                 var star = root.stars[st]
-                                var alpha = root.gameId === "asteroids" ? 0.32 + Math.sin(star.phase) * 0.18 : 0.28
-                                ctx.fillStyle = "rgba(255,255,255," + alpha + ")"
                                 if (root.gameId === "fly") {
+                                    ctx.fillStyle = "rgba(255,255,255,0.28)"
                                     ctx.fillRect(rx(star.x), ry(star.y), rx(8 + star.speed * 4), Math.max(1, ry(1)))
                                 } else {
-                                    ctx.fillRect(rx(star.x), ry(star.y), Math.max(1, rx(1.2)), Math.max(1, ry(1.2)))
+                                    const alpha = star.opacity * (root.reduceMotion ? 0.85 : 0.85 + 0.15 * Math.sin(star.phase))
+                                    const diameter = Math.max(1, size(star.radius * 2))
+                                    if (!root.reduceMotion && star.trail) {
+                                        ctx.fillStyle = "rgba(255,255,255," + alpha * 0.26 + ")"
+                                        ctx.fillRect(rx(star.x), ry(star.y - star.trail), 1, ry(star.trail))
+                                    }
+                                    ctx.fillStyle = "rgba(255,255,255," + alpha + ")"
+                                    ctx.fillRect(rx(star.x), ry(star.y), diameter, diameter)
                                 }
                             }
                         }

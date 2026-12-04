@@ -176,6 +176,18 @@ try:
 
     click(window, center(find(game, "gameSelect-asteroids")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    stars = game.property("stars")
+    assert stars.property("length").toInt() == 36
+    near_star = stars.property(2)
+    x, y = near_star.property("x").toNumber(), near_star.property("y").toNumber()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert near_star.property("x").toNumber() == x
+    assert math.isclose(near_star.property("y").toNumber(), y + 20 / 30)
+    game.setProperty("reduceMotion", True)
+    still_y = near_star.property("y").toNumber()
+    assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert near_star.property("y").toNumber() == still_y
+    game.setProperty("reduceMotion", False)
     for score, bonus in ((7, 0), (8, 0.18), (16, 0.36), (24, 0.54), (80, 0.54)):
         game.setProperty("score", score)
         game.setProperty("asteroidY", 60)
