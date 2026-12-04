@@ -25,6 +25,7 @@ from .ha import (
     DJConnectError,
     HAClient,
     Playback,
+    StatusObservation,
     playlist_command_target,
 )
 from .i18n import translate
@@ -107,10 +108,15 @@ class ClientAPIDaemon:
         backend_available = bool(self.cfg.paired and self.cfg.device_token)
         status_text = translate(self.cfg.language, "connected" if backend_available else "not_paired")
         fast_path_diagnostics: dict[str, object] = {}
+        observed_status_websocket = False
         if self.cfg.paired and self.cfg.device_token and self.cfg.ha_url:
             client = HAClient(self.cfg)
             try:
                 status = client.command("status")
+                observed_status_websocket = (isinstance(status, StatusObservation)
+                                             and status.via_websocket and bool(status.authenticated_origin))
+                # Other portal reads may use a different transport from status.
+                fast_path_diagnostics = client.diagnostics()
                 playback = client.playback_from_status(status)
                 raw_playback = status.get("playback")
                 if not isinstance(raw_playback, dict):
@@ -152,7 +158,8 @@ class ClientAPIDaemon:
                 status_text = f"Portal status mislukt: {exc}"
                 _LOGGER.warning("Portal state refresh failed: %s", exc)
             finally:
-                fast_path_diagnostics = client.diagnostics()
+                if not fast_path_diagnostics:
+                    fast_path_diagnostics = client.diagnostics()
         if "logs" in include and self.cfg.log_level != DEFAULT_LOG_LEVEL:
             logs = _read_tail_text(Path(self.cfg.log_file), 48_000)
         return {
@@ -190,7 +197,8 @@ class ClientAPIDaemon:
                 translate(self.cfg.language, "home_assistant"): translate(self.cfg.language, "paired" if self.cfg.paired else "not_paired"),
                 translate(self.cfg.language, "ha_local_url"): self.cfg.ha_url,
             },
-            "diagnostics": self._diagnostics(backend_available=backend_available, fast_path=fast_path_diagnostics),
+            "diagnostics": self._diagnostics(backend_available=backend_available, fast_path=fast_path_diagnostics,
+                                             observed_status_websocket=observed_status_websocket),
         }
 
     def _fallback_playback(self) -> dict[str, object]:
@@ -251,7 +259,8 @@ class ClientAPIDaemon:
             time.sleep(0.2)
         return {"success": False, "error": "screenshot_timeout", "path": str(target)}
 
-    def _diagnostics(self, *, backend_available: bool, fast_path: dict[str, object] | None = None) -> list[dict[str, object]]:
+    def _diagnostics(self, *, backend_available: bool, fast_path: dict[str, object] | None = None,
+                     observed_status_websocket: bool = False) -> list[dict[str, object]]:
         diagnostics = [
             {
                 "name": "Home Assistant API",
@@ -272,7 +281,7 @@ class ClientAPIDaemon:
         if fast_path:
             transport = str(fast_path.get("fastPathTransport") or "http")
             enabled = bool(fast_path.get("websocketEnabled"))
-            connected = bool(fast_path.get("websocketConnected"))
+            available = observed_status_websocket or bool(fast_path.get("websocketConnected"))
             commands = fast_path.get("websocketCommands")
             command_count = len(commands) if isinstance(commands, list) else 0
             error = str(fast_path.get("lastWebSocketError") or "")
@@ -282,7 +291,7 @@ class ClientAPIDaemon:
             diagnostics.append(
                 {
                     "name": "HA WebSocket fast path",
-                    "status": "running" if connected else "stopped",
+                    "status": "running" if available else "stopped",
                     "detail": ", ".join(detail_parts),
                 }
             )

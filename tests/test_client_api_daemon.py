@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from djconnect_pi import client_api_daemon
 from djconnect_pi.client_api_daemon import ClientAPIDaemon, _systemd_unit_status
 from djconnect_pi.config import Config, save_config
-from djconnect_pi.ha import HAClient
+from djconnect_pi.ha import HAClient, StatusObservation
 
 
 def test_client_api_daemon_compacts_playable_repeats_and_keeps_original_positions() -> None:
@@ -319,6 +319,33 @@ def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path:
     assert fast_path["status"] == "running"
     assert fast_path["detail"] == "enabled=true, transport=websocket, commands=2"
     assert "token" not in fast_path["detail"]
+
+
+def test_portal_reports_observed_cloudflare_websocket_status_after_other_reads(tmp_path: Path, monkeypatch) -> None:
+    origin = "https://ha.example.test"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(ha_url=origin, paired=True, device_token="token"))
+    daemon = ClientAPIDaemon(config_path)
+    client = Mock()
+    client.command.side_effect = lambda command, **_: (
+        StatusObservation({"success": True, "playback": {"title": "Song"}}, origin, via_websocket=True)
+        if command == "status" else {"success": True, "queue": []}
+    )
+    client.playback_from_status.side_effect = HAClient(Config()).playback_from_status
+    client.diagnostics.side_effect = lambda: {
+        "fastPathTransport": "websocket" if client.command.call_args.args[0] == "status" else "http",
+        "websocketEnabled": True,
+        "websocketConnected": False,
+    }
+    monkeypatch.setattr(client_api_daemon, "HAClient", lambda _: client)
+    monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
+
+    state = daemon._portal_state({"queue"})
+
+    assert client.command.call_args.args == ("queue",)
+    fast_path = next(item for item in state["diagnostics"] if item.get("name") == "HA WebSocket fast path")
+    assert fast_path["status"] == "running"
+    assert fast_path["detail"] == "enabled=true, transport=websocket, commands=0"
 
 
 def test_client_api_daemon_portal_state_requests_playlists_with_safe_limit(tmp_path: Path, monkeypatch) -> None:
