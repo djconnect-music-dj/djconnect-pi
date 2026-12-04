@@ -2579,7 +2579,8 @@ def test_ask_dj_music_dna_summary_is_text_only_with_music_dna_source() -> None:
     assert messages[0]["images"] == []
     assert messages[0]["actions"] == []
     assert messages[0]["audioUrl"] == ""
-    assert messages[0]["links"] == [{"title": "djconnect_music_dna", "url": "", "kind": "djconnect_music_dna", "source": "djconnect_music_dna"}]
+    assert messages[0]["links"] == [{"title": "djconnect_music_dna", "url": "", "kind": "djconnect_music_dna",
+                                     "source": "djconnect_music_dna", "isSource": True}]
 
 
 def test_ask_dj_collapses_repeat_citations_without_hiding_distinct_destinations():
@@ -2599,6 +2600,7 @@ def test_ask_dj_collapses_repeat_citations_without_hiding_distinct_destinations(
     assert [(link["title"], link["url"]) for link in message["links"]] == [
         ("Spotify", first), ("Open first track", first), ("Spotify", second), ("Local catalogue", ""),
     ]
+    assert [link["isSource"] for link in message["links"]] == [True, False, True, True]
 
 
 def test_ask_dj_recently_played_items_render_as_compact_rows_without_actions(monkeypatch) -> None:

@@ -2886,6 +2886,35 @@ BrandWindow {
         sourceComponent: SettingsPage {}
     }
 
+    component AnswerLinkRow: AbstractButton {
+        id: answerLink
+        required property var modelData
+        objectName: "askDjAnswerLink"
+        readonly property string destination: modelData.url || ""
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.max(44, contentItem.implicitHeight + 8)
+        text: modelData.title || destination
+        enabled: destination.length > 0 && !/^djconnect-source:/i.test(destination)
+        Accessible.role: enabled ? Accessible.Link : Accessible.StaticText
+        onClicked: if (enabled) Qt.openUrlExternally(destination)
+
+        contentItem: Text {
+            text: answerLink.text
+            textFormat: Text.PlainText
+            color: answerLink.enabled ? BrandTheme.colors.cyan : BrandTheme.colors.muted
+            font.pixelSize: 17
+            wrapMode: Text.Wrap
+            verticalAlignment: Text.AlignVCenter
+        }
+
+        background: GlassSurface {
+            visible: answerLink.enabled && (answerLink.activeFocus || answerLink.down)
+            radius: 8
+            focused: answerLink.activeFocus
+            pressed: answerLink.down
+        }
+    }
+
     component AboutCopyValue: RowLayout {
         id: aboutCopyValue
         required property string text
@@ -8067,11 +8096,21 @@ BrandWindow {
                                 }
 
                                 ColumnLayout {
-                                    visible: modelData.links && modelData.links.length > 0
+                                    id: askDjLinkGroups
+                                    readonly property var links: askDjMessage.modelData.links || []
+                                    readonly property var sourceLinks: links.filter(link => link.isSource)
+                                    visible: links.length > 0
                                     Layout.fillWidth: true
                                     spacing: 4
 
+                                    Repeater {
+                                        model: askDjLinkGroups.links.filter(link => !link.isSource)
+                                        AnswerLinkRow {}
+                                    }
+
                                     Text {
+                                        objectName: "askDjCitationHeading"
+                                        visible: askDjLinkGroups.sourceLinks.length > 0
                                         text: root.tr("sources")
                                         color: BrandTheme.colors.muted
                                         font.pixelSize: 16
@@ -8080,34 +8119,8 @@ BrandWindow {
                                     }
 
                                     Repeater {
-                                        model: modelData.links || []
-                                        AbstractButton {
-                                            id: answerLink
-                                            objectName: "askDjAnswerLink"
-                                            readonly property string destination: modelData.url || ""
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: Math.max(44, contentItem.implicitHeight + 8)
-                                            text: modelData.title || destination
-                                            enabled: destination.length > 0 && !/^djconnect-source:/i.test(destination)
-                                            Accessible.role: enabled ? Accessible.Link : Accessible.StaticText
-                                            onClicked: if (enabled) Qt.openUrlExternally(destination)
-
-                                            contentItem: Text {
-                                                text: answerLink.text
-                                                textFormat: Text.PlainText
-                                                color: answerLink.enabled ? BrandTheme.colors.cyan : BrandTheme.colors.muted
-                                                font.pixelSize: 17
-                                                wrapMode: Text.Wrap
-                                                verticalAlignment: Text.AlignVCenter
-                                            }
-
-                                            background: GlassSurface {
-                                                visible: answerLink.enabled && (answerLink.activeFocus || answerLink.down)
-                                                radius: 8
-                                                focused: answerLink.activeFocus
-                                                pressed: answerLink.down
-                                            }
-                                        }
+                                        model: askDjLinkGroups.sourceLinks
+                                        AnswerLinkRow {}
                                     }
                                 }
 

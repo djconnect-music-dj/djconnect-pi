@@ -8545,18 +8545,20 @@ def _ask_dj_links(raw_links: object, raw_sources: object) -> list[dict[str, obje
             continue
         for item in value:
             if isinstance(item, str):
-                links.append({"title": item, "url": item, "kind": "link"})
-            elif isinstance(item, dict):
-                url = str(item.get("url") or item.get("href") or "").strip()
-                source = str(item.get("source") or "").strip()
-                title = str(item.get("title") or item.get("label") or item.get("name") or source or item.get("kind") or url).strip()
-                kind = str(item.get("kind") or source or "source")
-                if url and (is_source_list or kind.strip().casefold() in source_kinds or source.casefold() in source_kinds):
-                    if url in seen_sources:
-                        continue
-                    seen_sources.add(url)
-                if url or title:
-                    links.append({"title": title, "url": url, "kind": kind, "source": source})
+                item = {"title": item, "url": item, "kind": "link"}
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or item.get("href") or "").strip()
+            source = str(item.get("source") or "").strip()
+            title = str(item.get("title") or item.get("label") or item.get("name") or source or item.get("kind") or url).strip()
+            kind = str(item.get("kind") or source or "source")
+            is_source = is_source_list or kind.strip().casefold() in source_kinds or source.casefold() in source_kinds
+            if url and is_source:
+                if url in seen_sources:
+                    continue
+                seen_sources.add(url)
+            if url or title:
+                links.append({"title": title, "url": url, "kind": kind, "source": source, "isSource": is_source})
     return links[:8]
 
 
