@@ -2805,11 +2805,17 @@ def test_track_insight_visualizer_replaces_old_state_for_new_response(tmp_path: 
     assert backend.trackInsightVisualizer["colors"] == ["#222222", "#333333"]
 
 
-def test_ask_dj_track_insight_no_track_playing_is_empty_state() -> None:
-    messages = parse_ask_dj_messages({"intent": "track_insight", "track_insight": {"error": "no_track_playing"}})
+@pytest.mark.parametrize(("error", "key", "text"), [
+    ("no_track_playing", "track_insight_no_track", "Er speelt nu geen track."),
+    ("current_track_unavailable", "track_insight_no_track", "Er speelt nu geen track."),
+    ("rate_limited", "track_insight_rate_limited", "Track Insight is even beperkt. Probeer het zo opnieuw."),
+])
+def test_ask_dj_track_insight_error_keeps_a_localized_notice(error, key, text) -> None:
+    messages = parse_ask_dj_messages({"intent": "track_insight", "track_insight": {"error": error}})
 
     assert messages[0]["trackInsight"] is True
-    assert messages[0]["text"] == "Er speelt nu geen track."
+    assert messages[0]["noticeKey"] == key
+    assert messages[0]["text"] == text
     assert messages[0]["actions"] == []
     assert messages[0]["items"] == []
 

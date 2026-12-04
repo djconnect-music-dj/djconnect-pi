@@ -6861,6 +6861,9 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
+        function displayedMessageText(message) {
+            return message.noticeKey ? root.tr(message.noticeKey) : message.displayText ?? message.text ?? ""
+        }
         readonly property bool hasSavedMessages: displayedMessages.some(message => !message.privateCatalogue)
         property real messageClock: Date.now()
         Timer {
@@ -6886,7 +6889,8 @@ BrandWindow {
             const results = []
             if (query) {
                 for (let i = 0; i < messages.length; i++) {
-                    if (!messages[i].privateCatalogue && searchText(messages[i].text || "").includes(query))
+                    if (!messages[i].privateCatalogue && searchText(messages[i].noticeKey
+                            ? displayedMessageText(messages[i]) : messages[i].text || "").includes(query))
                         results.push({row: i, messageId: messages[i].id || ""})
                 }
             }
@@ -7295,7 +7299,8 @@ BrandWindow {
                             focused: askDjPanel.searchOpen && askDjPanel.selectedRow === index
                             property bool userBubble: modelData.role === "user"
                             readonly property string messageId: modelData.id || ""
-                            property bool systemBubble: modelData.role === "system" || modelData.role === "status" || modelData.messageKind === "system" || modelData.messageKind === "status"
+                            property bool systemBubble: !!modelData.noticeKey || modelData.role === "system" || modelData.role === "status"
+                                || modelData.messageKind === "system" || modelData.messageKind === "status"
                             readonly property bool canUseDraft: visible && askDjPanel.historyForeground
                                 && !askDjPanel.historyOffline && !djconnect.askDjHistoryDenied
                                 && !systemBubble && !modelData.privateCatalogue && !!(modelData.text || "").trim()
@@ -7385,7 +7390,7 @@ BrandWindow {
                                     Text {
                                         id: answerBody
                                         objectName: "askDjMessageBody"
-                                        readonly property string body: modelData.displayText ?? modelData.text ?? ""
+                                        readonly property string body: askDjPanel.displayedMessageText(modelData)
                                         readonly property string highlighted: askDjPanel.searchQuery && !modelData.privateCatalogue
                                             ? djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery) : ""
                                         text: highlighted || body

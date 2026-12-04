@@ -7825,8 +7825,10 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     kind = str(item.get("message_kind") or item.get("kind") or "").strip().lower()
     recent_history = _is_recently_played_history(item)
     track_insight = _is_track_insight(item)
+    notice_key = ""
     if not text and track_insight:
-        text = _track_insight_text(item)
+        notice_key = _track_insight_notice_key(item)
+        text = translate("nl", notice_key) if notice_key else _track_insight_text(item)
     if _ask_dj_message_is_empty(item, text, user_text, track_insight):
         return None
     role, text = _ask_dj_message_role_and_text(role, kind, text, user_text)
@@ -7852,7 +7854,7 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "origin": str(item.get("origin") or ""),
         "text": text,
         "displayText": display_text,
-        "showGeneratedText": role == "assistant" and kind not in {"system", "status"}
+        "showGeneratedText": not notice_key and role == "assistant" and kind not in {"system", "status"}
             and generated is True and str(text_source or "").strip().lower() != "fallback",
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
         "images": _ask_dj_images(item.get("images")),
@@ -7872,6 +7874,8 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         }
     )
     message["displayTime"] = _ask_dj_display_time(message["created_at"])
+    if notice_key:
+        message["noticeKey"] = notice_key
     return message
 
 
@@ -8069,13 +8073,18 @@ def _track_insight_payload(item: dict[str, object]) -> dict[str, object]:
     return payload if isinstance(payload, dict) else item
 
 
-def _track_insight_text(item: dict[str, object]) -> str:
+def _track_insight_notice_key(item: dict[str, object]) -> str:
     payload = _track_insight_payload(item)
     error = str(payload.get("error") or item.get("error") or "").strip()
-    if error == "no_track_playing":
-        return "Er speelt nu geen track."
-    if error == "rate_limited":
-        return "Track Insight is even beperkt. Probeer het zo opnieuw."
+    return {
+        "no_track_playing": "track_insight_no_track",
+        "current_track_unavailable": "track_insight_no_track",
+        "rate_limited": "track_insight_rate_limited",
+    }.get(error, "")
+
+
+def _track_insight_text(item: dict[str, object]) -> str:
+    payload = _track_insight_payload(item)
     analysis = payload.get("analysis")
     if isinstance(analysis, dict):
         fields = (("full_text", "summary", "fullText") if _track_insight_unmeasured(analysis)
