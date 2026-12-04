@@ -61,20 +61,16 @@ class MomentSpeaker(QObject):
         context = self._context()
         if context is None:
             return None
-        now = self.owner._clock.now()
+        target = None
         if self.surface == "requested":
-            session_id = context[0][1]
-            match = self.owner._requested_moments.speaker_replay(session_id, moment_id)
-            if match:
-                replay, target = match
-                if now < replay["deadline"]:
-                    return context, moment_id, replay["revision"], replay["deadline"], target
+            replay, target = self.owner._requested_moments.speaker_replay(context[0][1], moment_id) or (None, None)
+        else:
+            replay = next((moment.get("speaker_replay") for moment in self.owner._moments
+                           if moment["moment_id"] == moment_id), None)
+        if not replay or self.owner._clock.now() >= replay["deadline"]:
             return None
-        for moment in self.owner._moments:
-            replay = moment.get("speaker_replay")
-            if moment["moment_id"] == moment_id and replay and now < replay["deadline"]:
-                return context, moment_id, replay["revision"], replay["deadline"]
-        return None
+        source = replay["revision"], replay["text_revision"], replay["fingerprint"]
+        return context, moment_id, source, replay["deadline"], target
 
     def state(self):
         return {"surface": self.surface if self._context() is not None else "",
@@ -94,11 +90,14 @@ class MomentSpeaker(QObject):
                    "reference": {"session_id": session_id, "moment_id": moment_id},
                    "processor": "ha_configured", "target": "ha_speaker", "intent": "manual"}
 
+        def current():
+            return surface_epoch == self._surface_epoch and scope == self._scope(moment_id)
+
         def execute():
             outcome = "session_speaker_replay_unavailable"
             try:
                 reply = self.owner._paired_ws.request(MOMENT_SPEAKER_PLAY, payload, write=True, timeout=20,
-                    current=lambda: surface_epoch == self._surface_epoch and scope == self._scope(moment_id))
+                                                      current=current) if current() else None
                 if reply is not None and reply.status == 200 and reply.body.get("success") is True:
                     descriptor = reply.body.get("session_speech")
                     outcome = "session_speaker_replay_uncertain"

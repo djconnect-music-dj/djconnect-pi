@@ -280,6 +280,13 @@ try:
     operation, payload = owner._paired_ws.request.call_args.args
     assert operation == MOMENT_SPEAKER_PLAY and payload["target"] == "ha_speaker"
     assert payload["reference"] == {"session_id": "original-session", "moment_id": "requested-album"}
+    current_source = owner._paired_ws.request.call_args.kwargs["current"]
+    assert current_source()
+    requested_card = owner._requested_moments._card
+    original_replay = requested_card["speaker_replay"]
+    requested_card["speaker_replay"] = {**original_replay, "fingerprint": "replacement-text"}
+    assert not current_source()
+    requested_card["speaker_replay"] = original_replay
     QMetaObject.invokeMethod(moments, "close")
     QTest.qWait(250)
     backend._question_executor.submit.reset_mock()

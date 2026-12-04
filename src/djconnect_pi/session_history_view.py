@@ -2,6 +2,7 @@
 import re
 from copy import deepcopy
 from datetime import UTC, datetime
+from hashlib import sha256
 from html import escape
 from importlib.resources import files
 from unicodedata import normalize
@@ -428,6 +429,7 @@ def moment_speaker_replay(grants, session_id, moment_id, body, now, *, requested
     deadline = timestamp(descriptor.get("expires_at"))
     source_deadline = descriptor.get("source_expires_at")
     revision = text(descriptor.get("presentation_revision"), 128)
+    text_revision = text(descriptor.get("text_revision"), 128)
     processors = descriptor.get("processors")
     segments = descriptor.get("segments")
     if (type(descriptor.get("schema_version")) is not int or descriptor["schema_version"] != 1
@@ -438,7 +440,7 @@ def moment_speaker_replay(grants, session_id, moment_id, body, now, *, requested
             or descriptor.get("processor_qualification_required") is not True
             or not isinstance(processors, list) or "ha_configured" not in processors
             or descriptor.get("locale") not in ("en", "nl", "de", "fr", "es")
-            or not text(descriptor.get("text_revision"), 128) or not revision
+            or not text_revision or not revision
             or deadline is None or now >= deadline
             or (source_deadline is not None and (timestamp(source_deadline) or 0) < deadline)
             or not text(body, 4000) or not isinstance(segments, list) or not 1 <= len(segments) <= 8):
@@ -449,7 +451,8 @@ def moment_speaker_replay(grants, session_id, moment_id, body, now, *, requested
         return None
     if "".join(segment["text"] for segment in segments) != body:
         return None
-    return {"deadline": deadline, "revision": revision}
+    fingerprint = sha256(body.encode("utf-8", errors="surrogatepass")).hexdigest()
+    return {"deadline": deadline, "revision": revision, "text_revision": text_revision, "fingerprint": fingerprint}
 
 
 def live_presentations(session, *, now=None, requested=None):

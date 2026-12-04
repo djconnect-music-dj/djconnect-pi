@@ -73,6 +73,11 @@ def test_live_moment_speaker_replay_requires_its_exact_original_grant(change):
 
     card, = live_presentations(current, now=now)
     assert ("speaker_replay" in card) == (change is None)
+    if change is None:
+        wire["dj_moments"][0]["content"] = descriptor["segments"][0]["text"] = "Correction under the same revision"
+        revised, = live_presentations(current, now=now)
+        assert revised["speaker_replay"]["revision"] == card["speaker_replay"]["revision"]
+        assert revised["speaker_replay"]["fingerprint"] != card["speaker_replay"]["fingerprint"]
 
 
 def test_bulletin_links_preserve_producer_credit_only_during_admission():
