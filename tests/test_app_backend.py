@@ -1109,32 +1109,31 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
     backend._apply_ask_dj_refresh_result({"success": False})
     assert backend.askDjDeliveryKey == key
     backend._apply_ask_dj_refresh_result({"success": True, "messages": []})
-    assert backend.askDjDeliveryKey == (key if accepted else "")
+    assert backend.askDjDeliveryKey == key
     assert not backend.askDjBusy and backend.askDjMessages == []
-    if accepted:
-        message_id = transport.standalone_question.call_args.args[2]
-        backend._apply_ask_dj_refresh_result({
-            "success": True,
-            "messages": [
-                {"id": "question", "role": "user", "client_message_id": message_id, "text": "Question"},
-                {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
-            ],
-        })
-        assert backend.askDjDeliveryKey == key
-        answer = {
-            "success": True,
-            "history_revision": 4,
-            "messages": [{"id": "answer", "role": "assistant", "client_message_id": message_id, "text": "Answer"}],
-        }
-        if history_mode == "stale":
-            backend.client.ask_dj_history = Mock(return_value=answer)
-            backend._persist_backend_summary = Mock()
-            backend._poll_ask_dj_history_worker()
-            backend.client.ask_dj_history.assert_called_once_with(3)
-        else:
-            backend._apply_ask_dj_refresh_result(answer)
-        assert not backend.askDjDeliveryKey
-        assert any(message["id"] == "answer" for message in backend.askDjMessages)
+    message_id = transport.standalone_question.call_args.args[2]
+    backend._apply_ask_dj_refresh_result({
+        "success": True,
+        "messages": [
+            {"id": "question", "role": "user", "client_message_id": message_id, "text": "Question"},
+            {"id": "other", "role": "assistant", "client_message_id": "unrelated", "text": "Other answer"},
+        ],
+    })
+    assert backend.askDjDeliveryKey == key
+    answer = {
+        "success": True,
+        "history_revision": 4,
+        "messages": [{"id": "answer", "role": "assistant", "client_message_id": message_id, "text": "Answer"}],
+    }
+    if history_mode == "stale":
+        backend.client.ask_dj_history = Mock(return_value=answer)
+        backend._persist_backend_summary = Mock()
+        backend._poll_ask_dj_history_worker()
+        backend.client.ask_dj_history.assert_called_once_with(3)
+    else:
+        backend._apply_ask_dj_refresh_result(answer)
+    assert not backend.askDjDeliveryKey
+    assert any(message["id"] == "answer" for message in backend.askDjMessages)
     transport.standalone_question.assert_called_once()
     unsent.assert_not_called()
 

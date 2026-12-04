@@ -5554,8 +5554,7 @@ class DJConnectBackend(QObject):
         if refreshed and self._ask_dj_clear_unconfirmed:
             self._ask_dj_clear_unconfirmed = False
             self.askDjChanged.emit()
-        if (refreshed and self._ask_dj_delivery_key and (not self._ask_dj_delivery_message_id
-                or self._ask_dj_delivery_key == "session_question_uncertain")):
+        if refreshed and self._ask_dj_delivery_key and not self._ask_dj_delivery_message_id:
             self._apply_ask_dj_delivery(self._private_read_context(), "")
         key = ("ask_dj_history_updated" if refreshed else "ask_dj_history_access_denied"
             if self.askDjHistoryDenied else "ask_dj_history_refresh_failed")
