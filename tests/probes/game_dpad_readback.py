@@ -197,6 +197,7 @@ try:
 
     game.setProperty("asteroidX", game.property("shipX"))
     game.setProperty("asteroidY", 280)
+    game.setProperty("asteroidShape", 3)
     assert QMetaObject.invokeMethod(game, "fire", Qt.DirectConnection)
     assert game.property("asteroidBulletY") == 290
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)

@@ -189,7 +189,7 @@ Rectangle {
         asteroidY = 42
         asteroidSpeed = 1.05 + Math.random() * 0.8
         asteroidSize = 10 + Math.random() * 8
-        asteroidShape = Math.floor(Math.random() * 3)
+        asteroidShape = Math.floor(Math.random() * 4)
     }
 
     function resetObstacle() {
@@ -737,17 +737,29 @@ Rectangle {
                             ctx.lineTo(rx(root.shipX + 9), ry(deckY - 7))
                             ctx.closePath()
                             ctx.fill(); ctx.stroke()
-                            ctx.strokeStyle = ["#ff6fb3", "#facc15", "#a78bfa"][root.asteroidShape]
+                            const meteorX = root.asteroidX
+                            const meteorY = root.asteroidY
+                            const half = root.asteroidSize / 2
+                            ctx.strokeStyle = ["#ff6fb3", "#facc15", "#a78bfa", "#67e8f9"][root.asteroidShape]
                             ctx.beginPath()
                             if (root.asteroidShape === 0) {
-                                ctx.arc(rx(root.asteroidX), ry(root.asteroidY), size(root.asteroidSize), 0, Math.PI * 2)
+                                ctx.arc(rx(meteorX), ry(meteorY), size(half), 0, Math.PI * 2)
                             } else if (root.asteroidShape === 1) {
-                                ctx.rect(rx(root.asteroidX - root.asteroidSize), ry(root.asteroidY - root.asteroidSize), rx(root.asteroidSize * 2), ry(root.asteroidSize * 2))
-                            } else {
-                                ctx.moveTo(rx(root.asteroidX), ry(root.asteroidY - root.asteroidSize))
-                                ctx.lineTo(rx(root.asteroidX + root.asteroidSize), ry(root.asteroidY + root.asteroidSize))
-                                ctx.lineTo(rx(root.asteroidX - root.asteroidSize), ry(root.asteroidY + root.asteroidSize * 0.8))
+                                ctx.moveTo(rx(meteorX - half * 0.7), ry(meteorY - half))
+                                ctx.lineTo(rx(meteorX + half * 0.8), ry(meteorY - half * 0.6))
+                                ctx.lineTo(rx(meteorX + half), ry(meteorY + half * 0.35))
+                                ctx.lineTo(rx(meteorX + half * 0.2), ry(meteorY + half))
+                                ctx.lineTo(rx(meteorX - half), ry(meteorY + half * 0.45))
                                 ctx.closePath()
+                            } else if (root.asteroidShape === 2) {
+                                ctx.moveTo(rx(meteorX), ry(meteorY - half))
+                                ctx.lineTo(rx(meteorX + half), ry(meteorY))
+                                ctx.lineTo(rx(meteorX), ry(meteorY + half))
+                                ctx.lineTo(rx(meteorX - half), ry(meteorY))
+                                ctx.closePath()
+                            } else {
+                                ctx.roundedRect(rx(meteorX - half), ry(meteorY - half * 0.75),
+                                    rx(root.asteroidSize), ry(root.asteroidSize * 1.5), size(4), size(4))
                             }
                             ctx.stroke()
                             if (root.asteroidBulletActive) {
