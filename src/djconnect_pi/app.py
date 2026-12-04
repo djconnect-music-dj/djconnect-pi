@@ -8536,9 +8536,11 @@ def _ask_dj_images(value: object) -> list[dict[str, object]]:
     return images[:6]
 
 
-def _ask_dj_links(*values: object) -> list[dict[str, object]]:
+def _ask_dj_links(raw_links: object, raw_sources: object) -> list[dict[str, object]]:
     links: list[dict[str, object]] = []
-    for value in values:
+    seen_sources: set[str] = set()
+    source_kinds = {"source", "sources", "citation", "citations", "reference", "references", "bron", "bronnen"}
+    for value, is_source_list in ((raw_links, False), (raw_sources, True)):
         if not isinstance(value, list):
             continue
         for item in value:
@@ -8548,8 +8550,13 @@ def _ask_dj_links(*values: object) -> list[dict[str, object]]:
                 url = str(item.get("url") or item.get("href") or "").strip()
                 source = str(item.get("source") or "").strip()
                 title = str(item.get("title") or item.get("label") or item.get("name") or source or item.get("kind") or url).strip()
+                kind = str(item.get("kind") or source or "source")
+                if url and (is_source_list or kind.strip().casefold() in source_kinds or source.casefold() in source_kinds):
+                    if url in seen_sources:
+                        continue
+                    seen_sources.add(url)
                 if url or title:
-                    links.append({"title": title, "url": url, "kind": str(item.get("kind") or source or "source"), "source": source})
+                    links.append({"title": title, "url": url, "kind": kind, "source": source})
     return links[:8]
 
 

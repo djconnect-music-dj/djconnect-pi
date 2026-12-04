@@ -2582,6 +2582,25 @@ def test_ask_dj_music_dna_summary_is_text_only_with_music_dna_source() -> None:
     assert messages[0]["links"] == [{"title": "djconnect_music_dna", "url": "", "kind": "djconnect_music_dna", "source": "djconnect_music_dna"}]
 
 
+def test_ask_dj_collapses_repeat_citations_without_hiding_distinct_destinations():
+    first = "https://open.spotify.com/track/first"
+    second = "https://open.spotify.com/track/second"
+    message = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": "Current track",
+        "links": [{"title": "Spotify", "url": first, "kind": "citation"}] * 8
+        + [{"title": "Open first track", "url": first, "kind": "link"}],
+        "sources": [
+            {"title": "Spotify playback context", "url": first, "source": "spotify_playback_context"},
+            {"title": "Spotify", "url": second, "source": "spotify_playback_context"},
+            {"title": "Local catalogue", "source": "catalogue"},
+        ],
+    }]})[0]
+
+    assert [(link["title"], link["url"]) for link in message["links"]] == [
+        ("Spotify", first), ("Open first track", first), ("Spotify", second), ("Local catalogue", ""),
+    ]
+
+
 def test_ask_dj_recently_played_items_render_as_compact_rows_without_actions(monkeypatch) -> None:
     cache_mock = Mock(side_effect=lambda url: f"file:///cache/{url.rsplit('/', 1)[-1]}")
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", cache_mock)
