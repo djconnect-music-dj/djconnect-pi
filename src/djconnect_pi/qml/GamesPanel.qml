@@ -421,8 +421,9 @@ Rectangle {
                 star.phase += 0.03
             }
         } else if (!reduceMotion && gameId === "fly") {
+            const scenerySpeed = 4 + Math.min(Math.floor(score / 8), 4)
             for (const star of stars) {
-                star.x -= star.speed * 1.8
+                star.x -= star.speed * 1.8 * scenerySpeed / 4
                 if (star.x < 0) {
                     star.x = 320
                     star.y = 30 + Math.random() * (boardHeight - 40)

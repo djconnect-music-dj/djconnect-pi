@@ -226,6 +226,14 @@ try:
     assert sky_star.property("x").toNumber() == moving_star_x
     assert game.property("obstacleX") == 192 and game.property("playing")
     game.setProperty("reduceMotion", False)
+    for score, scenery_speed in ((7, 4), (8, 5), (24, 7), (32, 8), (80, 8)):
+        game.setProperty("score", score)
+        game.setProperty("obstacleX", 200)
+        sky_star.setProperty("x", 100)
+        assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+        assert math.isclose(100 - sky_star.property("x").toNumber(),
+                            (100 - moving_star_x) * scenery_speed / 4)
+    game.setProperty("score", 0)
     game.setProperty("obstacleX", 25)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 1 and game.property("obstacleX") == 310
