@@ -9214,7 +9214,7 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
         return rows(items, artwork=artwork, limit=limit, title_fields=("title", "name", "track_name", "subtitle"),
                     subtitle_field="subtitle")
 
-    def signal_rows(items):
+    def signal_rows(items, *, track_artwork=None):
         if not isinstance(items, list):
             return []
         result = []
@@ -9231,7 +9231,10 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
                 styles = ", ".join(filter(None, (bounded_text(genre, 128).strip() for genre in genres[:2])))
             labels = [label for label in (primary, artist, album, styles) if label]
             if labels:
-                result.append({"title": labels[0], "subtitle": " · ".join(labels[1:])})
+                row = {"title": labels[0], "subtitle": " · ".join(labels[1:])}
+                if track_artwork and primary and artist and album:
+                    row.update(track_artwork.get(tuple(label.casefold() for label in (primary, artist, album)), {}))
+                result.append(row)
                 if len(result) == 4:
                     break
         return result
@@ -9368,9 +9371,34 @@ def _music_dna_cards(profile: dict[str, object], ha_url: str) -> list[dict[str, 
     ]
     card("feedback", "sparkles", groups=groups, entries=[
         {"labelKey": label, "title": str(value)} for label, value in totals if type(value) is int and value >= 0])
-    card("basis", "waveform", entries=signal_rows(profile.get("based_on"))
-         or signal_rows(energy.get("recent_signals")) or signal_rows(profile.get("recommendation_signals")))
+    known_tracks = [tracks, profile.get("recent_favorite_tracks"),
+                    *(top_tracks.get(term) for term in ("short_term", "medium_term", "long_term"))]
+    track_artwork = _music_dna_signal_artwork(known_tracks, ha_url)
+    card("basis", "waveform", entries=signal_rows(profile.get("based_on"), track_artwork=track_artwork)
+         or signal_rows(energy.get("recent_signals"), track_artwork=track_artwork)
+         or signal_rows(profile.get("recommendation_signals"), track_artwork=track_artwork))
     return cards
+
+
+def _music_dna_signal_artwork(track_lists, ha_url):
+    matches = {}
+    for items in track_lists:
+        for item in items if isinstance(items, list) else ():
+            if not isinstance(item, dict):
+                continue
+            key = tuple(bounded_text(item.get(field), 256).strip().casefold() for field in ("title", "artist", "album"))
+            uri = item.get("uri")
+            if not all(key) or not isinstance(uri, str) or not uri:
+                continue
+            identities, images = matches.setdefault(key, (set(), {}))
+            identities.add(uri)
+            if item.get("image_subject_uri") == uri:
+                artwork = _discovery_artwork(item, ha_url)
+                if artwork["imageUrl"]:
+                    image = (artwork["imageUrl"], artwork["imageExpiresAt"], artwork["imageSourceUrl"])
+                    images[image] = artwork
+    return {key: next(iter(images.values())) for key, (identities, images) in matches.items()
+            if len(identities) == len(images) == 1}
 
 
 def parse_music_discovery_feed(data: dict[str, object], *, ha_url: str = "") -> dict[str, object]:

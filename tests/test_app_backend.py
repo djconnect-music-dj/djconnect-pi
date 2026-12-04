@@ -1858,6 +1858,28 @@ def test_music_dna_shows_signals_from_the_first_available_source(based_on, energ
     assert parse_music_dna_profile({"enabled": False, "profile": profile})["sections"] == []
 
 
+@pytest.mark.parametrize("conflict", ["none", "identity", "artwork", "wrong_subject", "missing_album"])
+def test_music_dna_signal_artwork_requires_one_matching_recording_and_image(conflict):
+    uri = "spotify:track:" + "a" * 22
+    track = {"title": "Signal", "artist": "Artist", "album": "Album", "uri": uri,
+             "image_subject_uri": uri, "image_url": "https://fixture.invalid/art.jpg"}
+    signal = {"title": " Signal ", "artist": "ARTIST", "album": "album"}
+    duplicate = track.copy()
+    if conflict == "identity":
+        duplicate["uri"] = "spotify:track:" + "b" * 22
+    elif conflict == "artwork":
+        duplicate["image_url"] = "https://fixture.invalid/other.jpg"
+    elif conflict == "wrong_subject":
+        track["image_subject_uri"] = duplicate["image_subject_uri"] = "spotify:track:" + "b" * 22
+    elif conflict == "missing_album":
+        signal.pop("album")
+    profile = {"recent_tracks": [track], "top_tracks_by_range": {"short_term": [duplicate]}, "based_on": [signal]}
+    cards = parse_music_dna_profile({"enabled": True, "profile": profile})["sections"]
+    row, = next(card["rows"] for card in cards if card["key"] == "music_dna_card_basis")
+    assert row["title"] == "Signal"
+    assert row.get("imageUrl", "") == (track["image_url"] if conflict == "none" else "")
+
+
 def test_music_dna_shows_profile_mood_separately_from_energy():
     profile = {"mood": {"value": 28, "zone": "chill", "average": 57, "average_zone": "groove", "sample_count": 6},
                "energy_profile": {"energy_percent": 82, "sample_count": 3}}
