@@ -310,7 +310,7 @@ class DJConnectBackend(QObject):
     _statusRefreshFinished = Signal()
     _mediaListFinished = Signal(str, object, bool)
     _mediaPlaybackFinished = Signal()
-    _mediaPlaybackObserved = Signal(object, object, bool)
+    _mediaPlaybackObserved = Signal(object, object, bool, float)
     _mediaPlaybackReadbackRequested = Signal(str, object)
     askDjChanged = Signal()
     askDjFavoriteConfirmed = Signal(str, str)
@@ -4968,11 +4968,13 @@ class DJConnectBackend(QObject):
         return (not self._demo_mode and not self._shutting_down and self._application_foreground
                 and not self._version_mismatch_visible and (scope is None or scope == self._media_playback_scope()))
 
-    @Slot(object, object, bool)
-    def _apply_media_playback_observation(self, scope, playback, suppress_navigation):
+    @Slot(object, object, bool, float)
+    def _apply_media_playback_observation(self, scope, playback, suppress_navigation, started):
         if self._media_playback_current(scope):
             self._media_playback_navigation_scope = scope if suppress_navigation else None
-            if playback is not None:
+            status = self._playback_status_read
+            newer_status = status and status[0] == self._about_music_scope() and status[1] > started
+            if playback is not None and not newer_status:
                 self._apply_playback(playback)
 
     @Slot()
@@ -5460,7 +5462,7 @@ class DJConnectBackend(QObject):
             return False
         self._persist_backend_summary()
         self._mediaPlaybackObserved.emit(scope, self.client.playback_from_status(data) if has_playback else None,
-                                         command == "play_context_at")
+                                         command == "play_context_at", started)
         _LOGGER.info("Media item command %s acknowledged in %.0fms", command, _elapsed_ms(started))
         return True
 

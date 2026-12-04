@@ -7321,6 +7321,28 @@ def test_playlist_start_reads_back_playback_even_if_the_command_returns_a_track(
     backend._refresh_worker.assert_called_once_with(ticket=ticket)
 
 
+@pytest.mark.parametrize("command", ["play_context_at", "start_playlist"])
+def test_media_start_ack_does_not_replace_newer_independent_playback(tmp_path, command):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    timer = Mock()
+
+    def command_reply(*_args, **_kwargs):
+        backend._apply_playback_status(Playback(title="Newer playback"), backend._about_music_scope(),
+                                       time.monotonic(), {"success": True})
+        return {"success": True, "playback": {"title": "Previous playback"}}
+
+    backend.client.command = Mock(side_effect=command_reply)
+    with patch.object(QTimer, "singleShot", timer):
+        backend.playMediaItem(command, "spotify:track:fixture")
+        backend._executor.submit.call_args.args[0]()
+    assert backend.title == "Newer playback"
+    assert timer.call_args.args[0] == 1100
+    backend.client.command.assert_called_once()
+    backend.shutdown()
+
+
 def test_backend_playlists_are_emitted_before_artwork_cache(tmp_path: Path, monkeypatch) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
