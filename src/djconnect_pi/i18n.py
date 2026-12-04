@@ -1203,12 +1203,12 @@ _SHARED_SETTINGS_TRANSLATIONS = {
         'Texte uniquement (sans voix)',
         'Solo texto (sin voz)',
     ),
-    'shared_pi_no_audio': (
-        'This Pi does not play DJ speech. Your choices also apply to your other linked devices.',
-        'Deze Pi speelt geen DJ-spraak af. Je keuzes gelden ook voor je andere gekoppelde apparaten.',
-        'Dieser Pi spielt keine DJ-Sprache ab. Deine Auswahl gilt auch für deine anderen verknüpften Geräte.',
-        'Ce Pi ne diffuse pas la voix du DJ. Vos choix s’appliquent aussi à vos autres appareils liés.',
-        'Este Pi no reproduce la voz del DJ. Tus opciones también se aplican a tus otros dispositivos vinculados.',
+    'shared_pi_speech_outputs': (
+        'Read DJ contributions on the Pi. Choose Home Assistant as an output to play DJ Moments on the configured speaker. Your choices also apply to other linked devices.',
+        'Lees DJ-bijdragen op de Pi. Kies Home Assistant als uitvoer om DJ Moments via de ingestelde speaker af te spelen. Je keuzes gelden ook voor andere gekoppelde apparaten.',
+        'Lies DJ-Beiträge auf dem Pi. Wähle Home Assistant als Ausgabe, um DJ Moments über den eingerichteten Lautsprecher abzuspielen. Deine Auswahl gilt auch für andere verknüpfte Geräte.',
+        'Lisez les interventions du DJ sur le Pi. Choisissez Home Assistant comme sortie pour écouter les DJ Moments sur l’enceinte configurée. Vos choix s’appliquent aussi aux autres appareils associés.',
+        'Lee las intervenciones del DJ en el Pi. Elige Home Assistant como salida para escuchar DJ Moments en el altavoz configurado. Tus opciones también se aplican a otros dispositivos vinculados.',
     ),
     'shared_unavailable_selection': (
         'Saved selection unavailable',

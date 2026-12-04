@@ -185,7 +185,8 @@ ColumnLayout {
         }
     }
     Label {
-        text: editor.tr("shared_pi_no_audio")
+        objectName: "sharedPiSpeechOutputs"
+        text: editor.tr("shared_pi_speech_outputs")
         color: BrandTheme.colors.muted
         font.pixelSize: 18
         Layout.fillWidth: true
