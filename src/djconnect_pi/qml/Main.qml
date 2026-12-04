@@ -6713,6 +6713,13 @@ BrandWindow {
             chatKeyboardOpen = true
         }
 
+        function openMessageFeedback(messageId) {
+            if (!visible || !historyForeground || historyOffline || djconnect.askDjHistoryDenied) return
+            chatKeyboardOpen = false
+            feedbackMessageId = messageId
+            if (feedbackAnswer) askDjFeedbackPopup.open()
+        }
+
         function clearChatDraft() {
             root.askDjDraft = ""
             chatKeyboardOpen = false
@@ -7295,6 +7302,7 @@ BrandWindow {
                                 && askDjChatInput.enabled
                             readonly property string draftActionLabel: root.tr(askDjChatInput.text.trim().length
                                 ? "ask_dj_replace_draft" : "ask_dj_use_as_draft")
+                            readonly property bool canOpenFeedback: canUseDraft && modelData.role === "assistant" && !!messageId
                             function exploreAnswer() {
                                 if (!tellMoreAction.visible || !tellMoreAction.enabled) return
                                 const ref = askDjAnswerContextButton.reference
@@ -7328,8 +7336,12 @@ BrandWindow {
                                     && !bubble.systemBubble && typeof modelData.deletionSessionId === "string"
                                 enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
                                 actionLabel: root.tr("session_content_delete_action")
-                                secondaryLabel: bubble.canUseDraft ? bubble.draftActionLabel : ""
-                                onSecondaryRequested: askDjPanel.useMessageAsDraft(modelData.text)
+                                contextActions: (bubble.canUseDraft ? [{name: "draft", label: bubble.draftActionLabel}] : [])
+                                    .concat(bubble.canOpenFeedback ? [{name: "feedback", label: root.tr("ask_dj_feedback_title")}] : [])
+                                onContextActionRequested: name => {
+                                    if (name === "draft") askDjPanel.useMessageAsDraft(modelData.text)
+                                    else if (name === "feedback") askDjPanel.openMessageFeedback(bubble.messageId)
+                                }
                                 onDeleteRequested: {
                                     if (askDjPanel.deleteOwner.beginContentDelete("message", modelData.deletionSessionId, bubble.messageId))
                                         askDjContentDeletePanel.open()
@@ -7473,16 +7485,12 @@ BrandWindow {
                                     }
                                     GlassButton {
                                         objectName: "askDjAnswerFeedback"
-                                        visible: modelData.role === "assistant" && !!modelData.id
+                                        visible: bubble.canOpenFeedback
                                         iconName: "chat"; tertiary: true
                                         Accessible.name: root.tr("ask_dj_feedback_title")
                                         ToolTip.text: Accessible.name
                                         ToolTip.visible: hovered
-                                        onClicked: {
-                                            askDjPanel.chatKeyboardOpen = false
-                                            askDjPanel.feedbackMessageId = modelData.id
-                                            if (askDjPanel.feedbackAnswer) askDjFeedbackPopup.open()
-                                        }
+                                        onClicked: askDjPanel.openMessageFeedback(bubble.messageId)
                                     }
                                 }
 

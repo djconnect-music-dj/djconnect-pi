@@ -3,20 +3,20 @@ import QtQuick.Controls
 import "BrandTheme.js" as BrandTheme
 
 GlassButton {
-    id: action
+    id: deletionAction
     required property Item card
     required property bool allowed
     required property string actionLabel
     property bool gesturesOnly: true
     property Item dismissalSurface: null
     property string scope: ""
-    property string secondaryLabel: ""
+    property var contextActions: []
     property bool revealed: false
     readonly property real revealWidth: revealed ? width + 8 : 0
     readonly property bool canReveal: gesturesOnly && allowed && enabled && card.visible
 
     signal deleteRequested()
-    signal secondaryRequested()
+    signal contextActionRequested(string name)
 
     parent: gesturesOnly ? card : card.contentItem
     anchors.right: gesturesOnly && parent === card ? parent.right : undefined
@@ -29,15 +29,15 @@ GlassButton {
     Accessible.name: actionLabel
 
     onCanRevealChanged: if (!canReveal) dismiss()
-    onSecondaryLabelChanged: if (!secondaryLabel) contextMenu.close()
+    onContextActionsChanged: if (contextMenu) contextMenu.close()
     onScopeChanged: dismiss()
     onRevealedChanged: {
         if (!dismissalSurface) return
         if (revealed) {
             if (dismissalSurface.revealedFlowAction)
                 dismissalSurface.revealedFlowAction.dismiss()
-            dismissalSurface.revealedFlowAction = action
-        } else if (dismissalSurface.revealedFlowAction === action) {
+            dismissalSurface.revealedFlowAction = deletionAction
+        } else if (dismissalSurface.revealedFlowAction === deletionAction) {
             dismissalSurface.revealedFlowAction = null
         }
     }
@@ -55,24 +55,24 @@ GlassButton {
     }
 
     DragHandler {
-        parent: action.card
+        parent: deletionAction.card
         target: null
-        enabled: action.canReveal
+        enabled: deletionAction.canReveal
         yAxis.enabled: false
         onGrabChanged: (transition, point) => {
             if (transition !== PointerDevice.UngrabExclusive
-                    || point.state !== EventPoint.Released || !action.canReveal) return
+                    || point.state !== EventPoint.Released || !deletionAction.canReveal) return
             const dx = point.scenePosition.x - point.scenePressPosition.x
             const dy = point.scenePosition.y - point.scenePressPosition.y
             if (Math.abs(dx) <= 1.5 * Math.abs(dy)) return
-            if (dx < -64) action.revealed = true
-            else if (dx > 32) action.revealed = false
+            if (dx < -64) deletionAction.revealed = true
+            else if (dx > 32) deletionAction.revealed = false
         }
     }
 
     TapHandler {
-        parent: action.card
-        enabled: action.canReveal || (action.gesturesOnly && !!action.secondaryLabel && action.card.visible)
+        parent: deletionAction.card
+        enabled: deletionAction.canReveal || (deletionAction.gesturesOnly && deletionAction.contextActions.length > 0 && deletionAction.card.visible)
         onLongPressed: contextMenu.popup(card, point.position)
     }
 
@@ -80,15 +80,21 @@ GlassButton {
         id: contextMenu
         objectName: "sessionFlowContextMenu"
         MenuItem {
-            visible: action.canReveal
-            text: action.actionLabel
-            onTriggered: action.requestDelete()
+            visible: deletionAction.canReveal
+            text: deletionAction.actionLabel
+            onTriggered: deletionAction.requestDelete()
         }
-        MenuItem {
-            objectName: "sessionFlowSecondaryAction"
-            visible: !!action.secondaryLabel
-            text: action.secondaryLabel
-            onTriggered: if (action.secondaryLabel && action.card.visible) action.secondaryRequested()
+        Instantiator {
+            model: deletionAction.contextActions
+            delegate: MenuItem {
+                required property var modelData
+                objectName: "sessionFlowContext-" + modelData.name
+                text: modelData.label
+                onTriggered: if (deletionAction.card.visible && deletionAction.contextActions.some(item => item.name === modelData.name))
+                    deletionAction.contextActionRequested(modelData.name)
+            }
+            onObjectAdded: (index, item) => contextMenu.insertItem(index + 1, item)
+            onObjectRemoved: (index, item) => contextMenu.removeItem(item)
         }
     }
 }

@@ -82,6 +82,16 @@ def open_deletion(content):
     QTest.qWait(130)
 
 
+def open_message_menu(content):
+    body = visible_item(content, "askDjMessageBody")
+    hold = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
+    QTest.mouseMove(window, hold)
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+    QTest.qWait(900)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+    QTest.qWait(100)
+
+
 try:
     QTest.qWait(240)
     owner = backend.djSession
@@ -113,14 +123,9 @@ try:
     backend._apply_ask_dj_delete_capabilities(ticket, request, {})
     QTest.qWait(120)
     assert not owner.screenState["content_delete"]["available"]
-    body = visible_item(content, "askDjMessageBody")
-    hold = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
-    QTest.mouseMove(window, hold)
-    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
-    QTest.qWait(900)
-    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
-    QTest.qWait(100)
-    click(visible_item(content, "sessionFlowSecondaryAction"))
+    open_message_menu(content)
+    assert visible_item(content, "sessionFlowContext-feedback") is None
+    click(visible_item(content, "sessionFlowContext-draft"))
     QTest.qWait(130)
     assert window.property("askDjDraft") == "Een eerdere vraag"
     transport.prepare_content_delete.assert_not_called()
@@ -208,6 +213,18 @@ try:
     transport.standalone_question.assert_called_once()
     assert not backend.askDjUnconfirmedDeleteTarget
     assert owner.screenState["content_delete"]["status"] == "deleted"
+
+    click(visible_item(content, "sessionContentDeleteClose"))
+    backend._apply_ask_dj_data({
+        "success": True, "history_scope": "profile", "owner_profile_id": "fixture",
+        "messages": [{"id": "answer", "role": "assistant", "text": "Een antwoord voor feedback",
+                      "session_turn": {"context": {}}}],
+    })
+    QTest.qWait(170)
+    open_message_menu(content)
+    click(visible_item(content, "sessionFlowContext-feedback"))
+    QTest.qWait(150)
+    assert visible_item(content, "askDjFeedbackAnswer").property("text") == "Een antwoord voor feedback"
 finally:
     delete(window)
     delete(engine)
