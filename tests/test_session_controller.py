@@ -2124,6 +2124,32 @@ def test_visible_horizon_uses_a_qualified_separate_forecast_read(controller, mod
         assert not actual["sections"]
 
 
+@pytest.mark.parametrize("terminal", ["empty", "expired", "withdrawn"])
+def test_horizon_separate_read_clears_the_same_revision_as_the_active_snapshot(controller, terminal):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    frame = FRAMES[0]
+    current = session(frame)
+    original = current["broadcast"]["session_forecast"]
+    owner._clock = SimpleNamespace(now=lambda: frame["now"])
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": current})
+    owner.transport.forecast = Mock(return_value={**original, "state": terminal})
+    owner.setForecastVisible(True)
+
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.state["forecast"]["sections"]
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.state["forecast"]["state"] == terminal
+    assert not owner.state["forecast"]["sections"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not owner.state["forecast"]["sections"]
+
+
 @pytest.mark.parametrize("interval", [5, 60])
 def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(controller, interval):
     from test_session_forecast import CAPS, FRAMES, session

@@ -3463,7 +3463,12 @@ class SessionController(QObject):
                                 now = self._clock.now()
                                 active = forecast_projection(session, caps, now)
                                 fresh = forecast_projection(candidate, caps, now)
-                                if fresh and (active is None or fresh["revision"] > active["revision"]):
+                                if fresh and (
+                                    active is None or fresh["revision"] > active["revision"]
+                                    or (fresh["revision"] == active["revision"]
+                                        and active["state"] in ("ready", "limited")
+                                        and fresh["state"] in ("empty", "expired", "withdrawn"))
+                                ):
                                     result["session"] = candidate
                     if sid and caps.get("capabilities", {}).get("session_conversation_history") is True and caps.get("contract_versions", {}).get("session_history_entries") == 2:
                         result["receipt_update"] = receipt_snapshot
