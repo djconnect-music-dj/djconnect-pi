@@ -19,11 +19,11 @@ engine.loadData(f"""import QtQuick
 import QtQuick.Controls
 import "{qml}" as Pi
 ApplicationWindow {{
-    visible: true; width: {width}; height: {height}
+    visible: true; color: "white"; width: {width}; height: {height}
     Item {{
         objectName: "targetParent"
         x: 90; y: 120; width: 350; height: 340
-        Rectangle {{ id: target; x: 20; y: 40; width: 140; height: 55 }}
+        Rectangle {{ id: target; x: 20; y: 40; width: 140; height: 55; color: "white" }}
     }}
     Pi.SessionIntroduction {{
         parent: Overlay.overlay
@@ -41,3 +41,6 @@ assert guide.property("highlight") == QRectF(104, 154, 152, 67)
 window.findChild(QObject, "targetParent").setProperty("y", 245)
 QTest.qWait(170)
 assert guide.property("highlight") == QRectF(104, 279, 152, 67)
+image = window.grabWindow()
+assert image.pixelColor(165, 312).red() > 225
+assert image.pixelColor(106, 281).red() < 175

@@ -67,10 +67,16 @@ GlassPopup {
             ctx.fillStyle = "#aa080b20"
             ctx.fillRect(0, 0, width, height)
             if (!area.width || !area.height) return
+            const radius = Math.min(24, area.width / 2, area.height / 2)
+            ctx.beginPath()
+            ctx.roundedRect(area.x, area.y, area.width, area.height, radius, radius)
+            ctx.save()
+            ctx.clip()
             ctx.clearRect(area.x, area.y, area.width, area.height)
+            ctx.restore()
             ctx.strokeStyle = BrandTheme.colors.text
             ctx.lineWidth = 2
-            ctx.strokeRect(area.x, area.y, area.width, area.height)
+            ctx.stroke()
         }
     }
 
