@@ -195,6 +195,7 @@ def vibecast_remote(data):
 class VibeCastSender(QObject):
     ready = Signal(object)
     status_ready = Signal(object)
+    visit_ready = Signal(object)
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -207,6 +208,9 @@ class VibeCastSender(QObject):
         self.scope = None
         self.context = None
         self.claim = None
+        self.visit_scope = None
+        self.visit_context = None
+        self.visit_running = False
         self._display_status_scope = None
         self._display_status_revision = None
         self._active_display_until = 0
@@ -217,6 +221,7 @@ class VibeCastSender(QObject):
         self.closed = False
         self._lock = Lock()
         self.ready.connect(self.finish)
+        self.visit_ready.connect(self.finish_visit)
         self.status_ready.connect(self.finish_status)
         self._claim_timer = QTimer(self)
         self._claim_timer.setSingleShot(True)
@@ -257,6 +262,8 @@ class VibeCastSender(QObject):
 
     def sync(self):
         basis = self.basis()
+        if self.visit_scope is not None and self.visit_scope[0] != basis:
+            self.clear_visit()
         if self.visible and self.scope != basis:
             self.hide()
         if self._display_status_scope != basis:
@@ -331,7 +338,7 @@ class VibeCastSender(QObject):
 
     def open(self):
         scope = self.basis()
-        if scope is None or self.running:
+        if scope is None or self.running or self.visit_scope is not None:
             return False
         self.clear_toolbar()
         self.visible = True
@@ -355,6 +362,69 @@ class VibeCastSender(QObject):
         self.scope = self.context = self.claim = None
         self.status = ""
         self.remote_notice = ""
+        self.clear_visit()
+
+    def clear_visit(self):
+        self.visit_scope = None
+        self.visit_context = None
+        self.visit_running = False
+
+    def set_visit(self, active):
+        if active == (self.visit_scope is not None):
+            return
+        self.clear_visit()
+        scope = self.basis()
+        if active and scope is not None and not self.visible and not self.running and not self.owner._connection_offline:
+            self.visit_scope = (scope, object())
+            self.run_visit("context")
+        self.owner.changed.emit()
+
+    def visit_dynamics(self):
+        context = self.visit_context
+        if (self.visit_scope is None or self.visit_scope[0] != self.basis() or context is None
+                or self.owner._connection_offline or time.monotonic() >= context.share_deadline):
+            return -1.0
+        return context.remote.dynamics
+
+    def commit_visit_dynamics(self, value):
+        if 0 <= value <= 1 and not self.visit_running and self.visit_dynamics() >= 0:
+            self.run_visit("remote_dynamics", value)
+
+    def run_visit(self, action, value=0.0):
+        ticket = self.visit_scope
+        scope, _ = ticket
+        context = self.visit_context
+        self.visit_running = True
+
+        def current():
+            return self.visit_scope is ticket and self.basis() == scope and not self.owner._connection_offline
+
+        def worker():
+            result = None
+            lost_share = False
+            if current():
+                try:
+                    _, result = self.perform(action, value, context, None, scope, current, lambda _: None)
+                except SessionError as exc:
+                    lost_share = exc.category == "context_changed"
+            with self._lock:
+                if not self.closed:
+                    self.visit_ready.emit((ticket, result, lost_share))
+
+        self.owner.backend._session_executor.submit(worker)
+
+    @Slot(object)
+    def finish_visit(self, reply):
+        ticket, result, lost_share = reply
+        if self.visit_scope is ticket and self.basis() == ticket[0]:
+            self.visit_running = False
+            if self.owner._connection_offline:
+                return
+            if lost_share:
+                self.visit_context = None
+            elif result is not None:
+                self.visit_context = result if result.remote is not None and result.remote.mode == "vibescape" else None
+            self.owner.changed.emit()
 
     def _clear_display_status(self):
         self._display_status_timer.stop()

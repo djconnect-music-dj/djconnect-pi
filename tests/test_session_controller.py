@@ -3197,6 +3197,46 @@ def test_vibecast_remote_withdraws_controls_without_replaying_a_write(vibecast_s
     assert len(writes) == (0 if failure == "share_replaced" else 1)
 
 
+@pytest.mark.parametrize("transition", ["same_share", "flow_on_tv", "share_replaced", "visit_closed", "offline"])
+def test_vibescape_visit_only_changes_dynamics_of_its_confirmed_tv_share(vibecast_sender, transition):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    mode = "flow" if transition == "flow_on_tv" else "vibescape"
+    responses["context"].update(live=False, view={"mode": mode})
+    view = {"mode": mode, "dynamics": 0.4}
+
+    def exchange(_binding, action, _session_id, share_id, **change):
+        assert share_id == "s" * 43
+        if action == "presentation":
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    owner.setVibeCastVisit(True)
+    backend.jobs.pop(0)()
+    assert owner.vibeCastVisitDynamics == (-1.0 if transition == "flow_on_tv" else 0.4)
+    owner.commitVibeCastVisitDynamics(0.82)
+    if transition == "share_replaced":
+        responses["context"].update(share_id="n" * 43, share_generation=2)
+    elif transition == "visit_closed":
+        owner.setVibeCastVisit(False)
+    elif transition == "offline":
+        owner._connection_offline = True
+    while backend.jobs:
+        backend.jobs.pop(0)()
+    expected = transition == "same_share"
+    writes = [call.kwargs for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "presentation"]
+    assert writes == ([{"mode": "vibescape", "dynamics": 0.82}] if expected else [])
+    assert owner.vibeCastVisitDynamics == (0.82 if expected else -1.0)
+    if transition == "offline":
+        owner._connection_offline = False
+        assert owner.vibeCastVisitDynamics == 0.4 and not owner._vibecast.visit_running
+    assert not owner.state["vibecast"]["open"]
+
+
 def test_vibecast_toolbar_reuses_runtime_refresh_and_keeps_readback_out_of_the_dialog(vibecast_sender, monkeypatch):
     owner, backend, responses = vibecast_sender
     set_vibecast_runtime_fixture(owner, backend)

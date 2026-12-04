@@ -831,6 +831,18 @@ class SessionController(QObject):
     def setVibeCastDynamics(self, value):
         return 0 <= value <= 1 and self._vibecast.action("remote_dynamics", value)
 
+    @Property(float, notify=changed)
+    def vibeCastVisitDynamics(self):
+        return self._vibecast.visit_dynamics()
+
+    @Slot(bool)
+    def setVibeCastVisit(self, active):
+        self._vibecast.set_visit(active)
+
+    @Slot(float)
+    def commitVibeCastVisitDynamics(self, value):
+        self._vibecast.commit_visit_dynamics(value)
+
     @Slot()
     def refreshVibeCast(self):
         self._vibecast.action("context")

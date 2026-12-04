@@ -80,9 +80,13 @@ BrandWindow {
         // Explicit visit latch: invalidation cannot re-arm a returned context.
         active: false
         focus: active
-        onLoaded: item.forceActiveFocus()
+        onLoaded: {
+            item.forceActiveFocus()
+            djconnect.djSession.setVibeCastVisit(item.renderable)
+        }
         onActiveChanged: {
             if (!active) {
+                djconnect.djSession.setVibeCastVisit(false)
                 root.vibeScapeRequested = false
                 root.vibeScapeOwner = ""
                 root.vibeScapeSession = ""
@@ -95,8 +99,11 @@ BrandWindow {
             mood: root.appearanceMood
             personaObservation: root.sessionHeader.vibescape_persona
             pickerTop: root.vibeScapePickerTop
+            sharedDynamics: djconnect.djSession.vibeCastVisitDynamics
             forecastAvailable: root.sessionHeader.forecast_supported
             playbackItemId: (sharedSessionScreen.state.playback || {}).item_id || ""
+            onRenderableChanged: if (vibeScapeLoader.active) djconnect.djSession.setVibeCastVisit(renderable)
+            onDynamicsCommitted: value => djconnect.djSession.commitVibeCastVisitDynamics(value)
             onCloseRequested: root.closeVibeScape()
             onFlowRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = false }
             onForecastRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = true }

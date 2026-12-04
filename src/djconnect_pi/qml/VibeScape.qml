@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 
-// Renderer-local visit. No microphone, media, analysis, server command or storage.
+// Rendering stays local. The host can forward an explicit dynamics edit for a confirmed TV share.
 Rectangle {
     id: scene
     objectName: "vibeScapeVisit"
@@ -23,6 +23,13 @@ Rectangle {
     property real phase: 0
     property real dynamics: 0.5
     property bool manualDynamics: false
+    property real sharedDynamics: -1
+    onSharedDynamicsChanged: {
+        if (dynamicsSlider && !dynamicsSlider.pressed && sharedDynamics >= 0 && sharedDynamics <= 1) {
+            dynamics = sharedDynamics
+            manualDynamics = true
+        }
+    }
     readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
     // The Pi shader uses the same relative speed and excursion endpoints as Apple.
     readonly property var motionProfile: ({
@@ -47,6 +54,7 @@ Rectangle {
     signal closeRequested()
     signal flowRequested()
     signal forecastRequested()
+    signal dynamicsCommitted(real value)
     color: "black"
     focus: true
     Keys.onEscapePressed: closeRequested()
@@ -303,6 +311,7 @@ Rectangle {
                 spacing: 2
                 Slider {
                     id: dynamicsSlider; objectName: "vibeScapeDynamics"
+                    property bool changedDuringPress: false
                     KeyNavigation.priority: KeyNavigation.BeforeItem
                     KeyNavigation.tab: resetDynamics
                     KeyNavigation.backtab: modeStrip.lastModeControl
@@ -315,8 +324,16 @@ Rectangle {
                         scene.dynamics = value
                         scene.manualDynamics = true
                         scene.showControls()
+                        if (pressed) changedDuringPress = true
+                        else scene.dynamicsCommitted(scene.dynamics)
                     }
-                    onPressedChanged: scene.showControls()
+                    onPressedChanged: {
+                        scene.showControls()
+                        if (!pressed && changedDuringPress) {
+                            changedDuringPress = false
+                            scene.dynamicsCommitted(scene.dynamics)
+                        }
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -352,6 +369,7 @@ Rectangle {
                     scene.dynamics = 0.5
                     scene.manualDynamics = false
                     scene.showControls()
+                    scene.dynamicsCommitted(scene.dynamics)
                 }
             }
             GlassButton {
