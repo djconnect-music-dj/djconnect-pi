@@ -194,6 +194,15 @@ try:
             QTest.qWait(65)
         QTest.qWait(375)
 
+    touch_device = QTest.createTouchDevice()
+
+    def touch_tap(item):
+        point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+        QTest.touchEvent(window, touch_device).press(0, point, window).commit()
+        QTest.qWait(35)
+        QTest.touchEvent(window, touch_device).release(0, point, window).commit()
+        QTest.qWait(375)
+
     badge = avatar.findChild(QObject, "sessionAvatarActionBadge")
     badge_icon = avatar.findChild(QObject, "sessionAvatarActionBadgeIcon")
     assert badge is not None and badge.property("visible") and badge_icon.property("iconName") == "more"
@@ -235,7 +244,8 @@ try:
     owner.transport.moments_read = Mock(return_value=moments_catalogue())
     owner.transport.moments_action = Mock(side_effect=requested_moment)
     backend._session_executor.submit.reset_mock()
-    tap(avatar)
+    assert find_item(window.contentItem(), "launchSplash") is None
+    touch_tap(avatar)
     assert moments.property("visible") and not calls, (
         avatar.mapToScene(QPointF()), avatar.property("momentsAvailable"), avatar.property("tapCount"),
         owner.requestedMoments.presentation, window.isActive(), calls,
@@ -250,7 +260,7 @@ try:
     assert artist is not None and artist.isEnabled()
     assert unavailable is not None and not unavailable.isEnabled()
     backend._question_executor.submit.reset_mock()
-    tap(album)
+    touch_tap(album)
     backend._question_executor.submit.assert_called_once()
     backend._question_executor.submit.call_args.args[0]()
     QTest.qWait(120)
