@@ -8081,24 +8081,31 @@ BrandWindow {
 
                                     Repeater {
                                         model: modelData.links || []
-                                        Rectangle {
+                                        AbstractButton {
+                                            id: answerLink
+                                            objectName: "askDjAnswerLink"
+                                            readonly property string destination: modelData.url || ""
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 28
-                                            color: "#00000000"
+                                            Layout.preferredHeight: Math.max(44, contentItem.implicitHeight + 8)
+                                            text: modelData.title || destination
+                                            enabled: destination.length > 0 && !/^djconnect-source:/i.test(destination)
+                                            Accessible.role: enabled ? Accessible.Link : Accessible.StaticText
+                                            onClicked: if (enabled) Qt.openUrlExternally(destination)
 
-                                            Text {
-                                                anchors.fill: parent
-                                                text: modelData.title || modelData.url || ""
-                                                color: BrandTheme.colors.cyan
+                                            contentItem: Text {
+                                                text: answerLink.text
+                                                textFormat: Text.PlainText
+                                                color: answerLink.enabled ? BrandTheme.colors.cyan : BrandTheme.colors.muted
                                                 font.pixelSize: 17
-                                                elide: Text.ElideRight
+                                                wrapMode: Text.Wrap
                                                 verticalAlignment: Text.AlignVCenter
                                             }
 
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                enabled: modelData.url && modelData.url.length > 0
-                                                onClicked: Qt.openUrlExternally(modelData.url)
+                                            background: GlassSurface {
+                                                visible: answerLink.enabled && (answerLink.activeFocus || answerLink.down)
+                                                radius: 8
+                                                focused: answerLink.activeFocus
+                                                pressed: answerLink.down
                                             }
                                         }
                                     }
