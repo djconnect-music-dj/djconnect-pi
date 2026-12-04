@@ -174,8 +174,9 @@ try:
             QTest.qWait(65)
         QTest.qWait(375)
 
-    badge = avatar.findChild(QObject, "sessionAvatarReactionBadge")
-    assert badge is not None and badge.property("visible")
+    badge = avatar.findChild(QObject, "sessionAvatarActionBadge")
+    badge_icon = avatar.findChild(QObject, "sessionAvatarActionBadgeIcon")
+    assert badge is not None and badge.property("visible") and badge_icon.property("iconName") == "more"
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
     moments = window.findChild(QObject, "sessionRequestedMomentsPanel")
     assert moments is not None
@@ -258,7 +259,7 @@ try:
     backend.sharedSettingsChanged.emit()
     QTest.qWait(80)
     assert not avatar.property("reactionAvailable")
-    assert not badge.property("visible")
+    assert badge.property("visible") and badge_icon.property("iconName") == "chat"
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
 
     backend._shared_settings_state["available"] = True

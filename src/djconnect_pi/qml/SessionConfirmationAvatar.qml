@@ -130,8 +130,8 @@ Item {
         ]
     }
     Rectangle {
-        objectName: "sessionAvatarReactionBadge"
-        visible: avatar.reactionAvailable
+        objectName: "sessionAvatarActionBadge"
+        visible: avatar.momentsAvailable || avatar.reactionAvailable
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         width: 22
@@ -141,10 +141,11 @@ Item {
         border.color: "#557EA1CD"
         Accessible.ignored: true
         FeatureIcon {
+            objectName: "sessionAvatarActionBadgeIcon"
             anchors.centerIn: parent
             width: 16
             height: width
-            iconName: "more"
+            iconName: avatar.reactionAvailable ? "more" : "chat"
         }
     }
 }
