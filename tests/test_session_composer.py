@@ -563,6 +563,10 @@ def test_uncertain_result_does_not_offer_review_after_a_concurrent_flow_read(con
     owner.refresh()
     backend.jobs.pop()()
     assert owner._retained_flow and owner.screenState["question_status"] == "sending"
+    assert owner.screenState["submitted_question_target"] == {
+        "kind": "retained", "session_id": "s1", "client_message_id": client_id,
+        "entry_id": page["entries"][0]["entry_id"],
+    }
     post()
     assert owner.screenState["question_status"] == ("accepted" if answer_seen else "accepted_unavailable")
     assert owner.screenState["question_recovery"] == (

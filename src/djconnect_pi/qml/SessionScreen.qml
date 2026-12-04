@@ -1718,7 +1718,7 @@ Item {
         property string layoutMark: ""
         onTriggered: {
             var flick = historyScroll.contentItem
-            if (!screen.visible || screen.historical || !screen.followQuestionReply || !screen.state.pending_question.text ||
+            if (!screen.visible || screen.historical || !screen.followQuestionReply || !pendingQuestionCard.pendingText ||
                     messageId !== screen.state.pending_question.client_message_id || flick.dragging || flick.moving) { messageId = ""; return }
             historyContent.ensurePolished(); pendingQuestionCard.ensurePolished()
             flick.contentY = Math.max(0, Math.min(flick.contentY + pendingQuestionCard.mapToItem(flick, 0, 0).y - 12, Math.max(0, flick.contentHeight - flick.height)))
@@ -3465,7 +3465,8 @@ Item {
             GlassCard {
                 id: pendingQuestionCard
                 objectName: "sessionPendingQuestion"
-                readonly property string pendingText: screen.state.pending_question.text || ""
+                readonly property string pendingText: (screen.state.submitted_question_target || {}).kind === "retained"
+                    ? "" : screen.state.pending_question.text || ""
                 readonly property string unresolvedText: (screen.state.unconfirmed_question || {}).text || ""
                 visible: !screen.historical && !!(pendingText || unresolvedText)
                 Layout.fillWidth: true

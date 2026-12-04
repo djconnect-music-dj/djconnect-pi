@@ -136,10 +136,10 @@ def _conversation_answer_observed(rows, request_id, now):
                for row in rows)
 
 
-def _conversation_question_observed(rows, request_id, now):
-    return any(row["role"] == "user" and row.get("input_type") == "text"
-               and row.get("client_message_id") == request_id and row["text"].strip()
-               and (timestamp(row.get("retained_until")) or 0) > now for row in rows)
+def _conversation_question_entry(rows, request_id, now):
+    return next((row["entry_id"] for row in rows if row["role"] == "user" and row.get("input_type") == "text"
+                 and row.get("client_message_id") == request_id and row["text"].strip()
+                 and (timestamp(row.get("retained_until")) or 0) > now), "")
 
 
 class SessionController(QObject):
@@ -1622,7 +1622,13 @@ class SessionController(QObject):
             return {}
         pending = self._pending_question
         if pending.get("session_id") == session_id:
-            return {"session_id": session_id, "client_message_id": pending["client_message_id"], "kind": "pending"}
+            request_id = pending["client_message_id"]
+            if self._retained_conversation_scope() == (self._pending_question_binding, session_id):
+                entry_id = _conversation_question_entry(self._conversation, request_id, self._clock.now())
+                if entry_id:
+                    return {"session_id": session_id, "client_message_id": request_id,
+                            "kind": "retained", "entry_id": entry_id}
+            return {"session_id": session_id, "client_message_id": request_id, "kind": "pending"}
         reply = self._current_reply
         if reply.get("session_id") == session_id and reply.get("client_message_id"):
             return {"session_id": session_id, "client_message_id": reply["client_message_id"], "kind": "current"}
@@ -3772,7 +3778,7 @@ class SessionController(QObject):
                     self._question_status = "accepted"
                     self.changed.emit()
                     return
-                if observed and _conversation_question_observed(self._conversation, request_id, now):
+                if observed and _conversation_question_entry(self._conversation, request_id, now):
                     self._record_question_delivery(scope, request_id)
                     self.changed.emit()
                     return
@@ -4233,7 +4239,7 @@ class SessionController(QObject):
             if _conversation_answer_observed(self._conversation, request_id, now):
                 self._question_status = "accepted"
                 self._clear_question_recovery()
-            elif record["error"] == "uncertain" and _conversation_question_observed(self._conversation, request_id, now):
+            elif record["error"] == "uncertain" and _conversation_question_entry(self._conversation, request_id, now):
                 self._record_question_delivery(record["scope"], request_id)
             elif not record.get("delivery_confirmed"):
                 self._clear_question_recovery()
