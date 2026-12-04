@@ -4646,7 +4646,8 @@ class DJConnectBackend(QObject):
         self.musicDiscoveryChanged.emit()
 
     @Slot(str)
-    def playMusicDiscoveryItem(self, payload: str) -> None:
+    @Slot(str, str)
+    def playMusicDiscoveryItem(self, payload: str, expected_media: str = "") -> None:
         ticket = self._private_read_context()
         if not self._demo_mode:
             self._sync_config_from_disk()
@@ -4679,12 +4680,14 @@ class DJConnectBackend(QObject):
         self.musicDiscoveryChanged.emit()
         self._run(
             self.tr_key("music_discovery"),
-            lambda: self._music_discovery_play_worker(item, ticket=ticket, consent_epoch=consent_epoch),
+            lambda: self._music_discovery_play_worker(item, ticket=ticket, consent_epoch=consent_epoch,
+                                                       expected_media=expected_media),
             done=lambda: self._clear_music_discovery_playing(playing),
         )
 
     @Slot(str, str)
-    def sendMusicDiscoveryFeedback(self, payload: str, feedback: str) -> None:
+    @Slot(str, str, str)
+    def sendMusicDiscoveryFeedback(self, payload: str, feedback: str, expected_media: str = "") -> None:
         ticket = self._private_read_context()
         self._sync_config_from_disk()
         if (self._demo_mode or not self.paired or self._music_discovery_busy or self._music_dna_blocks_discover()
@@ -4707,7 +4710,8 @@ class DJConnectBackend(QObject):
         self._set_music_discovery_busy(True)
         self._run(
             self.tr_key("music_discovery"),
-            lambda: self._music_discovery_feedback_worker(item, feedback_value, ticket=ticket, consent_epoch=consent_epoch),
+            lambda: self._music_discovery_feedback_worker(item, feedback_value, ticket=ticket,
+                consent_epoch=consent_epoch, expected_media=expected_media),
             done=lambda: self._set_music_discovery_busy(False),
         )
 
@@ -5953,8 +5957,17 @@ class DJConnectBackend(QObject):
         ))
         self.musicDnaChanged.emit()
 
-    def _music_discovery_play_worker(self, item: dict[str, object], *, ticket, consent_epoch) -> None:
-        if not self._discovery_action_current(ticket, consent_epoch):
+    def _discovery_selection_current(self, item, expected_media):
+        return not expected_media or any(
+            recommendation.get("sectionId") == item.get("section_id")
+            and recommendation.get("discoveryItemId") == item.get("discovery_item_id")
+            and recommendation.get("_media_key") == expected_media
+            for recommendation in self._music_discovery_items
+        )
+
+    def _music_discovery_play_worker(self, item: dict[str, object], *, ticket, consent_epoch, expected_media="") -> None:
+        if (not self._discovery_action_current(ticket, consent_epoch)
+                or not self._discovery_selection_current(item, expected_media)):
             return
         try:
             data = self.client.music_discovery_play(item)
@@ -5975,7 +5988,8 @@ class DJConnectBackend(QObject):
         receipt_item = data.get("item")
         legacy_receipt = not {"played", "item", "action_outcome", "music_dna_feedback_recorded"}.intersection(data)
         acknowledged = (legacy_receipt or (data.get("played") is True and isinstance(receipt_item, dict)
-                                           and receipt_item.get("id") == item_id))
+                                           and receipt_item.get("id") == item_id
+                                           and _discovery_receipt_media_matches(receipt_item, expected_media)))
         outcome = data.get("action_outcome")
         state = outcome.get("state") if isinstance(outcome, dict) else None
         if (data.get("success") is not True or data.get("enabled") is False or data.get("error")
@@ -6018,8 +6032,10 @@ class DJConnectBackend(QObject):
         self.musicDiscoveryPlayed.emit(section_id, item_id)
         self._show_toast(self.tr_key("play"), 1800, "playback")
 
-    def _music_discovery_feedback_worker(self, item: dict[str, object], feedback: str, *, ticket, consent_epoch) -> None:
-        if not self._discovery_action_current(ticket, consent_epoch):
+    def _music_discovery_feedback_worker(self, item: dict[str, object], feedback: str, *,
+                                         ticket, consent_epoch, expected_media="") -> None:
+        if (not self._discovery_action_current(ticket, consent_epoch)
+                or not self._discovery_selection_current(item, expected_media)):
             return
         try:
             result = self.client.music_discovery_feedback(item, feedback)
@@ -6040,7 +6056,8 @@ class DJConnectBackend(QObject):
         receipt_item = result.get("item")
         legacy_receipt = not {"feedback", "item", "action_outcome", "music_dna_feedback_recorded"}.intersection(result)
         acknowledged = (legacy_receipt or (result.get("feedback") == feedback and isinstance(receipt_item, dict)
-                                           and receipt_item.get("id") == item_id))
+                                           and receipt_item.get("id") == item_id
+                                           and _discovery_receipt_media_matches(receipt_item, expected_media)))
         outcome = result.get("action_outcome")
         if (result.get("success") is not True or result.get("enabled") is False or result.get("error")
                 or not acknowledged or (isinstance(outcome, dict) and outcome.get("state") in ("unknown", "not_dispatched"))):
@@ -6049,7 +6066,7 @@ class DJConnectBackend(QObject):
             )
             return
         self._persist_backend_summary()
-        media_key = None if legacy_receipt else _discovery_media_key(receipt_item.get("uri"))
+        media_key = expected_media or (None if legacy_receipt else _discovery_media_key(receipt_item.get("uri")))
         self._musicDiscoveryFeedbackAccepted.emit(
             (ticket, consent_epoch), section_id, item_id, media_key,
         )
@@ -6059,12 +6076,13 @@ class DJConnectBackend(QObject):
     def _remove_music_discovery_item(self, action_context, section_id: str, item_id: str, media_key: str | None) -> None:
         if not self._discovery_action_current(*action_context):
             return
-        self._set_music_discovery_items([
-            item for item in self._music_discovery_items
-            if (item.get("sectionId"), item.get("discoveryItemId")) != (section_id, item_id)
-            and not (media_key is not None and (item.get("discoveryItemId") == item_id
-                     or (media_key and item.get("_media_key") == media_key)))
-        ])
+        if media_key:
+            remaining = [item for item in self._music_discovery_items if item.get("_media_key") != media_key]
+        else:
+            remaining = [item for item in self._music_discovery_items
+                         if item.get("discoveryItemId") != item_id
+                         or (media_key is None and item.get("sectionId") != section_id)]
+        self._set_music_discovery_items(remaining)
         self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id)
 
     @Slot(object, str, str, str)
@@ -9526,6 +9544,10 @@ def _discovery_media_key(uri: object) -> str:
     if not isinstance(uri, str) or not re.fullmatch(r"spotify:(?:track|album|artist|playlist):[A-Za-z0-9]{22}", uri):
         return ""
     return hashlib.sha256(uri.encode()).hexdigest()
+
+
+def _discovery_receipt_media_matches(item, expected_media):
+    return not expected_media or "uri" not in item or _discovery_media_key(item["uri"]) == expected_media
 
 
 def _music_discovery_item(raw: dict[str, object], *, section_id: str, section_title: str, ha_url: str) -> dict[str, object] | None:

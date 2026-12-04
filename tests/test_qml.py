@@ -589,10 +589,10 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert "onClicked: discoveryDetail.showRecommendation(modelData)" in discover_block
     detail = discover_block[discover_block.index("id: discoveryDetail"):]
     assert "djconnect.playMusicDiscoveryItem" not in discover_block[:discover_block.index("id: discoveryDetail")]
-    assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload)" in detail
+    assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload, discoveryDetail.item._media_key" in detail
     assert "discoveryDetail.item.playable" in detail
     assert "djconnect.musicDiscoveryFeedbackSupported" in detail
-    assert "djconnect.sendMusicDiscoveryFeedback(item.payload, value)" in detail
+    assert "djconnect.sendMusicDiscoveryFeedback(item.payload, value, item._media_key" in detail
     assert 'labelsForCodes(item.reasonSources, "music_discovery_source_")' in detail
     assert "item.qualityScore" in detail
     assert "modelData.relevance" not in discover_block

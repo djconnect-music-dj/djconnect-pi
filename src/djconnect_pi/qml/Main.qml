@@ -5902,7 +5902,8 @@ BrandWindow {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 52
                         onActiveFocusChanged: discoveryDetail.revealFocusedControl(playRecommendationButton)
-                        onClicked: if (discoveryDetail.item) djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload)
+                        onClicked: if (discoveryDetail.item)
+                            djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload, discoveryDetail.item._media_key || "")
                     }
 
                     Text {
@@ -5963,7 +5964,7 @@ BrandWindow {
 
             function sendFeedback(value) {
                 if (item && !actionBusy && djconnect.musicDiscoveryFeedbackSupported)
-                    djconnect.sendMusicDiscoveryFeedback(item.payload, value)
+                    djconnect.sendMusicDiscoveryFeedback(item.payload, value, item._media_key || "")
             }
         }
     }

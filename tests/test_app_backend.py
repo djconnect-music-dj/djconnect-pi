@@ -693,6 +693,56 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
     assert backend.playback.title == ""
 
 
+@pytest.mark.parametrize("stage", ["queued", "different_receipt", "matching_receipt"])
+@pytest.mark.parametrize("action", ["play", "feedback"])
+def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage, action):
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture", ha_url="http://fixture.invalid"))
+    backend = DJConnectBackend(config_path)
+    backend._sync_config_from_disk = Mock()
+    backend._executor.submit = Mock()
+    backend._persist_backend_summary = Mock()
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+    backend._music_discovery_feed_worker = Mock()
+    original = "spotify:track:" + "a" * 22
+    replacement = "spotify:track:" + "b" * 22
+    backend._apply_music_discovery_data({"success": True, "feedback_supported": True, "sections": [
+        {"id": "daily", "items": [{"id": "same-id", "title": "Original", "uri": original}]},
+    ]})
+    item, = backend.musicDiscoveryItems
+    def replace_recommendation():
+        backend._apply_music_discovery_data({"success": True, "feedback_supported": True, "sections": [
+            {"id": "daily", "items": [{"id": "same-id", "title": "Replacement", "uri": replacement}]},
+        ]})
+
+    def respond(*_args):
+        if stage == "matching_receipt":
+            replace_recommendation()
+        return {"success": True, "played": True, "feedback": "not_for_me",
+                "item": {"id": "same-id", "uri": original if stage == "matching_receipt" else replacement}}
+
+    confirmed = Mock()
+    if action == "play":
+        backend.musicDiscoveryPlayed.connect(confirmed)
+        operation = backend.client.music_discovery_play = Mock(side_effect=respond)
+        backend.playMusicDiscoveryItem(item["payload"], item["_media_key"])
+    else:
+        backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
+        operation = backend.client.music_discovery_feedback = Mock(side_effect=respond)
+        backend.sendMusicDiscoveryFeedback(item["payload"], "not_for_me", item["_media_key"])
+    job = backend._executor.submit.call_args.args[0]
+    if stage == "queued":
+        replace_recommendation()
+    job()
+    assert operation.call_count == (0 if stage == "queued" else 1)
+    assert confirmed.call_count == (1 if stage == "matching_receipt" else 0)
+    assert [row["title"] for row in backend.musicDiscoveryItems] == [
+        "Original" if stage == "different_receipt" else "Replacement"]
+    backend.shutdown()
+
+
 @pytest.mark.parametrize(("receipt", "accepted"), [
     ({"success": True}, True),
     ({"success": True, "feedback": "not_for_me", "item": {"id": "fixture-id"}}, True),
