@@ -118,11 +118,14 @@ try:
     assert help_toggle is not None and QMetaObject.invokeMethod(help_toggle, "click")
     QTest.qWait(120)
     assert visible_item(content, "askDjHelpAccuracyNotice") is None
+    assert visible_item(content, "askDjHelpExampleInstructions") is None
     more = visible_item(content, "askDjHelpMoreExamples")
     assert more is not None and QMetaObject.invokeMethod(more, "click")
     QTest.qWait(80)
     notice = visible_item(content, "askDjHelpAccuracyNotice")
     assert notice is not None and notice.property("text") == backend.tr_key("ask_dj_accuracy_notice")
+    instructions = visible_item(content, "askDjHelpExampleInstructions")
+    assert instructions is not None and instructions.property("text") == backend.tr_key("ask_dj_example_instructions")
 
     backend._set_backend_available(False)
     window.setProperty("activeScreen", "session")

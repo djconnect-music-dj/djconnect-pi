@@ -99,6 +99,16 @@ GlassSurface {
             ColumnLayout {
                 width: parent.width
                 Text {
+                    objectName: "askDjHelpExampleInstructions"
+                    visible: panel.expanded
+                    text: panel.tr("ask_dj_example_instructions")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: BrandTheme.colors.muted
+                    font.pixelSize: 16
+                    Layout.fillWidth: true
+                }
+                Text {
                     objectName: "askDjHelpAccuracyNotice"
                     visible: panel.expanded
                     text: panel.tr("ask_dj_accuracy_notice")
@@ -144,7 +154,7 @@ GlassSurface {
                                 objectName: "askDjHelpExample"
                                 text: modelData.available ? modelData.text
                                     : modelData.text + "\n" + panel.tr("ask_dj_example_unavailable")
-                                iconName: modelData.available && !modelData.placeholder ? "send" : ""
+                                iconName: !modelData.available ? "" : modelData.placeholder ? "text_cursor" : "send"
                                 tertiary: true
                                 wrapText: true
                                 textAlignment: Text.AlignLeft

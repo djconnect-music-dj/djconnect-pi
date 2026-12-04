@@ -2494,6 +2494,13 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "session_playback_speaker_question": ("Show available speakers.", "Toon beschikbare speakers.",
         "Verfügbare Lautsprecher anzeigen.", "Afficher les enceintes disponibles.", "Mostrar altavoces disponibles."),
     "ask_dj_accuracy_notice": ("Your DJ can make mistakes.", "Je DJ kan zich vergissen.", "Dein DJ kann sich irren.", "Votre DJ peut se tromper.", "Tu DJ puede equivocarse."),
+    "ask_dj_example_instructions": (
+        "Tap a complete example to send it. Fill in the selected text before sending an example with a blank.",
+        "Tik op een volledig voorbeeld om het te versturen. Vul bij een voorbeeld met een invulveld eerst de geselecteerde tekst aan.",
+        "Tippe auf ein vollständiges Beispiel, um es zu senden. Ergänze bei einem Beispiel mit Platzhalter zuerst den markierten Text.",
+        "Touchez un exemple complet pour l’envoyer. Si l’exemple contient un champ à remplir, complétez d’abord le texte sélectionné.",
+        "Toca un ejemplo completo para enviarlo. Si tiene un campo por rellenar, completa primero el texto seleccionado.",
+    ),
     "live_impression_title": ("Live impression", "Live-impressie", "Live-Impression", "Impression live", "Impresión en directo"),
     "live_impression_read_more": ("Read more", "Lees verder", "Weiterlesen", "Lire la suite", "Leer más"),
     "live_impression_read_less": ("Read less", "Minder tonen", "Weniger anzeigen", "Afficher moins", "Mostrar menos"),
