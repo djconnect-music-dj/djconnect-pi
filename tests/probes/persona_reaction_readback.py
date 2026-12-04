@@ -16,6 +16,7 @@ from shiboken6 import delete
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.paired_websocket import EXECUTE, PERSONA_REACTION, PERSONA_REACTION_CANCEL, PERSONA_REACTION_OBSERVE
+from djconnect_pi.requested_moments import ACTION_OPERATIONS, READ_OPERATIONS
 from djconnect_pi.session_transport import SessionBinding
 
 
@@ -86,6 +87,44 @@ def watch(ticket, identifier, payload, current, admit, withdraw):
     withdraw()
 
 
+def moments_catalogue():
+    subject = {"subject_ref": "current-track", "title": "Synthetic track", "subtitle": "Synthetic artist"}
+    return {
+        "success": True, "contract_version": 1, "session_id": "original-session",
+        "types": [
+            {"type_id": kind, "moment_type": kind, "order": index, "available": available,
+             "label": {lang: label for lang in ("en", "nl", "de", "fr", "es")},
+             "subject": subject, "reason": "temporarily_unavailable" if not available else ""}
+            for index, (kind, label, available) in enumerate((
+                ("album", "Over het album", True),
+                ("artist", "Over de artiest", True),
+                ("track", "Over het nummer", False),
+            ))
+        ],
+    }
+
+
+def requested_moment(binding, session, epoch, operation, *, selection):
+    expiry = datetime.fromtimestamp(time() + 40, timezone.utc).isoformat()
+    moment_id = "requested-album"
+    return {
+        "success": True, "contract_version": 1, "state": "accepted",
+        "session_id": session, "operation_id": operation, "type_id": selection["type_id"],
+        "moment_id": moment_id, "result": {
+            "moment": {
+                "moment_id": moment_id, "session_id": session, "type": selection["moment_type"],
+                "title": "Een albumverhaal", "content": "Dit is alleen het gekozen albumverhaal.",
+                "user_requested": {"contract_version": 1, "operation_id": operation,
+                                   "type_id": selection["type_id"], "subject_ref": selection["subject_ref"]},
+            },
+            "presentation_admission": {
+                "contract_version": 1, "owner_only": True, "display_allowed": True,
+                "expires_at": expiry, "moment_id": moment_id, "requires_spotify_attribution": False,
+            },
+        },
+    }
+
+
 try:
     QTest.qWait(260)
     owner._paired_ws.watch_persona_reaction = watch
@@ -150,7 +189,7 @@ try:
 
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
-    QTest.qWait(850)
+    QTest.qWait(1100)
     QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
     menu = avatar.findChild(QObject, "sessionAvatarReactionMenu")
     assert menu is not None and menu.property("visible") and not calls, (
@@ -168,11 +207,37 @@ try:
     tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
     calls.clear()
 
+    owner.transport.moments_context = Mock(return_value={
+        "success": True, "ask_dj_moments": owner._caps["ask_dj_moments"], "operation_epoch": "moments-epoch",
+        "read_operations": sorted(READ_OPERATIONS), "http_operations": sorted(ACTION_OPERATIONS),
+    })
+    owner.transport.moments_read = Mock(return_value=moments_catalogue())
+    owner.transport.moments_action = Mock(side_effect=requested_moment)
+    backend._session_executor.submit.reset_mock()
     tap(avatar)
     assert moments.property("visible") and not calls, (
         avatar.mapToScene(QPointF()), avatar.property("momentsAvailable"), avatar.property("tapCount"),
         owner.requestedMoments.presentation, window.isActive(), calls,
     )
+    backend._session_executor.submit.assert_called_once()
+    backend._session_executor.submit.call_args.args[0]()
+    QTest.qWait(120)
+    album = find_item(window.contentItem(), "sessionRequestedMoment-album")
+    artist = find_item(window.contentItem(), "sessionRequestedMoment-artist")
+    unavailable = find_item(window.contentItem(), "sessionRequestedMoment-track")
+    assert album is not None and album.isEnabled() and album.property("text") == "Over het album"
+    assert artist is not None and artist.isEnabled()
+    assert unavailable is not None and not unavailable.isEnabled()
+    backend._question_executor.submit.reset_mock()
+    tap(album)
+    backend._question_executor.submit.assert_called_once()
+    backend._question_executor.submit.call_args.args[0]()
+    QTest.qWait(120)
+    owner.transport.moments_action.assert_called_once()
+    assert owner.transport.moments_action.call_args.kwargs["selection"]["subject_ref"] == "current-track"
+    assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
+    result = find_item(window.contentItem(), "sessionLiveMomentBody")
+    assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
     QMetaObject.invokeMethod(moments, "close")
     QTest.qWait(250)
 
