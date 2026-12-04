@@ -2891,20 +2891,38 @@ BrandWindow {
         required property var modelData
         objectName: "askDjAnswerLink"
         readonly property string destination: modelData.url || ""
+        readonly property string sourceDescription: modelData.isSource && modelData.source === "spotify_playback_context"
+            ? root.tr("ask_dj_source_current_playback") : ""
         Layout.fillWidth: true
         Layout.preferredHeight: Math.max(44, contentItem.implicitHeight + 8)
-        text: modelData.title || destination
+        text: modelData.isSource && modelData.title === "spotify_playback_context"
+            ? root.tr("ask_dj_source_current_playback") : modelData.title || sourceDescription || destination
         enabled: destination.length > 0 && !/^djconnect-source:/i.test(destination)
         Accessible.role: enabled ? Accessible.Link : Accessible.StaticText
+        Accessible.description: sourceDescription === text ? "" : sourceDescription
         onClicked: if (enabled) Qt.openUrlExternally(destination)
 
-        contentItem: Text {
-            text: answerLink.text
-            textFormat: Text.PlainText
-            color: answerLink.enabled ? BrandTheme.colors.cyan : BrandTheme.colors.muted
-            font.pixelSize: 17
-            wrapMode: Text.Wrap
-            verticalAlignment: Text.AlignVCenter
+        contentItem: ColumnLayout {
+            spacing: 2
+            Text {
+                text: answerLink.text
+                textFormat: Text.PlainText
+                color: answerLink.enabled ? BrandTheme.colors.cyan : BrandTheme.colors.muted
+                font.pixelSize: 17
+                wrapMode: Text.Wrap
+                verticalAlignment: Text.AlignVCenter
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+            Text {
+                visible: text.length > 0 && text !== answerLink.text
+                text: answerLink.sourceDescription
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 15
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
         }
 
         background: GlassSurface {
