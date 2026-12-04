@@ -1557,7 +1557,11 @@ class DJConnectBackend(QObject):
 
     @Property("QVariantList", notify=trackInsightChanged)
     def trackInsightSections(self) -> list[dict[str, object]]:
-        return self._track_insight_sections
+        shown = (self._track_insight_text, self._track_insight_verified_credit.get("context"))
+        return [section for section in self._track_insight_sections if not (
+            section.get("id") == "summary" and section.get("body") in shown
+            and not any(section.get(key) for key in ("details", "source", "confidence"))
+        )]
 
     @Property("QVariantMap", notify=trackInsightChanged)
     def trackInsightVisualizer(self) -> dict[str, object]:
@@ -8073,10 +8077,13 @@ def _track_insight_text(item: dict[str, object]) -> str:
     if error == "rate_limited":
         return "Track Insight is even beperkt. Probeer het zo opnieuw."
     analysis = payload.get("analysis")
-    if isinstance(analysis, dict) and _track_insight_unmeasured(analysis):
-        explanation = analysis.get("full_text") or analysis.get("summary")
-        if isinstance(explanation, str) and explanation.strip():
-            return explanation.strip()
+    if isinstance(analysis, dict):
+        fields = (("full_text", "summary", "fullText") if _track_insight_unmeasured(analysis)
+                  else ("summary", "full_text", "fullText"))
+        for field in fields:
+            explanation = analysis.get(field)
+            if isinstance(explanation, str) and explanation.strip():
+                return explanation.strip()
     track = payload.get("track")
     if isinstance(track, dict):
         title = str(track.get("title") or track.get("name") or "").strip()

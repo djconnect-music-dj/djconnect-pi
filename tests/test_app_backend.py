@@ -2653,6 +2653,7 @@ def test_track_insight_direct_and_wrapped_response_decode_same_contract() -> Non
 
     for message in (direct, wrapped):
         assert message["trackInsight"] is True
+        assert message["text"] == "A long build."
         assert message["trackInsightData"]["track"]["title"] == "Strobe"
         assert message["trackInsightData"]["visual_profile"]["motion_style"] == "slow_pulse"
         assert message["items"] == []
@@ -2819,6 +2820,8 @@ def test_track_insight_no_track_and_rate_limit_clear_previous_view(tmp_path: Pat
     backend._apply_track_insight_data({"track": {"title": "Strobe", "artist": "deadmau5"}, "analysis": {"summary": "A long build."}})
 
     assert backend.trackInsightTitle == "Strobe"
+    assert backend.trackInsightText == "A long build."
+    assert backend.trackInsightSections == []
 
     backend._apply_track_insight_data({"success": False, "error": "no_track_playing"})
     assert backend.trackInsightTitle == ""
