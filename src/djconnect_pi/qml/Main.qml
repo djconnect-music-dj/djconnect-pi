@@ -7280,6 +7280,7 @@ BrandWindow {
                         readonly property var inlineActionIndices: (modelData.items || []).map(item => item.playbackActionIndex)
                         width: ListView.view.width
                         height: bubble.implicitHeight
+                        onModelDataChanged: if (askDjDeleteMessage) askDjDeleteMessage.dismiss()
 
                         GlassSurface {
                             id: bubble
@@ -7288,6 +7289,12 @@ BrandWindow {
                             property bool userBubble: modelData.role === "user"
                             readonly property string messageId: modelData.id || ""
                             property bool systemBubble: modelData.role === "system" || modelData.role === "status" || modelData.messageKind === "system" || modelData.messageKind === "status"
+                            readonly property bool canUseDraft: visible && askDjPanel.historyForeground
+                                && !askDjPanel.historyOffline && !djconnect.askDjHistoryDenied
+                                && !systemBubble && !modelData.privateCatalogue && !!(modelData.text || "").trim()
+                                && askDjChatInput.enabled
+                            readonly property string draftActionLabel: root.tr(askDjChatInput.text.trim().length
+                                ? "ask_dj_replace_draft" : "ask_dj_use_as_draft")
                             function exploreAnswer() {
                                 if (!tellMoreAction.visible || !tellMoreAction.enabled) return
                                 const ref = askDjAnswerContextButton.reference
@@ -7321,6 +7328,8 @@ BrandWindow {
                                     && !bubble.systemBubble && typeof modelData.deletionSessionId === "string"
                                 enabled: !djconnect.askDjBusy && !askDjPanel.deleteOwner.busy
                                 actionLabel: root.tr("session_content_delete_action")
+                                secondaryLabel: bubble.canUseDraft ? bubble.draftActionLabel : ""
+                                onSecondaryRequested: askDjPanel.useMessageAsDraft(modelData.text)
                                 onDeleteRequested: {
                                     if (askDjPanel.deleteOwner.beginContentDelete("message", modelData.deletionSessionId, bubble.messageId))
                                         askDjContentDeletePanel.open()
@@ -7455,12 +7464,10 @@ BrandWindow {
                                     }
                                     GlassButton {
                                         objectName: "askDjUseMessageAsDraft"
-                                        enabled: askDjChatInput.enabled
+                                        enabled: bubble.canUseDraft
                                         iconName: "text_cursor"; tertiary: true
-                                        readonly property string actionLabel: root.tr(askDjChatInput.text.trim().length
-                                            ? "ask_dj_replace_draft" : "ask_dj_use_as_draft")
-                                        Accessible.name: actionLabel
-                                        ToolTip.text: actionLabel
+                                        Accessible.name: bubble.draftActionLabel
+                                        ToolTip.text: bubble.draftActionLabel
                                         ToolTip.visible: hovered
                                         onClicked: askDjPanel.useMessageAsDraft(modelData.text)
                                     }

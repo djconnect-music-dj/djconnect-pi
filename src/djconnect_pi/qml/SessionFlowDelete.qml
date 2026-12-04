@@ -10,11 +10,13 @@ GlassButton {
     property bool gesturesOnly: true
     property Item dismissalSurface: null
     property string scope: ""
+    property string secondaryLabel: ""
     property bool revealed: false
     readonly property real revealWidth: revealed ? width + 8 : 0
     readonly property bool canReveal: gesturesOnly && allowed && enabled && card.visible
 
     signal deleteRequested()
+    signal secondaryRequested()
 
     parent: gesturesOnly ? card : card.contentItem
     anchors.right: gesturesOnly && parent === card ? parent.right : undefined
@@ -27,6 +29,7 @@ GlassButton {
     Accessible.name: actionLabel
 
     onCanRevealChanged: if (!canReveal) dismiss()
+    onSecondaryLabelChanged: if (!secondaryLabel) contextMenu.close()
     onScopeChanged: dismiss()
     onRevealedChanged: {
         if (!dismissalSurface) return
@@ -69,7 +72,7 @@ GlassButton {
 
     TapHandler {
         parent: action.card
-        enabled: action.canReveal
+        enabled: action.canReveal || (action.gesturesOnly && !!action.secondaryLabel && action.card.visible)
         onLongPressed: contextMenu.popup(card, point.position)
     }
 
@@ -77,8 +80,15 @@ GlassButton {
         id: contextMenu
         objectName: "sessionFlowContextMenu"
         MenuItem {
+            visible: action.canReveal
             text: action.actionLabel
             onTriggered: action.requestDelete()
+        }
+        MenuItem {
+            objectName: "sessionFlowSecondaryAction"
+            visible: !!action.secondaryLabel
+            text: action.secondaryLabel
+            onTriggered: if (action.secondaryLabel && action.card.visible) action.secondaryRequested()
         }
     }
 }

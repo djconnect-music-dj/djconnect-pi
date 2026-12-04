@@ -110,6 +110,25 @@ try:
     content = window.contentItem()
     assert owner.screenState["content_delete"]["available"]
 
+    backend._apply_ask_dj_delete_capabilities(ticket, request, {})
+    QTest.qWait(120)
+    assert not owner.screenState["content_delete"]["available"]
+    body = visible_item(content, "askDjMessageBody")
+    hold = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
+    QTest.mouseMove(window, hold)
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+    QTest.qWait(900)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, hold)
+    QTest.qWait(100)
+    click(visible_item(content, "sessionFlowSecondaryAction"))
+    QTest.qWait(130)
+    assert window.property("askDjDraft") == "Een eerdere vraag"
+    transport.prepare_content_delete.assert_not_called()
+    visible_item(content, "askDjPanel").setProperty("chatKeyboardOpen", False)
+    window.setProperty("askDjDraft", "")
+    backend._apply_ask_dj_delete_capabilities(ticket, request, CAPS)
+    QTest.qWait(150)
+
     open_deletion(content)
     assert visible_item(content, "sessionContentDeleteConfirm") is not None
     transport.delete_content.assert_not_called()
