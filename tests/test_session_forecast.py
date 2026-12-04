@@ -185,6 +185,29 @@ def test_current_horizon_metadata_requires_the_admitted_playing_item_and_source(
     assert "now_playing" not in snapshot()
 
 
+def test_horizon_hides_the_track_bound_forecast_while_paused_and_restores_its_original_lease():
+    frame = FRAMES[0]
+    current = session(frame)
+    now = frame['now']
+    receiver = ForecastReceiver()
+
+    def observe(state, observed_at):
+        current['broadcast']['playback']['state'] = state
+        receiver.receive(current, CAPS, observed_at)
+        return receiver.snapshot(session_id=current['session_id'], playback=session_playback(current))
+
+    original = observe('playing', now)
+    assert original['sections'] and original['source_url']
+    assert observe('paused', now + 1) == {'state': 'empty', 'sections': []}
+    assert observe('playing', now + 2) == original
+
+    unanchored = current['broadcast']['session_forecast']
+    unanchored.pop('current_anchor')
+    unanchored['sections'] = [row for row in unanchored['sections'] if row['id'] != 'current']
+    unanchored['revision'] += 1
+    assert observe('paused', now + 3)['sections']
+
+
 def test_horizon_track_handoff_only_keeps_direction_until_its_original_deadline():
     frame = FRAMES[0]
     now = frame["now"]

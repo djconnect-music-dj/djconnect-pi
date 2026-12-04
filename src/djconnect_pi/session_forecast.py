@@ -96,6 +96,7 @@ class ForecastReceiver:
         self.content_signature = ""
         self.style_floors = {}
         self.confirmed_style = {}
+        self.anchored = False
         self.owner_scope = None
         self.playing = False
         self.handoff = None
@@ -199,7 +200,9 @@ class ForecastReceiver:
             self.value = incoming
             self.content_signature = ""; self.scope = None
             return
+        anchored = broadcast['session_forecast'].get('current_anchor') is not None
         content = {key: value for key, value in incoming.items() if key != 'valid_until'}
+        content['anchored'] = anchored
         signature = hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=True, allow_nan=False).encode('ascii')).hexdigest()
         if revision == previous and (scope != self.scope or signature != self.content_signature):
             self.terminal = max(self.terminal, revision)
@@ -215,6 +218,7 @@ class ForecastReceiver:
         # Only a newly admitted revision can bind content to another Runtime scope.
         self.scope = scope
         self.content_signature = signature
+        self.anchored = anchored
         self.value = incoming
         self.expire(now)
 
@@ -243,6 +247,10 @@ class ForecastReceiver:
 
     def snapshot(self, *, session_id="", playback=None, owner_scope=None, now=0):
         snapshot = deepcopy(self.value)
+        if (self.anchored and snapshot['sections'] and playback is not None
+                and (session_id != self.session_id or playback.get('state') != 'playing'
+                     or self.scope[-2:] != (playback.get('item_id'), playback.get('source_url')))):
+            return {'state': 'empty', 'sections': []}
         if session_id == self.session_id and self.handoff_pending(owner_scope, now):
             snapshot['handoff_pending'] = True
             if now < self.handoff.direction_deadline:
