@@ -138,6 +138,8 @@ Rectangle {
     readonly property int pacmanPowerTicks: 300
     onCompactChanged: if (gameCanvas && gameId === "pacman") resetGame()
     property int ghostVulnerableTicks: 0
+    readonly property bool ghostBlinking: ghostVulnerableTicks > 0 && ghostVulnerableTicks < 55
+        && Math.floor(ghostVulnerableTicks / 6) % 2 === 0
     property var pellets: []
 
     function highScore() {
@@ -866,8 +868,7 @@ Rectangle {
                                 ctx.arc(rx(root.pacmanX), ry(root.pacmanY), Math.max(rx(16 + (34 - root.deathTicks) * 0.7), ry(16)), 0, Math.PI * 2)
                                 ctx.stroke()
                             }
-                            var ghostBlink = root.ghostVulnerableTicks > 0 && Math.floor(root.ghostVulnerableTicks / 12) % 2 === 0
-                            ctx.fillStyle = root.ghostVulnerableTicks > 0 ? (ghostBlink ? "#e0f2fe" : "#3b82f6") : "#ff6fb3"
+                            ctx.fillStyle = root.ghostVulnerableTicks > 0 ? (root.ghostBlinking ? "#e0f2fe" : "#3b82f6") : "#ff6fb3"
                             ctx.beginPath()
                             ctx.arc(rx(root.ghostX), ry(root.ghostY) - size(2), size(9), Math.PI, 0)
                             ctx.lineTo(rx(root.ghostX + 9), ry(root.ghostY) + size(9))

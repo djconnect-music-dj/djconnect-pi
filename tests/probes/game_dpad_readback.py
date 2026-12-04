@@ -345,6 +345,9 @@ try:
     game.setProperty("ghostY", power_y)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 6 and game.property("ghostVulnerableTicks") == 299
+    for ticks, blinking in ((300, False), (60, False), (48, True), (42, False), (36, True), (0, False)):
+        game.setProperty("ghostVulnerableTicks", ticks)
+        assert game.property("ghostBlinking") is blinking
     game.setProperty("ghostVulnerableTicks", 0)
     game.setProperty("ghostX", power_x)
     game.setProperty("ghostY", power_y)
