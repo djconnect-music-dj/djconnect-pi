@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, QTimer, Qt
+from PySide6.QtCore import QMetaObject, QPointF, QTimer, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -146,6 +146,21 @@ try:
         assert owner.transport.play_reply_choice.call_count == 2
         assert owner.transport.play_reply_choice.call_args.args[-2:] == ("set-2", "output-1")
     assert not owner.screenState["reply_playback"]
+    if not requires_output:
+        content = window.contentItem()
+        assert find_item(content, "askDjHelpAccuracyNotice") is None
+        composer = find_item(content, "openSessionComposer")
+        assert composer is not None and QMetaObject.invokeMethod(composer, "click")
+        QTest.qWait(180)
+        toggle = find_item(content, "sessionAskDjHelpToggle")
+        assert toggle is not None and QMetaObject.invokeMethod(toggle, "click")
+        QTest.qWait(70)
+        assert find_item(content, "askDjHelpAccuracyNotice") is None
+        more = find_item(content, "askDjHelpMoreExamples")
+        assert more is not None and QMetaObject.invokeMethod(more, "click")
+        QTest.qWait(70)
+        notice = find_item(content, "askDjHelpAccuracyNotice")
+        assert notice is not None and notice.property("text") == backend.tr_key("ask_dj_accuracy_notice")
 finally:
     window.close()
     delete(engine)

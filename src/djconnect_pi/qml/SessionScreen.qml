@@ -4032,12 +4032,6 @@ Item {
                     }
                 }
             }
-            Text {
-                visible: !composerPanel.visible
-                text: screen.tr("ask_dj_accuracy_notice")
-                Layout.fillWidth: true; Layout.leftMargin: 16
-                color: BrandTheme.colors.muted; font.pixelSize: 15; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-            }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 GlassButton {
@@ -5501,11 +5495,6 @@ Item {
                 previewObjectName: "sessionSelectedContributionPreview"
                 translate: screen.tr
                 onCleared: screen.owner.clearSelection()
-            }
-            Text {
-                text: screen.tr("ask_dj_accuracy_notice")
-                Layout.fillWidth: true
-                color: BrandTheme.colors.muted; font.pixelSize: 16; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             }
             TextField {
                 id: composeInput

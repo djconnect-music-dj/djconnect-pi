@@ -98,6 +98,16 @@ GlassSurface {
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ColumnLayout {
                 width: parent.width
+                Text {
+                    objectName: "askDjHelpAccuracyNotice"
+                    visible: panel.expanded
+                    text: panel.tr("ask_dj_accuracy_notice")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: BrandTheme.colors.muted
+                    font.pixelSize: 15
+                    Layout.fillWidth: true
+                }
                 Repeater {
                     model: panel.visible && !panel.expanded ? panel.backend.askDjSuggestions : []
                     delegate: GlassButton {

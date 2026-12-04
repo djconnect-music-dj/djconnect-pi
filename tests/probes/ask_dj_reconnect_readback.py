@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QMetaObject, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -111,6 +111,18 @@ try:
         assert body is not None and body.property("text") == "Example message"
         icon = visible_item(window.contentItem(), "askDjGeneratedTextIcon")
         assert (icon is not None) == expected, row
+
+    content = window.contentItem()
+    assert visible_item(content, "askDjHelpAccuracyNotice") is None
+    help_toggle = visible_item(content, "askDjHelpToggle")
+    assert help_toggle is not None and QMetaObject.invokeMethod(help_toggle, "click")
+    QTest.qWait(120)
+    assert visible_item(content, "askDjHelpAccuracyNotice") is None
+    more = visible_item(content, "askDjHelpMoreExamples")
+    assert more is not None and QMetaObject.invokeMethod(more, "click")
+    QTest.qWait(80)
+    notice = visible_item(content, "askDjHelpAccuracyNotice")
+    assert notice is not None and notice.property("text") == backend.tr_key("ask_dj_accuracy_notice")
 
     backend._set_backend_available(False)
     window.setProperty("activeScreen", "session")
