@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -198,9 +198,24 @@ try:
     game.setProperty("asteroidX", game.property("shipX"))
     game.setProperty("asteroidY", 280)
     game.setProperty("asteroidShape", 3)
+    frame_timer = next(timer for timer in game.findChildren(QObject)
+                       if timer.metaObject().className() == "QQmlTimer" and timer.property("interval") == 33)
+    assert QMetaObject.invokeMethod(frame_timer, "stop", Qt.DirectConnection)
     assert QMetaObject.invokeMethod(game, "fire", Qt.DirectConnection)
     assert game.property("asteroidBulletY") == 290
+    assert game.property("cannonRecoilTicks") == 6
+    flash_position = canvas.mapToScene(QPointF(
+        canvas.width() * game.property("shipX") / 320, canvas.height() * 285 / 340,
+    )).toPoint()
+    QTest.qWait(70)
+    assert window.grabWindow().pixelColor(flash_position).lightness() > 235
+    game.setProperty("reduceMotion", True)
+    QTest.qWait(70)
+    assert window.grabWindow().pixelColor(flash_position).lightness() < 200
+    assert game.property("cannonRecoilTicks") == 6 and game.property("asteroidBulletActive")
+    game.setProperty("reduceMotion", False)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
+    assert game.property("cannonRecoilTicks") == 5
     assert game.property("score") == 81 and not game.property("asteroidBulletActive")
     assert game.property("asteroidY") == 42
     assert 1.05 <= game.property("asteroidSpeed") <= 1.85
@@ -212,6 +227,7 @@ try:
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 0 and game.property("asteroidY") == 42
     assert game.property("playing") and not start.isVisible()
+    assert QMetaObject.invokeMethod(frame_timer, "start", Qt.DirectConnection)
 
     click(window, center(find(game, "gameSelect-fly")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)

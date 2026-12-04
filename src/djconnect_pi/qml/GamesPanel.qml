@@ -110,6 +110,8 @@ Rectangle {
     property int asteroidShape: 0
     property real asteroidBulletY: boardHeight - 50
     property bool asteroidBulletActive: false
+    readonly property int cannonRecoilDuration: 6
+    property int cannonRecoilTicks: 0
     property real planeY: 86
     property real obstacleX: 300
     property real obstacleY: 90
@@ -172,6 +174,7 @@ Rectangle {
         ballVY = 2
         shipX = 160
         asteroidBulletActive = false
+        cannonRecoilTicks = 0
         planeY = 86
         flyShotActive = false
         skyCrashTicks = 0
@@ -362,6 +365,8 @@ Rectangle {
         if (gameId === "asteroids" && !asteroidBulletActive) {
             asteroidBulletActive = true
             asteroidBulletY = boardHeight - 50
+            cannonRecoilTicks = cannonRecoilDuration
+            gameCanvas.requestPaint()
             playSfx("fire")
         } else if (gameId === "fly" && !flyShotActive) {
             flyShotActive = true
@@ -463,6 +468,7 @@ Rectangle {
                 }
             }
         } else if (gameId === "asteroids") {
+            if (cannonRecoilTicks > 0) cannonRecoilTicks -= 1
             asteroidY += asteroidSpeed + Math.min(Math.floor(score / 8), 3) * 0.18
             if (asteroidBulletActive) {
                 const hitRadius = Math.max(14, asteroidSize)
@@ -747,6 +753,19 @@ Rectangle {
                             ctx.lineTo(rx(root.shipX + 9), ry(deckY - 7))
                             ctx.closePath()
                             ctx.fill(); ctx.stroke()
+                            const recoil = root.reduceMotion ? 0 : 3 * root.cannonRecoilTicks / root.cannonRecoilDuration
+                            ctx.fillStyle = root.gameTint
+                            ctx.fillRect(rx(root.shipX - 1.5), ry(deckY - 24 + recoil), rx(3), ry(8))
+                            if (!root.reduceMotion && root.cannonRecoilTicks >= root.cannonRecoilDuration - 1) {
+                                ctx.fillStyle = "#fff"
+                                ctx.beginPath()
+                                ctx.moveTo(rx(root.shipX), ry(deckY - 34))
+                                ctx.lineTo(rx(root.shipX + 5), ry(deckY - 29))
+                                ctx.lineTo(rx(root.shipX), ry(deckY - 25))
+                                ctx.lineTo(rx(root.shipX - 5), ry(deckY - 29))
+                                ctx.closePath()
+                                ctx.fill()
+                            }
                             const meteorX = root.asteroidX
                             const meteorY = root.asteroidY
                             const half = root.asteroidSize / 2
