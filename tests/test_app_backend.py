@@ -2615,6 +2615,7 @@ def test_ask_dj_collapses_repeat_citations_without_hiding_distinct_destinations(
         ("Spotify", first), ("Open first track", first), ("Spotify", second), ("Local catalogue", ""),
     ]
     assert [link["isSource"] for link in message["links"]] == [True, False, True, True]
+    assert [link.get("host") for link in message["links"]] == ["open.spotify.com"] * 3 + [None]
 
 
 def test_ask_dj_recently_played_items_render_as_compact_rows_without_actions(monkeypatch) -> None:

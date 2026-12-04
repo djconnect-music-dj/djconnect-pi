@@ -8571,7 +8571,7 @@ def _ask_dj_links(raw_links: object, raw_sources: object) -> list[dict[str, obje
                 continue
             url = str(item.get("url") or item.get("href") or "").strip()
             source = str(item.get("source") or "").strip()
-            title = str(item.get("title") or item.get("label") or item.get("name") or source or item.get("kind") or url).strip()
+            title = str(item.get("title") or item.get("label") or item.get("name") or source or url or item.get("kind") or "").strip()
             kind = str(item.get("kind") or source or "source")
             is_source = is_source_list or kind.strip().casefold() in source_kinds or source.casefold() in source_kinds
             if url and is_source:
@@ -8579,7 +8579,14 @@ def _ask_dj_links(raw_links: object, raw_sources: object) -> list[dict[str, obje
                     continue
                 seen_sources.add(url)
             if url or title:
-                links.append({"title": title, "url": url, "kind": kind, "source": source, "isSource": is_source})
+                link = {"title": title, "url": url, "kind": kind, "source": source, "isSource": is_source}
+                try:
+                    destination = urlsplit(url)
+                    if destination.scheme in {"http", "https"} and destination.hostname:
+                        link["host"] = destination.hostname
+                except ValueError:
+                    pass
+                links.append(link)
     return links[:8]
 
 
