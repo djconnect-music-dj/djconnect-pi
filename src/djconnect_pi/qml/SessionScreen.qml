@@ -81,6 +81,30 @@ Item {
                 reply.session_id, reply.reply_id, question, displayedText))
         }
     }
+    component CurrentConversationMenu: SessionFlowDelete {
+        id: conversationMenu
+        required property CurrentConversationDraftButton draftAction
+        property GlassButton feedbackAction: null
+        property SessionCopyableText body: null
+        contextText: body && body.copyAllowed ? body : null
+        allowed: false
+        actionLabel: ""
+        scope: JSON.stringify([screen.composerContext, draftAction.reply.reply_id, draftAction.displayedText])
+        contextActions: (body && body.copyAllowed ? [{name: "copy", label: screen.tr("copy_notice")}] : [])
+            .concat(draftAction.visible && draftAction.enabled
+                ? [{name: "draft", label: screen.tr("ask_dj_use_as_draft")}] : [])
+            .concat(feedbackAction && feedbackAction.visible && feedbackAction.enabled
+                ? [{name: "feedback", label: screen.tr("ask_dj_feedback_title")}] : [])
+        onContextActionRequested: name => {
+            if (name === "draft") draftAction.clicked()
+            else if (name === "feedback") feedbackAction.clicked()
+            else if (name === "copy" && body.copyAllowed) {
+                body.selectAll()
+                body.copy()
+                body.deselect()
+            }
+        }
+    }
     onReplyFeedbackAnswerChanged: if (!replyFeedbackAnswer) Qt.callLater(function() {
         if (!screen.replyFeedbackAnswer && replyFeedbackPopup.opened) replyFeedbackPopup.close()
     })
@@ -3487,22 +3511,27 @@ Item {
                         Layout.fillWidth: true
                         Text { text: screen.tr("session_you"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; Layout.fillWidth: true }
                         CurrentConversationDraftButton {
+                            id: currentQuestionDraft
                             objectName: "sessionCurrentQuestionUseAsDraft"
                             question: true
                         }
                     }
                     Text { objectName: "sessionCurrentQuestionText"; text: screen.state.current_reply.question_text || ""; textFormat: Text.PlainText; color: BrandTheme.colors.text; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    CurrentConversationMenu { card: currentQuestionCard; draftAction: currentQuestionDraft }
                 }
                 GlassCard {
+                    id: currentAnswerCard
                     Layout.fillWidth: true
                     RowLayout {
                         Layout.fillWidth: true
                         Text { text: screen.tr("session_current_response"); textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         CurrentConversationDraftButton {
+                            id: currentReplyDraft
                             objectName: "sessionCurrentReplyUseAsDraft"
                             question: false
                         }
                         GlassButton {
+                            id: currentReplyFeedback
                             objectName: "sessionCurrentReplyFeedback"
                             visible: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
                                 && !!screen.state.current_reply_actions_available && currentReplySources.ready
@@ -3531,16 +3560,26 @@ Item {
                             label: screen.tr("ask_dj_generated_text")
                         }
                         SessionCopyableText {
+                            id: currentReplyBody
                             objectName: "sessionCurrentReplyText"
                             copyHost: screen
                             copyMenu: sessionCopyMenu
                             copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
                                 && !screen.vibeScapeActive && !!screen.state.current_reply_actions_available
                             copyScope: screen.composerContext + "|" + (screen.state.current_reply.reply_id || "")
+                            useCardMenu: true
+                            onCardMenuRequested: position => currentAnswerMenu.openContext(currentReplyBody, position)
                             text: screen.state.current_reply.text || ""
                             font.pixelSize: 22
                             Layout.minimumWidth: 0
                         }
+                    }
+                    CurrentConversationMenu {
+                        id: currentAnswerMenu
+                        card: currentAnswerCard
+                        draftAction: currentReplyDraft
+                        feedbackAction: currentReplyFeedback
+                        body: currentReplyBody
                     }
                     SessionAttribution { id: currentReplySources; sources: screen.state.current_reply.display_sources || []; requiresSpotify: screen.state.current_reply.requires_spotify_attribution || false; spotifyURL: screen.state.current_reply.spotify_source_url || ""; Layout.fillWidth: true }
                     Text {

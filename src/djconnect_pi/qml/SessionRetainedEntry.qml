@@ -448,6 +448,7 @@ GlassCard {
         id: deleteAction
         objectName: "sessionDeleteRetainedEntry"
         card: historyCard
+        contextText: historyCard.conversationMenu && retainedBody.copyAllowed ? retainedBody : null
         scope: historyCard.flowDeletionScope
         dismissalSurface: historyCard.flowSurface
         gesturesOnly: scope.length > 0

@@ -9,6 +9,7 @@ GlassButton {
     required property string actionLabel
     property bool gesturesOnly: true
     property Item dismissalSurface: null
+    property Item contextText: null
     property string scope: ""
     property var contextActions: []
     property bool revealed: false
@@ -78,7 +79,11 @@ GlassButton {
     TapHandler {
         parent: deletionAction.card
         enabled: deletionAction.canOpenContext
-        onLongPressed: contextMenu.popup(card, point.position)
+        onLongPressed: {
+            const text = deletionAction.contextText
+            if (!text || !text.contains(text.mapFromItem(deletionAction.card, point.position)))
+                contextMenu.popup(card, point.position)
+        }
     }
 
     TapHandler {
