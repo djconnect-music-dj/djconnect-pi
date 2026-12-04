@@ -263,6 +263,26 @@ try:
     assert (moment_date is not None) == (width == 1200)
     if moment_date is not None:
         assert "2026" in moment_date.property("text")
+    assert not result.property("copyAllowed")
+    with (patch.object(owner, "_composer_supported", return_value=True),
+          patch("djconnect_pi.session_controller.contribution_question", return_value="Vertel meer"),
+          patch.object(owner._requested_moments, "dialogue_reference", return_value={"original_moment": "requested-album"})):
+        owner.changed.emit()
+        owner._requested_moments.changed.emit()
+        QTest.qWait(120)
+        assert result.property("copyAllowed")
+        point = result.mapToScene(QPointF(result.width() / 2, result.height() / 2)).toPoint()
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(950)
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(100)
+        copy_item = find_item(window.contentItem(), "sessionCopyText")
+        assert copy_item is not None
+        tap(copy_item)
+        assert app.clipboard().text() == result.property("text")
+    owner.changed.emit()
+    owner._requested_moments.changed.emit()
+    assert not result.property("copyAllowed")
     policy = owner._caps["hybrid_transport"]["client_policy"]["raspberry_pi"]
     policy["requires_authenticated_tls"] = True
     policy["action_operations"].append(MOMENT_SPEAKER_PLAY)
