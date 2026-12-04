@@ -3829,10 +3829,15 @@ Item {
             }
             Text {
                 objectName: "sessionTimelineEmpty"
+                readonly property var timeline: screen.state.timeline
                 visible: screen.historical && !!screen.state.timeline.session && !!screen.state.timeline.revision
                     && !screen.owner.busy && !screen.historyReadPending && !screen.state.error
                     && screen.visibleTimelineEntries.length === 0
-                text: screen.tr("session_timeline_empty")
+                text: screen.tr(timeline.window === "tail" && timeline.scan_complete === true
+                    && !timeline.next_cursor && (timeline.entries || []).length === 0
+                    ? (screen.currentHistory && (timeline.session || {}).lifecycle_status === "ACTIVE"
+                        ? "session_flow_empty" : "session_timeline_empty_saved")
+                    : "session_timeline_empty")
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted
                 font.pixelSize: screen.compact ? 18 : 21
