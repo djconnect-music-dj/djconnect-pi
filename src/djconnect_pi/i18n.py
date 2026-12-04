@@ -1855,6 +1855,11 @@ for _key, _values in _KEYBOARD_TRANSLATIONS.items():
 
 
 _MEDIA_PLAYBACK_TRANSLATIONS = {
+    "media_choice_changed": (
+        "This choice has changed. Select it again.", "Deze keuze is gewijzigd. Maak je keuze opnieuw.",
+        "Diese Auswahl hat sich geändert. Wähle erneut.", "Ce choix a changé. Sélectionnez-le à nouveau.",
+        "Esta opción ha cambiado. Selecciónala de nuevo.",
+    ),
     "media_track_starting": (
         "Track is starting", "Nummer wordt gestart", "Titel wird gestartet",
         "Démarrage du titre", "Iniciando la canción",

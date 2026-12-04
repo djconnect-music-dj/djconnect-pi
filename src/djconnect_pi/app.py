@@ -4901,7 +4901,8 @@ class DJConnectBackend(QObject):
         self._show_toast(message, 5000, "updates")
 
     @Slot(str, str)
-    def playMediaItem(self, command: str, item: str) -> None:
+    @Slot(str, str, bool)
+    def playMediaItem(self, command: str, item: str, from_list: bool = False) -> None:
         if self._media_playback_busy:
             return
         command = command.strip()
@@ -4910,6 +4911,9 @@ class DJConnectBackend(QObject):
             return
         if command not in {"play_context_at", "start_playlist"}:
             _LOGGER.warning("Ignoring unsupported media item command from touch UI: %s", command)
+            return
+        if from_list and not self._media_list_selection_current(command, payload):
+            self.showToastForContext(self.tr_key("media_choice_changed"), "media_start")
             return
         starting_key = "media_playlist_starting" if command == "start_playlist" else "media_track_starting"
         self.showToastForContext(self.tr_key(starting_key), "media_start")
@@ -4925,6 +4929,9 @@ class DJConnectBackend(QObject):
 
         def start():
             nonlocal acknowledged
+            if from_list and self._media_playback_current(scope) and not self._media_list_selection_current(command, payload):
+                self._toastReady.emit(self.tr_key("media_choice_changed"), 3500, "media_start")
+                return
             acknowledged = self._play_media_item_worker(command, payload, scope=scope)
 
         def finish_start():
@@ -4934,6 +4941,17 @@ class DJConnectBackend(QObject):
                 self._mediaPlaybackFinished.emit()
 
         self._run(command, start, done=finish_start)
+
+    def _media_list_selection_current(self, command, payload):
+        if command == "start_playlist":
+            return any(row.get("uri") == payload["uri"] for row in self._playlist_items)
+        target = payload["value"]
+        keys = ("uri", "context_uri", "index")
+        for row in self._queue_items:
+            candidate = media_item_payload(command, row).get("value", {})
+            if all(candidate.get(key) == target.get(key) for key in keys):
+                return True
+        return False
 
     def _media_playback_scope(self):
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,

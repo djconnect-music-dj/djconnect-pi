@@ -7458,6 +7458,30 @@ def test_media_play_during_unrelated_busy_state_dispatches_once(tmp_path: Path) 
     backend._play_media_item_worker.assert_called_once()
 
 
+@pytest.mark.parametrize("kind", ["queue", "playlists"])
+@pytest.mark.parametrize("changed", [False, True])
+def test_queued_media_start_revalidates_its_selected_list_item(tmp_path, kind, changed):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    backend._play_media_item_worker = Mock(return_value=False)
+    if kind == "queue":
+        command = "play_context_at"
+        row = {"uri": "spotify:track:chosen", "contextUri": "spotify:playlist:source", "index": 4}
+        changed_row = {**row, "index": 5}
+    else:
+        command = "start_playlist"
+        row = {"uri": "spotify:playlist:chosen"}
+        changed_row = {"uri": "spotify:playlist:replacement"}
+    backend._apply_media_list(kind, [row])
+    backend.playMediaItem(command, json.dumps(row), True)
+    backend._apply_media_list(kind, [changed_row if changed else {**row, "imageUrl": "file:///local-cover.jpg"}])
+    backend._executor.submit.call_args.args[0]()
+    assert backend._play_media_item_worker.call_count == (0 if changed else 1)
+    assert not backend.mediaPlaybackBusy
+    backend.shutdown()
+
+
 def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

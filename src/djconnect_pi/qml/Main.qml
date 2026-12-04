@@ -1575,7 +1575,7 @@ BrandWindow {
                                 panel.rememberMatch(modelData)
                             }
                             root.pendingMediaStart = {command: panel.playCommand, item: modelData}
-                            djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData))
+                            djconnect.playMediaItem(panel.playCommand, panel.itemPayload(modelData), true)
                             if (!djconnect.mediaPlaybackBusy) root.pendingMediaStart = null
                         }
                         background: GlassSurface {
