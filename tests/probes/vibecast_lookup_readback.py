@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QPointF, QTimer, Qt
+from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -109,6 +109,13 @@ def tap(name, width_fraction=0.5):
 try:
     click("sessionToolbarVibeCast")
     code = item("sessionVibeCastCode")
+    code.setProperty("text", "123456")
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    QTest.qWait(120)
+    assert not code.isVisible()
+    click("sessionToolbarVibeCast")
+    code = item("sessionVibeCastCode")
+    assert code.property("text") == ""
     status = item("sessionVibeCastStatus")
     code.setProperty("text", "123456")
     click("sessionVibeCastResolve")

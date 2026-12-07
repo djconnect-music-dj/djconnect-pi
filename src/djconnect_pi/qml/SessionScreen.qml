@@ -6817,6 +6817,7 @@ Item {
     GlassPopup {
         id: vibeCastPanel
         objectName: "sessionVibeCastPanel"
+        focus: true
         anchors.centerIn: parent
         width: Math.min(screen.width - 32, 520)
         padding: 18
