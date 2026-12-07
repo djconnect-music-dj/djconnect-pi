@@ -34,7 +34,7 @@ def page_cursor(value):
     return value
 
 
-def sources(subject):
+def sources(subject, *, include_titles=False):
     """Prefer the cited revision and retain distinct previous sources."""
     raw = []
     for key in ("source_attribution", "qualified_fact_attribution"):
@@ -60,9 +60,10 @@ def sources(subject):
         canonical, revision = links.get("url"), links.get("revision_url")
         if canonical and revision and canonical != revision:
             replaced.add(canonical)
-        prepared.append((provider, license, revision or canonical, links.get("url_previous")))
+        title = " ".join(text(item.get("title"), 512).split()) if include_titles else ""
+        prepared.append((provider, license, revision or canonical, links.get("url_previous"), title))
     groups = {}
-    for provider, license, primary, previous in prepared:
+    for provider, license, primary, previous, title in prepared:
         links = [url for url in (primary, previous) if url and url not in replaced]
         if not links and (primary or previous):
             continue
@@ -70,6 +71,8 @@ def sources(subject):
         for url in links:
             if url not in group["links"]:
                 group["links"].append(url)
+        if title and primary in links:
+            group.setdefault("link_titles", {}).setdefault(primary, title)
     return list(groups.values())
 
 
@@ -463,7 +466,7 @@ def live_presentations(session, *, now=None, requested=None):
         raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
         card["moment_type"] = text(raw.get("type"), 64)
         try:
-            card["display_sources"] = sources(raw)
+            card["display_sources"] = sources(raw, include_titles=True)
             if "spotify_source_url" not in card:
                 card["spotify_source_url"] = spotify_source({**raw, "requires_spotify_attribution": card["requires_spotify_attribution"]})
         except SessionError:

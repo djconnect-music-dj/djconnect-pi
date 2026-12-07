@@ -139,6 +139,12 @@ ColumnLayout {
                 djconnect.translationVersion
                 return djconnect.t("session_attribution_source")
             }
+            function labelForLink(url) {
+                const title = (modelData.link_titles || {})[url]
+                if (title) return providerName && title !== providerName ? title + " · " + providerName : title
+                return sourceUrls.length > 1 ? linkLabel + " · " + attribution.destinationLabel(url) : linkLabel
+            }
+
             Layout.fillWidth: true
             spacing: 8
 
@@ -147,8 +153,7 @@ ColumnLayout {
                     ? sourceRow.sourceUrls : []
                 SourceLink {
                     required property string modelData
-                    text: sourceRow.sourceUrls.length > 1
-                        ? sourceRow.linkLabel + " · " + attribution.destinationLabel(modelData) : sourceRow.linkLabel
+                    text: sourceRow.labelForLink(modelData)
                     targetUrl: modelData
                     width: Math.min(implicitWidth, sourceRow.width)
                 }

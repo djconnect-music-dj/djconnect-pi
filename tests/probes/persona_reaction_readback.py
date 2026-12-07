@@ -129,7 +129,8 @@ def requested_moment(binding, session, epoch, operation, *, selection):
                 "title": "Een albumverhaal", "content": body,
                 "created_at": "2026-12-03T11:00:00+00:00",
                 "sources": [
-                    {"provider": "Fixture archive", "url": "https://fixture.invalid/album-notes"},
+                    {"provider": "Fixture archive", "title": "Original album credits",
+                     "url": "https://fixture.invalid/album-notes"},
                     {"provider": "Fixture archive", "url": "https://fixture.invalid/recording-notes"},
                 ],
                 "user_requested": {"contract_version": 1, "operation_id": operation,
@@ -286,6 +287,7 @@ try:
         if item.objectName() == "sessionAttributionSourceLink" and item.isVisible()
     ]
     assert source_links == ["https://fixture.invalid/album-notes", "https://fixture.invalid/recording-notes"]
+    assert source_link.property("text") == "Original album credits · Fixture archive"
     kind = find_item(window.contentItem(), "sessionLiveMomentType")
     assert kind is not None and kind.property("text") == backend.t("session_moment_album_story")
     moment_date = find_item(window.contentItem(), "sessionLiveMomentDate")

@@ -249,6 +249,20 @@ def test_sources_group_the_same_credit_without_losing_distinct_destinations():
     ]
 
 
+def test_moment_sources_label_the_cited_revision_without_changing_destinations():
+    credit = {"provider": "Archive", "license": "CC0-1.0"}
+    canonical = "https://example.org/current"
+    revision = "https://example.org/cited-revision"
+    previous = "https://example.org/previous"
+    subject = {"source_attribution": {**credit, "url": canonical}, "sources": [
+        {**credit, "url": canonical, "revision_url": revision, "title": " Original credit "},
+        {**credit, "url": previous},
+    ]}
+    assert sources(subject, include_titles=True) == [
+        {**credit, "links": [revision, previous], "link_titles": {revision: "Original credit"}},
+    ]
+
+
 def test_search_decodes_exact_session_query_and_retained_entry_not_live_permission():
     data = search_fixture()
     parsed = search_page(data, data['session_id'], data['query'])
