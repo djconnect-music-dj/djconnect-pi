@@ -49,8 +49,10 @@ TextEdit {
     }
 
     TapHandler {
+        property string pressedScope: ""
         enabled: copyableText.copyAllowed
-        onLongPressed: copyableText.openCopyMenu(point.position)
+        onPressedChanged: if (pressed) pressedScope = copyableText.copyScope
+        onLongPressed: if (pressedScope === copyableText.copyScope) copyableText.openCopyMenu(point.position)
     }
     TapHandler {
         property string pressedScope: ""
