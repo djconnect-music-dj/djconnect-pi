@@ -1,0 +1,105 @@
+"""Drive Back from an archived session with search still open."""
+
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+
+def visible_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    return next((match for child in parent.childItems() if (match := visible_item(child, name))), None)
+
+
+def click(window, name):
+    target = visible_item(window.contentItem(), name)
+    assert target is not None and target.isEnabled(), name
+    point = target.mapToScene(target.boundingRect().center()).toPoint()
+    QTest.mouseMove(window, point)
+    QTest.qWait(40)
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+    QTest.qWait(40)
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+    QTest.qWait(120)
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width, config_path = int(sys.argv[1]), Path(sys.argv[2])
+save_config(config_path, Config(
+    language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+    log_file=str(config_path.with_suffix(".log")),
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend.enterDemoMode()
+owner = backend.djSession
+for mood, label in (("chill", "Sessie met Zilverviool"), ("groove", "Sessie met Blauwvogel")):
+    owner._demo_action("start", mood)
+    owner._append_demo_entry("dj_moment", label)
+    owner._demo_action("end", None)
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "more")
+window.requestActivate()
+splash = window.findChild(QObject, "launchSplash")
+assert splash is not None
+
+
+def expect(name):
+    for _ in range(120):
+        found = visible_item(window.contentItem(), name)
+        if found is not None:
+            return found
+        QTest.qWait(50)
+    raise AssertionError((name, window.property("activeScreen")))
+
+
+try:
+    for _ in range(120):
+        if not splash.property("visible"):
+            break
+        QTest.qWait(50)
+    assert not splash.property("visible")
+    click(window, "openSessionArchive")
+    expect("sessionArchiveRow")
+    assert len(owner.state["sessions"]) == 2
+    click(window, "sessionToolbarSearch")
+    field = expect("sessionSearchInput")
+    field.setProperty("text", "Zilverviool")
+    QTest.qWait(120)
+    click(window, "sessionSearchSubmit")
+    expect("sessionArchiveSearchRow")
+    click(window, "sessionArchiveSearchRow")
+    expect("sessionSavedStartTime")
+    assert owner.state["timeline"]["session"]["session_id"] == next(iter(owner._demo_archives))
+    expect("sessionSearchInput")
+    click(window, "sessionHistoryBack")
+    restored = expect("sessionSearchInput")
+    assert restored.property("text") == "Zilverviool"
+    assert not owner.state["timeline"].get("session")
+    expect("sessionArchiveSearchRow")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()
+    delete(backend)

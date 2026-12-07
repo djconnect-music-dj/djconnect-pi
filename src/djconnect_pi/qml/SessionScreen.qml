@@ -1928,19 +1928,23 @@ Item {
         function onProfileChanged() { screen.cancelArchiveRead(); screen.clearFlowReturn(); if (screen.historyReadPending) screen.navigate(screen.historyReadKind === "current" ? "session" : "more"); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; screen.historyReadPending = false; screen.closeTransient(); screen.proposedMood = "groove" }
         function onSharedSettingsChanged() { choices.sharedSettingsChanged() }
     }
+    component HistoryBackButton: GlassButton {
+        objectName: "sessionHistoryBack"
+        iconName: "back"
+        tertiary: true
+        implicitWidth: 52
+        Accessible.name: screen.tr(screen.returnToAskDj ? "ask_dj_back" : screen.currentHistory ? "session_back"
+            : screen.state.timeline.session ? "session_history" : "more")
+        onClicked: screen.navigateBackFromHistory()
+    }
+
     RowLayout {
         id: toolbar
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
         anchors.margins: 20; height: 58; spacing: 10
         z: screen.idleWelcome && !screen.compact ? 2 : 0
-        GlassButton {
-            objectName: "sessionHistoryBack"
-            visible: screen.historical
-            iconName: "back"
-            tertiary: true
-            implicitWidth: 52
-            Accessible.name: screen.tr(screen.returnToAskDj ? "ask_dj_back" : screen.currentHistory ? "session_back" : screen.state.timeline.session ? "session_history" : "more")
-            onClicked: screen.navigateBackFromHistory()
+        HistoryBackButton {
+            visible: screen.historical && !(searchPanel.visible && searchPanel.showsHistoryBack)
         }
         GlassSurface {
             visible: screen.sessionControlsVisible || screen.searchAvailable || deleteSavedSessions.visible
@@ -5659,6 +5663,7 @@ Item {
     GlassPopup {
         id: searchPanel
         objectName: "sessionSearchPanel"
+        readonly property bool showsHistoryBack: screen.historical && !screen.currentHistory && !!screen.state.timeline.session
         onVisibleChanged: if (visible) screen.stopSubmittedQuestionFollowing()
         property bool keyboardVisible: false
         property bool openTouchKeyboard: true
@@ -5826,6 +5831,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: searchPanel.bodyMargin; Layout.rightMargin: searchPanel.bodyMargin
+                HistoryBackButton { visible: searchPanel.showsHistoryBack }
                 Keys.onUpPressed: function(event) { event.accepted = searchPanel.moveMatch(-1) }
                 Keys.onDownPressed: function(event) { event.accepted = searchPanel.moveMatch(1) }
                 Keys.onEscapePressed: searchPanel.closeAndRestoreFocus()
