@@ -57,11 +57,12 @@ Item {
             var hit
             while ((hit = pattern.exec(line.text)) !== null) {
                 const end = pattern.lastIndex
-                const match = {row: row,
-                    start: line.offsets ? line.offsets[hit.index].start : hit.index,
+                const match = {start: line.offsets ? line.offsets[hit.index].start : hit.index,
                     end: line.offsets ? line.offsets[end - 1].end : end}
-                result.ordered.push(match)
-                if (!result.byRow[row]) result.byRow[row] = []
+                if (!result.byRow[row]) {
+                    result.byRow[row] = []
+                    result.ordered.push({row: row})
+                }
                 result.byRow[row].push(match)
             }
         }
@@ -73,12 +74,11 @@ Item {
     function lineText(row, text) {
         const rowMatches = searchMatches.byRow[row]
         if (!rowMatches) return escapeText(text)
-        const selected = currentMatch
+        const active = currentMatch && currentMatch.row === row
+        const color = active ? BrandTheme.colors.actionAccent : BrandTheme.colors.warning
         var styled = ""
         var cursor = 0
         for (const hit of rowMatches) {
-            const active = selected && selected.row === row && selected.start === hit.start
-            const color = active ? BrandTheme.colors.actionAccent : BrandTheme.colors.warning
             const highlight = '<font color="' + color + '">' + escapeText(text.slice(hit.start, hit.end)) + '</font>'
             styled += escapeText(text.slice(cursor, hit.start)) + (active ? '<b>' + highlight + '</b>' : highlight)
             cursor = hit.end
@@ -92,7 +92,7 @@ Item {
         return true
     }
     function positionCurrentMatch() {
-        if (visible && currentMatch) logRows.positionViewAtIndex(currentMatch.row, ListView.Contain)
+        if (visible && currentMatch) logRows.positionViewAtIndex(currentMatch.row, ListView.Center)
     }
     function positionLatest() {
         if (visible && !query && lines.length) logRows.positionViewAtBeginning()
