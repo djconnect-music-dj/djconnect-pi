@@ -656,7 +656,7 @@ class MusicCanvas(QObject):
             self.requested_previews_scope = None
         if snapshot is None:
             self.clear_preview()
-        if scope == self.toolbar_scope:
+        if scope == self.toolbar_scope and (snapshot is not None or not keep_snapshot):
             self.set_toolbar_active(read_connection == self.connection_generation
                                     and not self.owner._connection_offline and self.canvas_active(snapshot))
         self.changed.emit()

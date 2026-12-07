@@ -532,6 +532,10 @@ def test_canvas_requires_a_fresh_snapshot_after_connection_changes_during_a_read
 @pytest.mark.parametrize("status", [429, 503, 403, 404])
 def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypatch, status):
     panel, owner = canvas
+    panel.setToolbarVisible(True)
+    panel.refresh()
+    owner.flush()
+    assert panel.activeOnToolbar
     image = QUrl("data:image/jpeg;base64,AAAA")
     monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
     owner.document["targets"][1].update(preview_available=True)
@@ -558,6 +562,7 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.flush()
 
     transient = status in {429, 503}
+    assert panel.activeOnToolbar == transient
     assert panel.state["loaded"] == transient
     assert bool(panel.state.get("detail_open")) == transient
     assert panel.state.get("detail_target_id", "") == ("frame" if transient else "")
@@ -576,6 +581,7 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.document["can_manage_devices"] = False
     panel.refresh()
     owner.flush()
+    assert panel.activeOnToolbar
     assert not panel.state["notice"] and not panel.state["can_manage"]
     assert panel.state["can_open_screen"] and panel.state["can_edit"]
     assert panel.state["detail_target_id"] == ("frame" if transient else "")
