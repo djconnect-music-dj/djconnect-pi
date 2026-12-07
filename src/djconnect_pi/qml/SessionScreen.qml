@@ -2094,6 +2094,7 @@ Item {
                         anchors.centerIn: parent
                         width: 28
                         height: width
+                        palette.dark: BrandTheme.colors.text
                         visible: toolbarRefresh.refreshing
                         running: visible
                         Accessible.name: screen.tr("loading")
@@ -2130,6 +2131,7 @@ Item {
     BusyIndicator {
         id: pullRefreshSpinner
         objectName: "sessionPullRefreshSpinner"
+        palette.dark: BrandTheme.colors.text
         readonly property Item activeView: screen.historyViewOpen && screen.historyPullRefreshing
             ? historyScroll : screen.liveViewOpen ? screen.pullRefreshView : null
         anchors.horizontalCenter: parent.horizontalCenter
@@ -4556,6 +4558,7 @@ Item {
             }
             BusyIndicator {
                 objectName: "trackArtworkPlaybackRefreshSpinner"
+                palette.dark: BrandTheme.colors.text
                 anchors.left: parent.left
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -4980,6 +4983,7 @@ Item {
                     }
                     BusyIndicator {
                         objectName: "sessionOutputReadSpinner"
+                        palette.dark: BrandTheme.colors.text
                         anchors.centerIn: parent
                         width: 28
                         height: width
@@ -5336,6 +5340,13 @@ Item {
                                 required property var modelData
                                 readonly property string reason: modelData.available ? ""
                                     : modelData.reason || screen.tr("ask_moments_unavailable")
+                                readonly property var subjectDetails: {
+                                    const context = momentsPanel.detail.subject_context || {}
+                                    const header = [context.artist, context.album, context.track_title]
+                                    return [modelData.subject_title, modelData.subject_subtitle]
+                                        .filter((line, index, lines) => !!line && !header.includes(line)
+                                            && lines.indexOf(line) === index)
+                                }
                                 objectName: "sessionRequestedMoment-" + modelData.type_id
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
@@ -5345,7 +5356,7 @@ Item {
                                 enabled: modelData.available && !screen.connectionOffline
                                 opacity: 1
                                 text: modelData.title
-                                Accessible.name: [text, modelData.subject_title, modelData.subject_subtitle, reason]
+                                Accessible.name: [text].concat(subjectDetails, [reason])
                                     .filter(line => !!line).join(", ")
                                 contentItem: RowLayout {
                                     spacing: 12
@@ -5376,8 +5387,7 @@ Item {
                                             Layout.fillWidth: true
                                         }
                                         Repeater {
-                                            model: [momentChoice.modelData.subject_title, momentChoice.modelData.subject_subtitle,
-                                                    momentChoice.reason].filter(line => !!line)
+                                            model: momentChoice.subjectDetails.concat(momentChoice.reason ? [momentChoice.reason] : [])
                                             delegate: Text {
                                                 required property string modelData
                                                 text: modelData
@@ -6104,6 +6114,7 @@ Item {
                         anchors.centerIn: parent
                         width: 26
                         height: width
+                        palette.dark: BrandTheme.colors.text
                         running: parent.loading
                         visible: running
                     }

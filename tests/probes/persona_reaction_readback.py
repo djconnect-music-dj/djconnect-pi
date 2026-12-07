@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -101,10 +101,12 @@ def moments_catalogue():
     subject = {"subject_ref": "current-track", "title": "Synthetic track", "subtitle": "Synthetic artist"}
     return {
         "success": True, "contract_version": 1, "session_id": "original-session",
+        "subject_context": {"subject_ref": "current-track", "track_title": "Synthetic track", "artist": "Synthetic artist"},
         "types": [
             {"type_id": kind, "moment_type": kind, "order": index, "available": available,
              "label": {lang: label for lang in ("en", "nl", "de", "fr", "es")},
-             "subject": subject, "reason": "temporarily_unavailable" if not available else ""}
+             "subject": {**subject, "title": "Synthetic guest", "subtitle": "Synthetic guest"} if kind == "artist" else subject,
+             "reason": "temporarily_unavailable" if not available else ""}
             for index, (kind, label, available) in enumerate((
                 ("album", "Over het album", True),
                 ("artist", "Over de artiest", True),
@@ -259,6 +261,10 @@ try:
     assert album is not None and album.isEnabled() and album.property("text") == "Over het album"
     assert artist is not None and artist.isEnabled()
     assert unavailable is not None and not unavailable.isEnabled()
+    assert find_item(window.contentItem(), "requestedMomentSubject-track_title").property("text") == "Synthetic track"
+    for choice, expected in ((album, ""), (artist, "Synthetic guest")):
+        details = QQmlExpression(QQmlEngine.contextForObject(choice), choice, "subjectDetails.join('|')")
+        assert details.evaluate() == (expected, False)
     backend._question_executor.submit.reset_mock()
     touch_tap(album)
     backend._question_executor.submit.assert_called_once()

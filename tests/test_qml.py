@@ -369,7 +369,7 @@ def test_qml_has_bottom_navigation_bar() -> None:
     assert "root.activeScreen = modelData.screen" in nav
     assert "radius: height / 2" in nav
     assert "GridLayout" in more and "columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))" in more
-    more_keys = ["ask_dj", "session_history", "music_dna", "playlists", "games", "setup", "logs", "about", "legal", "privacy"]
+    more_keys = ["ask_dj", "session_history", "music_dna", "playlists", "games", "settings", "logs", "about", "legal", "privacy"]
     offsets = [more.index(f'root.tr("{key}")') for key in more_keys]
     assert offsets == sorted(offsets)
     assert 'root.tr("queue")' not in more

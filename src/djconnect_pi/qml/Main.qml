@@ -693,6 +693,7 @@ BrandWindow {
                 anchors.centerIn: parent
                 width: 28
                 height: width
+                palette.dark: BrandTheme.colors.text
                 visible: refreshControl.loading
                 running: visible
             }
@@ -1665,6 +1666,7 @@ BrandWindow {
                 BusyIndicator {
                     id: mediaPullSpinner
                     objectName: "mediaPullRefreshSpinner"
+                    palette.dark: BrandTheme.colors.text
                     property bool requested: false
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 8
@@ -2776,6 +2778,7 @@ BrandWindow {
                     BusyIndicator {
                         anchors.centerIn: parent
                         width: 26; height: 26
+                        palette.dark: BrandTheme.colors.text
                         visible: djconnect.controlOutputsRefreshing
                         running: visible
                     }
@@ -3969,7 +3972,7 @@ BrandWindow {
                         onClicked: { root.activeScreen = "askdj"; djconnect.loadAskDjHistory() }
                     }
                     MoreMenuButton {
-                        text: root.tr("session_history"); iconName: "session"
+                        text: root.tr("session_history"); iconName: "headphones"
                         objectName: "openSessionArchive"
                         onClicked: sharedSessionScreen.openArchive()
                     }
@@ -3986,7 +3989,7 @@ BrandWindow {
                         onClicked: root.activeScreen = "games"
                     }
                     MoreMenuButton {
-                        text: root.tr("setup"); iconName: "settings"
+                        text: root.tr("settings"); iconName: "settings"
                         onClicked: root.activeScreen = "settings"
                     }
                     MoreMenuButton {
