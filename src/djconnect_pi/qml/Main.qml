@@ -560,6 +560,7 @@ BrandWindow {
         root.clearLogsConfirmOpen = false
         root.askDjClearConfirmOpen = false
         if (askDjLoader.item) askDjLoader.item.closeSearch()
+        sharedSessionScreen.closeSearchForSleep()
         root.closeMusicDnaConfirmation()
         root.closeDiscoveryDetail()
         musicDnaOptIn.close()

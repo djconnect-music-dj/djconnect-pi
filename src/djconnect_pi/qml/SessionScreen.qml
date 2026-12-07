@@ -1472,6 +1472,10 @@ Item {
         searchPanel.open()
         searchInput.forceActiveFocus()
     }
+    function closeSearchForSleep() {
+        pendingArchiveSearchReturn = null
+        if (searchPanel.visible) searchPanel.close()
+    }
     function restoreSearchControlFocus() {
         if ((liveViewOpen || historyViewOpen) && !searchPanel.visible && toolbarSearch.visible && toolbarSearch.enabled)
             toolbarSearch.forceActiveFocus()

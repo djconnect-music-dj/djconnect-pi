@@ -704,6 +704,12 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     assert "activeScreen" not in record_activity
     assert "root.suppressNextNowPanelTap = true" in record_activity
     assert "root.hideTransientUi()" in record_activity
+    hide_transient = main_qml[main_qml.index("function hideTransientUi()"):main_qml.index("function restoreSessionFromSleep()")]
+    assert "sharedSessionScreen.closeSearchForSleep()" in hide_transient
+    session_qml = files("djconnect_pi.qml").joinpath("SessionScreen.qml").read_text(encoding="utf-8")
+    close_search = session_qml[session_qml.index("function closeSearchForSleep()"):session_qml.index("function restoreSearchControlFocus()")]
+    assert "pendingArchiveSearchReturn = null" in close_search
+    assert "searchPanel.close()" in close_search
     assert "djconnect.refresh()" in record_activity
     assert "function restartIdleTimer()" in main_qml
     assert "onActiveScreenChanged: {" in main_qml
