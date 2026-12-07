@@ -206,6 +206,7 @@ GlassSheet {
                 objectName: "musicCanvasListProgress"
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
+                palette.dark: BrandTheme.colors.text
                 running: !!panel.state.busy && !!panel.state.loaded && !panel.state.detail_open
                 visible: running
                 Accessible.name: panel.tr("working")
@@ -270,9 +271,11 @@ GlassSheet {
                     color: BrandTheme.colors.muted
                 }
                 BusyIndicator {
+                    objectName: "musicCanvasInitialProgress"
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredHeight: 42
                     Layout.preferredWidth: 42
+                    palette.dark: BrandTheme.colors.text
                     running: !!panel.state.busy && !panel.state.loaded
                     visible: running
                     Accessible.name: panel.tr("working")

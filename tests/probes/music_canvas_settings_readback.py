@@ -3,12 +3,11 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QUrl, Qt
+from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -124,9 +123,25 @@ def click(item, x):
     QTest.qWait(120)
 
 
+def spinner_color(item):
+    value, undefined = QQmlExpression(QQmlEngine.contextForObject(item), item, "palette.dark").evaluate()
+    assert not undefined
+    return value
+
+
 description = item_named("musicCanvasDescription")
 assert description.isVisible() and item_named("musicCanvasScreenToggle") is None
+window.setProperty("refreshing", True)
+QTest.qWait(120)
+initial_progress = item_named("musicCanvasInitialProgress")
+list_progress = item_named("musicCanvasListProgress")
+assert initial_progress.isVisible() and not list_progress.isVisible()
+assert spinner_color(initial_progress).lightnessF() > 0.8
 window.setProperty("loaded", True)
+QTest.qWait(120)
+assert list_progress.isVisible() and not initial_progress.isVisible()
+assert spinner_color(list_progress) == spinner_color(initial_progress)
+window.setProperty("refreshing", False)
 QTest.qWait(120)
 toggle = item_named("musicCanvasScreenToggle")
 assert toggle.isVisible() and not toggle.property("checked")
@@ -181,7 +196,9 @@ assert item_named("musicCanvasPreviewArea").isVisible() and new_artwork.isVisibl
 window.setProperty("artworkPending", True)
 QTest.qWait(120)
 assert not new_artwork.isEnabled() and new_artwork.opacity() == 1
-assert item_named("buttonBusyIndicator", new_artwork).isVisible()
+progress = item_named("buttonBusyIndicator", new_artwork)
+assert progress.isVisible()
+assert spinner_color(progress) == new_artwork.property("foregroundColor")
 window.setProperty("artworkPending", False)
 QTest.qWait(120)
 assert new_artwork.isEnabled() and item_named("buttonBusyIndicator", new_artwork) is None
