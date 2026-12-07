@@ -6403,6 +6403,7 @@ Item {
     GlassPopup {
         id: connectionInfo
         objectName: "sessionConnectionInfo"
+        focus: true
         property bool recoveryRequested: false
         property bool stopDemoOnClose: false
         onClosed: {
