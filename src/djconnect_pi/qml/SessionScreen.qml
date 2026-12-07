@@ -23,7 +23,10 @@ Item {
     readonly property var musicCanvas: owner ? owner.musicCanvas : null
     readonly property bool musicCanvasAvailable: liveViewOpen && !vibeScapeActive
         && !!musicCanvas && musicCanvas.available
-    onMusicCanvasAvailableChanged: if (!musicCanvasAvailable && musicCanvasPanel) musicCanvasPanel.close()
+    onMusicCanvasAvailableChanged: {
+        if (musicCanvas) musicCanvas.setToolbarVisible(musicCanvasAvailable)
+        if (!musicCanvasAvailable && musicCanvasPanel) musicCanvasPanel.close()
+    }
     readonly property var requestedMoments: owner ? owner.requestedMoments : null
     readonly property var flowImpressionPhoto: owner ? owner.flowImpressionPhoto : ({})
     readonly property var savedImpressionPhoto: owner ? owner.savedImpressionPhoto : ({})
@@ -883,6 +886,7 @@ Item {
         syncLiveContributionSurfaces()
         syncMediaVisibility()
         syncSavedImpressionView()
+        if (musicCanvas) musicCanvas.setToolbarVisible(musicCanvasAvailable)
     }
     onShowForecastChanged: {
         if (showForecast) {
@@ -2033,6 +2037,7 @@ Item {
                     objectName: "sessionToolbarMusicCanvas"
                     visible: !screen.compact && screen.musicCanvasAvailable && screen.sessionControlsVisible
                     iconName: "image"; Accessible.name: screen.tr("canvas_open")
+                    foregroundColor: screen.musicCanvas?.activeOnToolbar ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
                     implicitWidth: 52; background: Item {}
                     onClicked: musicCanvasPanel.showCanvas()
                 }
@@ -6382,6 +6387,7 @@ Item {
                 objectName: "sessionMoreMusicCanvas"
                 visible: screen.musicCanvasAvailable
                 iconName: "image"
+                foregroundColor: screen.musicCanvas?.activeOnToolbar ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
                 text: screen.tr("canvas_open"); Layout.fillWidth: true
                 onClicked: { moreChoices.close(); musicCanvasPanel.showCanvas() }
             }

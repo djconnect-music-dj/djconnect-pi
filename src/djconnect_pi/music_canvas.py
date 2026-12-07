@@ -123,6 +123,7 @@ class MusicCanvas(QObject):
     previewChanged = Signal()
     completed = Signal(object)
     previewReady = Signal(object)
+    toolbarReady = Signal(object, bool)
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -149,10 +150,17 @@ class MusicCanvas(QObject):
         self.was_offline = owner._connection_offline
         self.connection_generation = 0
         self.snapshot_connection = None
+        self.toolbar_visible = False
+        self.toolbar_scope = None
+        self.toolbar_request = None
+        self.toolbar_active = False
+        self.toolbar_poll = QTimer(self, interval=15000)
+        self.toolbar_poll.timeout.connect(self.refresh_toolbar)
         self.poll = QTimer(self, interval=6000)
         self.poll.timeout.connect(self.refresh)
         self.completed.connect(self.finish)
         self.previewReady.connect(self.finish_preview)
+        self.toolbarReady.connect(self.finish_toolbar)
         owner.changed.connect(self.sync)
         owner.contextCleared.connect(self.sync)
 
@@ -172,6 +180,60 @@ class MusicCanvas(QObject):
     @Property(bool, notify=changed)
     def available(self):
         return self.basis() is not None
+
+    @Property(bool, notify=changed)
+    def activeOnToolbar(self):
+        return self.toolbar_active
+
+    @Slot(bool)
+    def setToolbarVisible(self, visible):
+        self.toolbar_visible = visible
+        self.sync_toolbar()
+
+    def sync_toolbar(self):
+        scope = self.basis() if self.toolbar_visible and not self.owner._connection_offline else None
+        if scope != self.toolbar_scope:
+            self.toolbar_scope = scope
+            self.toolbar_request = None
+            self.set_toolbar_active(False)
+        if scope is None or self.scope is not None:
+            self.toolbar_poll.stop()
+        elif not self.toolbar_poll.isActive():
+            self.toolbar_poll.start()
+            self.refresh_toolbar()
+
+    def refresh_toolbar(self):
+        if self.toolbar_request is not None or self.scope is not None or self.toolbar_scope is None:
+            return
+        request = self.toolbar_request = object()
+        scope = self.toolbar_scope
+
+        def worker():
+            if request is not self.toolbar_request or self.basis() != scope or self.owner._connection_offline:
+                return
+            try:
+                snapshot = validate_snapshot(self.owner.transport.music_canvas(scope[0], "read", {}))
+            except SessionError:
+                snapshot = None
+            self.toolbarReady.emit(request, self.canvas_active(snapshot))
+
+        self.owner.backend._session_executor.submit(worker)
+
+    @staticmethod
+    def canvas_active(snapshot):
+        prefs = snapshot["preferences"] if snapshot is not None else {}
+        return bool(prefs.get("enabled") and prefs.get("selected_targets"))
+
+    def finish_toolbar(self, request, active):
+        if request is self.toolbar_request:
+            self.toolbar_request = None
+            if self.scope is None and self.toolbar_scope == self.basis() and not self.owner._connection_offline:
+                self.set_toolbar_active(active)
+
+    def set_toolbar_active(self, active):
+        if active != self.toolbar_active:
+            self.toolbar_active = active
+            self.changed.emit()
 
     @Property(bool, notify=changed)
     def opened(self):
@@ -265,6 +327,7 @@ class MusicCanvas(QObject):
         if connection_changed:
             self.was_offline = offline
             self.connection_generation += 1
+        self.sync_toolbar()
         if self.scope is not None and basis != self.scope:
             self.close()
         elif self.scope is not None and connection_changed and not offline and not self.busy:
@@ -282,6 +345,8 @@ class MusicCanvas(QObject):
             if self.pending and self.pending[0] != basis:
                 self.pending = None
             self.scope = basis
+            self.toolbar_request = None
+            self.sync_toolbar()
             self.poll.start()
             self.refresh()
         return True
@@ -302,6 +367,7 @@ class MusicCanvas(QObject):
         self._activity = None
         self.discard_artwork_requests_outside(self.basis())
         self.clear_preview()
+        self.sync_toolbar()
         self.changed.emit()
 
     def discard_artwork_requests_outside(self, basis):
@@ -590,6 +656,9 @@ class MusicCanvas(QObject):
             self.requested_previews_scope = None
         if snapshot is None:
             self.clear_preview()
+        if scope == self.toolbar_scope:
+            self.set_toolbar_active(read_connection == self.connection_generation
+                                    and not self.owner._connection_offline and self.canvas_active(snapshot))
         self.changed.emit()
         if not self.owner._connection_offline:
             if read_connection != self.connection_generation:

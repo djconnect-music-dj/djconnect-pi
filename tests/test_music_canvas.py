@@ -98,6 +98,41 @@ def canvas():
     app.processEvents()
 
 
+def test_toolbar_observes_canvas_only_for_the_visible_session(canvas):
+    panel, owner = canvas
+    panel.setToolbarVisible(True)
+    assert not panel.activeOnToolbar and not panel.toolbar_poll.isActive()
+    panel.refresh()
+    owner.flush()
+    assert panel.activeOnToolbar
+
+    panel.close()
+    assert panel.toolbar_poll.isActive()
+    owner.document["preferences"]["enabled"] = False
+    owner.flush()
+    assert not panel.activeOnToolbar
+
+    owner.document["preferences"]["enabled"] = True
+    panel.refresh_toolbar()
+    assert len(owner.tasks) == 1
+    panel.setToolbarVisible(False)
+    count = len(owner.calls)
+    owner.flush()
+    assert not panel.activeOnToolbar and not panel.toolbar_poll.isActive()
+    assert len(owner.calls) == count
+
+    panel.setToolbarVisible(True)
+    owner.flush()
+    assert panel.activeOnToolbar
+    owner._owner_epoch += 1
+    owner.changed.emit()
+    assert not panel.activeOnToolbar
+    owner._connection_offline = True
+    owner.changed.emit()
+    owner.flush()
+    assert not panel.activeOnToolbar and not panel.toolbar_poll.isActive()
+
+
 @pytest.mark.parametrize(("observed", "presented", "adapter"), [
     ("waiting_screen", "waiting_screen", "switchbot"),
     ("canvas_upload_unknown", "canvas_upload_unknown", "samsung"),
