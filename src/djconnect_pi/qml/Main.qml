@@ -4011,7 +4011,7 @@ BrandWindow {
                     }
                     MoreMenuButton {
                         objectName: "openFeedback"
-                        text: root.tr("feedback"); iconName: "chat"
+                        text: root.tr("feedback_share"); iconName: "chat"
                         onClicked: root.activeScreen = "feedback"
                     }
                 }
