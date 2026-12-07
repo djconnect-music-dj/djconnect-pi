@@ -507,15 +507,25 @@ GlassSheet {
                                 setting: "matte_size"; selection: panel.style.matte_size || ""
                                 choices: ["small", "medium", "large"]
                             }
-                            BrandSwitch {
-                                objectName: "musicCanvasTrackTitle"
+                            RowLayout {
                                 visible: !!panel.target.presentation_available
-                                enabled: !!panel.state.can_edit
-                                text: panel.tr("show_track_title")
-                                checked: !!panel.style.show_track_title
-                                onClicked: {
-                                    panel.controller.setTrackTitle(checked)
-                                    checked = Qt.binding(() => !!panel.style.show_track_title)
+                                Layout.fillWidth: true
+                                spacing: 12
+                                CanvasText {
+                                    objectName: "musicCanvasTrackTitleLabel"
+                                    text: panel.tr("show_track_title")
+                                    Accessible.ignored: true
+                                }
+                                BrandSwitch {
+                                    objectName: "musicCanvasTrackTitle"
+                                    Layout.minimumHeight: 44
+                                    Accessible.name: panel.tr("show_track_title")
+                                    enabled: !!panel.state.can_edit
+                                    checked: !!panel.style.show_track_title
+                                    onClicked: {
+                                        panel.controller.setTrackTitle(checked)
+                                        checked = Qt.binding(() => !!panel.style.show_track_title)
+                                    }
                                 }
                             }
                         }
