@@ -737,7 +737,7 @@ Item {
             privateBulletinHeadlines: modelData.private_bulletin_headlines === true
             sources: bulletinSources.length ? [] : modelData.display_sources || []
             sourceHeading: liveCard.impression.lead ? screen.tr("sources") : ""
-            individualSourceLinks: !!liveCard.impression.lead
+            individualSourceLinks: true
             requiresSpotify: modelData.requires_spotify_attribution || false
             spotifyURL: modelData.spotify_source_url || ""
             Layout.fillWidth: true

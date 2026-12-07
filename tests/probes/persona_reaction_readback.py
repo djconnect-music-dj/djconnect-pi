@@ -128,6 +128,10 @@ def requested_moment(binding, session, epoch, operation, *, selection):
                 "moment_id": moment_id, "session_id": session, "type": selection["moment_type"],
                 "title": "Een albumverhaal", "content": body,
                 "created_at": "2026-12-03T11:00:00+00:00",
+                "sources": [
+                    {"provider": "Fixture archive", "url": "https://fixture.invalid/album-notes"},
+                    {"provider": "Fixture archive", "url": "https://fixture.invalid/recording-notes"},
+                ],
                 "user_requested": {"contract_version": 1, "operation_id": operation,
                                    "type_id": selection["type_id"], "subject_ref": selection["subject_ref"]},
             },
@@ -275,6 +279,13 @@ try:
     assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
     result = find_item(window.contentItem(), "sessionLiveMomentBody")
     assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
+    source_link = find_item(window.contentItem(), "sessionAttributionSourceLink")
+    assert source_link is not None, "A Moment's sources should be directly visible"
+    source_links = [
+        item.property("targetUrl") for item in source_link.parentItem().childItems()
+        if item.objectName() == "sessionAttributionSourceLink" and item.isVisible()
+    ]
+    assert source_links == ["https://fixture.invalid/album-notes", "https://fixture.invalid/recording-notes"]
     kind = find_item(window.contentItem(), "sessionLiveMomentType")
     assert kind is not None and kind.property("text") == backend.t("session_moment_album_story")
     moment_date = find_item(window.contentItem(), "sessionLiveMomentDate")
