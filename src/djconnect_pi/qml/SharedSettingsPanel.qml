@@ -234,7 +234,7 @@ ColumnLayout {
         visible: editor.progressVisible
         Layout.fillWidth: true
 
-        BusyIndicator {
+        BrandBusyIndicator {
             running: editor.progressVisible
             Layout.preferredWidth: 24
             Layout.preferredHeight: 24

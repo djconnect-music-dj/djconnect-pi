@@ -349,7 +349,7 @@ Item {
                     iconColor: BrandTheme.colors.muted
                     Accessible.ignored: true
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
                     objectName: "sessionArchiveRowOpening"
                     anchors.fill: parent
                     visible: archiveRow.opening
@@ -554,7 +554,7 @@ Item {
                     lowMemory: screen.lowMemoryProfile
                     onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
                     objectName: "liveImpressionPhotoProgress"
                     visible: liveSources.ready && liveCard.impressionPhoto.status === "loading"
                     running: visible
@@ -2094,12 +2094,11 @@ Item {
                         && (screen.historical ? !screen.historyReadOutstanding && !screen.archiveReadActive : !screen.owner.busy)
                     opacity: enabled || refreshing ? 1 : 0.4
                     onClicked: screen.refreshDisplayedSession()
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         objectName: "sessionRefreshSpinner"
                         anchors.centerIn: parent
                         width: 28
                         height: width
-                        palette.dark: BrandTheme.colors.text
                         visible: toolbarRefresh.refreshing
                         running: visible
                         Accessible.name: screen.tr("loading")
@@ -2133,10 +2132,9 @@ Item {
         }
         onVibeScapeRequested: screen.openVibeScape(modeSwitch.mapToItem(null, 0, 0).y)
     }
-    BusyIndicator {
+    BrandBusyIndicator {
         id: pullRefreshSpinner
         objectName: "sessionPullRefreshSpinner"
-        palette.dark: BrandTheme.colors.text
         readonly property Item activeView: screen.historyViewOpen && screen.historyPullRefreshing
             ? historyScroll : screen.liveViewOpen ? screen.pullRefreshView : null
         anchors.horizontalCenter: parent.horizontalCenter
@@ -2706,7 +2704,7 @@ Item {
                     && screen.historyReadOutstanding
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 10
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: parent.visible
                     Layout.preferredWidth: 30
                     Layout.preferredHeight: 30
@@ -3976,7 +3974,7 @@ Item {
                     text: screen.tr("session_more")
                     onClicked: screen.loadMoreArchive()
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
                     id: archiveMoreSpinner
                     objectName: "sessionArchiveMoreSpinner"
                     anchors.centerIn: parent
@@ -3996,7 +3994,7 @@ Item {
                 GlassButton { objectName: "sessionArchiveOlder"; text: screen.tr("session_archive_older"); visible: screen.state.has_older_sessions; enabled: !screen.owner.busy && !screen.archiveIntent; onClicked: screen.changeArchiveWindow("older") }
                 GlassButton { objectName: "sessionArchiveNewest"; text: screen.tr("session_archive_newest"); visible: screen.state.archive_older_window; enabled: !screen.owner.busy && !screen.archiveIntent; onClicked: screen.changeArchiveWindow("newest") }
             }
-            BusyIndicator {
+            BrandBusyIndicator {
                 objectName: "sessionHistoryBusy"
                 visible: screen.owner.busy && !screen.owner.refreshing
                     && !(screen.historical && pullRefreshSpinner.visible)
@@ -4561,9 +4559,8 @@ Item {
                     forceActiveFocus(Qt.TabFocusReason)
                 restoreFocusAfterRefresh = false
             }
-            BusyIndicator {
+            BrandBusyIndicator {
                 objectName: "trackArtworkPlaybackRefreshSpinner"
-                palette.dark: BrandTheme.colors.text
                 anchors.left: parent.left
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -4613,7 +4610,7 @@ Item {
                 width: 28
                 height: width
                 active: transportButton.waiting
-                sourceComponent: BusyIndicator {
+                sourceComponent: BrandBusyIndicator {
                     objectName: "sessionPlaybackFavoriteSpinner"
                     running: true
                 }
@@ -4839,7 +4836,7 @@ Item {
                         if (screen.state.playback_control.status === "uncertain") screen.owner.refreshPlayback()
                         else screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id)
                     }
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         objectName: "sessionVolumeReadSpinner"
                         anchors.centerIn: parent
                         width: 28; height: width
@@ -4986,9 +4983,8 @@ Item {
                         if (screen.state.playback_control.status === "uncertain") screen.owner.refreshPlayback()
                         else outputsPanel.refreshCurrentChoices(true)
                     }
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         objectName: "sessionOutputReadSpinner"
-                        palette.dark: BrandTheme.colors.text
                         anchors.centerIn: parent
                         width: 28
                         height: width
@@ -5098,7 +5094,7 @@ Item {
                             text: "✓"; color: BrandTheme.colors.text; font.pixelSize: 20
                             Accessible.ignored: true
                         }
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "sessionOutputSwitchSpinner"
                             visible: outputChoice.switching
                             running: visible
@@ -5413,7 +5409,7 @@ Item {
                         Layout.fillWidth: true
                         visible: statusMessage.text.length > 0
                         spacing: 10
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "requestedMomentProgress"
                             visible: momentsPanel.detail.state === "loading"
                                 || (momentsPanel.pending && !momentsPanel.detail.outcome_unknown)
@@ -5853,7 +5849,7 @@ Item {
                     implicitWidth: 56
                     enabled: !screen.owner.busy && !screen.searchRefreshPending && searchInput.text.trim().length > 0
                     onClicked: searchPanel.activateSearchButton()
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         objectName: "sessionSearchProgress"
                         anchors.centerIn: parent
                         width: 28
@@ -6051,7 +6047,7 @@ Item {
                         text: screen.tr("session_more"); enabled: searchPanel.canLoadMoreMatches
                         onClicked: searchPanel.loadMoreMatches()
                     }
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         visible: screen.owner.busy && !searchPanel.searchInProgress
                         running: visible
                         Layout.alignment: Qt.AlignHCenter
@@ -6115,11 +6111,10 @@ Item {
                     tertiary: true
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         anchors.centerIn: parent
                         width: 26
                         height: width
-                        palette.dark: BrandTheme.colors.text
                         running: parent.loading
                         visible: running
                     }
@@ -6129,7 +6124,7 @@ Item {
             RowLayout {
                 visible: momentInsight.detail.status !== "ready"
                 Layout.fillWidth: true
-                BusyIndicator {
+                BrandBusyIndicator {
                     visible: momentInsight.detail.status === "loading"
                     running: visible
                     Layout.preferredWidth: 28
@@ -6729,7 +6724,7 @@ Item {
             RowLayout {
                 visible: choices.progressVisible
                 Layout.fillWidth: true
-                BusyIndicator {
+                BrandBusyIndicator {
                     objectName: "sessionToolbarSettingsProgress"
                     running: parent.visible
                     Layout.preferredWidth: 30
@@ -6870,7 +6865,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
-                BusyIndicator {
+                BrandBusyIndicator {
                     objectName: "sessionVibeCastProgress"
                     visible: !!vibeCastPanel.sender.busy
                     running: visible

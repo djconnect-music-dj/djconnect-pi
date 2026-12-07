@@ -689,11 +689,10 @@ BrandWindow {
                 height: 28
                 visible: !refreshControl.loading
             }
-            BusyIndicator {
+            BrandBusyIndicator {
                 anchors.centerIn: parent
                 width: 28
                 height: width
-                palette.dark: BrandTheme.colors.text
                 visible: refreshControl.loading
                 running: visible
             }
@@ -1091,7 +1090,7 @@ BrandWindow {
             width: 42
             height: width
             active: control.waiting
-            sourceComponent: BusyIndicator {
+            sourceComponent: BrandBusyIndicator {
                 objectName: "playbackControlFavoriteSpinner"
                 running: true
             }
@@ -1653,7 +1652,7 @@ BrandWindow {
                                     visible: !mediaRow.starting
                                     iconName: "play"
                                 }
-                                BusyIndicator {
+                                BrandBusyIndicator {
                                     objectName: "mediaPlaySpinner"
                                     anchors.fill: parent
                                     visible: mediaRow.starting
@@ -1663,10 +1662,9 @@ BrandWindow {
                         }
                     }
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
                     id: mediaPullSpinner
                     objectName: "mediaPullRefreshSpinner"
-                    palette.dark: BrandTheme.colors.text
                     property bool requested: false
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 8
@@ -2066,7 +2064,7 @@ BrandWindow {
                 connectionLabel: root.tr("connection_type")
                 Layout.fillWidth: true
 
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: visible
                     visible: djconnect.busy && !djconnect.statusRefreshing
                     implicitWidth: 28
@@ -2368,7 +2366,7 @@ BrandWindow {
                 connectionLabel: root.tr("connection_type")
                 Layout.fillWidth: true
 
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: visible
                     visible: djconnect.busy && !djconnect.statusRefreshing
                     implicitWidth: 30
@@ -2775,10 +2773,9 @@ BrandWindow {
                         && !djconnect.controlOutputsRefreshing && djconnect.pendingOutputChoiceName.length === 0
                     opacity: enabled || djconnect.controlOutputsRefreshing ? 1 : 0.4
                     onClicked: djconnect.refreshControlOutputs()
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         anchors.centerIn: parent
                         width: 26; height: 26
-                        palette.dark: BrandTheme.colors.text
                         visible: djconnect.controlOutputsRefreshing
                         running: visible
                     }
@@ -3314,7 +3311,7 @@ BrandWindow {
                     opacity: enabled || uploading ? 1 : 0.5
                     Layout.fillWidth: true
                     onClicked: djconnect.confirmMusicDnaImport()
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         objectName: "musicDnaImportSpinner"
                         anchors.left: parent.left
                         anchors.leftMargin: 14
@@ -4429,7 +4426,7 @@ BrandWindow {
                     objectName: "trackInsightCardExportProgress"
                     visible: insightSharePopup.renderingCard
                     Layout.fillWidth: true
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         running: parent.visible
                         Layout.preferredWidth: 26
                         Layout.preferredHeight: 26
@@ -6280,7 +6277,7 @@ BrandWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         running: visible
                         Layout.preferredWidth: 36
                         Layout.preferredHeight: 36
@@ -7335,7 +7332,7 @@ BrandWindow {
                             message: root.tr("ask_dj_introduction")
                         }
 
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "askDjInitialHistoryProgress"
                             running: askDjPanel.visible && !root.screenBlanked
                                 && djconnect.askDjMessages.length === 0 && djconnect.askDjHistoryLoading
@@ -8128,7 +8125,7 @@ BrandWindow {
                                                         iconName: "play"
                                                         visible: !askDjItemRow.starting
                                                     }
-                                                    BusyIndicator {
+                                                    BrandBusyIndicator {
                                                         objectName: "askDjInlineMediaSpinner"
                                                         anchors.centerIn: parent
                                                         width: 22
@@ -8466,7 +8463,7 @@ BrandWindow {
                                                             }
                                                         }
 
-                                                        BusyIndicator {
+                                                        BrandBusyIndicator {
                                                             objectName: modelData.isFavorite ? "askDjFavoriteSpinner"
                                                                 : modelData.isFollowup ? "askDjFollowupSpinner"
                                                                 : modelData.isOutput ? "askDjOutputSpinner" : "askDjMediaSpinner"
@@ -8851,7 +8848,7 @@ BrandWindow {
                         Layout.preferredWidth: 52; Layout.fillHeight: true
                         enabled: askDjPanel.questionActionsReady
                             && askDjChatInput.enabled && askDjChatInput.text.trim().length > 0
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "askDjSendSpinner"
                             anchors.centerIn: parent
                             width: 26
@@ -9459,7 +9456,7 @@ BrandWindow {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 12
 
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: versionMismatchPanel.visible
                     implicitWidth: 34
                     implicitHeight: 34
@@ -10374,7 +10371,7 @@ BrandWindow {
                         visible: aboutAiCostsCard.costs.state !== "ready"
                         Layout.fillWidth: true
                         spacing: 10
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "aboutAiCostsLoading"
                             visible: aboutAiCostsCard.costs.state === "loading"
                             running: visible

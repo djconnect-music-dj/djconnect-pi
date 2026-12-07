@@ -202,11 +202,10 @@ GlassSheet {
                 onClicked: panel.selectScreen("")
             }
             CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
-            BusyIndicator {
+            BrandBusyIndicator {
                 objectName: "musicCanvasListProgress"
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
-                palette.dark: BrandTheme.colors.text
                 running: !!panel.state.busy && !!panel.state.loaded && !panel.state.detail_open
                 visible: running
                 Accessible.name: panel.tr("working")
@@ -270,12 +269,11 @@ GlassSheet {
                     text: panel.tr("description")
                     color: BrandTheme.colors.muted
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
                     objectName: "musicCanvasInitialProgress"
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredHeight: 42
                     Layout.preferredWidth: 42
-                    palette.dark: BrandTheme.colors.text
                     running: !!panel.state.busy && !panel.state.loaded
                     visible: running
                     Accessible.name: panel.tr("working")
