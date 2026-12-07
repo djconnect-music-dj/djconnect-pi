@@ -305,6 +305,7 @@ install_base_packages() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y \
     ca-certificates \
     curl \
+    fonts-noto-color-emoji \
     git \
     jq \
     libegl1 \

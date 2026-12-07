@@ -433,6 +433,7 @@ def test_repo_only_os_bootstrap_targets_lite_with_minimal_kiosk_runtime() -> Non
     assert "ssh -L ${DJCONNECT_VNC_PORT}:127.0.0.1:${DJCONNECT_VNC_PORT}" in script
     assert "libxkbcommon-x11-0" in script
     assert "libxcb-cursor0" in script
+    assert "fonts-noto-color-emoji" in script
     assert "openbox" not in script
     assert "gtk-application-prefer-dark-theme=true" not in script
     assert "glances" not in script.lower()
