@@ -7327,6 +7327,8 @@ BrandWindow {
 
                         IntroductionCard {
                             objectName: "askDjIntroduction"
+                            visible: !askDjPanel.searchOpen && !askDjPanel.displayedMessages.length
+                                && !djconnect.askDjHistoryLoading && !djconnect.askDjHistoryDenied
                             compact: root.width < 900
                             iconName: "chat"
                             title: root.tr("ask_dj")
