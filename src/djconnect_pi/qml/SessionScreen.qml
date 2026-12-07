@@ -6367,6 +6367,7 @@ Item {
     }
     GlassPopup {
         id: moreChoices
+        focus: true
         x: 20; y: toolbar.y + toolbar.height + 8
         width: Math.min(screen.width - 40, 420); padding: 16
         modal: true; dim: false
