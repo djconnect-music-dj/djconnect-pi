@@ -7221,6 +7221,7 @@ Item {
         readonly property bool bulk: screen.state.archive_delete.kind === "bulk"
         anchors.centerIn: parent
         width: Math.min(screen.width - 40, 560); padding: 24; modal: true
+        focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onAboutToHide: screen.owner.cancelHistoryDelete()
         background: GlassSurface { elevated: true }
