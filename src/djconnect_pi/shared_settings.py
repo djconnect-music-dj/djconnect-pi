@@ -78,6 +78,18 @@ def selection(value: Any) -> dict[str, Any]:
     return deepcopy(value)
 
 
+def available_announcement_outputs(data: dict) -> list[str]:
+    announcement = data.get("announcement_output")
+    outputs = announcement.get("outputs") if isinstance(announcement, dict) else None
+    if not isinstance(outputs, list):
+        return []
+    allowed = data["allowed_values"]["announcement_output"]
+    return [value for value in CHOICES["announcement_output"] if value in allowed and any(
+        isinstance(output, dict) and output.get("value") == value and output.get("available") is True
+        for output in outputs
+    )]
+
+
 def snapshot_response(data: Any) -> dict[str, Any]:
     if (
         not isinstance(data, dict)
@@ -304,6 +316,9 @@ class SharedSettingsClient:
             session = snap.get("session")
             current = (session or {}).get("settings") or snap["defaults"]
             selection({**current, **patch})
+            if ("announcement_output" in patch
+                    and patch["announcement_output"] not in available_announcement_outputs(data)):
+                raise SettingsError("rejected")
             requires_all = data.get("migration", {}).get("requires_review") or bool(
                 session and session.get("selection_required")
             )
@@ -411,6 +426,7 @@ class SharedSettingsClient:
             "selection_required": selection_required,
             "voice_available": data.get("voice_availability", {}).get("available")
             is True,
+            "available_announcement_outputs": available_announcement_outputs(data),
             "speaker_available": data.get("announcement_output", {}).get(
                 "speaker_available"
             )

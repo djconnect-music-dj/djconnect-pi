@@ -49,6 +49,8 @@ ColumnLayout {
         return option?.gender === gender ? voice : {kind: "provider_default"}
     }
     function canChoose(field, item) {
+        if (field === "announcement_output")
+            return (backend.sharedSettings.available_announcement_outputs || []).includes(item.value)
         if (field === "gender")
             return sameValue(draft.voice, voiceForGender(item.value))
                 || (backend.sharedSettings.writable || []).includes("voice")
@@ -271,6 +273,8 @@ ColumnLayout {
             font.pixelSize: 22
             enabled: !!editor.backend.sharedSettings.available && !editor.backend.sharedSettingsBusy &&
                      !editor.outcomeUncertain && editor.editToken.length > 0 &&
+                     (!(editor.changedFields.announcement_output || editor.backend.sharedSettings.selection_required)
+                      || editor.canChoose("announcement_output", {value: editor.draft.announcement_output})) &&
                      (editor.dirty || editor.backend.sharedSettings.selection_required)
             onClicked: {
                 var patch = {}

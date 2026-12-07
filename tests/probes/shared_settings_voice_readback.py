@@ -1,4 +1,4 @@
-"""Verify the settings editor saves a compatible gender and voice together."""
+"""Verify the settings editor saves compatible voice and available output choices."""
 
 import sys
 from pathlib import Path
@@ -21,15 +21,18 @@ Window {{
     width: {width}; height: 900
     property var patch
     property bool writableVoice: true
+    property bool speakerAvailable: false
     QtObject {{
         id: settingsBackend
         property int translationVersion: 0
         property bool sharedSettingsBusy: false
         property var sharedSettings: ({{
             available: true, selection_required: false, edit_token: "snapshot",
-            writable: fixture.writableVoice ? ["gender", "voice"] : ["gender"],
-            values: {{gender: "male", voice: {{kind: "provider_voice", provider_id: "p", voice_id: "m"}}}},
-            options: {{gender: ["default", "male", "female"], voice: [
+            writable: fixture.writableVoice ? ["gender", "voice", "announcement_output"] : ["gender", "announcement_output"],
+            available_announcement_outputs: fixture.speakerAvailable ? ["client_device", "ha_speaker"] : ["client_device"],
+            values: {{gender: "male", announcement_output: "client_device",
+                voice: {{kind: "provider_voice", provider_id: "p", voice_id: "m"}}}},
+            options: {{gender: ["default", "male", "female"], announcement_output: ["client_device", "ha_speaker"], voice: [
                 {{value: {{kind: "provider_default"}}, label: "Default"}},
                 {{value: {{kind: "provider_voice", provider_id: "p", voice_id: "m"}}, label: "M", gender: "male"}}
             ]}}
@@ -86,3 +89,17 @@ assert window.property("patch").toVariant() == {
 window.setProperty("writableVoice", False)
 assert not evaluate('canChoose("gender", {value: "female"})')
 assert evaluate('canChoose("gender", {value: "male"})')
+
+evaluate("loadConfirmed()")
+output = find_item(editor, "shared_choice_announcement_output")
+assert output is not None
+evaluate("activated(1)", output)
+assert not apply.isEnabled()
+window.setProperty("speakerAvailable", True)
+evaluate("activated(1)", output)
+assert apply.isEnabled()
+window.setProperty("speakerAvailable", False)
+assert not apply.isEnabled()
+window.setProperty("speakerAvailable", True)
+assert QMetaObject.invokeMethod(apply, "click")
+assert window.property("patch").toVariant() == {"announcement_output": "ha_speaker", "_edit_token": "snapshot"}
