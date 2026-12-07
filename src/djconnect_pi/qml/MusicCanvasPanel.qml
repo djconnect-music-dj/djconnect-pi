@@ -93,19 +93,21 @@ GlassSheet {
             if (value !== selection) applyChoice(value)
         }
         RowLayout {
+            id: settingRow
+            readonly property real columnWidth: Math.max(0, (width - spacing) / 2)
             Layout.fillWidth: true
             spacing: 12
             CanvasText {
                 objectName: "musicCanvasChoiceLabel-" + field.setting
                 text: panel.tr(field.setting)
-                Layout.preferredWidth: 1
+                Layout.preferredWidth: settingRow.columnWidth
                 Layout.minimumWidth: 0
                 Accessible.ignored: true
             }
             GlassButton {
                 objectName: "musicCanvasChoice-" + field.setting
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
+                Layout.preferredWidth: settingRow.columnWidth
                 Layout.minimumWidth: 52
                 implicitHeight: Math.max(panel.compact ? 54 : 62, contentItem.implicitHeight + topPadding + bottomPadding)
                 font.pixelSize: panel.compact ? 18 : 23

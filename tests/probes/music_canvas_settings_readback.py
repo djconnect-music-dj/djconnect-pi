@@ -81,7 +81,8 @@ Window {{
     }}
     MusicCanvasPanel {{
         controller: canvas
-        translate: key => key
+        translate: key => ({{canvas_composition: "Compositie", canvas_cadence: "Kunstwerk wisselen",
+                            canvas_matte: "Passe-partout"}})[key] || key
         Component.onCompleted: open()
     }}
 }}
@@ -212,6 +213,8 @@ for setting in ("composition", "cadence", "matte", "frame_finish", "matte_size")
     label = item_named(f"musicCanvasChoiceLabel-{setting}")
     choice_button = item_named(f"musicCanvasChoice-{setting}")
     assert label.isVisible() and choice_button.isVisible()
+    if setting in {"composition", "cadence", "matte"}:
+        assert label.property("lineCount") == 1, (setting, label.width())
     label_center = label.mapToScene(label.boundingRect().center())
     choice_center = choice_button.mapToScene(choice_button.boundingRect().center())
     assert label_center.x() + label.width() / 2 <= choice_center.x() - choice_button.width() / 2
