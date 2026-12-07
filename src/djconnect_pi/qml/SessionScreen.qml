@@ -6345,6 +6345,7 @@ Item {
     GlassPopup {
         id: sessionDjSettings
         objectName: "sessionDjSettings"
+        focus: true
         anchors.centerIn: parent
         width: Math.min(screen.width - 32, 560)
         height: Math.min(screen.height - 32, djSettingsEditor.implicitHeight + topPadding + bottomPadding)
