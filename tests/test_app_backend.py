@@ -2999,6 +2999,28 @@ def test_ask_dj_track_insight_error_keeps_a_localized_notice(error, key, text) -
     assert messages[0]["items"] == []
 
 
+def test_ask_dj_archived_track_insight_marks_unavailable_copy_without_replacing_raw_text() -> None:
+    technical = ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. "
+                 "Playbackmetadata staat apart; de audio is niet gemeten.")
+    nested = {"track": {"title": "Fixture"}, "analysis": {"summary": technical}}
+    messages = parse_ask_dj_messages({"messages": [
+        {"role": "assistant", "id": "insight", "track_insight": nested, "is_generated_text": True},
+        {"role": "assistant", "id": "ordinary", "text": technical},
+        {"role": "assistant", "id": "interpretation", "track_insight": {
+            **nested, "analysis": {"summary": "Original interpretation", "basis": "unmeasured_metadata_only_v1"},
+        }},
+    ]})
+
+    insight, ordinary, interpretation = messages
+    assert insight["text"] == technical
+    assert insight["trackInsightSummaryKey"] == "track_insight_analysis_unavailable"
+    assert insight["role"] == "assistant" and "noticeKey" not in insight
+    assert not insight["showGeneratedText"]
+    assert "trackInsightSummaryKey" not in ordinary
+    assert "trackInsightSummaryKey" not in interpretation
+    assert interpretation["displayText"] == "Original interpretation"
+
+
 def test_track_insight_no_track_and_rate_limit_clear_previous_view(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

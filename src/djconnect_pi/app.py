@@ -7096,12 +7096,10 @@ class DJConnectBackend(QObject):
         raw_analysis = track.get("analysis", {}) if isinstance(track, dict) else {}
         self._track_insight_verified_credit = track.get("verifiedCredit", {}) if isinstance(track, dict) else {}
         metadata_only = raw_analysis.get("basis") == "unmeasured_metadata_only_v1"
-        technical_fallback = text in _TRACK_INSIGHT_LEGACY_UNAVAILABLE and (
-            metadata_only or not self._track_insight_verified_credit
-        )
-        self._track_insight_text = self.tr_key("track_insight_analysis_unavailable") if technical_fallback else text
+        summary_key = message.get("trackInsightSummaryKey")
+        self._track_insight_text = self.tr_key(summary_key) if summary_key else text
         self._track_insight_audio_notice = (
-            _track_insight_unmeasured(raw_analysis) and not metadata_only and not technical_fallback
+            _track_insight_unmeasured(raw_analysis) and not metadata_only and not summary_key
         )
         self._track_insight_visualizer = _track_insight_visualizer(track, self._track_insight_items, self._track_insight_sections) if isinstance(track, dict) else {}
         self._track_insight_result_scope = scope
@@ -7907,6 +7905,7 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     actions = [] if queue_answer else _ask_dj_message_actions(item, track_insight)
     text = _ask_dj_display_text(text, actions)
     track_insight_data = _track_insight_data(item) if track_insight else {}
+    summary_key = _track_insight_summary_key(text, track_insight_data) if track_insight and role == "assistant" else ""
     items = [] if queue_answer else _ask_dj_message_items(
         item, assistant_payload, track_insight_data, track_insight, recent_history,
         actions if role == "assistant" else [],
@@ -7928,7 +7927,7 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         "origin": str(item.get("origin") or ""),
         "text": text,
         "displayText": display_text,
-        "showGeneratedText": not notice_key and role == "assistant" and kind not in {"system", "status"}
+        "showGeneratedText": not (notice_key or summary_key) and role == "assistant" and kind not in {"system", "status"}
             and generated is True and str(text_source or "").strip().lower() != "fallback",
         "created_at": str(item.get("created_at") or item.get("timestamp") or item.get("server_time") or ""),
         "images": [] if has_recent_history_rows else _ask_dj_images(item.get("images")),
@@ -7953,6 +7952,8 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
             message["analysis"].get("sections", []), (display_text,))
     if notice_key:
         message["noticeKey"] = notice_key
+    elif summary_key:
+        message["trackInsightSummaryKey"] = summary_key
     return message
 
 
@@ -8249,6 +8250,14 @@ _TRACK_INSIGHT_LEGACY_UNAVAILABLE = frozenset({
     ("No hay un análisis musical cualificado para esta grabación. Los metadatos de reproducción se muestran aparte; "
      "no se ha medido el audio."),
 })
+
+
+def _track_insight_summary_key(text: str, insight: dict[str, object]) -> str:
+    if text in _TRACK_INSIGHT_LEGACY_UNAVAILABLE and (
+        insight["analysis"].get("basis") == "unmeasured_metadata_only_v1" or not insight["verifiedCredit"]
+    ):
+        return "track_insight_analysis_unavailable"
+    return ""
 
 
 def _track_insight_unmeasured(analysis: dict[str, object]) -> bool:

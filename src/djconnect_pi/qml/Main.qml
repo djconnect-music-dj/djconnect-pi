@@ -6933,8 +6933,15 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
+        function localizedMessageText(message) {
+            const key = message.noticeKey || message.trackInsightSummaryKey
+            return key ? root.tr(key) : ""
+        }
         function displayedMessageText(message) {
-            return message.noticeKey ? root.tr(message.noticeKey) : message.displayText ?? message.text ?? ""
+            return localizedMessageText(message) || (message.displayText ?? message.text ?? "")
+        }
+        function plainMessageText(message) {
+            return localizedMessageText(message) || message.text || ""
         }
         readonly property bool hasSavedMessages: displayedMessages.some(message => !message.privateCatalogue)
         property real messageClock: Date.now()
@@ -6961,8 +6968,7 @@ BrandWindow {
             const results = []
             if (query) {
                 for (let i = 0; i < messages.length; i++) {
-                    if (!messages[i].privateCatalogue && searchText(messages[i].noticeKey
-                            ? displayedMessageText(messages[i]) : messages[i].text || "").includes(query))
+                    if (!messages[i].privateCatalogue && searchText(plainMessageText(messages[i])).includes(query))
                         results.push({row: i, messageId: messages[i].id || ""})
                 }
             }
@@ -7418,7 +7424,7 @@ BrandWindow {
                                 contextActions: (bubble.canUseDraft ? [{name: "draft", label: bubble.draftActionLabel}] : [])
                                     .concat(bubble.canOpenFeedback ? [{name: "feedback", label: root.tr("ask_dj_feedback_title")}] : [])
                                 onContextActionRequested: name => {
-                                    if (name === "draft") askDjPanel.useMessageAsDraft(modelData.text)
+                                    if (name === "draft") askDjPanel.useMessageAsDraft(askDjPanel.plainMessageText(modelData))
                                     else if (name === "feedback") askDjPanel.openMessageFeedback(bubble.messageId)
                                 }
                                 onDeleteRequested: {
@@ -7564,7 +7570,7 @@ BrandWindow {
                                         Accessible.name: bubble.draftActionLabel
                                         ToolTip.text: bubble.draftActionLabel
                                         ToolTip.visible: hovered
-                                        onClicked: askDjPanel.useMessageAsDraft(modelData.text)
+                                        onClicked: askDjPanel.useMessageAsDraft(askDjPanel.plainMessageText(modelData))
                                     }
                                     GlassButton {
                                         objectName: "askDjAnswerFeedback"
