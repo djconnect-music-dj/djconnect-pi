@@ -6075,7 +6075,8 @@ Item {
         objectName: "sessionMomentInsight"
         readonly property var detail: screen.owner.momentTrackInsight
         readonly property var credit: detail.credit || ({})
-        readonly property bool separateSummary: !credit.context || credit.context !== detail.summary
+        readonly property string summary: detail.summary_key ? screen.tr(detail.summary_key) : detail.summary || ""
+        readonly property bool separateSummary: !credit.context || credit.context !== summary
         readonly property var listeningCues: detail.listening_cues || []
         property bool refreshNoticeVisible: false
         onDetailChanged: {
@@ -6285,7 +6286,7 @@ Item {
                     Text {
                         objectName: "sessionMomentInsightSummary"
                         visible: momentInsight.separateSummary
-                        text: momentInsight.detail.summary || ""
+                        text: momentInsight.summary
                         textFormat: Text.PlainText
                         color: BrandTheme.colors.text
                         font.pixelSize: 20

@@ -24,9 +24,9 @@ from PySide6.QtCore import (
 from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
 from .i18n import format_duration_minutes, locale_for_language, translate
+from .moment_speaker import MomentSpeaker
 from .music_canvas import MusicCanvas
 from .persona_reaction import PersonaReaction
-from .moment_speaker import MomentSpeaker
 from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation
@@ -82,6 +82,7 @@ from .session_projection import (
     session_playback,
     text,
     timestamp,
+    track_insight_summary_key,
     track_insight_verified_credit,
 )
 from .session_retained_artwork import RetainedEntryArtwork
@@ -2355,6 +2356,7 @@ class SessionController(QObject):
             if title and summary:
                 request["media_identity"] = media_identity
                 credit = track_insight_verified_credit(analysis)
+                summary_key = track_insight_summary_key(summary, analysis.get("basis"), credit)
                 cues = analysis.get("listening_cues")
                 listening_cues = list(dict.fromkeys(
                     cue for value in cues[:5] if (cue := text(value, 240).strip())
@@ -2362,9 +2364,10 @@ class SessionController(QObject):
                 request["view"] = {"status": "ready", "title": title, "summary": summary,
                                    "artist": text(track.get("artist"), 2048).strip(),
                                    "album": text(track.get("album"), 2048).strip(), "credit": credit,
+                                   "summary_key": summary_key,
                                    "palette": moment_insight_palette(data.get("visual_profile")),
                                    "listening_cues": listening_cues,
-                                   "unmeasured_audio": analysis.get("measured_audio") is False}
+                                   "unmeasured_audio": analysis.get("measured_audio") is False and not summary_key}
                 if manual:
                     request["view"]["refreshed"] = True
             else:

@@ -146,6 +146,7 @@ from .session_projection import (
     history_page,
     session_playback,
     timestamp,
+    track_insight_summary_key,
     track_insight_verified_credit,
     volume_observation,
 )
@@ -7905,7 +7906,11 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
     actions = [] if queue_answer else _ask_dj_message_actions(item, track_insight)
     text = _ask_dj_display_text(text, actions)
     track_insight_data = _track_insight_data(item) if track_insight else {}
-    summary_key = _track_insight_summary_key(text, track_insight_data) if track_insight and role == "assistant" else ""
+    summary_key = ""
+    if track_insight and role == "assistant":
+        summary_key = track_insight_summary_key(
+            text, track_insight_data["analysis"].get("basis"), track_insight_data["verifiedCredit"],
+        )
     items = [] if queue_answer else _ask_dj_message_items(
         item, assistant_payload, track_insight_data, track_insight, recent_history,
         actions if role == "assistant" else [],
@@ -8236,28 +8241,6 @@ def _track_insight_allowed_analysis(analysis: dict[str, object]) -> dict[str, ob
         "sections",
     }
     return {key: value for key, value in analysis.items() if key in allowed}
-
-
-_TRACK_INSIGHT_LEGACY_UNAVAILABLE = frozenset({
-    ("No qualified musical analysis is available for this recording. Playback metadata is shown separately; "
-     "no audio was measured."),
-    ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. Playbackmetadata staat apart; "
-     "de audio is niet gemeten."),
-    ("Für diese Aufnahme ist keine qualifizierte musikalische Analyse verfügbar. Wiedergabemetadaten stehen separat; "
-     "das Audio wurde nicht gemessen."),
-    ("Aucune analyse musicale qualifiée n’est disponible pour cet enregistrement. Les métadonnées de lecture "
-     "sont séparées ; l’audio n’a pas été mesuré."),
-    ("No hay un análisis musical cualificado para esta grabación. Los metadatos de reproducción se muestran aparte; "
-     "no se ha medido el audio."),
-})
-
-
-def _track_insight_summary_key(text: str, insight: dict[str, object]) -> str:
-    if text in _TRACK_INSIGHT_LEGACY_UNAVAILABLE and (
-        insight["analysis"].get("basis") == "unmeasured_metadata_only_v1" or not insight["verifiedCredit"]
-    ):
-        return "track_insight_analysis_unavailable"
-    return ""
 
 
 def _track_insight_unmeasured(analysis: dict[str, object]) -> bool:
