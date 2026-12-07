@@ -2869,6 +2869,38 @@ def test_track_insight_uses_explicit_unmeasured_basis_without_inventing_metrics(
     assert not backend.trackInsightAudioNotice
 
 
+@pytest.mark.parametrize("language,expected", [
+    ("en", "Audio measurements are not available for this track."),
+    ("nl", "Voor dit nummer zijn geen audiometingen beschikbaar."),
+    ("de", "Für diesen Titel sind keine Audiomessungen verfügbar."),
+    ("fr", "Aucune mesure audio n’est disponible pour ce morceau."),
+    ("es", "No hay mediciones de audio disponibles para esta canción."),
+])
+@pytest.mark.parametrize("basis", ["unmeasured_metadata_only_v1", None])
+def test_track_insight_localizes_unavailable_analysis_in_view_and_share(tmp_path: Path, language, expected, basis) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.language = language
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.paired, backend.cfg.device_token = True, "fixture-token"
+    technical = ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. "
+                 "Playbackmetadata staat apart; de audio is niet gemeten.")
+    analysis = {"summary": technical, "full_text": technical}
+    if basis is not None:
+        analysis.update(basis=basis, measured_audio=False)
+    backend._apply_track_insight_data({"track": {"title": "Fixture"}, "analysis": analysis})
+
+    assert backend.trackInsightText.startswith(expected)
+    assert backend.trackInsightText in backend.trackInsightShareText
+    assert technical not in backend.trackInsightShareText
+    assert analysis["summary"] == analysis["full_text"] == technical
+
+    analysis.update(summary="Original interpretation", full_text="Original interpretation")
+    backend._apply_track_insight_data({"track": {"title": "Fixture"}, "analysis": analysis})
+    assert backend.trackInsightText == "Original interpretation"
+    assert "Original interpretation" in backend.trackInsightShareText
+
+
 def test_track_insight_visualizer_decodes_backend_visualisation_payload(tmp_path: Path, monkeypatch) -> None:
     ensure_app()
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", lambda url: f"file:///cache/{url.rsplit('/', 1)[-1]}")

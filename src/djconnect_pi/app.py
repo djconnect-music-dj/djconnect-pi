@@ -7089,14 +7089,20 @@ class DJConnectBackend(QObject):
         self._track_insight_artist = str(track_data.get("artist") or self.playback.artist or "").strip() if isinstance(track_data, dict) else self.playback.artist
         self._track_insight_album = str(track_data.get("album") or "").strip() if isinstance(track_data, dict) else ""
         self._track_insight_image_url = cached_image_url(image_url) if image_url else self.playback.image_url
-        self._track_insight_text = str(message.get("text") or "").strip()
+        text = str(message.get("text") or "").strip()
         self._track_insight_error = ""
         self._track_insight_items = list(message.get("items")) if isinstance(message.get("items"), list) else []
         self._track_insight_sections = list(analysis.get("sections")) if isinstance(analysis.get("sections"), list) else []
         raw_analysis = track.get("analysis", {}) if isinstance(track, dict) else {}
-        self._track_insight_audio_notice = (_track_insight_unmeasured(raw_analysis)
-                                            and raw_analysis.get("basis") != "unmeasured_metadata_only_v1")
         self._track_insight_verified_credit = track.get("verifiedCredit", {}) if isinstance(track, dict) else {}
+        metadata_only = raw_analysis.get("basis") == "unmeasured_metadata_only_v1"
+        technical_fallback = text in _TRACK_INSIGHT_LEGACY_UNAVAILABLE and (
+            metadata_only or not self._track_insight_verified_credit
+        )
+        self._track_insight_text = self.tr_key("track_insight_analysis_unavailable") if technical_fallback else text
+        self._track_insight_audio_notice = (
+            _track_insight_unmeasured(raw_analysis) and not metadata_only and not technical_fallback
+        )
         self._track_insight_visualizer = _track_insight_visualizer(track, self._track_insight_items, self._track_insight_sections) if isinstance(track, dict) else {}
         self._track_insight_result_scope = scope
         self._track_insight_deadline = deadline
@@ -8229,6 +8235,20 @@ def _track_insight_allowed_analysis(analysis: dict[str, object]) -> dict[str, ob
         "sections",
     }
     return {key: value for key, value in analysis.items() if key in allowed}
+
+
+_TRACK_INSIGHT_LEGACY_UNAVAILABLE = frozenset({
+    ("No qualified musical analysis is available for this recording. Playback metadata is shown separately; "
+     "no audio was measured."),
+    ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. Playbackmetadata staat apart; "
+     "de audio is niet gemeten."),
+    ("Für diese Aufnahme ist keine qualifizierte musikalische Analyse verfügbar. Wiedergabemetadaten stehen separat; "
+     "das Audio wurde nicht gemessen."),
+    ("Aucune analyse musicale qualifiée n’est disponible pour cet enregistrement. Les métadonnées de lecture "
+     "sont séparées ; l’audio n’a pas été mesuré."),
+    ("No hay un análisis musical cualificado para esta grabación. Los metadatos de reproducción se muestran aparte; "
+     "no se ha medido el audio."),
+})
 
 
 def _track_insight_unmeasured(analysis: dict[str, object]) -> bool:

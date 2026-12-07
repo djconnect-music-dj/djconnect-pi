@@ -51,6 +51,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "track_insight_retry_action": "Opnieuw proberen",
         "track_insight_summary": "Samenvatting",
         "track_insight_analysis_heading": "Analyse",
+        "track_insight_analysis_unavailable": (
+            "Voor dit nummer zijn geen audiometingen beschikbaar. Achtergrondinformatie en duiding staan los van audiometingen."
+        ),
         "track_insight_unmeasured_audio": "Voor deze analyse is geen audio gemeten.",
         "track_insight_verified_credits": "Geverifieerde credits",
         "track_insight_interpretation": "Duiding",
@@ -345,6 +348,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "track_insight_retry_action": "Try again",
         "track_insight_summary": "Summary",
         "track_insight_analysis_heading": "Analysis",
+        "track_insight_analysis_unavailable": (
+            "Audio measurements are not available for this track. Background information and interpretation are separate from audio measurements."
+        ),
         "track_insight_unmeasured_audio": "No audio was measured for this analysis.",
         "track_insight_verified_credits": "Verified credits",
         "track_insight_interpretation": "Interpretation",
@@ -648,6 +654,9 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_less_like_this": "Weniger davon", "music_discovery_hide_artist": "Künstler ausblenden",
         "track_insight_summary": "Zusammenfassung", "track_insight_genre": "Genre", "track_insight_vibe": "Stimmung",
         "track_insight_analysis_heading": "Analyse",
+        "track_insight_analysis_unavailable": (
+            "Für diesen Titel sind keine Audiomessungen verfügbar. Hintergrundinformationen und Einordnung sind von Audiomessungen getrennt."
+        ),
         "track_insight_unmeasured_audio": "Für diese Analyse wurde kein Audio gemessen.",
         "track_insight_retry_action": "Erneut versuchen",
         "track_insight_verified_credits": "Verifizierte Credits",
@@ -772,6 +781,9 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_less_like_this": "Moins comme ça", "music_discovery_hide_artist": "Masquer l'artiste",
         "track_insight_summary": "Résumé", "track_insight_genre": "Genre", "track_insight_vibe": "Ambiance",
         "track_insight_analysis_heading": "Analyse",
+        "track_insight_analysis_unavailable": (
+            "Aucune mesure audio n’est disponible pour ce morceau. Le contexte et l’interprétation sont distincts des mesures audio."
+        ),
         "track_insight_unmeasured_audio": "Aucun audio n’a été mesuré pour cette analyse.",
         "track_insight_retry_action": "Réessayer",
         "track_insight_verified_credits": "Crédits vérifiés",
@@ -892,6 +904,9 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_less_like_this": "Menos así", "music_discovery_hide_artist": "Ocultar artista",
         "track_insight_summary": "Resumen", "track_insight_genre": "Género", "track_insight_vibe": "Ambiente",
         "track_insight_analysis_heading": "Análisis",
+        "track_insight_analysis_unavailable": (
+            "No hay mediciones de audio disponibles para esta canción. La información de contexto y la interpretación son independientes de las mediciones de audio."
+        ),
         "track_insight_unmeasured_audio": "No se midió audio para este análisis.",
         "track_insight_retry_action": "Volver a intentar",
         "track_insight_verified_credits": "Créditos verificados",
