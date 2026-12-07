@@ -6625,6 +6625,7 @@ Item {
         y: fromTrackInsight ? trackInsightTop : toolbar.y + toolbar.height + 8
         width: Math.min(screen.width - 24, 560); padding: 22
         modal: true; dim: false
+        focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onOpened: if (!settings.available) checkSettings(false)
         onClosed: {
