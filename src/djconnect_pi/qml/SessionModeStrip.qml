@@ -14,6 +14,7 @@ GlassSurface {
     property bool inVibeScape: false
     readonly property bool keyboardFocus: flowButton.visualFocus || forecastButton.visualFocus || vibeScapeButton.visualFocus
     property Item nextAfterModes: null
+    property Item previousBeforeModes: null
     readonly property Item firstTabControl: flowButton
     readonly property Item lastModeControl: vibeScapeButton
     signal flowRequested()
@@ -35,7 +36,7 @@ GlassSurface {
             id: flowButton
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: modeSwitch.inVibeScape ? (forecastButton.visible ? forecastButton : vibeScapeButton) : null
-            KeyNavigation.backtab: modeSwitch.inVibeScape ? (modeSwitch.nextAfterModes || vibeScapeButton) : null
+            KeyNavigation.backtab: modeSwitch.inVibeScape ? (modeSwitch.previousBeforeModes || vibeScapeButton) : null
             objectName: modeSwitch.inVibeScape ? "vibeScapeFlow" : "sessionFlowMode"; text: modeSwitch.translate("session_flow")
             Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.preferredHeight: 48; padding: 8
             checked: !modeSwitch.inVibeScape && !modeSwitch.showingForecast

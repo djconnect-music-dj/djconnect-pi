@@ -245,6 +245,7 @@ Rectangle {
         vibeScapeAvailable: true
         inVibeScape: true
         nextAfterModes: dynamicsSlider.visible ? dynamicsSlider : null
+        previousBeforeModes: helpButton.visible ? helpButton : null
         anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Math.min(Math.max(4, scene.pickerTop), Math.max(4, scene.height - height - 12))
         visible: scene.controlsVisible || opacity > 0
