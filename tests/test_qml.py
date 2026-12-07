@@ -985,6 +985,20 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_qml_shared_settings_keeps_voice_compatible_with_gender() -> None:
+    probe = Path(__file__).parent / "probes/shared_settings_voice_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width)],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_music_canvas_opens_each_screen_with_presentation_settings_collapsed() -> None:
     probe = Path(__file__).parent / "probes/music_canvas_settings_readback.py"
     for width in (720, 1200):

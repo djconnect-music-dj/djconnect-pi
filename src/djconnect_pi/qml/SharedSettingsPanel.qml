@@ -42,14 +42,24 @@ ColumnLayout {
         return list.map(function(value) { return { value: value, label_key: "shared_" + field + "_" + value } })
     }
     function label(item) { return item.label_key ? tr(item.label_key) : item.label }
+    function voiceForGender(gender) {
+        const voice = draft.voice
+        if (!gender || gender === "default" || voice?.kind !== "provider_voice") return voice
+        const option = options("voice").find(item => sameValue(item.value, voice))
+        return option?.gender === gender ? voice : {kind: "provider_default"}
+    }
     function canChoose(field, item) {
+        if (field === "gender")
+            return sameValue(draft.voice, voiceForGender(item.value))
+                || (backend.sharedSettings.writable || []).includes("voice")
         return field !== "voice" || item.value.kind === "provider_default" || !draft.gender
             || draft.gender === "default" || item.gender === draft.gender
     }
     function selectedIndex(field) {
+        const selected = field === "voice" && changedFields.gender ? voiceForGender(draft.gender) : draft[field]
         var list = options(field)
         for (var i = 0; i < list.length; ++i)
-            if (sameValue(list[i].value, draft[field])) return i
+            if (sameValue(list[i].value, selected)) return i
         return -1
     }
     function sameValue(a, b) {
@@ -266,6 +276,11 @@ ColumnLayout {
                 var patch = {}
                 var fields = editor.backend.sharedSettings.selection_required ? editor.allFields : Object.keys(editor.changedFields)
                 for (var i = 0; i < fields.length; ++i) patch[fields[i]] = editor.draft[fields[i]]
+                // Resolve the final draft so reverting the gender keeps the original voice.
+                if (editor.changedFields.gender) {
+                    const voice = editor.voiceForGender(patch.gender)
+                    if (!editor.sameValue(editor.draft.voice, voice)) patch.voice = voice
+                }
                 patch._edit_token = editor.editToken
                 editor.saving = true
                 editor.backend.saveSharedSettings(patch)
