@@ -542,7 +542,7 @@ class DJConnectBackend(QObject):
         self._track_insight_recovery_after = None
         self._ask_dj_unavailable_until = 0.0
         self._ask_dj_poll_error_count = 0
-        self._ask_dj_poll_in_flight = False
+        self._ask_dj_poll_in_flight = None
         self._media_playback_navigation_scope = None
         self._media_loads_in_flight: set[str] = set()
         self._media_list_load_failures: set[str] = set()
@@ -5624,7 +5624,9 @@ class DJConnectBackend(QObject):
         if ticket != self._private_read_context():
             return False
         try:
-            data = self.client.ask_dj_history(self._ask_dj_history_revision)
+            data = self.client.ask_dj_history(
+                self._ask_dj_history_revision, scope_current=lambda: ticket == self._private_read_context(),
+            )
             if ticket != self._private_read_context():
                 return False
             self._apply_profile_context(data)
@@ -6244,30 +6246,40 @@ class DJConnectBackend(QObject):
         now = time.monotonic()
         if self._ask_dj_busy or self._ask_dj_poll_in_flight or now < self._ask_dj_unavailable_until:
             return
-        self._ask_dj_poll_in_flight = True
-        self._executor.submit(self._poll_ask_dj_history_worker)
+        request = object()
+        self._ask_dj_poll_in_flight = request
+        self._executor.submit(self._poll_ask_dj_history_worker, self._private_read_context(), request)
 
-    def _poll_ask_dj_history_worker(self) -> None:
-        ticket = self._private_read_context()
+    def _poll_ask_dj_history_worker(self, ticket=None, request=None) -> None:
+        if ticket is None:
+            ticket = self._private_read_context()
+
+        def scope_current() -> bool:
+            return (ticket == self._private_read_context()
+                    and (request is None or request is self._ask_dj_poll_in_flight))
+
         try:
-            data = self.client.ask_dj_history(self._ask_dj_history_revision)
-            if ticket != self._private_read_context():
-                self._ask_dj_poll_in_flight = False
+            if not scope_current():
+                return
+            data = self.client.ask_dj_history(self._ask_dj_history_revision, scope_current=scope_current)
+            if not scope_current():
                 return
             self._apply_profile_context(data)
             ticket = self._private_read_context()
             self._persist_backend_summary()
-        except (AuthenticationError, ProtocolVersionMismatch, BackendUnavailable, DJConnectError, requests.RequestException) as exc:
-            self._ask_dj_poll_error_count = min(self._ask_dj_poll_error_count + 1, 6)
-            delay = min(300, 10 * (2 ** (self._ask_dj_poll_error_count - 1)))
-            self._ask_dj_unavailable_until = time.monotonic() + delay
-            _LOGGER.warning("Ask DJ read-only poll unavailable; retrying later: %s", exc.__class__.__name__)
-            self._ask_dj_poll_in_flight = False
-            return
-        self._ask_dj_poll_error_count = 0
-        self._ask_dj_unavailable_until = 0.0
-        self._askDjReady.emit(self._profile_read_result({**data, "_ask_dj_history_read": True}, ticket))
-        self._ask_dj_poll_in_flight = False
+        except (DJConnectError, requests.RequestException) as exc:
+            if scope_current():
+                self._ask_dj_poll_error_count = min(self._ask_dj_poll_error_count + 1, 6)
+                delay = min(300, 10 * (2 ** (self._ask_dj_poll_error_count - 1)))
+                self._ask_dj_unavailable_until = time.monotonic() + delay
+                _LOGGER.warning("Ask DJ read-only poll unavailable; retrying later: %s", exc.__class__.__name__)
+        else:
+            self._ask_dj_poll_error_count = 0
+            self._ask_dj_unavailable_until = 0.0
+            self._askDjReady.emit(self._profile_read_result({**data, "_ask_dj_history_read": True}, ticket))
+        finally:
+            if self._ask_dj_poll_in_flight is request:
+                self._ask_dj_poll_in_flight = None
 
     def _cache_media_artwork_async(self, kind: str, items: list[dict[str, object]]) -> None:
         # The compact ListView already loads nearby covers. A second pass would
@@ -6797,7 +6809,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_clear_unconfirmed = False
         self._ask_dj_busy_question = None
         self._ask_dj_poll_error_count = 0
-        self._ask_dj_poll_in_flight = False
+        self._ask_dj_poll_in_flight = None
         self._ask_dj_unavailable_until = 0.0
         if reset_revisions:
             self._ask_dj_history_revision = 0

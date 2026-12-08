@@ -325,13 +325,18 @@ class HAClient:
                 expected_session_id is not None and expected_session_id != self.active_session_id()):
             raise StaleBackendAction(translate(self.cfg.language, "media_choice_changed"))
 
-    def ask_dj_history(self, since_revision: int = 0) -> dict[str, Any]:
+    def ask_dj_history(self, since_revision: int = 0, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
         url = self._djconnect_url(f"ask_dj/history?since_revision={max(0, int(since_revision))}")
         _LOGGER.debug("GET %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
         started = time.monotonic()
-        response = requests.get(url, params=self._profile_query_params("ask_dj"), headers=self._headers(), timeout=self.timeout)
+        params = self._profile_query_params("ask_dj")
+        headers = self._headers()
+        self._require_command_scope(None, scope_current)
+        response = requests.get(url, params=params, headers=headers, timeout=self.timeout)
         _LOGGER.debug("GET %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+        self._require_command_scope(None, scope_current)
         data = self._json(response)
+        self._require_command_scope(None, scope_current)
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)

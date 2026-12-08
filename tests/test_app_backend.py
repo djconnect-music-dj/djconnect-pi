@@ -1276,7 +1276,7 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
         backend.client.ask_dj_history = Mock(return_value=answer)
         backend._persist_backend_summary = Mock()
         backend._poll_ask_dj_history_worker()
-        backend.client.ask_dj_history.assert_called_once_with(3)
+        backend.client.ask_dj_history.assert_called_once_with(3, scope_current=ANY)
     else:
         backend._apply_ask_dj_refresh_result(answer)
     assert not backend.askDjDeliveryKey
@@ -3632,7 +3632,7 @@ def test_ask_dj_poll_worker_uses_revision_and_applies_backoff(tmp_path: Path) ->
 
     backend._poll_ask_dj_history_worker()
 
-    backend.client.ask_dj_history.assert_called_once_with(7)
+    backend.client.ask_dj_history.assert_called_once_with(7, scope_current=ANY)
     assert backend.askDjMessages[0]["text"] == "Hoi"
     assert backend._ask_dj_history_revision == 8
     assert backend._ask_dj_poll_error_count == 0
@@ -3642,6 +3642,60 @@ def test_ask_dj_poll_worker_uses_revision_and_applies_backoff(tmp_path: Path) ->
 
     assert backend._ask_dj_poll_error_count == 1
     assert backend._ask_dj_unavailable_until > 0
+
+
+@pytest.mark.parametrize("poll", [False, True])
+def test_ask_dj_history_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, poll):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_type="personal", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+
+    def reply(*_args, **_kwargs):
+        backend.cfg.active_profile_id = "replacement"
+        backend._clear_ask_dj_cache()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {"success": True, "profile_id": "original", "history_revision": 9,
+                                      "messages": [{"id": "stale", "role": "assistant", "text": "Test answer"}]}
+        return response
+
+    get = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.get", get)
+    if poll:
+        backend._poll_ask_dj_history_worker()
+    else:
+        backend._load_ask_dj_history_worker(
+            ticket=backend._private_read_context(), show_toast=True, context_request=None,
+        )
+
+    get.assert_called_once()
+    assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.askDjMessages and not backend._ask_dj_history_revision
+    assert not backend._ask_dj_poll_error_count and not backend._ask_dj_unavailable_until
+
+
+def test_queued_ask_dj_poll_cannot_read_the_replacement_profile(tmp_path: Path):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(paired=True, device_token="fixture", active_profile_id="original"))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.client.ask_dj_history = Mock(return_value={"success": True, "messages": []})
+
+    backend.pollAskDjHistory()
+    assert backend._ask_dj_poll_in_flight
+    old = backend._executor.submit.call_args
+    backend.cfg.active_profile_id = "replacement"
+    backend._clear_ask_dj_cache()
+    backend._sync_config_from_disk = Mock()
+    backend.pollAskDjHistory()
+    old.args[0](*old.args[1:])
+
+    backend.client.ask_dj_history.assert_not_called()
+    assert backend._ask_dj_poll_in_flight
 
 
 def test_ask_dj_action_tap_sends_structured_payload_only(tmp_path: Path) -> None:
