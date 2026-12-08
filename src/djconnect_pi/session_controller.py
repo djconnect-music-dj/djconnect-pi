@@ -2688,7 +2688,7 @@ class SessionController(QObject):
         if manual:
             self._launch(action, request, manual_refresh=True)
         else:
-            self._launch(action, request)
+            self._launch(action, request, background=True)
 
     @Slot(str, float)
     def extendEntries(self, anchor_entry_id="", offset=0):

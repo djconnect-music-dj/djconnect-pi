@@ -2007,6 +2007,26 @@ def test_previous_page_is_a_fresh_server_read_with_no_retained_body_cache(contro
     assert not owner.state['has_previous_entries']
 
 
+def test_reading_from_the_beginning_supersedes_a_passive_history_refresh(controller):
+    owner, backend = controller
+    pages = paged_timeline(owner)
+    backend.jobs.pop()()
+    owner.nextEntries()
+    backend.jobs.pop()()
+
+    owner.refreshSaved(pages[1]['entries'][0]['entry_id'])
+    passive_refresh = backend.jobs.pop()
+    assert not owner.busy
+
+    owner.firstEntries()
+    backend.jobs.pop()()
+    assert owner.transport.timeline.call_args.kwargs == {'window': None, 'cursor': ''}
+    passive_refresh()
+
+    assert owner.state['timeline']['entries'][0]['entry_id'] == pages[0]['entries'][0]['entry_id']
+    assert not owner.state['has_previous_entries']
+
+
 @pytest.mark.parametrize('changed_revision', [False, True])
 def test_stale_previous_page_uses_fresh_visible_anchor_and_forgets_old_trail(controller, changed_revision):
     from copy import deepcopy
