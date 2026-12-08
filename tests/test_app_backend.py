@@ -66,6 +66,7 @@ from djconnect_pi.ha import (
     StatusObservation,
     UnsupportedBackendCapability,
 )
+from djconnect_pi.paired_websocket import PairedDenied, PairedReply
 from djconnect_pi.session_transport import SessionError
 
 
@@ -8839,11 +8840,11 @@ def test_now_playing_seek_requires_the_same_observed_output(
     command.args[1]()
     if reported_device == "speaker-a":
         if expected_delta is not None:
-            transport.playback_seek_offset.assert_called_once_with(transport.binding(), expected_delta)
+            transport.playback_seek_offset.assert_called_once_with(transport.binding(), expected_delta, scope_current=ANY)
         else:
             transport.playback_seek_offset.assert_not_called()
         if mode == "relative":
-            transport.playback_adjustment.assert_called_once_with(transport.binding(), "seek_relative", target)
+            transport.playback_adjustment.assert_called_once_with(transport.binding(), "seek_relative", target, scope_current=ANY)
         assert backend._refresh_worker.call_count == int(mode == "relative" or expected_delta is not None)
         assert not notifications
     else:
@@ -8888,7 +8889,7 @@ def test_compact_seek_preview_does_not_replace_playback_or_survive_its_scope(tmp
     command = backend._run.call_args
     assert backend.pendingSeekPositionMilliseconds == 0 and backend.playback is original
     command.args[1]()
-    transport.playback_seek_offset.assert_called_once_with(transport.binding(), -2800)
+    transport.playback_seek_offset.assert_called_once_with(transport.binding(), -2800, scope_current=ANY)
     if outcome == "failed":
         backend._refresh_worker.assert_not_called()
         command.kwargs["done"]()
@@ -8997,10 +8998,58 @@ def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, pha
             observe("original")
         backend._run.call_args.args[1]()
     if phase == "unchanged":
-        transport.playback_seek_offset.assert_called_once_with(transport.binding(), 22000)
+        transport.playback_seek_offset.assert_called_once_with(transport.binding(), 22000, scope_current=ANY)
     else:
         transport.playback_seek_offset.assert_not_called()
     assert transport.playback_status.call_count == int(phase in {"unchanged", "during_status"})
+
+
+@pytest.mark.parametrize("route", ["websocket", "https_fallback"])
+def test_seek_drops_a_replaced_track_at_transport_dispatch(tmp_path, monkeypatch, route):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_id="original", explicit_profile_id="original", music_backend="spotify_direct",
+        music_backend_available=True, music_backend_revision=3, music_backend_capabilities={"supports_seek": True},
+    ))
+    backend = DJConnectBackend(path)
+    backend._apply_playback(Playback(uri="fixture:original", duration_seconds=240, output_device_id="speaker-a"))
+    backend._run = Mock()
+    backend._refresh_worker = Mock()
+    transport = backend.djSession.transport
+    transport.active_session_id = lambda: "active-session"
+    transport.playback_status = Mock(return_value={
+        "music_backend": "spotify_direct", "music_backend_revision": 3,
+        "backend_available": True, "music_backend_available": True,
+        "music_backend_capabilities": {"supports_seek": True},
+        "playback": {"uri": "fixture:original", "has_playback": True,
+                     "device": {"id": "speaker-a", "active": True, "is_restricted": False}},
+    })
+    sent = Mock()
+
+    def request(operation, payload, *, write, current, **_kwargs):
+        assert write and operation == "command" and payload["session_id"] == "active-session"
+        backend._apply_playback(Playback(uri="fixture:replacement", duration_seconds=240, output_device_id="speaker-a"))
+        if route == "https_fallback":
+            return None
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket = Mock()
+    transport.paired_websocket.request.side_effect = request
+    fallback = Mock(side_effect=SessionError("uncertain"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session.request", fallback)
+
+    backend.seekPlayback(15_000)
+    backend._run.call_args.args[1]()
+
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()
+    fallback.assert_not_called()
+    backend._refresh_worker.assert_not_called()
 
 
 @pytest.mark.parametrize("transition", [

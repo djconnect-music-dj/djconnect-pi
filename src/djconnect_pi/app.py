@@ -3077,7 +3077,7 @@ class DJConnectBackend(QObject):
                     report_unconfirmed()
                     return
                 if target_ms is None:
-                    transport.playback_adjustment(binding, "seek_relative", offset_ms)
+                    transport.playback_adjustment(binding, "seek_relative", offset_ms, scope_current=current)
                 else:
                     progress = observed.get("progress_ms")
                     duration = observed.get("duration_ms")
@@ -3087,7 +3087,7 @@ class DJConnectBackend(QObject):
                     delta = max(0, min(duration, target_ms)) - progress
                     if abs(delta) < 500:
                         return
-                    transport.playback_seek_offset(binding, delta)
+                    transport.playback_seek_offset(binding, delta, scope_current=current)
             except SessionError:
                 report_unconfirmed()
                 return

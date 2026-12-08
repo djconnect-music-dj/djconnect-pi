@@ -219,7 +219,7 @@ class SessionTransport:
         self.paired_websocket = paired_websocket
         self.active_session_id = active_session_id
 
-    def _paired_request(self, binding, method, route, payload, timeout):
+    def _paired_request(self, binding, method, route, payload, timeout, current):
         if self.paired_websocket is None or binding.private_session:
             return None
         operation, body, envelope, session_id = route, dict(payload or {}), None, ""
@@ -246,7 +246,7 @@ class SessionTransport:
         try:
             reply = self.paired_websocket.request(operation, body, write=write,
                 timeout=(timeout[-1] if isinstance(timeout, tuple) else timeout) or self.timeout, envelope=envelope,
-                current=lambda: binding == self.binding() and (not session_id or session_id == self.active_session_id()))
+                current=lambda: current() and (not session_id or session_id == self.active_session_id()))
         except PairedDenied:
             raise SessionError("denied") from None
         except PairedWriteConfirmed:
@@ -255,7 +255,7 @@ class SessionTransport:
             raise SessionError("uncertain") from None
         if reply is None:
             return None
-        if binding != self.binding():
+        if not current():
             raise SessionError("context_changed")
         code = reply.body.get("error")
         if route == "session/active" and reply.status == 413 and code == "projection_too_large":
@@ -304,9 +304,12 @@ class SessionTransport:
         self, binding: SessionBinding, method: str, route: str, payload=None, *,
         timeout=None, isolated=False, archive_delete=False, content_delete=False,
         private_probe=False, display_owner=False, optional_capabilities=False,
-        help_request=None, canvas=False, hybrid_moments=False,
+        help_request=None, canvas=False, hybrid_moments=False, scope_current=None,
     ) -> dict | HelpObservation | bytes:
-        if binding != self.binding():
+        def current():
+            return binding == self.binding() and (scope_current is None or scope_current())
+
+        if not current():
             raise SessionError("context_changed")
         ai_costs = route == AI_COSTS_ROUTE
         if ai_costs:
@@ -388,7 +391,9 @@ class SessionTransport:
                 raise SessionError("invalid") from None
             if hybrid_moments and base.scheme != "https":
                 raise SessionError("https_required")
-        paired = self._paired_request(binding, method, route, payload, timeout)
+        paired = self._paired_request(binding, method, route, payload, timeout, current)
+        if scope_current is not None and not current():
+            raise SessionError("context_changed")
         if paired is not None:
             return paired
         headers = {
@@ -426,11 +431,15 @@ class SessionTransport:
                     # Keep the isolated session alive until its streamed response closes.
                     session = stack.enter_context(requests.Session())
                     session.trust_env = False
+                    if scope_current is not None and not current():
+                        raise SessionError("context_changed")
                     response = session.request(method, binding.ha_url + PREFIX + route, **options)
                 else:
+                    if scope_current is not None and not current():
+                        raise SessionError("context_changed")
                     response = requests.request(method, binding.ha_url + PREFIX + route, **options)
                 stack.callback(response.close)
-                if binding != self.binding():
+                if not current():
                     raise SessionError("context_changed")
                 # Denial is authoritative before any header/body allocation or JSON decode.
                 if response.status_code in (401, 403):
@@ -474,14 +483,14 @@ class SessionTransport:
                 raw = bytearray()
                 shape = _JSONShape()
                 for chunk in response.iter_content(chunk_size=JSON_CHUNK_BYTES):
-                    if binding != self.binding():
+                    if not current():
                         raise SessionError("context_changed")
                     if not isinstance(chunk, bytes) or len(chunk) > maximum - len(raw):
                         raise SessionError(category)
                     if not canvas_preview and not shape.accept(chunk):
                         raise SessionError(category)
                     raw.extend(chunk)  # iter_content counts decoded bytes, including compressed responses.
-                if binding != self.binding():
+                if not current():
                     raise SessionError("context_changed")
                 if canvas_preview:
                     if not raw.startswith(b"\xff\xd8") or not raw.endswith(b"\xff\xd9"):
@@ -492,7 +501,7 @@ class SessionTransport:
                             else json.loads(raw))
                 except (ValueError, TypeError, RecursionError, OSError):
                     raise SessionError(category) from None
-                if binding != self.binding():
+                if not current():
                     raise SessionError("context_changed")
                 if help_request is not None:
                     return data
@@ -554,7 +563,7 @@ class SessionTransport:
                 # Parsing creates a fresh exclusively owned tree; no second deep-copy allocation.
                 return data
         except requests.RequestException:
-            if binding != self.binding():
+            if not current():
                 raise SessionError("context_changed") from None
             raise SessionError("offline" if method == "GET" else "uncertain") from None
 
@@ -787,7 +796,7 @@ class SessionTransport:
         return self._request(binding, "POST", "command", {
             "command": command, "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
 
-    def playback_adjustment(self, binding, command: str, value: int | bool | str):
+    def playback_adjustment(self, binding, command: str, value: int | bool | str, *, scope_current=None):
         if not (
             command == "seek_relative" and type(value) is int and value in (-15000, 15000)
             or command == "set_shuffle" and type(value) is bool
@@ -796,14 +805,14 @@ class SessionTransport:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
             "command": command, "value": value,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_seek_offset(self, binding, milliseconds: int):
+    def playback_seek_offset(self, binding, milliseconds: int, *, scope_current=None):
         if type(milliseconds) is not int or milliseconds == 0:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
             "command": "seek_relative", "value": milliseconds,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
     def playback_volume(self, binding, value: int, backend: str):
         if (type(value) is not int or not 0 <= value <= 60
