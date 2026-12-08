@@ -8942,6 +8942,7 @@ BrandWindow {
         anchors.fill: parent
         routeOpen: root.gamesOpen
         foreground: root.active && !root.screenBlanked && !root.splashVisible
+            && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
         onCloseRequested: root.activeScreen = "more"
         onActivity: root.recordActivity()

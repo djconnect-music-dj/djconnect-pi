@@ -401,6 +401,34 @@ try:
         click(window, QPointF(width / 2, 80).toPoint())
     assert not window.property("screenBlanked")
     assert window.property("activeScreen") == "session"
+
+    backend.setScreenTimeoutSeconds(30)
+    window.setProperty("activeScreen", "games")
+    click(window, center(find(game, "gameSelect-pong")))
+    click(window, center(start))
+    assert game.property("playing")
+    with patch.object(backend, "_trigger_update_service"), patch.object(backend, "stopGameSounds") as stop_audio:
+        backend._apply_version_mismatch("4.1.12", "5.0.0")
+        QTest.qWait(120)
+        assert find(content, "versionMismatchPanel").isVisible()
+        assert not game.property("playing") and not game.property("gameplayActive")
+        stop_audio.assert_called_once()
+    stopped_ball = (game.property("ballX"), game.property("ballY"))
+    QTest.keyClick(window, Qt.Key.Key_Down)
+    QTest.qWait(120)
+    assert (game.property("ballX"), game.property("ballY")) == stopped_ball
+
+    backend._apply_compatible_status(backend._version_recovery_context())
+    assert start.isVisible() and window.activeFocusItem() == game
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("playing")
+    backend.cfg.log_level = "INFO"
+    backend.showLogs()
+    assert backend.logsVisible and not game.property("playing") and not game.property("gameplayActive")
+    backend.hideLogs()
+    assert start.isVisible() and window.activeFocusItem() == game
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert game.property("playing")
 finally:
     delete(window)
     delete(engine)
