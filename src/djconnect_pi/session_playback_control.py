@@ -1178,7 +1178,9 @@ class PlaybackControl(QObject):
                             raise SessionError("context_changed")
                         if not self.valid() or self.request != request:
                             raise SessionError("context_changed")
-                        self.owner.transport.playback_volume(binding, request["value"], request["reference"][4])
+                        self.owner.transport.playback_volume(
+                            binding, request["value"], request["reference"][4],
+                            scope_current=lambda: self.valid() and self.request == request)
                         confirmed_volume = self._confirm_volume(request, result)
                         if confirmed_volume is not None:
                             result["confirmed_volume"] = confirmed_volume

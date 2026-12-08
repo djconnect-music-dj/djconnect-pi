@@ -9195,7 +9195,7 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
     followup = {"none", "delayed_readback", "followup_offline", "late_followup"}
     readback = followup | {"readback", "zero_readback", "wrong_readback", "offline_readback", "late_readback", "already_at_target"}
     if transition in readback | {"rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind"}:
-        transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct")
+        transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct", scope_current=ANY)
     else:
         transport.playback_volume.assert_not_called()
     if transition in {"offline", "provider", "version"}:
@@ -9218,6 +9218,56 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         assert backend.controlVolumeRejected is (transition == "rejection")
         assert backend.djSession._playback_control.volume_supported() is (transition != "rejection")
         assert backend.controlVolumeAvailable is (transition != "rejection")
+
+
+@pytest.mark.parametrize("route", ["websocket", "https_fallback"])
+def test_compact_volume_does_not_send_after_the_output_changes_at_transport_dispatch(tmp_path, monkeypatch, route):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        explicit_profile_id="original", music_backend="spotify_direct",
+        music_backend_available=True, music_backend_capabilities={"supports_volume": True},
+    ))
+    backend = DJConnectBackend(path)
+    backend._apply_playback(Playback(uri="fixture:track", output_device_id="before", volume_output_id="before", volume=25))
+    backend._run = Mock()
+    transport = backend.djSession.transport
+    transport.active_session_id = lambda: "active"
+    transport.playback_status = Mock(return_value={
+        "success": True, "music_backend": "spotify_direct", "music_backend_revision": 0,
+        "backend_available": True, "music_backend_available": True,
+        "music_backend_capabilities": {"supports_volume": True},
+        "playback": {"uri": "fixture:track", "has_playback": True, "volume_percent": 25,
+                     "device": {"id": "before", "active": True, "supports_volume": True, "is_restricted": False}},
+    })
+    sent = Mock()
+    fallback = Mock(side_effect=SessionError("uncertain"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session.request", fallback)
+
+    def send(operation, payload, *, write, current, **_kwargs):
+        assert operation == "command" and write and payload["session_id"] == "active" and current()
+        backend._apply_playback(Playback(uri="fixture:track", output_device_id="after", volume_output_id="after", volume=10))
+        if route == "https_fallback":
+            return None
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket = Mock()
+    transport.paired_websocket.request.side_effect = send
+    lease = backend.beginControlVolume()
+    assert lease > 0
+    backend.commitControlVolume(lease, 35)
+    run = backend._run.call_args
+    run.args[1]()
+    run.kwargs["done"]()
+
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()
+    fallback.assert_not_called()
+    assert backend.volume == 10 and backend.controlVolumeAvailable
 
 
 def test_output_row_volume_rejection_requires_the_exact_active_sink(tmp_path: Path) -> None:

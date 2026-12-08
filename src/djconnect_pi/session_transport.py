@@ -821,7 +821,7 @@ class SessionTransport:
             "command": "seek_relative", "value": milliseconds,
             "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_volume(self, binding, value: int, backend: str):
+    def playback_volume(self, binding, value: int, backend: str, *, scope_current=None):
         if (type(value) is not int or not 0 <= value <= 60
                 or not isinstance(backend, str) or backend not in {"spotify_direct", "music_assistant"}):
             raise SessionError("invalid")
@@ -830,7 +830,7 @@ class SessionTransport:
         wire_value = value / 100 if backend == "music_assistant" else value
         return self._request(binding, "POST", "command", {
             "command": "set_volume", "value": wire_value,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
     def playback_favorite(self, binding, value: bool):
         if type(value) is not bool:

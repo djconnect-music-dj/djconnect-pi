@@ -3211,7 +3211,8 @@ class DJConnectBackend(QObject):
             if not self._control_volume_current(pending):
                 return
             try:
-                transport.playback_volume(binding, value, context[1])
+                transport.playback_volume(binding, value, context[1],
+                                          scope_current=lambda: self._control_volume_current(pending))
             except SessionError as exc:
                 if exc.category == "volume_unsupported":
                     outcome = exc.category

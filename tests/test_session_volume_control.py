@@ -1,14 +1,15 @@
 """Real Session controller and HTTP boundary, synthetic owner/output only."""
 from copy import deepcopy
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 import requests
 from PySide6.QtTest import QTest
 from test_session_playback_control import ITEM_ID, setup
 
+from djconnect_pi.paired_websocket import PairedDenied, PairedReply
 from djconnect_pi.session_playback_control import volume_observation
-from djconnect_pi.session_transport import SessionError
+from djconnect_pi.session_transport import SessionError, SessionTransport
 
 pytest_plugins = ["test_session_controller", "test_session_transport"]
 SID = "synthetic-session"
@@ -114,7 +115,7 @@ def test_one_explicit_intent_checks_fresh_target_and_never_imports_command_volum
     assert not owner.state["playback_control"]["volume"]
     assert not owner.setPlaybackVolume(SID, ITEM_ID, observation["lease"], target)
     backend.jobs.pop()()
-    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), target, provider)
+    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), target, provider, scope_current=ANY)
     assert owner._session == original and not owner.state["playback_control"]["volume"]
     assert owner.state["playback_control"]["status"] == "accepted"
     assert owner.state["playback_control"]["display_volume_percent"] == 30
@@ -168,7 +169,7 @@ def test_accepted_volume_uses_independent_display_readback_without_a_write_lease
     expected = {"fresh": 38, "zero": 0, "transient": 38, "still_old": 30}.get(outcome)
     assert control["display_volume_percent"] == expected
     assert not owner.setPlaybackVolume(SID, ITEM_ID, initial["lease"], 35)
-    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 40, "spotify_direct")
+    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 40, "spotify_direct", scope_current=ANY)
     assert owner.transport.playback_status.call_count == (3 if outcome in followup else 2)
     if outcome in {"late_scope", "late_followup"}:
         assert not backend.jobs
@@ -403,7 +404,7 @@ def test_confirmed_volume_rejection_only_hides_volume_on_the_observed_output(con
     owner.playback_output_changed()
     assert owner.state["playback_control"]["volume_supported"]
     assert read_ready(owner, backend)["output_id"] == backend.outputDeviceId
-    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 20, provider)
+    owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 20, provider, scope_current=ANY)
     assert owner.playbackCommand(SID, ITEM_ID, "pause")
     backend.jobs.pop()()
     owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "pause")
@@ -426,7 +427,7 @@ def test_started_volume_result_after_withdrawal_cannot_publish_or_refresh(contro
     else:
         assert owner.readPlaybackVolume("synthetic-session", ITEM_ID)
     work = backend.jobs.pop()
-    def late(*args):
+    def late(*args, **kwargs):
         if reason == "hide": owner.setPlaybackControlsVisible(False)
         elif reason == "foreground": owner.setForeground(False)
         elif reason == "profile": backend.cfg.active_profile_id = "other"
@@ -453,7 +454,7 @@ def test_real_held_volume_worker_keeps_end_available(boundary):
     script = """
 from threading import Event
 from copy import deepcopy
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 from PySide6.QtCore import QCoreApplication
 from djconnect_pi.session_controller import SessionController
 from test_session_controller import Backend
@@ -467,7 +468,7 @@ entered=Event();release=Event()
 owner.transport.end=Mock(return_value={'success':True})
 owner.transport.active=Mock(side_effect=lambda *a,**k:{'success':True,'session':None if owner._running_action=='end' else deepcopy(owner._session)})
 owner.transport.capabilities=Mock(return_value={})
-def held(*args):
+def held(*args, **kwargs):
     entered.set();assert release.wait(3)
     return {'success':True} if boundary=='write' else owner.transport.playback_status.return_value
 if boundary=='write': owner.transport.playback_volume.side_effect=held
@@ -487,3 +488,37 @@ owner.shutdownImages()
     result = subprocess.run([sys.executable, "-c", script], cwd=root, env=env,
                             capture_output=True, text=True, timeout=12, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("route", ["websocket", "https_fallback"])
+def test_wide_volume_does_not_send_after_the_output_changes_at_transport_dispatch(controller, monkeypatch, route):
+    owner, backend, _ = setup_volume(controller)
+    transport = owner.transport
+    transport.playback_volume = SessionTransport.playback_volume.__get__(transport)
+    transport.active_session_id = lambda: SID
+    transport.paired_websocket = Mock()
+    sent = Mock()
+    fallback = Mock(side_effect=SessionError("uncertain"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session.request", fallback)
+
+    def send(operation, payload, *, write, current, **_kwargs):
+        assert operation == "command" and write and payload["session_id"] == SID
+        assert payload["command"] == "set_volume" and current()
+        backend.outputDeviceId = "replacement"
+        owner.playback_output_changed()
+        if route == "https_fallback":
+            return None
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket.request.side_effect = send
+    observation = read_ready(owner, backend)
+    assert owner.setPlaybackVolume(SID, ITEM_ID, observation["lease"], 40)
+    backend.jobs.pop()()
+
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()
+    fallback.assert_not_called()
+    assert not owner.state["playback_control"]["volume"]
