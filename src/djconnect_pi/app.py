@@ -160,7 +160,7 @@ from .session_transport import (
 )
 from .shared_settings import MOOD_VALUES, SettingsError
 from .system_info import log_raspberry_pi_system_info
-from .track_insight_clip import TrackInsightClip, clip_format
+from .track_insight_clip import FfmpegTrackInsightClip, TrackInsightClip, clip_format, ffmpeg_clip_encoder
 
 _LOGGER = logging.getLogger(__name__)
 LOCAL_TERMINAL_UNIT = Path("/etc/systemd/system/djconnect-local-terminal.service")
@@ -1498,7 +1498,7 @@ class DJConnectBackend(QObject):
 
     @Property(bool, constant=True)
     def trackInsightClipSupported(self) -> bool:
-        return clip_format() is not None
+        return clip_format() is not None or ffmpeg_clip_encoder() is not None
 
     @Property(bool, notify=trackInsightClipChanged)
     def trackInsightClipRunning(self) -> bool:
@@ -1518,13 +1518,16 @@ class DJConnectBackend(QObject):
             return
         path = destination.toLocalFile()
         fmt = clip_format()
-        if fmt is None:
+        encoder = ffmpeg_clip_encoder() if fmt is None else None
+        if fmt is None and encoder is None:
             self.trackInsightExportFinished.emit("track_insight_clip_unavailable", False)
             return
         if not path or Path(path).suffix.lower() != ".mp4":
             self.trackInsightExportFinished.emit("track_insight_clip_save_failed", False)
             return
-        clip = TrackInsightClip(path, 1920 if story else 1080, fmt, current, self)
+        height = 1920 if story else 1080
+        clip = (TrackInsightClip(path, height, fmt, current, self) if fmt is not None
+                else FfmpegTrackInsightClip(path, height, encoder, current, self))
         self._track_insight_clip = clip
         clip.frameRequested.connect(self.trackInsightClipFrameRequested.emit)
         clip.finished.connect(lambda outcome: self._finish_track_insight_clip(clip, outcome))

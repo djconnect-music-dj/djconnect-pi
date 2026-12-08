@@ -136,6 +136,9 @@ authorized Universal Receiver session/Broadcast smoke scenario.
   HA response, preferring backend `visualisation`/`visualization`/`visualizer`
   bars and colors and falling back to a visual-only bar model from existing
   response fields without extra network calls or local analysis.
+  Clip export uses Qt's H.264 encoder when available, or FFmpeg with libx264.
+  Raspberry Pi OS bootstrap installs FFmpeg. Existing devices may need the
+  OS package separately before clip export appears.
 - Music DNA is Home Assistant authoritative. The Pi can call profile, settings
   and clear endpoints over HTTP or the advertised websocket fast path, but it
   does not calculate, store or replay Music DNA as a local source of truth.
