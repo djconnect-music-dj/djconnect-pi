@@ -853,9 +853,20 @@ BrandWindow {
     }
 
     component CompactPageLoader: Loader {
+        id: page
         anchors.fill: parent
         active: !root.lowMemoryProfile || visible
         asynchronous: root.lowMemoryProfile
+
+        Text {
+            objectName: "compactPageLoading"
+            anchors.centerIn: parent
+            visible: page.status === Loader.Loading
+            text: root.tr("loading")
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.muted
+            font.pixelSize: 24
+        }
     }
 
     component AppBackground: Item {

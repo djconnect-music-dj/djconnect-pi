@@ -784,10 +784,11 @@ def test_required_update_keeps_keyboard_out_of_underlying_search(tmp_path: Path,
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_screenshot_requested_during_sleep_captures_the_awake_screen(tmp_path: Path) -> None:
+@pytest.mark.parametrize("width", (720, 1200))
+def test_screenshot_requested_during_sleep_captures_the_awake_screen(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/screenshot_wake_readback.py"
     result = subprocess.run(
-        [sys.executable, str(probe), str(tmp_path / "config.json")],
+        [sys.executable, str(probe), str(tmp_path / "config.json"), str(width)],
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,

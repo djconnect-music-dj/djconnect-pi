@@ -86,6 +86,15 @@ try:
         }), encoding="utf-8")
         backend._poll_local_events()
         assert not command_event.exists() and window.property("activeScreen") == screen
+
+    backend.setScreenTimeoutSeconds(30)
+    window.setProperty("activeScreen", "askdj")
+    loader = window.findChild(QObject, "askDjLoader")
+    loading = loader.findChild(QObject, "compactPageLoading")
+    assert loading.property("visible") == (width == 720)
+    assert loading.property("text") == backend.t("loading")
+    wait_for(lambda: loader.property("item") is not None, 10000)
+    assert not loading.property("visible")
 finally:
     delete(window)
     delete(engine)
