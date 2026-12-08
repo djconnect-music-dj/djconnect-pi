@@ -17,6 +17,7 @@ from .paired_websocket import (
     WRITE_COMMANDS,
     PairedDenied,
     PairedWebSocket,
+    PairedWriteConfirmed,
     PairedWriteUnconfirmed,
     tls_origin,
 )
@@ -976,6 +977,9 @@ class HAClient:
                     current=lambda: not session_id or session_id == self.active_session_id())
             except PairedDenied:
                 raise ProfileContextError("profile_access_denied", translate(self.cfg.language, "shared_error_denied")) from None
+            except PairedWriteConfirmed:
+                # The media-list caller reads back playback and queue after the original start is confirmed.
+                return {"success": True}
             except PairedWriteUnconfirmed:
                 raise DJConnectError(translate(self.cfg.language, "session_uncertain")) from None
             if reply is not None:
