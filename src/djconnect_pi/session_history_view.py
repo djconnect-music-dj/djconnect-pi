@@ -9,7 +9,11 @@ from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
-from .live_impression import impression_photo_ids, live_impression_event, live_impression_moment
+from .live_impression import (
+    impression_photo_ids,
+    live_impression_event,
+    live_impression_moment,
+)
 from .music_origin import music_origin, music_origin_moment
 from .session_projection import (
     history_page,
@@ -21,7 +25,6 @@ from .session_projection import (
     timestamp,
 )
 from .session_transport import SessionError, identifier
-
 
 PRIVATE_BULLETIN_FEED_TAGS = frozenset({"private_feed_headlines_v1", "private_feed_headline_v1"})
 

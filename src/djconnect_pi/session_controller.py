@@ -47,7 +47,12 @@ from .session_current_reply import (
     reply_playback_offer,
     reply_valid,
 )
-from .session_for_you import ForYouCard, decode_for_you, for_you_manual_supported, for_you_supported
+from .session_for_you import (
+    ForYouCard,
+    decode_for_you,
+    for_you_manual_supported,
+    for_you_supported,
+)
 from .session_forecast import ForecastReceiver, forecast_supported
 from .session_forecast import projection as forecast_projection
 from .session_forecast_image import ForecastImages
@@ -1463,9 +1468,9 @@ class SessionController(QObject):
         return {"state": "ready", "sections": sections, "demo": True}
 
     def _for_you_scope(self):
-        if for_you_supported(self._caps) and not self.backend.cfg.private_session:
-            if owner := self._active_conversation_scope():
-                return (*owner, self._owner_epoch)
+        if (for_you_supported(self._caps) and not self.backend.cfg.private_session
+                and (owner := self._active_conversation_scope())):
+            return (*owner, self._owner_epoch)
 
     def _for_you_settings(self):
         return tuple(self._session.get(field) for field in (

@@ -4,7 +4,12 @@ import pytest
 
 from djconnect_pi.config import Config
 from djconnect_pi.paired_websocket import PairedDenied, PairedReply
-from djconnect_pi.session_for_you import ForYouCard, decode_for_you, for_you_manual_supported, for_you_supported
+from djconnect_pi.session_for_you import (
+    ForYouCard,
+    decode_for_you,
+    for_you_manual_supported,
+    for_you_supported,
+)
 from djconnect_pi.session_transport import SessionError, SessionTransport
 
 

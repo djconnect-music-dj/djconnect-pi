@@ -193,9 +193,9 @@ class ForYouCard:
         if offer_id in self._terminal_offers:
             return
         source_withdrawn = offer.get("source_withdrawn")
-        if offer_id in self._withdrawn_offers and not (self.offer.get("offer_id") == offer_id and source_withdrawn):
-            if offer.get("visible"):
-                return
+        if (offer_id in self._withdrawn_offers and offer.get("visible")
+                and not (self.offer.get("offer_id") == offer_id and source_withdrawn)):
+            return
         self._observed_at = observed_at
         if offer.get("state") in ("confirmed", "closed", "dismissed"):
             self._terminal_offers.add(offer_id)

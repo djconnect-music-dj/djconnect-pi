@@ -14,7 +14,6 @@ from shiboken6 import delete
 from djconnect_pi.app import DJConnectBackend, parse_ask_dj_messages
 from djconnect_pi.config import Config, save_config
 
-
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width = int(sys.argv[1])

@@ -6,8 +6,8 @@ from PySide6.QtCore import QDeadlineTimer
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtTest import QTest
 
-from djconnect_pi import track_insight_clip
 from djconnect_pi import app as pi_app
+from djconnect_pi import track_insight_clip
 
 
 @pytest.mark.parametrize(("encoders", "available"), [

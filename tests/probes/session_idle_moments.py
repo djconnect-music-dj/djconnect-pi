@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, QTimer, Qt
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -15,7 +15,6 @@ from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.requested_moments import ACTION_OPERATIONS, READ_OPERATIONS
 from djconnect_pi.session_transport import SessionBinding
-
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])

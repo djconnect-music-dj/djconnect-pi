@@ -1,11 +1,21 @@
 """Encode one bounded Track Insight clip from successive QML card captures."""
-from functools import cache
 import os
 import re
 import shutil
 import subprocess
+from functools import cache
 
-from PySide6.QtCore import QIODevice, QObject, QProcess, QSaveFile, QSize, QTemporaryFile, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QIODevice,
+    QObject,
+    QProcess,
+    QSaveFile,
+    QSize,
+    Qt,
+    QTemporaryFile,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QImage
 
 FRAME_RATE = 24

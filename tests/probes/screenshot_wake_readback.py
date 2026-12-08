@@ -16,7 +16,6 @@ from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 
 
-
 class ScreenshotBackend(DJConnectBackend):
     def __init__(self, path):
         super().__init__(path)

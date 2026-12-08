@@ -160,7 +160,12 @@ from .session_transport import (
 )
 from .shared_settings import MOOD_VALUES, SettingsError
 from .system_info import log_raspberry_pi_system_info
-from .track_insight_clip import FfmpegTrackInsightClip, TrackInsightClip, clip_format, ffmpeg_clip_encoder
+from .track_insight_clip import (
+    FfmpegTrackInsightClip,
+    TrackInsightClip,
+    clip_format,
+    ffmpeg_clip_encoder,
+)
 
 _LOGGER = logging.getLogger(__name__)
 LOCAL_TERMINAL_UNIT = Path("/etc/systemd/system/djconnect-local-terminal.service")
