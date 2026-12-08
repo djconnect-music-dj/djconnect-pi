@@ -1070,16 +1070,15 @@ class PlaybackControl(QObject):
                 self.request["mode_output"] = mode_output
         if command == "toggle_favorite" and command in state["overlay_state"]:
             self.request["previous_favorite"] = state["overlay_state"][command]
-        if command in PLAYBACK_MODE_COMMANDS:
-            if command in state["overlay_state"]:
-                previous = state["overlay_state"][command]
-                self.request["previous_mode"] = previous
-                self._mode_preview = {
-                    "context": (current, binding), "output_id": mode_output, "command": command,
-                    "target": not previous if command == "shuffle" else REPEAT_NEXT[previous],
-                    "previous": previous, "accepted": False,
-                }
-                self._mode_preview_timer.start()
+        if command in PLAYBACK_MODE_COMMANDS and command in state["overlay_state"]:
+            previous = state["overlay_state"][command]
+            self.request["previous_mode"] = previous
+            self._mode_preview = {
+                "context": (current, binding), "output_id": mode_output, "command": command,
+                "target": not previous if command == "shuffle" else REPEAT_NEXT[previous],
+                "previous": previous, "accepted": False,
+            }
+            self._mode_preview_timer.start()
         if command == "volume_read":
             self.request["rejected_output"] = self._volume_rejection
         if command == "set_volume":

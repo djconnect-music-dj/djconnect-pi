@@ -8,7 +8,12 @@ import pytest
 from test_session_composer import setup_composer
 from test_session_controller import clock_fixture
 
-from djconnect_pi.session_current_reply import current_previous_track_reply, current_reply, moment_reference, reply_valid
+from djconnect_pi.session_current_reply import (
+    current_previous_track_reply,
+    current_reply,
+    moment_reference,
+    reply_valid,
+)
 from djconnect_pi.session_projection import timestamp
 
 pytest_plugins = ["test_session_controller"]

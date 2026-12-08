@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from djconnect_pi.session_current_reply import current_forecast_reply, forecast_queue_notice, observed_queue_offer, reply_valid
+from djconnect_pi.session_current_reply import (
+    current_forecast_reply,
+    forecast_queue_notice,
+    observed_queue_offer,
+    reply_valid,
+)
 from djconnect_pi.session_forecast import ForecastReceiver, projection
 from djconnect_pi.session_projection import session_playback, timestamp
 

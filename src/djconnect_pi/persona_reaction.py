@@ -5,11 +5,15 @@ from math import ceil
 from threading import Event, Thread
 from time import monotonic, time
 
-from PySide6.QtCore import QObject, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from .config import CLIENT_TYPE
 from .i18n import normalize_language
-from .paired_websocket import PERSONA_REACTION, PERSONA_REACTION_OBSERVE, supports_persona_reactions
+from .paired_websocket import (
+    PERSONA_REACTION,
+    PERSONA_REACTION_OBSERVE,
+    supports_persona_reactions,
+)
 from .session_projection import timestamp
 from .shared_settings import CHOICES, operation_id
 
