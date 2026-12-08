@@ -1469,7 +1469,8 @@ class SessionController(QObject):
         ))
 
     def _for_you_available(self):
-        return not self._question_running and not getattr(self.backend, "askDjBusy", False)
+        return (not self._question_running and not getattr(self.backend, "askDjBusy", False)
+                and self._for_you.offer.get("settings") == self._for_you_settings())
 
     @Property("QVariantMap", notify=forYouChanged)
     def forYouOffer(self):
@@ -1485,6 +1486,8 @@ class SessionController(QObject):
     def _receive_for_you(self, scope, value, observed_at):
         if scope is not None:
             value = decode_for_you(value, scope[1], self._session.get("mood_revision"))
+            if value.get("visible"):
+                value["settings"] = self._for_you_settings()
             self._for_you.observe(scope, value, observed_at)
         self._update_for_you_presentation()
 
