@@ -7386,6 +7386,47 @@ def test_media_start_from_an_old_profile_cannot_change_playback(tmp_path: Path, 
     backend._load_queue_worker.assert_not_called()
 
 
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_https_media_start_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Current track")
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {
+            "success": True, "profile_id": "original", "playback": {"title": "Original profile track"},
+        }
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    timer = Mock()
+    with patch.object(QTimer, "singleShot", timer):
+        backend.playMediaItem("start_playlist", "spotify:playlist:fixture")
+        backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.title == "Current track"
+    assert not backend.mediaPlaybackBusy
+    timer.assert_not_called()
+
+
 def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -7399,7 +7440,8 @@ def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) ->
         worker()
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             return {"playback": {"title": "Queued Track"}}
 
