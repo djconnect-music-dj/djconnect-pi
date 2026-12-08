@@ -343,7 +343,8 @@ BrandWindow {
     property int trVersion: djconnect.translationVersion
 
     readonly property string edgeBackRoute: {
-        if (!root.active || root.screenBlanked || root.splashVisible || (!djconnect.paired && !djconnect.demoMode)
+        if (!root.active || root.screenBlanked || root.splashVisible || Overlay.overlay.visible
+                || (!djconnect.paired && !djconnect.demoMode)
                 || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptIn.visible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
                 || root.shutdownConfirmOpen || root.clearLogsConfirmOpen || root.askDjClearConfirmOpen
                 || root.musicDnaDisableConfirmOpen || root.musicDnaClearConfirmOpen || (musicDiscoveryLoader.item && musicDiscoveryLoader.item.detailVisible))

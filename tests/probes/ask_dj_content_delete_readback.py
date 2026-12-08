@@ -101,6 +101,14 @@ def open_message_menu(content, *, right_click=False):
     QTest.qWait(100)
 
 
+def swipe_back_from_edge():
+    QTest.touchEvent(window, touch).press(0, QPoint(6, 220), window).commit()
+    QTest.touchEvent(window, touch).move(0, QPoint(65, 220), window).commit()
+    QTest.touchEvent(window, touch).move(0, QPoint(112, 220), window).commit()
+    QTest.touchEvent(window, touch).release(0, QPoint(132, 220), window).commit()
+    QTest.qWait(150)
+
+
 try:
     QTest.qWait(240)
     owner = backend.djSession
@@ -234,6 +242,14 @@ try:
     click(visible_item(content, "sessionFlowContext-feedback"))
     QTest.qWait(150)
     assert visible_item(content, "askDjFeedbackAnswer").property("text") == "Een antwoord voor feedback"
+    swipe_back_from_edge()
+    assert window.property("activeScreen") == "askdj"
+    close_feedback = visible_item(content, "askDjFeedbackClose")
+    if close_feedback is not None:
+        click(close_feedback)
+        QTest.qWait(150)
+    swipe_back_from_edge()
+    assert window.property("activeScreen") == "more"
 finally:
     delete(window)
     delete(engine)
