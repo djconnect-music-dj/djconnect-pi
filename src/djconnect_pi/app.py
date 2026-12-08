@@ -404,7 +404,7 @@ class DJConnectBackend(QObject):
     _musicDiscoveryActionContextWithdrawn = Signal(object, str)
     _musicDiscoveryPlayConfirmed = Signal(object, str, str, object, float)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
-    _musicDiscoveryActionFailed = Signal(object, str, str, str)
+    _musicDiscoveryActionFailed = Signal(object, str, str, str, str)
     _trackInsightReady = Signal(object)
     _trackInsightRequestFinished = Signal(object)
     _ffmpegClipEncoderReady = Signal(object)
@@ -6075,7 +6075,7 @@ class DJConnectBackend(QObject):
             else:
                 error_key = "music_discovery_play_failed"
             self._musicDiscoveryActionFailed.emit(
-                (ticket, consent_epoch), section_id, item_id, error_key,
+                (ticket, consent_epoch), section_id, item_id, expected_media, error_key,
             )
             return
         self._apply_profile_context(data)
@@ -6139,7 +6139,7 @@ class DJConnectBackend(QObject):
         if (result.get("success") is not True or result.get("enabled") is False or result.get("error")
                 or not acknowledged or (isinstance(outcome, dict) and outcome.get("state") in ("unknown", "not_dispatched"))):
             self._musicDiscoveryActionFailed.emit(
-                (ticket, consent_epoch), section_id, item_id, "music_discovery_feedback_failed",
+                (ticket, consent_epoch), section_id, item_id, expected_media, "music_discovery_feedback_failed",
             )
             return
         self._persist_backend_summary()
@@ -6162,10 +6162,14 @@ class DJConnectBackend(QObject):
         self._set_music_discovery_items(remaining)
         self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id)
 
-    @Slot(object, str, str, str)
-    def _apply_music_discovery_action_error(self, action_context, section_id: str, item_id: str, key: str) -> None:
+    @Slot(object, str, str, str, str)
+    def _apply_music_discovery_action_error(
+        self, action_context, section_id: str, item_id: str, media_key: str, key: str,
+    ) -> None:
         if self._discovery_action_current(*action_context):
             self._music_discovery_action_error = {"sectionId": section_id, "itemId": item_id, "key": key}
+            if media_key:
+                self._music_discovery_action_error["mediaKey"] = media_key
             self.musicDiscoveryChanged.emit()
 
     def _supports_music_discovery_feedback(self) -> bool:

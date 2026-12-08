@@ -5777,8 +5777,8 @@ BrandWindow {
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
             readonly property string actionError: {
                 const error = djconnect.musicDiscoveryActionError || ({})
-                return selected && error.sectionId === selected.sectionId && error.itemId === selected.discoveryItemId
-                    ? root.tr(error.key) : ""
+                return item && error.sectionId === item.sectionId && error.itemId === item.discoveryItemId
+                    && (!error.mediaKey || error.mediaKey === item._media_key) ? root.tr(error.key) : ""
             }
             readonly property var qualityChips: {
                 if (!item) return []

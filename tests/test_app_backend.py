@@ -771,6 +771,8 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
     assert confirmed.call_count == (1 if stage == "matching_receipt" else 0)
     assert [row["title"] for row in backend.musicDiscoveryItems] == [
         "Original" if stage == "different_receipt" else "Replacement"]
+    if stage == "different_receipt":
+        assert backend.musicDiscoveryActionError["mediaKey"] == item["_media_key"]
     backend.shutdown()
 
 
