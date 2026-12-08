@@ -4920,6 +4920,56 @@ def test_backend_wakes_screen_for_previous_next(tmp_path: Path) -> None:
     assert calls == [("previous", {}), ("next", {})]
 
 
+@pytest.mark.parametrize("stage", ["queued", "reply", "delivery", "current_background"])
+def test_playback_command_keeps_its_original_scope(tmp_path: Path, monkeypatch, stage):
+    app = ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_id="original", music_backend="spotify_direct",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Before command", uri="fixture:before")
+
+    def replace_profile():
+        backend.cfg.active_profile_id = "replacement"
+        backend.playback = Playback(title="Replacement track", uri="fixture:replacement")
+
+    def reply(*_args, **_kwargs):
+        if stage == "reply":
+            replace_profile()
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original", "playback": {
+            "title": "After command", "uri": "fixture:after",
+        }}
+        return response
+
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if stage == "current_background":
+        backend._application_foreground = False
+    backend.next()
+    if stage == "queued":
+        replace_profile()
+    worker = Thread(target=backend._executor.submit.call_args.args[0])
+    worker.start()
+    worker.join(timeout=3)
+    assert not worker.is_alive()
+    if stage == "delivery":
+        replace_profile()
+    app.processEvents()
+
+    assert post.call_count == int(stage != "queued")
+    if stage == "current_background":
+        assert post.call_args.kwargs["json"]["command"] == "next"
+        assert backend.title == "After command"
+    else:
+        assert backend.cfg.active_profile_id == "replacement"
+        assert backend.title == "Replacement track"
+
+
 @pytest.mark.parametrize("reset_times_out", [False, True])
 def test_backend_wake_display_resets_x11_dpms(tmp_path: Path, monkeypatch, reset_times_out: bool) -> None:
     ensure_app()

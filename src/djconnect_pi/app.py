@@ -371,6 +371,7 @@ class DJConnectBackend(QObject):
     debugScreenRequested = Signal(str)
 
     _playbackReady = Signal(object)
+    _playbackCommandReady = Signal(object, object)
     _playbackStatusReady = Signal(object, object, float, object)
     _compactProgressReady = Signal(object, object, float)
     _artworkStatusReady = Signal(object, float, float, object)
@@ -634,6 +635,7 @@ class DJConnectBackend(QObject):
         self._event_timer.timeout.connect(self._poll_local_events)
         self._event_timer.start()
         self._playbackReady.connect(self._apply_playback)
+        self._playbackCommandReady.connect(self._apply_playback_command)
         self._statusRefreshFinished.connect(self._finish_refresh)
         self._playbackModeFinished.connect(self._finish_playback_mode)
         self._favoriteSaveObserved.connect(self._apply_favorite_save)
@@ -5074,9 +5076,12 @@ class DJConnectBackend(QObject):
             self.cfg.music_target_player.get("id", ""), self._session_controller.active_session_id(),
         )
 
+    def _playback_command_current(self, scope):
+        return (not self._demo_mode and not self._shutting_down and not self._version_mismatch_visible
+                and (scope is None or scope == self._media_playback_scope()))
+
     def _media_playback_current(self, scope):
-        return (not self._demo_mode and not self._shutting_down and self._application_foreground
-                and not self._version_mismatch_visible and (scope is None or scope == self._media_playback_scope()))
+        return self._application_foreground and self._playback_command_current(scope)
 
     @Slot(object, object, bool, float)
     def _apply_media_playback_observation(self, scope, playback, suppress_navigation, started):
@@ -5327,7 +5332,8 @@ class DJConnectBackend(QObject):
     def command(self, command: str, **payload: object) -> None:
         if self._demo_mode:
             return
-        self._run(command, lambda: self._command_worker(command, **payload))
+        scope = self._media_playback_scope()
+        self._run(command, lambda: self._command_worker(command, payload, scope))
 
     @Slot(str)
     def playUri(self, uri: str) -> None:
@@ -5532,13 +5538,31 @@ class DJConnectBackend(QObject):
             self._aiBackendStatusReady.emit(about_binding, ai_backend_status, about_started)
         _LOGGER.info("Refresh completed in %.0fms", _elapsed_ms(started))
 
-    def _command_worker(self, command: str, **payload: object) -> None:
+    def _command_worker(self, command: str, payload: dict[str, object], scope: _MediaPlaybackScope) -> None:
+        def scope_current() -> bool:
+            return self._playback_command_current(scope)
+
+        if not scope_current():
+            return
         started = time.monotonic()
         _LOGGER.info("Sending playback command: %s", command)
-        data = self.client.command(command, **payload)
+        try:
+            bound_payload = {**payload, "expected_session_id": scope.session_id, "scope_current": scope_current}
+            data = self.client.command(command, **bound_payload)
+        except (DJConnectError, requests.RequestException):
+            if scope_current():
+                raise
+            return
+        if not scope_current():
+            return
         self._persist_backend_summary()
-        self._playbackReady.emit(self.client.playback_from_status(data))
+        self._playbackCommandReady.emit(scope, self.client.playback_from_status(data))
         _LOGGER.info("Playback command %s completed in %.0fms", command, _elapsed_ms(started))
+
+    @Slot(object, object)
+    def _apply_playback_command(self, scope, playback):
+        if self._playback_command_current(scope):
+            self._apply_playback(playback)
 
     def _save_current_track_worker(self, *, context=None) -> None:
         def scope_current() -> bool:
