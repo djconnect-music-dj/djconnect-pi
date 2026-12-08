@@ -469,6 +469,7 @@ class PairedWebSocket:
 
     def watch(self, ticket, session_id, stop, notify):
         cursor = ""
+        resubscribing = False
         while not stop.is_set():
             try:
                 _, _, enabled = self._qualify(ticket)
@@ -492,13 +493,15 @@ class PairedWebSocket:
                             raise PairedDenied("broadcast_scope_withdrawn")
                         if cursor:
                             cursor = ""
+                            resubscribing = True
                             continue
                         return
                     cursor = data.get("recovery_cursor")
                     cursor = cursor if isinstance(cursor, str) else ""
-                    if command == RECOVER and not stop.is_set():
+                    if (command == RECOVER or resubscribing) and not stop.is_set():
                         self._require_current(ticket)
                         notify("refresh")
+                    resubscribing = False
                     last_frame = monotonic()
                     socket.settimeout(1)
                     while not stop.is_set():

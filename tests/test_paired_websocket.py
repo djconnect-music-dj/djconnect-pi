@@ -654,3 +654,35 @@ def test_broadcast_waits_through_core_heartbeat_interval(connection, monkeypatch
 
     connect.assert_called_once()
     notify.assert_not_called()
+
+
+def test_broadcast_refreshes_after_oversized_replay_requires_a_snapshot(connection):
+    cfg, _, connect = connection
+    stop = Event()
+    stop.wait = Mock(return_value=False)
+
+    def subscribed(cursor):
+        return {"type": "result", "id": 1, "success": True,
+                "result": {"session_id": "active", "recovery_cursor": cursor}}
+
+    initial = Socket([subscribed("original-cursor")], audience=BROADCAST)
+    initial.recv_data = Mock(return_value=(websocket.ABNF.OPCODE_CLOSE, b"\x03\xf1"))
+    replay = Socket([{"type": "result", "id": 1, "success": False,
+                      "error": {"code": "projection_too_large"}}], audience=BROADCAST)
+    fresh = Socket([subscribed("fresh-cursor")], audience=BROADCAST)
+
+    def no_later_event(*, control_frame):
+        assert control_frame
+        stop.set()
+        return websocket.ABNF.OPCODE_PING, b""
+
+    fresh.recv_data = no_later_event
+    connect.side_effect = [initial, replay, fresh]
+    notify = Mock()
+    adapter = PairedWebSocket(lambda: cfg)
+    adapter.watch(adapter.ticket(), "active", stop, notify)
+
+    assert replay.sent[1] == {"id": 1, "type": RECOVER, "session_id": "active",
+                              "recovery_cursor": "original-cursor"}
+    assert fresh.sent[1] == {"id": 1, "type": SUBSCRIBE, "session_id": "active"}
+    assert notify.call_args_list == [call("refresh"), call("refresh")]
