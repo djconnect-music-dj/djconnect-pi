@@ -688,7 +688,7 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
         ticket = backend._private_read_context()
         backend.cfg.active_profile_id = "profile-b"
         backend._musicDiscoveryPlayConfirmed.emit(
-            (ticket, backend._music_discovery_consent_epoch), "daily", "suggestion",
+            (ticket, backend._music_discovery_consent_epoch), "daily", "suggestion", "",
             Playback(title="Previous profile"), time.monotonic(),
         )
 
@@ -719,7 +719,7 @@ def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path
     backend.playMusicDiscoveryItem(json.dumps({"section_id": "daily", "discovery_item_id": "suggestion"}))
     backend._executor.submit.call_args.args[0]()
     assert backend.title == "Newer playback"
-    confirmed.assert_called_once_with("daily", "suggestion")
+    confirmed.assert_called_once_with("daily", "suggestion", "")
     backend._refresh_worker.assert_called_once()
     backend.shutdown()
 
@@ -759,6 +759,7 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
         backend.musicDiscoveryPlayed.connect(confirmed)
         operation = backend.client.music_discovery_play = Mock(side_effect=respond)
         backend.playMusicDiscoveryItem(item["payload"], item["_media_key"])
+        assert backend.musicDiscoveryPlayingMediaKey == item["_media_key"]
     else:
         backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
         operation = backend.client.music_discovery_feedback = Mock(side_effect=respond)
@@ -768,7 +769,10 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
         replace_recommendation()
     job()
     assert operation.call_count == (0 if stage == "queued" else 1)
-    assert confirmed.call_count == (1 if stage == "matching_receipt" else 0)
+    if stage == "matching_receipt":
+        confirmed.assert_called_once_with("daily", "same-id", item["_media_key"])
+    else:
+        confirmed.assert_not_called()
     assert [row["title"] for row in backend.musicDiscoveryItems] == [
         "Original" if stage == "different_receipt" else "Replacement"]
     if stage == "different_receipt":
@@ -809,13 +813,15 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     confirmed = Mock()
     backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
 
-    backend.sendMusicDiscoveryFeedback(backend.musicDiscoveryItems[0]["payload"], "not_for_me")
+    selected = backend.musicDiscoveryItems[0]
+    backend.sendMusicDiscoveryFeedback(selected["payload"], "not_for_me")
     original_titles = ["Selected", "Different section", "Same recording", "Unrelated"]
     assert [item["title"] for item in backend.musicDiscoveryItems] == original_titles
     backend._executor.submit.call_args.args[0]()
 
     if accepted:
-        confirmed.assert_called_once_with("daily", "fixture-id")
+        media_key = selected["_media_key"] if receipt.get("item", {}).get("uri") else ""
+        confirmed.assert_called_once_with("daily", "fixture-id", media_key)
         if receipt.get("item", {}).get("uri"):
             expected = ["Unrelated"]
         elif "item" in receipt:

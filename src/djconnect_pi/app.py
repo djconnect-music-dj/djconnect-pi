@@ -324,8 +324,8 @@ class DJConnectBackend(QObject):
     profileExportProgress = Signal(int, bool, str)
     musicDiscoveryChanged = Signal()
     musicDiscoveryItemsChanged = Signal()
-    musicDiscoveryPlayed = Signal(str, str)
-    musicDiscoveryFeedbackConfirmed = Signal(str, str)
+    musicDiscoveryPlayed = Signal(str, str, str)
+    musicDiscoveryFeedbackConfirmed = Signal(str, str, str)
     trackInsightChanged = Signal()
     trackInsightLoadingChanged = Signal()
     trackInsightPlaybackAvailableChanged = Signal()
@@ -402,7 +402,7 @@ class DJConnectBackend(QObject):
     _musicDnaMutationFinished = Signal(object, object)
     _musicDnaReadbackFinished = Signal()
     _musicDiscoveryActionContextWithdrawn = Signal(object, str)
-    _musicDiscoveryPlayConfirmed = Signal(object, str, str, object, float)
+    _musicDiscoveryPlayConfirmed = Signal(object, str, str, str, object, float)
     _musicDiscoveryFeedbackAccepted = Signal(object, str, str, object)
     _musicDiscoveryActionFailed = Signal(object, str, str, str, str)
     _trackInsightReady = Signal(object)
@@ -502,7 +502,7 @@ class DJConnectBackend(QObject):
         self._music_discovery_loaded = False
         self._music_discovery_feed_deadline = None
         self._music_discovery_busy = False
-        self._music_discovery_playing: tuple[str, str] | None = None
+        self._music_discovery_playing: tuple[str, str, str] | None = None
         self._music_discovery_feedback_supported = False
         self._music_discovery_consent_rejected = False
         self._music_discovery_consent_epoch = 0
@@ -1363,6 +1363,10 @@ class DJConnectBackend(QObject):
     @Property(str, notify=musicDiscoveryChanged)
     def musicDiscoveryPlayingSectionId(self) -> str:
         return self._music_discovery_playing[0] if self._music_discovery_playing else ""
+
+    @Property(str, notify=musicDiscoveryChanged)
+    def musicDiscoveryPlayingMediaKey(self) -> str:
+        return self._music_discovery_playing[2] if self._music_discovery_playing else ""
 
     @Property(bool, notify=musicDiscoveryChanged)
     def musicDiscoveryFeedbackSupported(self) -> bool:
@@ -4721,10 +4725,10 @@ class DJConnectBackend(QObject):
         section_id = str(item.get("section_id") or "").strip()
         if self._demo_mode:
             self._play_demo_uri(item_id)
-            self.musicDiscoveryPlayed.emit(section_id, item_id)
+            self.musicDiscoveryPlayed.emit(section_id, item_id, expected_media)
             return
         self._music_discovery_action_error = {}
-        playing = (section_id, item_id)
+        playing = (section_id, item_id, expected_media)
         consent_epoch = self._music_discovery_consent_epoch
         self._music_discovery_playing = playing
         self.musicDiscoveryChanged.emit()
@@ -6084,7 +6088,7 @@ class DJConnectBackend(QObject):
         self._persist_backend_summary()
         playback = self.client.playback_from_status(data) if _contains_playback_payload(data) else None
         self._musicDiscoveryPlayConfirmed.emit(
-            (ticket, consent_epoch), section_id, item_id,
+            (ticket, consent_epoch), section_id, item_id, expected_media,
             playback if playback and (playback.uri or playback.title) else None, started,
         )
         # The acknowledgement can still carry the provider's previous playback.
@@ -6099,14 +6103,14 @@ class DJConnectBackend(QObject):
                 _LOGGER.debug("Discovery playback readback failed: %s", type(exc).__name__)
         self._music_discovery_feed_worker(ticket=ticket, consent_epoch=consent_epoch)
 
-    @Slot(object, str, str, object, float)
-    def _apply_music_discovery_play(self, action_context, section_id: str, item_id: str,
+    @Slot(object, str, str, str, object, float)
+    def _apply_music_discovery_play(self, action_context, section_id: str, item_id: str, media_key: str,
                                     playback: Playback | None, started: float) -> None:
         if not self._discovery_action_current(*action_context):
             return
         if playback is not None and not self._playback_status_is_newer_than(started):
             self._apply_playback(playback)
-        self.musicDiscoveryPlayed.emit(section_id, item_id)
+        self.musicDiscoveryPlayed.emit(section_id, item_id, media_key)
         self._show_toast(self.tr_key("play"), 1800, "playback")
 
     def _music_discovery_feedback_worker(self, item: dict[str, object], feedback: str, *,
@@ -6160,7 +6164,7 @@ class DJConnectBackend(QObject):
                          if item.get("discoveryItemId") != item_id
                          or (media_key is None and item.get("sectionId") != section_id)]
         self._set_music_discovery_items(remaining)
-        self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id)
+        self.musicDiscoveryFeedbackConfirmed.emit(section_id, item_id, media_key or "")
 
     @Slot(object, str, str, str, str)
     def _apply_music_discovery_action_error(
@@ -6875,7 +6879,7 @@ class DJConnectBackend(QObject):
             self._music_discovery_items = items
             self.musicDiscoveryItemsChanged.emit()
 
-    def _clear_music_discovery_playing(self, expected: tuple[str, str]) -> None:
+    def _clear_music_discovery_playing(self, expected: tuple[str, str, str]) -> None:
         if self._music_discovery_playing is not expected:
             return
         self._music_discovery_playing = None

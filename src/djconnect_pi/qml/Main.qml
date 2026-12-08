@@ -5464,6 +5464,8 @@ BrandWindow {
             return !!recommendation && djconnect.musicDiscoveryPlayingId.length > 0
                 && djconnect.musicDiscoveryPlayingId === recommendation.discoveryItemId
                 && djconnect.musicDiscoveryPlayingSectionId === recommendation.sectionId
+                && (!djconnect.musicDiscoveryPlayingMediaKey
+                    || djconnect.musicDiscoveryPlayingMediaKey === recommendation._media_key)
         }
 
         function kindLabel(kind) {
@@ -5838,8 +5840,9 @@ BrandWindow {
                 if (!item) close()
             }
 
-            function closeCompletedRecommendation(sectionId, itemId) {
-                if (selected && selected.sectionId === sectionId && selected.discoveryItemId === itemId)
+            function closeCompletedRecommendation(sectionId, itemId, mediaKey) {
+                if (selected && selected.sectionId === sectionId && selected.discoveryItemId === itemId
+                        && (!mediaKey || selected.mediaKey === mediaKey))
                     close()
             }
 
@@ -5850,7 +5853,7 @@ BrandWindow {
 
             function showRecommendation(recommendation) {
                 selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId,
-                    key: recommendationKey(recommendation)}
+                    key: recommendationKey(recommendation), mediaKey: recommendation._media_key || ""}
                 if (item) open()
             }
 
@@ -5869,11 +5872,11 @@ BrandWindow {
             Connections {
                 target: djconnect
                 function onDemoModeChanged() { discoveryDetail.close() }
-                function onMusicDiscoveryPlayed(sectionId, itemId) {
-                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
+                function onMusicDiscoveryPlayed(sectionId, itemId, mediaKey) {
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId, mediaKey)
                 }
-                function onMusicDiscoveryFeedbackConfirmed(sectionId, itemId) {
-                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
+                function onMusicDiscoveryFeedbackConfirmed(sectionId, itemId, mediaKey) {
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId, mediaKey)
                 }
             }
 
