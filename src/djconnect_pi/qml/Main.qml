@@ -1162,7 +1162,7 @@ BrandWindow {
         required property bool pageReady
         sequences: [StandardKey.Find]
         enabled: pageReady && root.active && !root.screenBlanked && !root.splashVisible
-            && !root.trackArtworkOpen && !djconnect.logsVisible
+            && !root.trackArtworkOpen && !djconnect.logsVisible && !djconnect.versionMismatchVisible
     }
 
     component MediaListPanel: Rectangle {
@@ -9438,6 +9438,7 @@ BrandWindow {
         color: BrandTheme.alpha(BrandTheme.colors.background, "f2")
         visible: !root.splashVisible && djconnect.versionMismatchVisible
         z: 60
+        onVisibleChanged: if (visible) forceActiveFocus()
 
         ModalBlocker {}
 
