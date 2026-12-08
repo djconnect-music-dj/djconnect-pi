@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock
 
 from djconnect_pi import client_api_daemon
@@ -160,6 +162,37 @@ def test_client_api_daemon_requests_debug_screenshot(tmp_path: Path, monkeypatch
     assert result["error"] == "screenshot_timeout"
     assert result["path"] == str(screenshot_file)
     assert json.loads(event_file.read_text(encoding="utf-8"))["target"] == str(screenshot_file)
+
+
+def test_client_api_daemon_keeps_the_first_screenshot_request_when_busy(tmp_path: Path, monkeypatch) -> None:
+    config_path = tmp_path / "config.json"
+    event_file = tmp_path / "screenshot-request.json"
+    screenshot_file = tmp_path / "screenshot.png"
+    save_config(config_path, Config(screenshot_event_file=str(event_file), screenshot_file=str(screenshot_file)))
+    daemon = ClientAPIDaemon(config_path)
+    write_event = daemon._write_event_file
+    requested = Event()
+    complete = Event()
+
+    def capture(path, payload):
+        write_event(path, payload)
+        requested.set()
+        assert complete.wait(3)
+        screenshot_file.write_bytes(b"fixture-png")
+
+    monkeypatch.setattr(daemon, "_write_event_file", capture)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(daemon._screenshot)
+        assert requested.wait(3)
+        original_event = event_file.read_bytes()
+        try:
+            assert daemon._screenshot() == {"success": False, "error": "screenshot_busy"}
+            assert event_file.read_bytes() == original_event
+        finally:
+            complete.set()
+        assert first.result(timeout=3)["size"] == len(b"fixture-png")
+
+    assert daemon._screenshot()["success"] is True
 
 
 def test_portal_logs_do_not_read_disk_when_logging_is_off(tmp_path: Path, monkeypatch) -> None:

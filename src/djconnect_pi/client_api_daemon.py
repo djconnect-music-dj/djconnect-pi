@@ -60,6 +60,7 @@ class ClientAPIDaemon:
         self.config_path = config_path
         self.cfg: Config = load_config(config_path)
         self._stopped = threading.Event()
+        self._screenshot_lock = threading.Lock()
         self._api = ClientAPI(
             ClientAPIState(
                 cfg=self.cfg,
@@ -234,29 +235,33 @@ class ClientAPIDaemon:
         return {"success": True, "displayed": True, "audio_played": False, "text": text}
 
     def _screenshot(self) -> dict[str, object]:
-        self.cfg = load_config(self.config_path)
-        target = Path(self.cfg.screenshot_file)
-        request_time = time.time()
-        if target.exists():
+        if not self._screenshot_lock.acquire(blocking=False):
+            return {"success": False, "error": "screenshot_busy"}
+        try:
+            cfg = load_config(self.config_path)
+            target = Path(cfg.screenshot_file)
+            request_time = time.time()
             target.unlink(missing_ok=True)
-        self._write_event_file(
-            Path(self.cfg.screenshot_event_file),
-            {"requested_at": request_time, "target": str(target)},
-        )
-        _LOGGER.info("Requested touch UI debug screenshot at %s", target)
-        deadline = request_time + SCREENSHOT_TIMEOUT_SECONDS
-        while time.time() < deadline:
-            if target.exists() and target.stat().st_size > 0 and target.stat().st_mtime >= request_time:
-                content = target.read_bytes()
-                return {
-                    "success": True,
-                    "path": str(target),
-                    "content_type": "image/png",
-                    "size": len(content),
-                    "content_base64": base64.b64encode(content).decode("ascii"),
-                }
-            time.sleep(0.2)
-        return {"success": False, "error": "screenshot_timeout", "path": str(target)}
+            self._write_event_file(
+                Path(cfg.screenshot_event_file),
+                {"requested_at": request_time, "target": str(target)},
+            )
+            _LOGGER.info("Requested touch UI debug screenshot at %s", target)
+            deadline = request_time + SCREENSHOT_TIMEOUT_SECONDS
+            while time.time() < deadline:
+                if target.exists() and target.stat().st_size > 0 and target.stat().st_mtime >= request_time:
+                    content = target.read_bytes()
+                    return {
+                        "success": True,
+                        "path": str(target),
+                        "content_type": "image/png",
+                        "size": len(content),
+                        "content_base64": base64.b64encode(content).decode("ascii"),
+                    }
+                time.sleep(0.2)
+            return {"success": False, "error": "screenshot_timeout", "path": str(target)}
+        finally:
+            self._screenshot_lock.release()
 
     def _diagnostics(self, *, backend_available: bool, fast_path: dict[str, object] | None = None,
                      observed_status_websocket: bool = False) -> list[dict[str, object]]:
