@@ -172,6 +172,7 @@ LOG_DISPLAY_MAX_BYTES = 80_000
 GAME_SOUND_SAMPLE_RATE = 16_000
 GAME_SOUND_MAX_ACTIVE = 4
 DISPLAY_WAKE_DEBOUNCE_SECONDS = 0.8
+DISPLAY_WAKE_COMMAND_TIMEOUT_SECONDS = 1.0
 MEDIA_ARTWORK_CACHE_LIMIT = 6
 MUSIC_DNA_IMPORT_MAX_BYTES = 8 * 1024 * 1024
 QT_PIXMAP_CACHE_LIMIT_KB = 4096
@@ -2698,8 +2699,9 @@ class DJConnectBackend(QObject):
             ["xset", "dpms", "force", "on"],
         ):
             try:
-                subprocess.run(command, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError as exc:
+                subprocess.run(command, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=DISPLAY_WAKE_COMMAND_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired) as exc:
                 _LOGGER.debug("Could not run display wake command %s: %s", command, exc)
 
     @Slot(QObject, result=bool)

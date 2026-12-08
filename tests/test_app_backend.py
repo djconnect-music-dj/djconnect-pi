@@ -4777,14 +4777,18 @@ def test_backend_wakes_screen_for_previous_next(tmp_path: Path) -> None:
     assert calls == [("previous", {}), ("next", {})]
 
 
-def test_backend_wake_display_resets_x11_dpms(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("reset_times_out", [False, True])
+def test_backend_wake_display_resets_x11_dpms(tmp_path: Path, monkeypatch, reset_times_out: bool) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     commands: list[list[str]] = []
     wake_time = 100.0
 
-    def fake_run(command, **kwargs):
+    def fake_run(command, *, timeout, **kwargs):
+        assert 0 < timeout <= 1
         commands.append(command)
+        if reset_times_out and len(commands) == 1:
+            raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(time, "monotonic", lambda: wake_time)
     monkeypatch.setattr(subprocess, "run", fake_run)
