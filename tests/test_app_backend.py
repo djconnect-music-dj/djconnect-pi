@@ -676,7 +676,8 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
         backend.playMusicDiscoveryItem(payload)
         backend._executor.submit.assert_not_called()
     elif stage == "request":
-        def respond(_item):
+        def respond(_item, *, scope_current):
+            assert scope_current()
             backend.cfg.active_profile_id = "profile-b"
             return {"success": True, "playback": {"title": "Previous profile"}}
 
@@ -696,6 +697,50 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
     assert backend.playback.title == ""
 
 
+@pytest.mark.parametrize("operation", ["play", "feedback", "feed", "refresh"])
+def test_discovery_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, operation):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend._music_discovery_feedback_supported = True
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+
+    def reply(*_args, **_kwargs):
+        backend.cfg.active_profile_id = "replacement"
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {"success": True, "profile_id": "original", "enabled": True, "sections": [
+            {"id": "stale", "items": [{"id": "old-item", "title": "Original profile recommendation"}]},
+        ]}
+        return response
+
+    post = Mock(side_effect=reply)
+    get = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    monkeypatch.setattr("djconnect_pi.ha.requests.get", get)
+    payload = json.dumps({"discovery_item_id": "suggestion", "section_id": "daily"})
+    if operation in {"feed", "refresh"}:
+        backend._music_discovery_feed_worker(manual=operation == "refresh")
+    else:
+        if operation == "play":
+            backend.playMusicDiscoveryItem(payload)
+        else:
+            backend.sendMusicDiscoveryFeedback(payload, "not_for_me")
+        backend._executor.submit.call_args.args[0]()
+
+    assert backend.cfg.active_profile_id == "replacement"
+    assert post.call_count == int(operation != "feed")
+    assert get.call_count == int(operation == "feed")
+    assert not backend.musicDiscoveryItems
+    assert not backend.musicDiscoveryActionError
+    backend._load_queue_worker.assert_not_called()
+    backend._refresh_worker.assert_not_called()
+
+
 def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path):
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -708,7 +753,8 @@ def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path
     backend._refresh_worker = Mock()
     backend._music_discovery_feed_worker = Mock()
 
-    def respond(_item):
+    def respond(_item, *, scope_current):
+        assert scope_current()
         backend._apply_playback_status(Playback(title="Newer playback"), backend._about_music_scope(),
                                        time.monotonic(), {"success": True})
         return {"success": True, "playback": {"title": "Previous playback"}}
@@ -748,7 +794,8 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
             {"id": "daily", "items": [{"id": "same-id", "title": "Replacement", "uri": replacement}]},
         ]})
 
-    def respond(*_args):
+    def respond(*_args, scope_current):
+        assert scope_current()
         if stage == "matching_receipt":
             replace_recommendation()
         return {"success": True, "played": True, "feedback": "not_for_me",
@@ -867,7 +914,8 @@ def test_discovery_action_disabled_response_withdraws_only_the_original_context(
     revision = backend.musicDnaContextRevision
     payload = backend.musicDiscoveryItems[0]["payload"]
 
-    def acknowledge(*args):
+    def acknowledge(*args, scope_current):
+        assert scope_current()
         if stale:
             backend.cfg.active_profile_id = "current-profile"
             backend.cfg.explicit_profile_id = "current-profile"

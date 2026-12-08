@@ -508,10 +508,15 @@ class HAClient:
         self._validate_ha_version(data)
         return data
 
-    def music_discovery_feed(self) -> dict[str, Any]:
+    def music_discovery_feed(self, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         body = self._base_payload(request_source="discover")
         self._refresh_websocket_capabilities()
-        data = self._try_websocket("djconnect/music_discovery/feed", body, command="djconnect/music_discovery/feed", timeout=max(self.timeout, 10.0))
+        data = self._try_websocket(
+            "djconnect/music_discovery/feed", body, command="djconnect/music_discovery/feed",
+            timeout=max(self.timeout, 10.0), scope_current=scope_current,
+        )
+        self._require_command_scope(None, scope_current)
         if data is not None:
             self.update_backend_summary(data)
             if data.get("success") is not False and music_discovery_feed_issue(data) in {"", "music_dna_disabled"}:
@@ -530,20 +535,31 @@ class HAClient:
             params["music_dna_key"] = self.cfg.music_dna_key
         _LOGGER.debug("GET %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
         started = time.monotonic()
-        response = requests.get(url, params=params, headers=self._headers(), timeout=self.timeout)
+        headers = self._headers()
+        self._require_command_scope(None, scope_current)
+        response = requests.get(url, params=params, headers=headers, timeout=self.timeout)
         _LOGGER.debug("GET %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+        self._require_command_scope(None, scope_current)
         data = self._json(response)
+        self._require_command_scope(None, scope_current)
         if data.get("success") is not False and music_discovery_feed_issue(data) in {"", "music_dna_disabled"}:
             self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
 
-    def music_discovery_refresh(self) -> dict[str, Any]:
+    def music_discovery_refresh(self, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         self._refresh_websocket_capabilities()
-        return self._music_discovery_request("djconnect/music_discovery/refresh", "music_discovery/refresh", self._base_payload(request_source="discover"))
+        return self._music_discovery_request(
+            "djconnect/music_discovery/refresh", "music_discovery/refresh", self._base_payload(request_source="discover"),
+            scope_current=scope_current,
+        )
 
-    def music_discovery_play(self, item: dict[str, Any]) -> dict[str, Any]:
+    def music_discovery_play(
+        self, item: dict[str, Any], *, scope_current: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         self._refresh_websocket_capabilities()
         body = self._base_payload(request_source="discover")
         discovery_item_id = str(
@@ -556,9 +572,14 @@ class HAClient:
         section_id = str(item.get("section_id") or item.get("sectionId") or "").strip()
         if section_id:
             body["section_id"] = section_id
-        return self._music_discovery_request("djconnect/music_discovery/play", "music_discovery/play", body)
+        return self._music_discovery_request(
+            "djconnect/music_discovery/play", "music_discovery/play", body, scope_current=scope_current,
+        )
 
-    def music_discovery_feedback(self, item: dict[str, Any], feedback: str) -> dict[str, Any]:
+    def music_discovery_feedback(
+        self, item: dict[str, Any], feedback: str, *, scope_current: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         self._refresh_websocket_capabilities()
         body = self._base_payload(feedback=feedback, request_source="discover")
         discovery_item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
@@ -567,10 +588,18 @@ class HAClient:
         section_id = str(item.get("section_id") or item.get("sectionId") or "").strip()
         if section_id:
             body["section_id"] = section_id
-        return self._music_discovery_request("djconnect/music_discovery/feedback", "music_discovery/feedback", body)
+        return self._music_discovery_request(
+            "djconnect/music_discovery/feedback", "music_discovery/feedback", body, scope_current=scope_current,
+        )
 
-    def _music_discovery_request(self, message_type: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        data = self._try_websocket(message_type, body, command=message_type, timeout=max(self.timeout, 10.0))
+    def _music_discovery_request(
+        self, message_type: str, path: str, body: dict[str, Any], *,
+        scope_current: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
+        data = self._try_websocket(
+            message_type, body, command=message_type, timeout=max(self.timeout, 10.0), scope_current=scope_current,
+        )
+        self._require_command_scope(None, scope_current)
         if data is not None:
             self.update_backend_summary(data)
             issue = music_discovery_feed_issue(data)
@@ -582,10 +611,14 @@ class HAClient:
         url = self._music_discovery_fallback_url(message_type, path)
         _LOGGER.debug("POST %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
         started = time.monotonic()
-        response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
+        headers = self._headers()
+        self._require_command_scope(None, scope_current)
+        response = requests.post(url, json=body, headers=headers, timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+        self._require_command_scope(None, scope_current)
         data = (self._discovery_refresh_http_response(response)
                 if path == "music_discovery/refresh" else self._json(response))
+        self._require_command_scope(None, scope_current)
         issue = music_discovery_feed_issue(data)
         if not issue or (path == "music_discovery/refresh" and data.get("success") is not False
                          and issue == "music_dna_disabled"):

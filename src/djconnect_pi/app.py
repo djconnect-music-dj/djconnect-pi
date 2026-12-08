@@ -5970,19 +5970,23 @@ class DJConnectBackend(QObject):
             return
         ticket = current
         used_existing_feed = False
+
+        def scope_current() -> bool:
+            return self._discovery_action_current(ticket, consent_epoch)
+
         try:
             if manual:
                 try:
-                    data = self.client.music_discovery_refresh()
+                    data = self.client.music_discovery_refresh(scope_current=scope_current)
                 except BackendUnavailable:
                     data = {"success": False, "error": "music_discovery_unavailable"}
                 if data.get("success") is False and data.get("error") in ("rate_limited", "music_discovery_unavailable"):
                     if not self._discovery_action_current(ticket, consent_epoch):
                         return
-                    data = self.client.music_discovery_feed()
+                    data = self.client.music_discovery_feed(scope_current=scope_current)
                     used_existing_feed = True
             else:
-                data = self.client.music_discovery_feed()
+                data = self.client.music_discovery_feed(scope_current=scope_current)
             if not self._discovery_action_current(ticket, consent_epoch):
                 return
             issue = music_discovery_feed_issue(data)
@@ -6000,6 +6004,8 @@ class DJConnectBackend(QObject):
             data = {"success": False, "error": exc.code}
         except (DJConnectError, requests.RequestException):
             data = {"success": False, "error": "music_discovery_unavailable"}
+        if not scope_current():
+            return
         result = _DiscoveryReadResult(data, ticket, consent_epoch, manual=manual, used_existing_feed=used_existing_feed)
         self._musicDiscoveryReady.emit(result)
 
@@ -6082,7 +6088,9 @@ class DJConnectBackend(QObject):
             return
         started = time.monotonic()
         try:
-            data = self.client.music_discovery_play(item)
+            data = self.client.music_discovery_play(
+                item, scope_current=lambda: self._discovery_action_current(ticket, consent_epoch),
+            )
         except (AuthenticationError, ProtocolVersionMismatch):
             if ticket == self._private_read_context():
                 raise
@@ -6151,7 +6159,9 @@ class DJConnectBackend(QObject):
                 or not self._discovery_selection_current(item, expected_media)):
             return
         try:
-            result = self.client.music_discovery_feedback(item, feedback)
+            result = self.client.music_discovery_feedback(
+                item, feedback, scope_current=lambda: self._discovery_action_current(ticket, consent_epoch),
+            )
         except (AuthenticationError, ProtocolVersionMismatch):
             if ticket == self._private_read_context():
                 raise
