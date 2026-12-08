@@ -4,12 +4,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 import requests
 
 from djconnect_pi.ha import Playback
+from djconnect_pi.paired_websocket import PairedDenied, PairedReply
 from djconnect_pi.session_transport import SessionError, SessionTransport
 
 pytest_plugins = ["test_session_controller"]
@@ -146,7 +147,7 @@ def test_explicit_command_once_then_independent_owner_read_without_optimism(cont
     assert owner.state["playback_control"]["pending_command"] == command
     assert not owner.playbackCommand("synthetic-session", ITEM_ID, command)
     backend.jobs.pop()()
-    owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), command)
+    owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), command, scope_current=ANY)
     assert owner._session == original  # No response/optimistic Runtime overwrite.
     assert owner.state["playback_control"]["status"] == "accepted"
     assert not owner.state["playback_control"]["pending_command"]
@@ -179,7 +180,7 @@ def test_artwork_command_rechecks_exact_output_and_view_before_dispatch(controll
         backend.cfg.explicit_profile_id = "other-profile"
     backend.jobs.pop(0)()
     if change == "none":
-        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "next")
+        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "next", scope_current=ANY)
         assert owner.artworkPlaybackFeedback == "next"
         backend.playback = replace(backend.playback, uri="spotify:track:another")
         owner.changed.emit()
@@ -245,7 +246,7 @@ def test_artwork_toggle_can_follow_only_a_matching_independent_status(controller
     status["playback"]["is_playing"] = observed_playing if fresh_readback else not observed_playing
     backend.jobs.pop(0)()
     if fresh_readback:
-        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), command)
+        owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), command, scope_current=ANY)
     else:
         owner.transport.playback_command.assert_not_called()
     assert owner.screenState["playback"]["state"] == runtime
@@ -332,7 +333,7 @@ def test_artwork_command_confirms_once_with_bounded_independent_reads(controller
             observed["playback"]["device"]["id"] = "other-same-name"
         return observed
 
-    def play_once(*args):
+    def play_once(*args, **_kwargs):
         if outcome == "offline":
             owner._set_connection_offline(True)
         if outcome == "not_accepted":
@@ -584,9 +585,9 @@ def test_overlay_intent_rechecks_output_and_sends_only_one_explicit_adjustment(
         owner.transport.playback_favorite.assert_not_called()
         assert not backend.jobs
     elif command == "toggle_favorite":
-        owner.transport.playback_favorite.assert_called_once_with(owner.transport.binding(), value)
+        owner.transport.playback_favorite.assert_called_once_with(owner.transport.binding(), value, scope_current=ANY)
     else:
-        owner.transport.playback_adjustment.assert_called_once_with(owner.transport.binding(), wire, value)
+        owner.transport.playback_adjustment.assert_called_once_with(owner.transport.binding(), wire, value, scope_current=ANY)
 
 
 @pytest.mark.parametrize(("liked", "alias", "observed_output", "expected"), [
@@ -706,7 +707,7 @@ def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, monkey
     assert playback["overlay_state"] == ({} if outcome == "close" else before)
 
     if outcome in readback | {"expired", "failed"}:
-        owner.transport.playback_adjustment.assert_called_once_with(owner.transport.binding(), "set_" + command, target)
+        owner.transport.playback_adjustment.assert_called_once_with(owner.transport.binding(), "set_" + command, target, scope_current=ANY)
     else:
         owner.transport.playback_adjustment.assert_not_called()
     if outcome in readback:
@@ -781,7 +782,7 @@ def test_session_seek_uses_fresh_progress_and_rechecks_the_exact_output(controll
         if progress_ms == 59_501:
             assert owner.state["playback_control"]["status"] == ""
     else:
-        owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), offset)
+        owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), offset, scope_current=ANY)
 
 
 @pytest.mark.parametrize("outcome", ["confirmed", "failed", "speaker", "item", "session", "closed"])
@@ -803,7 +804,7 @@ def test_session_seek_preview_ends_at_its_scoped_runtime_read(controller, outcom
     assert owner.state["playback_control"]["pending_seek_position_ms"] == 0
     assert owner.state["playback"]["position_ms"] == 12_000
     assert owner.refreshing and len(backend.jobs) == 1
-    owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), -18_000)
+    owner.transport.playback_seek_offset.assert_called_once_with(owner.transport.binding(), -18_000, scope_current=ANY)
 
     readback = deepcopy(owner._session)
     readback["broadcast"]["playback"]["position_ms"] = 120
@@ -897,7 +898,7 @@ def test_withdrawal_before_queued_command_prevents_dispatch_without_tick(control
 @pytest.mark.parametrize("reason", ["foreground", "profile", "item", "hide", "end"])
 def test_started_command_can_finish_but_late_success_cannot_publish_or_read(controller, reason):
     owner, backend = setup(controller)
-    def late(*args):
+    def late(*args, **_kwargs):
         if reason == "foreground": owner.setForeground(False)
         elif reason == "profile": backend.cfg.active_profile_id = "other"
         elif reason == "item": owner._session["broadcast"]["playback"]["item_id"] = "other"
@@ -1000,7 +1001,7 @@ def test_real_held_command_does_not_block_end_in_isolated_qt_process():
     script = """
 from threading import Event
 from copy import deepcopy
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 from PySide6.QtCore import QCoreApplication
 from djconnect_pi.session_controller import SessionController
 from test_session_controller import Backend
@@ -1011,7 +1012,7 @@ entered=Event();release=Event()
 owner.transport.end=Mock(return_value={'success':True})
 owner.transport.active=Mock(side_effect=lambda *args, **kw:{'success':True,'session':None if owner._running_action=='end' else deepcopy(owner._session)})
 owner.transport.capabilities=Mock(return_value={})
-def held(*args):
+def held(*args, **_kwargs):
     entered.set()
     assert release.wait(3)
     return {'success':True}
@@ -1094,3 +1095,78 @@ def test_real_transport_denial_withdraws_current_session_and_draft_without_unpai
     assert not backend.jobs  # No refresh or replay after an authoritative denial.
     request.assert_called_once()
     response.json.assert_not_called()
+
+
+@pytest.mark.parametrize(("action", "command", "capability"), [
+    ("seek_forward_15", "seek_relative", "supports_seek"),
+    ("seek_to", "seek_relative", "supports_seek"),
+    ("shuffle", "set_shuffle", "supports_shuffle"),
+    ("repeat", "set_repeat", "supports_repeat"),
+    ("toggle_favorite", "set_current_track_favorite", "supports_favorites"),
+])
+@pytest.mark.parametrize("route", ["websocket", "https_fallback"])
+def test_overlay_action_is_not_sent_to_replacement_output(controller, monkeypatch, action, command, capability, route):
+    owner, backend = setup(controller)
+    backend.outputDeviceId = "speaker-id"
+    caps = {capability: True}
+    backend.cfg.music_backend_capabilities = caps
+    owner._session["broadcast"]["playback"].update(
+        target_name="Speaker", duration_ms=180_000, position_ms=12_000)
+    transport = owner.transport
+    status = transport.playback_status.return_value
+    status["music_backend_capabilities"] = caps
+    status["playback"].update(
+        progress_ms=18_000, duration_ms=180_000, shuffle=True, repeat_state="off", favorite_status=False,
+        device={"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    transport.active_session_id = lambda: "synthetic-session"
+    transport.paired_websocket = Mock()
+    sent = Mock()
+    fallback = Mock(side_effect=SessionError("uncertain"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session.request", fallback)
+
+    def send(operation, payload, *, write, current, **_kwargs):
+        assert operation == "command" and write and payload["command"] == command and current()
+        backend.outputDeviceId = "other-id"
+        owner.playback_output_changed()
+        if route == "https_fallback":
+            return None
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket.request.side_effect = send
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    if action == "seek_to":
+        assert owner.setPlaybackPosition("synthetic-session", ITEM_ID, epoch, 60_000, "speaker-id")
+    else:
+        assert owner.playbackCommand("synthetic-session", ITEM_ID, action, epoch)
+    backend.jobs.pop()()
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()
+    fallback.assert_not_called()
+
+
+def test_play_request_does_not_send_after_the_current_track_is_replaced(controller):
+    owner, backend = setup(controller)
+    transport = owner.transport
+    transport.playback_command = SessionTransport.playback_command.__get__(transport)
+    transport.active_session_id = lambda: "synthetic-session"
+    transport.paired_websocket = Mock()
+    sent = Mock()
+
+    def send(operation, payload, *, write, current, **_kwargs):
+        assert operation == "command" and write and payload["command"] == "next" and current()
+        owner._session["broadcast"]["playback"]["item_id"] = "replacement"
+        owner.changed.emit()
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket.request.side_effect = send
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    assert owner.playbackCommand("synthetic-session", ITEM_ID, "next", epoch)
+    backend.jobs.pop()()
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()

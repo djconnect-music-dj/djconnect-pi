@@ -407,7 +407,7 @@ def test_confirmed_volume_rejection_only_hides_volume_on_the_observed_output(con
     owner.transport.playback_volume.assert_called_once_with(owner.transport.binding(), 20, provider, scope_current=ANY)
     assert owner.playbackCommand(SID, ITEM_ID, "pause")
     backend.jobs.pop()()
-    owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "pause")
+    owner.transport.playback_command.assert_called_once_with(owner.transport.binding(), "pause", scope_current=ANY)
 
 
 def test_raw_aliases_and_ma_identity_must_not_contradict(controller):

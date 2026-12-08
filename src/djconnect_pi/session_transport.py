@@ -797,11 +797,11 @@ class SessionTransport:
             "command": "status", "request_source": "device_command", "app_version": PROTOCOL_VERSION},
             isolated=True, timeout=timeout)
 
-    def playback_command(self, binding, command: str):
+    def playback_command(self, binding, command: str, *, scope_current=None):
         if not isinstance(command, str) or command not in {"play", "pause", "previous", "next", "save_current_track"}:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
-            "command": command, "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "command": command, "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
     def playback_adjustment(self, binding, command: str, value: int | bool | str, *, scope_current=None):
         if not (
@@ -832,12 +832,12 @@ class SessionTransport:
             "command": "set_volume", "value": wire_value,
             "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_favorite(self, binding, value: bool):
+    def playback_favorite(self, binding, value: bool, *, scope_current=None):
         if type(value) is not bool:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
             "command": "set_current_track_favorite", "value": value,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
     def playback_outputs(self, binding):
         return self._request(binding, "POST", "command", {
