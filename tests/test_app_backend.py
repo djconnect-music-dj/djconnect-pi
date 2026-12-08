@@ -7311,7 +7311,7 @@ def test_media_list_requests_coalesce_per_list_and_release_after_failure(tmp_pat
 
     queue_job, playlist_job = [call.args[0] for call in backend._executor.submit.call_args_list]
     queue_job()
-    backend.client.command.assert_called_once_with("queue", limit=100)
+    backend.client.command.assert_called_once_with("queue", limit=100, scope_current=ANY)
     assert backend._media_loads_in_flight == {"playlists"}
 
     backend.loadQueue()
@@ -7325,13 +7325,54 @@ def test_media_list_requests_coalesce_per_list_and_release_after_failure(tmp_pat
     assert not backend._media_loads_in_flight
 
 
+@pytest.mark.parametrize("kind", ["queue", "playlists"])
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_media_list_reads_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, kind, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend._cache_media_artwork_async = Mock()
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {"success": True, "profile_id": "original",
+                                      kind: [{"name": "Original list", "uri": "spotify:playlist:fixture"}]}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    load = backend.loadQueue if kind == "queue" else backend.loadPlaylists
+    load()
+    backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.queueItems and not backend.playlistItems
+    assert not backend.queueLoading and not backend.playlistsLoading
+    backend._cache_media_artwork_async.assert_not_called()
+
+
 def test_backend_queue_request_is_limited_to_100_items(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     calls: list[tuple[str, dict[str, object]]] = []
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             return {"queue": {"items": []}}
 
@@ -7703,7 +7744,8 @@ def test_backend_playlists_are_emitted_before_artwork_cache(tmp_path: Path, monk
             submitted.append(worker)
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             return {"playlists": [{"name": "Friday Night", "uri": "spotify:playlist:1", "image_url": "https://example.test/a.jpg"}]}
 

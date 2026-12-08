@@ -5589,7 +5589,9 @@ class DJConnectBackend(QObject):
         with self._queue_read_lock:
             if ticket != self._private_read_context():
                 return
-            data = self.client.command("queue", limit=100)
+            data = self.client.command(
+                "queue", limit=100, scope_current=lambda: ticket == self._private_read_context(),
+            )
             if ticket != self._private_read_context():
                 return
             items = _parse_queue_snapshot(data) if data.get("success") is not False else None
@@ -5608,7 +5610,9 @@ class DJConnectBackend(QObject):
             return
         started = time.monotonic()
         _LOGGER.info("Loading playlists from Home Assistant")
-        data = self.client.command("playlists", limit=100)
+        data = self.client.command(
+            "playlists", limit=100, scope_current=lambda: ticket == self._private_read_context(),
+        )
         if ticket != self._private_read_context():
             return
         items = _parse_playlist_snapshot(data) if data.get("success") is not False else None
