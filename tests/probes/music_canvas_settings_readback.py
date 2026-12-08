@@ -3,12 +3,11 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QUrl, Qt
+from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
