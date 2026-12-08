@@ -2,55 +2,27 @@ import QtQuick
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 
-GlassCard {
+ColumnLayout {
     id: card
     objectName: "sessionForYou"
     property var offer: ({})
     property var translate
     property bool compact: false
+    property bool loading: false
+    spacing: 10
     signal actionRequested(string operation, string actionId)
     function tr(key) { return translate ? translate(key) : "" }
 
-    RowLayout {
-        Layout.fillWidth: true
-        Text {
-            text: card.offer.title || ""
-            color: BrandTheme.colors.text
-            textFormat: Text.PlainText
-            font.pixelSize: card.compact ? 21 : 26
-            font.bold: true
-            Accessible.role: Accessible.Heading
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
-        }
-        BrandBusyIndicator {
-            running: card.visible && (card.offer.busy === true || card.offer.awaiting_confirmation === true)
-            visible: running
-            Layout.preferredWidth: 26
-            Layout.preferredHeight: 26
-        }
-        GlassButton {
-            objectName: "sessionForYouRefresh"
-            visible: card.offer.can_refresh === true
-            iconName: "refresh"
-            Accessible.name: card.tr("refresh")
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            onClicked: card.actionRequested("refresh", "")
-        }
-        GlassButton {
-            objectName: "sessionForYouClose"
-            visible: card.offer.can_dismiss === true
-            iconName: "close"
-            Accessible.name: card.tr("close")
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            onClicked: card.actionRequested("dismiss", "")
-        }
+    BrandBusyIndicator {
+        running: card.visible && (card.loading || card.offer.busy === true || card.offer.awaiting_confirmation === true)
+        visible: running
+        Layout.preferredWidth: 26
+        Layout.preferredHeight: 26
+        Layout.alignment: Qt.AlignHCenter
     }
 
     Text {
-        visible: text.length > 0
+        visible: !card.loading && text.length > 0
         text: card.offer.intro || ""
         textFormat: Text.PlainText
         color: BrandTheme.colors.text
@@ -60,6 +32,7 @@ GlassCard {
     }
 
     GridLayout {
+        visible: !card.loading
         columns: card.compact ? 1 : 3
         Layout.fillWidth: true
         Repeater {
@@ -101,7 +74,7 @@ GlassCard {
     }
 
     Text {
-        visible: !!(card.offer.outputs && card.offer.outputs.length)
+        visible: !card.loading && !!(card.offer.outputs && card.offer.outputs.length)
         text: card.tr("session_for_you_output")
         color: BrandTheme.colors.text
         textFormat: Text.PlainText
@@ -111,7 +84,8 @@ GlassCard {
     }
 
     Text {
-        visible: card.offer.preparing === true || card.offer.state === "unavailable"
+        visible: !card.loading && !card.offer.busy && !card.offer.awaiting_confirmation
+            && (!card.offer.visible || card.offer.preparing === true || card.offer.state === "unavailable")
         text: card.tr(card.offer.preparing ? "session_for_you_preparing" : "session_for_you_unavailable")
         color: BrandTheme.colors.muted
         textFormat: Text.PlainText
@@ -121,7 +95,7 @@ GlassCard {
     }
 
     Repeater {
-        model: card.offer.outputs || []
+        model: card.loading ? [] : card.offer.outputs || []
         delegate: GlassButton {
             required property var modelData
             objectName: "sessionForYouOutput-" + modelData.action_id

@@ -4906,7 +4906,8 @@ def test_backend_demo_mode_is_local_only(tmp_path: Path) -> None:
     assert not backend.musicDnaEnabled and not backend.trackInsightText
 
 
-def test_for_you_disables_the_previous_offer_when_session_settings_change(tmp_path: Path):
+@pytest.mark.parametrize("manual", [True, False])
+def test_for_you_avatar_requests_once_per_visit_and_back_cancels_the_queued_request(tmp_path: Path, manual):
     ensure_app()
     path = tmp_path / "config.json"
     save_config(path, Config(
@@ -4919,29 +4920,48 @@ def test_for_you_disables_the_previous_offer_when_session_settings_change(tmp_pa
     owner._loaded = True
     owner._view_active = True
     owner._caps = {
-        "capabilities": {"session_start_actions": True, "session_first_play_surprise_mix": True},
-        "contract_versions": {"session_start_actions": 2, "session_first_play_surprise_mix": 3},
+        "capabilities": {"session_start_actions": True, "session_first_play_surprise_mix": True,
+                         "session_for_you_manual_open": manual},
+        "contract_versions": {"session_start_actions": 2, "session_first_play_surprise_mix": 3,
+                              "session_for_you_manual_open": 1},
     }
-    owner._session = {"session_id": "session", "runtime_state": "active", "mood_revision": 5}
-    offer = {
+    owner._session = {"session_id": "session", "runtime_state": "active", "mood_revision": 5,
+                      "broadcast": {"session": {"session_id": "session"}}}
+    wire = {
         "schema_version": 1, "session_id": "session", "offer_id": "old-offer",
         "mood_revision": 5, "title": "For you", "visible": True, "state": "unavailable", "options": [],
         "conversation_context": {"session_id": "session", "thread_id": "owned"},
         "refresh_request": {"prompt": "Refresh original offer", "automatic": False},
     }
-    owner._receive_for_you(owner._for_you_scope(), offer, owner._clock.now())
+    transport = owner.transport
+    transport.active = Mock(return_value={"success": True, "session": owner._session, "for_you": wire})
+    spy = Mock(return_value={"success": True, "for_you": wire})
+    if manual:
+        transport.open_for_you = spy
+    else:
+        transport.for_you_action = spy
+
+    assert owner.forYouAvailable and not owner.forYouDetailOpen and not owner.forYouOffer
+    assert owner.openForYou() and not owner.openForYou()
+    owner.closeForYou()
+    backend._question_executor.submit.call_args.args[0]()
+    spy.assert_not_called()
+    transport.active.assert_not_called()
+
+    assert owner.openForYou() and owner.forYouLoading
+    backend._question_executor.submit.call_args.args[0]()
+    assert owner.forYouOffer["offer_id"] == "old-offer" and not owner.forYouLoading
     assert owner.forYouOffer["can_refresh"]
+    spy.assert_called_once()
+    if not manual:
+        assert spy.call_args.kwargs["text"] == wire["refresh_request"]["prompt"]
+        assert spy.call_args.kwargs["context"] == wire["conversation_context"]
     owner._session = {**owner._session, "mood_revision": 6}
     owner.changed.emit()
     assert not owner.forYouOffer["can_refresh"]
-    owner.forYouAction("old-offer", "refresh", "")
-    backend._question_executor.submit.assert_not_called()
-
-    owner._receive_for_you(owner._for_you_scope(),
-                           {**offer, "offer_id": "new-offer", "mood_revision": 6}, owner._clock.now())
-    assert owner.forYouOffer["can_refresh"]
-    owner.forYouAction("new-offer", "refresh", "")
-    backend._question_executor.submit.assert_called_once()
+    owner.closeForYou()
+    assert not owner.forYouOffer
+    spy.assert_called_once()
 
 
 def test_backend_wakes_screen_for_previous_next(tmp_path: Path) -> None:

@@ -21,16 +21,22 @@ def _remaining(value):
     return value if type(value) in (float, int) and 0 <= value <= 60 else 0
 
 
-def for_you_supported(capabilities):
+def _contract(capabilities, name, version):
     if not isinstance(capabilities, dict):
         return False
     flags = capabilities.get("capabilities")
     versions = capabilities.get("contract_versions")
     return (isinstance(flags, dict) and isinstance(versions, dict)
-            and flags.get("session_start_actions") is True
-            and flags.get("session_first_play_surprise_mix") is True
-            and _version(versions.get("session_start_actions"), 2)
-            and _version(versions.get("session_first_play_surprise_mix"), 3))
+            and flags.get(name) is True and _version(versions.get(name), version))
+
+
+def for_you_supported(capabilities):
+    return (_contract(capabilities, "session_start_actions", 2)
+            and _contract(capabilities, "session_first_play_surprise_mix", 3))
+
+
+def for_you_manual_supported(capabilities):
+    return _contract(capabilities, "session_for_you_manual_open", 1)
 
 
 def _option(value):

@@ -126,7 +126,7 @@ Item {
         }
     }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
-        && !!requestedMoments && requestedMoments.available
+        && ((!!requestedMoments && requestedMoments.available) || (!!owner && owner.forYouAvailable === true))
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
         && !(composerPanel.visible || sessionIntroduction.visible
@@ -2841,16 +2841,6 @@ Item {
                 starting: screen.owner.startingSession
                 onStartRequested: function(mood) { screen.owner.start(mood) }
             }
-            SessionForYouCard {
-                offer: screen.owner ? screen.owner.forYouOffer : ({})
-                visible: screen.liveViewOpen && !screen.historical && !screen.showForecast && !!offer.visible
-                compact: screen.compact
-                translate: screen.tr
-                Layout.fillWidth: true
-                onActionRequested: function(operation, actionId) {
-                    screen.owner.forYouAction(offer.offer_id, operation, actionId)
-                }
-            }
             // Current music context precedes admitted native Moments, as in the Apple header.
             GlassCard {
                 id: playbackMetadata
@@ -5182,12 +5172,14 @@ Item {
         id: momentsPanel
         objectName: "sessionRequestedMomentsPanel"
         property Item opener: null
+        readonly property bool showingForYou: !!screen.owner && screen.owner.forYouDetailOpen === true
+        readonly property bool forYouAvailable: !!screen.owner && screen.owner.forYouAvailable === true
         property string manuallyHeldResult: ""
         readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
         readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
         readonly property string resultId: (detail.card || {}).moment_id || ""
         readonly property bool manualReadingHeld: resultId.length > 0 && resultId === manuallyHeldResult
-        readonly property bool readingHeld: opened && resultId.length > 0
+        readonly property bool readingHeld: opened && !showingForYou && resultId.length > 0
             && (manualReadingHeld || contentDeletePanel.visible || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
                 || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
         readonly property bool resultInViewport: {
@@ -5239,18 +5231,27 @@ Item {
             }
         }
         function openFrom(avatar) {
-            if (screen.momentsMenuAvailable && screen.requestedMoments.open()) {
+            if (!screen.momentsMenuAvailable) return
+            const momentsOpened = screen.requestedMoments && screen.requestedMoments.open()
+            if (momentsOpened || forYouAvailable) {
                 opener = avatar
                 open()
             }
         }
+        function returnFromForYou() {
+            if (screen.owner) screen.owner.closeForYou()
+            if (forYouChoice.visible) forYouChoice.forceActiveFocus(Qt.PopupFocusReason)
+        }
+        onForYouAvailableChanged: if (!forYouAvailable && showingForYou) returnFromForYou()
         onDetailChanged: {
-            if (opened && (!detail.state || detail.state === "expired")) Qt.callLater(function() {
-                if (momentsPanel.opened && (!momentsPanel.detail.state || momentsPanel.detail.state === "expired"))
+            if (opened && !forYouAvailable && (!detail.state || detail.state === "expired")) Qt.callLater(function() {
+                if (momentsPanel.opened && !forYouAvailable
+                    && (!momentsPanel.detail.state || momentsPanel.detail.state === "expired"))
                     momentsPanel.close()
             })
         }
         onClosed: {
+            if (showingForYou) returnFromForYou()
             manuallyHeldResult = ""
             if (screen.requestedMoments) screen.requestedMoments.close()
             if (opener && opener.visible && screen.momentsMenuAvailable)
@@ -5261,9 +5262,19 @@ Item {
             spacing: 12
             RowLayout {
                 Layout.fillWidth: true
+                GlassButton {
+                    id: forYouBack
+                    objectName: "sessionForYouBack"
+                    visible: momentsPanel.showingForYou
+                    iconName: "back"
+                    Accessible.name: screen.tr("session_for_you_back")
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    onClicked: momentsPanel.returnFromForYou()
+                }
                 Text {
                     Layout.fillWidth: true
-                    text: screen.tr("ask_moments_title")
+                    text: screen.tr(momentsPanel.showingForYou ? "session_for_you_title" : "ask_moments_title")
                     color: BrandTheme.colors.text
                     font.pixelSize: 26; font.bold: true
                     textFormat: Text.PlainText
@@ -5271,13 +5282,33 @@ Item {
                 }
                 GlassButton {
                     objectName: "closeRequestedMoments"
+                    visible: !momentsPanel.showingForYou
                     iconName: "close"
                     Accessible.name: screen.tr("close")
                     onClicked: momentsPanel.close()
                 }
             }
             ScrollView {
+                visible: momentsPanel.showingForYou
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: contentHeight
+                clip: true
+                contentWidth: availableWidth
+                SessionForYouCard {
+                    width: parent.width
+                    offer: screen.owner ? screen.owner.forYouOffer : ({})
+                    loading: !!screen.owner && screen.owner.forYouLoading === true
+                    compact: screen.compact
+                    translate: screen.tr
+                    onActionRequested: function(operation, actionId) {
+                        screen.owner.forYouAction(offer.offer_id, operation, actionId)
+                    }
+                }
+            }
+            ScrollView {
                 id: momentsScroll
+                visible: !momentsPanel.showingForYou
                 Layout.fillWidth: true
                 Layout.preferredHeight: contentHeight
                 Layout.fillHeight: true
@@ -5346,6 +5377,7 @@ Item {
                         objectName: "requestedMomentNoChoices"
                         Layout.fillWidth: true
                         visible: momentsPanel.detail.state === "choices" && !momentsPanel.detail.choices.length
+                            && !momentsPanel.forYouAvailable
                         text: screen.tr("ask_moments_no_choices")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 19
@@ -5354,13 +5386,29 @@ Item {
                     GridLayout {
                         id: momentChoices
                         objectName: "requestedMomentChoices"
-                        visible: momentsPanel.detail.state === "choices" && !!momentsPanel.detail.choices.length
+                        visible: momentsPanel.forYouAvailable
+                            || (momentsPanel.detail.state === "choices" && !!momentsPanel.detail.choices.length)
                         Layout.fillWidth: true
                         columns: !screen.compact && width >= 2 * minimumCardWidth + columnSpacing ? 2 : 1
                         readonly property int minimumCardWidth: 230
                         columnSpacing: 10
                         rowSpacing: 10
                         uniformCellWidths: true
+                        GlassButton {
+                            id: forYouChoice
+                            objectName: "sessionRequestedMomentForYou"
+                            visible: momentsPanel.forYouAvailable
+                            enabled: !screen.connectionOffline
+                            text: screen.tr("session_for_you_title")
+                            iconName: "music"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: momentChoices.minimumCardWidth
+                            Layout.preferredHeight: 68
+                            onClicked: if (screen.owner.openForYou()) {
+                                forYouBack.forceActiveFocus(Qt.PopupFocusReason)
+                            }
+                        }
                         Repeater {
                             model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
                             delegate: GlassButton {
@@ -5500,7 +5548,7 @@ Item {
             }
             GlassButton {
                 objectName: "keepReadingRequestedMoment"
-                visible: momentsPanel.resultId.length > 0
+                visible: !momentsPanel.showingForYou && momentsPanel.resultId.length > 0
                 checked: momentsPanel.manualReadingHeld
                 text: screen.tr(checked ? "ask_moments_release_reading" : "ask_moments_keep_reading")
                 wrapText: true
@@ -5509,7 +5557,7 @@ Item {
             }
             GlassButton {
                 objectName: "refreshRequestedMomentChoices"
-                visible: !!momentsPanel.detail.can_reload_choices
+                visible: !momentsPanel.showingForYou && !!momentsPanel.detail.can_reload_choices
                 enabled: !screen.connectionOffline
                 text: screen.tr("ask_moments_refresh_choices")
                 Layout.fillWidth: true
@@ -5517,7 +5565,7 @@ Item {
             }
             GlassButton {
                 objectName: "checkRequestedMomentStatus"
-                visible: !!momentsPanel.detail.can_check_status
+                visible: !momentsPanel.showingForYou && !!momentsPanel.detail.can_check_status
                 enabled: !momentsPanel.detail.checking_status
                 busy: !!momentsPanel.detail.checking_status
                 opacity: enabled || busy ? 1 : 0.4
@@ -5527,7 +5575,7 @@ Item {
             }
             GlassButton {
                 objectName: "cancelRequestedMoment"
-                visible: momentsPanel.pending
+                visible: !momentsPanel.showingForYou && momentsPanel.pending
                 enabled: momentsPanel.detail.state === "pending" && !screen.connectionOffline
                 text: screen.tr("cancel")
                 Layout.fillWidth: true

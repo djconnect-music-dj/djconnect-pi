@@ -4,7 +4,7 @@ import pytest
 
 from djconnect_pi.config import Config
 from djconnect_pi.paired_websocket import PairedDenied, PairedReply
-from djconnect_pi.session_for_you import ForYouCard, decode_for_you, for_you_supported
+from djconnect_pi.session_for_you import ForYouCard, decode_for_you, for_you_manual_supported, for_you_supported
 from djconnect_pi.session_transport import SessionError, SessionTransport
 
 
@@ -168,3 +168,39 @@ def test_for_you_action_uses_original_conversation_and_never_uses_audio(offer, o
         transport.for_you_action(transport.binding(), context=offer["conversation_context"], operation=operation,
                                  result_id="genre-offer", action_id="mix-0", text="Jazz",
                                  message_id="pi-fixture-2", scope_current=scope_current)
+
+
+
+def test_manual_open_uses_only_the_paired_session_context(offer):
+    cfg = Config(ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+                 active_profile_id="original", explicit_profile_id="original", active_profile_type="personal",
+                 active_profile_privacy_mode="private")
+    websocket = Mock()
+    transport = SessionTransport(lambda: cfg, paired_websocket=websocket)
+    websocket.request.return_value = PairedReply(200, {"success": True, "for_you": offer})
+    snapshot = {"capabilities": {"session_for_you_manual_open": True},
+                "contract_versions": {"session_for_you_manual_open": 1}}
+    assert for_you_manual_supported(snapshot)
+    assert not for_you_manual_supported({"capabilities": snapshot["capabilities"]})
+    response = transport.open_for_you(transport.binding(), "session", "pi-fixture", scope_current=lambda: True)
+    assert response["for_you"] == offer
+    args, kwargs = websocket.request.call_args
+    route, payload = args
+    assert route == "ask_dj/message" and kwargs["write"] and kwargs["current"]()
+    assert payload["for_you_action"] == "open" and payload["text"] == ""
+    assert payload["conversation_context"] == {"session_id": "session"}
+    assert payload["audio_response"] == "never" and payload["client_message_id"] == "pi-fixture"
+    assert payload["profile_id"] == "original" and "choice_action" not in payload
+
+
+def test_session_start_opts_out_of_automatic_for_you():
+    cfg = Config(ha_url="https://fixture.invalid", paired=True, device_token="fixture")
+    transport = SessionTransport(lambda: cfg)
+    transport._request = Mock(return_value={"success": True})
+    binding = transport.binding()
+
+    transport.start(binding, "groove")
+
+    args, _ = transport._request.call_args
+    assert args[:3] == (binding, "POST", "session/start")
+    assert args[3]["mood"] == "groove" and args[3]["for_you_manual"] is True

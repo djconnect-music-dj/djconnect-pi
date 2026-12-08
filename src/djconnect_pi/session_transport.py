@@ -743,8 +743,8 @@ class SessionTransport:
             raise SessionError("invalid") from None
         return self._request(binding, "GET", HELP_ROUTE, isolated=True, help_request=request)
 
-    def active(self, binding, *, isolated=False):
-        return self._request(binding, "GET", "session/active", isolated=isolated)
+    def active(self, binding, *, isolated=False, scope_current=None):
+        return self._request(binding, "GET", "session/active", isolated=isolated, scope_current=scope_current)
 
     def forecast(self, binding, session_id):
         sid = identifier(session_id)
@@ -765,7 +765,7 @@ class SessionTransport:
         if not isinstance(mood, str) or mood not in MOODS:
             raise SessionError("invalid")
         return self._request(binding, "POST", "session/start", {
-            "mood": mood, "language": locale_for_language(binding.language)})
+            "mood": mood, "language": locale_for_language(binding.language), "for_you_manual": True})
 
     def prepare_artwork(self, binding, session_id: str, moment_id: str):
         sid, mid = identifier(session_id), identifier(moment_id)
@@ -1044,6 +1044,15 @@ class SessionTransport:
             "text": body, "client_message_id": request["client_message_id"],
             "conversation_context": context, "conversation_scope": "profile",
             "language": locale_for_language(binding.language), "audio_response": "never"}, timeout=(8, 120))
+
+    def open_for_you(self, binding, session_id, message_id, *, scope_current):
+        if not private_binding_allowed(binding):
+            raise SessionError("denied")
+        return self._request(binding, "POST", "ask_dj/message", {
+            "for_you_action": "open", "text": "", "client_message_id": identifier(message_id),
+            "conversation_context": {"session_id": identifier(session_id)}, "conversation_scope": "profile",
+            "language": locale_for_language(binding.language), "audio_response": "never",
+        }, timeout=(8, 120), scope_current=scope_current)
 
     def for_you_action(self, binding, *, context, operation, result_id="", action_id="",
                        text="", message_id="", scope_current):
