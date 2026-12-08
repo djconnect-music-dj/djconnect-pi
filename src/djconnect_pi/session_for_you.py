@@ -143,12 +143,15 @@ def decode_for_you(value, session_id, mood_revision):
                  and policy.get("retry_automatically") is False)
     refresh = value.get("refresh_request")
     prompt = _text(refresh.get("prompt"), 720) if isinstance(refresh, dict) and refresh.get("automatic") is False else ""
+    speaker_expired = (state == "unavailable" and value.get("reason") == "choice_expired_or_changed"
+                       and type(value.get("expires_in")) in (float, int) and value["expires_in"] == 0
+                       and value.get("actions_available") is False and value.get("continuation") is None)
     return {"offer_id": value["offer_id"], "state": state, "visible": True, "title": value["title"],
             "intro": _text(value.get("intro"), 2400), "options": options, "context": context,
             "can_choose": can_choose, "remaining": min(remaining, result_remaining) if can_choose else remaining,
             "refresh_prompt": prompt if context else "", "output_result_id": output_id,
             "outputs": outputs, "output_remaining": min(remaining, output_remaining),
-            "preparing": preparing}
+            "preparing": preparing, "speaker_expired": speaker_expired}
 
 
 class ForYouCard:
@@ -160,8 +163,10 @@ class ForYouCard:
         self.pending = None
         self._deadlines = {}
         self._submitted = set()
+        self._selected_offers = set()
         self._dismissed = False
         self._terminal_offers = set()
+        self._speaker_continuation = None
         self._observed_at = 0
 
     def observe(self, scope, offer, observed_at):
@@ -184,12 +189,17 @@ class ForYouCard:
             return
         if self.offer.get("offer_id") != offer_id:
             self.pending = None
+            self._speaker_continuation = None
+        if offer.get("state") in ("attempted", "uncertain"):
+            self._speaker_continuation = None
         self.offer = offer
         if not offer.get("visible"):
             return
         self._observe_deadline(offer["offer_id"], observed_at + offer["remaining"])
-        if offer["output_result_id"]:
-            self._observe_deadline(offer["output_result_id"], observed_at + offer["output_remaining"])
+        if offer["output_result_id"] and offer["output_remaining"] > 0:
+            output_id = offer["output_result_id"]
+            self._observe_deadline(output_id, observed_at + offer["output_remaining"])
+            self._speaker_continuation = (offer_id, offer["context"], output_id)
 
     def _observe_deadline(self, result_id, deadline):
         self._deadlines[result_id] = min(self._deadlines.get(result_id, deadline), deadline)
@@ -200,21 +210,26 @@ class ForYouCard:
             return {}
         offer_id = offer["offer_id"]
         available = available and self.pending is None
-        selection_started = any(op == "select" and result_id == offer_id
-                                for op, result_id, _ in self._submitted)
+        selection_started = offer_id in self._selected_offers
         can_choose = (available and offer["can_choose"] and now < self._deadlines.get(offer_id, 0)
                       and not selection_started)
         output_id = offer["output_result_id"]
         outputs = (offer["outputs"] if available and now < self._deadlines.get(output_id, 0)
                    and not any(op == "select" and result_id == output_id
                                for op, result_id, _ in self._submitted) else [])
-        refresh = (available and bool(offer["refresh_prompt"]) and not selection_started
+        recover = False
+        if offer["speaker_expired"] and self._speaker_continuation:
+            original, context, speakers = self._speaker_continuation
+            recover = (offer_id == original and offer["context"] == context
+                       and not any(op == "select" and result_id == speakers
+                                   for op, result_id, _ in self._submitted))
+        refresh = (available and bool(offer["refresh_prompt"]) and (not selection_started or recover)
                    and offer["state"] not in ("attempted", "awaiting_output", "uncertain")
                    and ("refresh", offer_id, "") not in self._submitted)
         return {"offer_id": offer_id, "visible": True, "title": offer["title"], "intro": offer["intro"],
                 "options": offer["options"], "outputs": outputs, "can_choose": can_choose,
                 "can_refresh": refresh, "can_dismiss": bool(offer["context"]), "busy": self.pending is not None,
-                "state": offer["state"], "preparing": offer["preparing"], "awaiting_confirmation": selection_started and not outputs}
+                "state": offer["state"], "preparing": offer["preparing"], "awaiting_confirmation": selection_started and not outputs and not recover}
 
     def begin(self, scope, now, offer_id, operation, action_id="", *, available):
         state = self.state(scope, now, available=available)
@@ -238,6 +253,8 @@ class ForYouCard:
             return
         key = (operation, result_id, action_id)
         self._submitted.add(key)
+        if operation == "select":
+            self._selected_offers.add(offer_id)
         request = {"context": offer["context"], "operation": operation, "result_id": result_id,
                    "action_id": action_id, "text": text}
         self.pending = request

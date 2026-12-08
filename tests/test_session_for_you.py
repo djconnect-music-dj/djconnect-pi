@@ -99,6 +99,39 @@ def test_only_original_speaker_can_continue_the_consumed_choice(offer):
     assert not decode_for_you(continuation, "session", 5)["outputs"]
 
 
+@pytest.mark.parametrize("transition", ["unexecuted", "speaker_selected", "uncertain", "other_thread", "missing_expiry", "speaker_only"])
+def test_only_confirmed_unexecuted_speaker_expiry_allows_a_new_proposal(offer, transition):
+    card = ForYouCard()
+    card.observe("scope", decode_for_you(offer, "session", 5), 100)
+    if transition != "speaker_only":
+        request = card.begin("scope", 102, "genre-offer", "select", "mix-0", available=True)
+        assert request and card.finish(request)
+    output = output_offer(offer)
+    card.observe("scope", decode_for_you(output, "session", 5), 104)
+    if transition in ("speaker_selected", "speaker_only"):
+        request = card.begin("scope", 105, "genre-offer", "select", "speaker-one", available=True)
+        assert request and card.finish(request)
+    elif transition == "uncertain":
+        card.observe("scope", decode_for_you({**offer, "state": "uncertain"}, "session", 5), 106)
+
+    expired = {**offer, "state": "unavailable", "reason": "choice_expired_or_changed",
+               "actions_available": False, "expires_in": 0}
+    if transition == "other_thread":
+        expired["conversation_context"] = {"session_id": "session", "thread_id": "different-thread"}
+    if transition == "missing_expiry":
+        expired.pop("expires_in")
+    card.observe("scope", decode_for_you(expired, "session", 5), 121)
+
+    assert not card.state("scope", 121, available=True)["can_choose"]
+    can_refresh = transition == "unexecuted"
+    assert card.state("scope", 121, available=True)["can_refresh"] == can_refresh
+    request = card.begin("scope", 121, "genre-offer", "refresh", available=True)
+    assert bool(request) == can_refresh
+    if request:
+        assert card.finish(request)
+        assert not card.begin("scope", 122, "genre-offer", "refresh", available=True)
+
+
 @pytest.mark.parametrize("operation", ["select", "refresh", "dismiss"])
 def test_for_you_action_uses_original_conversation_and_never_uses_audio(offer, operation):
     cfg = Config(ha_url="https://fixture.invalid", paired=True, device_token="fixture",
