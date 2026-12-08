@@ -292,6 +292,7 @@ class DJConnectBackend(QObject):
     playingChanged = Signal()
     favoriteChanged = Signal()
     favoriteBusyChanged = Signal()
+    _favoriteSaveObserved = Signal(object, object)
     _favoriteRemovalFinished = Signal(object, str)
     volumeChanged = Signal()
     playbackSeekPreviewChanged = Signal()
@@ -635,6 +636,7 @@ class DJConnectBackend(QObject):
         self._playbackReady.connect(self._apply_playback)
         self._statusRefreshFinished.connect(self._finish_refresh)
         self._playbackModeFinished.connect(self._finish_playback_mode)
+        self._favoriteSaveObserved.connect(self._apply_favorite_save)
         self._favoriteRemovalFinished.connect(self._finish_favorite_removal)
         for signal in (self.outputDeviceChanged, self.profileChanged, self.pairedChanged,
                        self.demoModeChanged, self.settingsChanged):
@@ -2765,17 +2767,23 @@ class DJConnectBackend(QObject):
             self._set_demo_favorite(True)
             return
         self._sync_config_from_disk()
-        if self._demo_mode or not self.favoriteAvailable or self._favorite_busy:
+        context = self._favorite_context()
+        if context is None or self._favorite_busy:
             return
         _LOGGER.info("User requested saving the current track")
         self._set_favorite_busy(True)
-        self._run("save_current_track", self._save_current_track_worker, done=lambda: self._set_favorite_busy(False))
+        self._run("save_current_track", lambda: self._save_current_track_worker(context=context),
+                  done=lambda: self._set_favorite_busy(False))
+
+    def _favorite_context(self) -> tuple | None:
+        uri = self.playback.uri.strip()
+        if (not self._application_foreground or not self.favoriteAvailable or not uri
+                or self._demo_mode or self._shutting_down or self._version_mismatch_visible):
+            return None
+        return self._playback_mode_context(), uri, self._session_controller.active_session_id()
 
     def _favorite_removal_context(self) -> tuple | None:
-        if (not self._application_foreground or not self.favoriteRemovalAvailable
-                or self._demo_mode or self._shutting_down):
-            return None
-        return self._playback_mode_context(), self.playback.uri.strip()
+        return self._favorite_context() if self.favoriteRemovalAvailable else None
 
     @Slot()
     def removeCurrentTrackFavorite(self) -> None:
@@ -2796,21 +2804,26 @@ class DJConnectBackend(QObject):
         self._run("set_current_track_favorite", worker, done=lambda: self._favoriteRemovalFinished.emit(context, result))
 
     def _remove_current_favorite_worker(self, context: tuple) -> str:
-        if context != self._favorite_removal_context():
+        def scope_current() -> bool:
+            return context == self._favorite_removal_context()
+
+        if not scope_current():
             return ""
         expected_uri = context[1]
         try:
-            status = self.client.command("status")
+            status = self.client.command("status", scope_current=scope_current)
             current = status.get("playback")
             if (status.get("success") is not True or not isinstance(current, dict)
                     or current.get("uri") != expected_uri or status.get("music_backend") != "spotify_direct"):
                 return "unavailable"
             liked = favorite_observation(status, "spotify_direct")
-            if context != self._favorite_removal_context():
+            if not scope_current():
                 return ""
             if not liked:
                 return "already_removed"
-            response = self.client.command("set_current_track_favorite", value=False)
+            response = self.client.command("set_current_track_favorite", value=False, scope_current=scope_current)
+        except StaleBackendAction:
+            return "unavailable" if scope_current() else ""
         except SessionError:
             return "unavailable"
         except requests.RequestException:
@@ -5500,22 +5513,46 @@ class DJConnectBackend(QObject):
         self._playbackReady.emit(self.client.playback_from_status(data))
         _LOGGER.info("Playback command %s completed in %.0fms", command, _elapsed_ms(started))
 
-    def _save_current_track_worker(self) -> None:
+    def _save_current_track_worker(self, *, context=None) -> None:
+        def scope_current() -> bool:
+            return context is None or context == self._favorite_context()
+
+        if not scope_current():
+            return
         started = time.monotonic()
         try:
-            data = self.client.command("save_current_track")
+            if context is None:
+                data = self.client.command("save_current_track")
+            else:
+                data = self.client.command("save_current_track", scope_current=scope_current)
+            if not scope_current():
+                return
             self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch, BackendUnavailable):
-            raise
+            if scope_current():
+                raise
+            return
         except DJConnectError as exc:
-            raise SaveCurrentTrackError(str(exc)) from exc
+            if scope_current():
+                raise SaveCurrentTrackError(str(exc)) from exc
+            return
         if data.get("success") is False:
             error = str(data.get("error") or data.get("message") or "save_current_track_failed")
             raise SaveCurrentTrackError(error)
-        self._toastReady.emit(self.tr_key("favorite_saved"), 2200, "playback")
-        if _contains_playback_payload(data):
-            self._playbackReady.emit(self.client.playback_from_status(data))
+        self._favoriteSaveObserved.emit(context, data)
         _LOGGER.info("Save current track completed in %.0fms", _elapsed_ms(started))
+
+    @Slot(object, object)
+    def _apply_favorite_save(self, context, data) -> None:
+        if context is not None and context != self._favorite_context():
+            return
+        playback = self.client.playback_from_status(data) if _contains_playback_payload(data) else None
+        if context is not None and playback is not None and playback.uri and playback.uri != context[1]:
+            self._show_toast(self.tr_key("session_uncertain"), 3500, "connectivity")
+            return
+        self._show_toast(self.tr_key("favorite_saved"), 2200, "playback")
+        if playback is not None:
+            self._apply_playback(playback)
 
     def _play_media_item_worker(self, command: str, payload: dict[str, object], *, scope=None) -> bool:
         if not self._media_playback_current(scope):

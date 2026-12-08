@@ -5010,9 +5010,51 @@ def test_backend_save_current_track_uses_existing_command_route_and_busy_state(t
 
     backend.saveCurrentTrack()
 
-    assert calls == [("save_current_track", {})]
+    assert calls == [("save_current_track", {"scope_current": ANY})]
     assert backend.favoriteBusy is False
     assert backend.currentTrackFavorite is True
+
+
+@pytest.mark.parametrize("stage", ["queued", "reply", "different_receipt"])
+def test_save_favorite_does_not_replace_or_dispatch_for_a_changed_track(tmp_path: Path, monkeypatch, stage):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        music_backend="spotify_direct", music_backend_capabilities={"supports_favorites": True},
+    ))
+    backend = DJConnectBackend(path)
+    backend._sync_config_from_disk = Mock()
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Original track", uri="spotify:track:original")
+    replacement = Playback(title="Replacement track", uri="spotify:track:replacement")
+
+    def reply(*_args, **_kwargs):
+        if stage == "reply":
+            backend.cfg.active_profile_id = "replacement"
+            backend.playback = replacement
+        playback = replacement if stage == "different_receipt" else backend_result
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original", "playback": {
+            "title": playback.title, "uri": playback.uri, "favorite_status": True,
+        }}
+        return response
+
+    backend_result = backend.playback
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    backend.saveCurrentTrack()
+    if stage == "queued":
+        backend.playback = replacement
+    backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(stage != "queued")
+    assert backend.title == ("Original track" if stage == "different_receipt" else "Replacement track")
+    if stage == "reply":
+        assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.favoriteBusy and not backend.currentTrackFavorite
+    assert backend.toastText != backend.t("favorite_saved")
 
 
 @pytest.mark.parametrize("observed_uri", ["spotify:track:current", "spotify:track:other"])
@@ -5038,10 +5080,10 @@ def test_backend_removes_only_the_current_observed_favorite(tmp_path: Path, monk
     assert not backend.favoriteBusy and backend.title == "Fixture"
     if observed_uri == backend.playback.uri:
         assert [entry.args for entry in command.call_args_list] == [("status",), ("set_current_track_favorite",)]
-        assert command.call_args.kwargs == {"value": False}
+        assert command.call_args.kwargs == {"value": False, "scope_current": ANY}
         assert not backend.currentTrackFavorite and backend.toastText == backend.t("favorite_removed")
     else:
-        command.assert_called_once_with("status")
+        command.assert_called_once_with("status", scope_current=ANY)
         assert backend.currentTrackFavorite
 
 
