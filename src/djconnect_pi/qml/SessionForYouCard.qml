@@ -14,7 +14,7 @@ ColumnLayout {
     function tr(key) { return translate ? translate(key) : "" }
 
     BrandBusyIndicator {
-        running: card.visible && (card.loading || card.offer.busy === true || card.offer.awaiting_confirmation === true)
+        running: card.visible && (card.loading || card.offer.busy === true)
         visible: running
         Layout.preferredWidth: 26
         Layout.preferredHeight: 26
@@ -84,9 +84,13 @@ ColumnLayout {
     }
 
     Text {
-        visible: !card.loading && !card.offer.busy && !card.offer.awaiting_confirmation
-            && (!card.offer.visible || card.offer.preparing === true || card.offer.state === "unavailable")
-        text: card.tr(card.offer.preparing ? "session_for_you_preparing" : "session_for_you_unavailable")
+        objectName: "sessionForYouStatus"
+        visible: !card.loading && !card.offer.busy && (!card.offer.visible || card.offer.preparing === true
+            || card.offer.waiting_for_confirmation === true || card.offer.state === "unavailable"
+            || card.offer.expired === true)
+        text: card.tr(card.offer.preparing ? "session_for_you_preparing"
+            : card.offer.waiting_for_confirmation ? "session_for_you_pending" : "session_for_you_unavailable")
+        Accessible.role: Accessible.StatusBar
         color: BrandTheme.colors.muted
         textFormat: Text.PlainText
         font.pixelSize: card.compact ? 16 : 19

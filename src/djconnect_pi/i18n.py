@@ -1467,6 +1467,7 @@ for _key, _values in _SESSION_TRANSLATIONS.items():
 
 
 TRANSLATIONS['nl'].update({
+    'session_for_you_pending': 'Wachten op bevestiging van het afspelen.',
     'session_for_you_title': 'Voor jou',
     'session_for_you_back': 'Terug naar Moments',
     'session_for_you_output': 'Kies een luidspreker',
@@ -1475,6 +1476,7 @@ TRANSLATIONS['nl'].update({
 })
 
 TRANSLATIONS['en'].update({
+    'session_for_you_pending': 'Waiting for playback confirmation.',
     'session_for_you_title': 'For you',
     'session_for_you_back': 'Back to Moments',
     'session_for_you_output': 'Choose a speaker',
@@ -1483,6 +1485,7 @@ TRANSLATIONS['en'].update({
 })
 
 TRANSLATIONS['de'].update({
+    'session_for_you_pending': 'Warte auf die Wiedergabebestätigung.',
     'session_for_you_title': 'Für dich',
     'session_for_you_back': 'Zurück zu Moments',
     'session_for_you_output': 'Lautsprecher auswählen',
@@ -1491,6 +1494,7 @@ TRANSLATIONS['de'].update({
 })
 
 TRANSLATIONS['fr'].update({
+    'session_for_you_pending': 'En attente de la confirmation de lecture.',
     'session_for_you_title': 'Pour toi',
     'session_for_you_back': 'Retour aux Moments',
     'session_for_you_output': 'Choisir une enceinte',
@@ -1499,6 +1503,7 @@ TRANSLATIONS['fr'].update({
 })
 
 TRANSLATIONS['es'].update({
+    'session_for_you_pending': 'Esperando la confirmación de reproducción.',
     'session_for_you_title': 'Para ti',
     'session_for_you_back': 'Volver a Moments',
     'session_for_you_output': 'Elige un altavoz',

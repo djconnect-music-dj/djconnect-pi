@@ -204,3 +204,21 @@ def test_session_start_opts_out_of_automatic_for_you():
     args, _ = transport._request.call_args
     assert args[:3] == (binding, "POST", "session/start")
     assert args[3]["mood"] == "groove" and args[3]["for_you_manual"] is True
+
+
+
+@pytest.mark.parametrize("submitted_here", [False, True])
+def test_confirmation_message_expires_without_allowing_a_replay(offer, submitted_here):
+    card = ForYouCard()
+    card.observe("scope", decode_for_you(offer, "session", 5), 100)
+    if submitted_here:
+        request = card.begin("scope", 102, "genre-offer", "select", "mix-0", available=True)
+        assert request and card.finish(request)
+    uncertain = {**offer, "state": "uncertain", "actions_available": False}
+    card.observe("scope", decode_for_you(uncertain, "session", 5), 105)
+
+    assert card.state("scope", 106, available=True)["waiting_for_confirmation"]
+    expired = card.state("scope", 121, available=True)
+    assert expired["expired"] and expired["awaiting_confirmation"] and not expired["waiting_for_confirmation"]
+    assert not card.begin("scope", 121, "genre-offer", "select", "mix-0", available=True)
+    assert not card.begin("scope", 121, "genre-offer", "refresh", available=True)

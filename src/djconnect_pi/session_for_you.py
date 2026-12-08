@@ -232,10 +232,14 @@ class ForYouCard:
         refresh = (available and bool(offer["refresh_prompt"]) and (not selection_started or recover)
                    and offer["state"] not in ("attempted", "awaiting_output", "uncertain")
                    and ("refresh", offer_id, "") not in self._submitted)
+        expired = now >= self._deadlines.get(offer_id, 0)
+        unresolved = ((selection_started or offer["state"] in ("attempted", "awaiting_output", "uncertain"))
+                      and not outputs and not recover)
         return {"offer_id": offer_id, "visible": True, "title": offer["title"], "intro": offer["intro"],
                 "options": offer["options"], "outputs": outputs, "can_choose": can_choose,
                 "can_refresh": refresh, "can_dismiss": bool(offer["context"]), "busy": self.pending is not None,
-                "state": offer["state"], "preparing": offer["preparing"], "awaiting_confirmation": selection_started and not outputs and not recover}
+                "state": offer["state"], "preparing": offer["preparing"], "expired": expired,
+                "awaiting_confirmation": unresolved, "waiting_for_confirmation": unresolved and not expired}
 
     def begin(self, scope, now, offer_id, operation, action_id="", *, available):
         state = self.state(scope, now, available=available)
