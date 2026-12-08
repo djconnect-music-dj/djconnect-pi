@@ -279,6 +279,7 @@ class HAClient:
                 expected_session_id=expected_session_id,
             )
             if data is not None:
+                self._require_command_session(expected_session_id)
                 self.update_backend_summary(data)
                 self.apply_profile_context(data)
                 self._validate_ha_version(data)
@@ -304,6 +305,7 @@ class HAClient:
             timeout=self.timeout,
         )
         _LOGGER.debug("POST %s command=%s returned HTTP %s in %.0fms", url, command, response.status_code, _elapsed_ms(started))
+        self._require_command_session(expected_session_id)
         data = self._json(response)
         self.apply_profile_context(data)
         _LOGGER.debug("Decoded command=%s response_shape=%s", command, _response_shape(data))

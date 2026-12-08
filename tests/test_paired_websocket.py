@@ -620,6 +620,45 @@ def test_bound_media_start_does_not_move_to_a_replacement_session_during_handsha
     https.assert_not_called()
 
 
+@pytest.mark.parametrize("transport", ["wss", "https"])
+def test_bound_media_start_ignores_reply_after_session_replacement(connection, monkeypatch, transport):
+    cfg, _, connect = connection
+    cfg.music_backend_available = True
+    client = HAClient(cfg)
+    session_id = "original"
+    client.active_session_id = lambda: session_id
+    reply = {"success": True, "music_backend_available": False}
+
+    def replace_before_reply():
+        nonlocal session_id
+        session_id = "replacement"
+        return reply
+
+    def received(frame):
+        return result({**replace_before_reply(), "operation_receipt": {
+            "contract_version": 1, "operation_id": frame["operation_id"],
+            "operation_epoch": frame["operation_epoch"], "phase": "confirmed",
+        }})
+
+    https = Mock(side_effect=lambda *_args, **_kwargs: http_response(replace_before_reply()))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    if transport == "wss":
+        monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], "start_playlist"])
+        socket = Socket([received])
+        connect.return_value = socket
+
+    with pytest.raises(StaleBackendAction):
+        client.command("start_playlist", value="spotify:playlist:" + "p" * 22, expected_session_id="original")
+
+    assert cfg.music_backend_available is True
+    if transport == "wss":
+        assert len(socket.sent) == 2
+        https.assert_not_called()
+    else:
+        https.assert_called_once()
+        connect.assert_not_called()
+
+
 def test_missing_pi_admission_selects_existing_https_route(connection, monkeypatch):
     cfg, http, connect = connection
     http.get.return_value = http_response({"success": True})
