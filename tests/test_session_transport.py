@@ -575,6 +575,30 @@ def test_malformed_success_body_after_question_is_an_uncertain_mutation(transpor
     request.assert_called_once()
 
 
+@pytest.mark.parametrize("websocket", [False, True])
+@pytest.mark.parametrize("echo", ["set_volume", "pause"])
+def test_scoped_volume_rejection_is_preserved_in_both_transports(transport, websocket, echo):
+    client, _, request, response = transport
+    payload = {"success": False, "error": "unsupported_backend_capability",
+               "command": echo, "error_scope": "command", "capability": "supports_volume",
+               "retry_automatically": False, "backend_available": True, "backend": "music_assistant"}
+    response.json.return_value = payload
+    if websocket:
+        client.active_session_id = lambda: "active"
+        client.paired_websocket = Mock()
+        client.paired_websocket.request.return_value = SimpleNamespace(status=200, body=payload)
+    with pytest.raises(SessionError, match="^volume_unsupported$" if echo == "set_volume" else "^uncertain$"):
+        client.playback_volume(client.binding(), 35, "music_assistant")
+    if websocket:
+        client.paired_websocket.request.assert_called_once()
+        body = client.paired_websocket.request.call_args.args[1]
+        assert body["session_id"] == "active" and body["value"] == 0.35
+        request.assert_not_called()
+    else:
+        request.assert_called_once()
+        assert request.call_args.kwargs["json"]["value"] == 0.35
+
+
 @pytest.mark.parametrize("command", ["play", "pause", "previous", "next", "save_current_track"])
 def test_playback_command_is_one_paired_profile_http_attempt_without_invented_wire_fences(transport, command):
     client, cfg, request, _ = transport

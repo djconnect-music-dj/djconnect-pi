@@ -130,6 +130,14 @@ class SessionError(Exception):
         super().__init__(category)  # Never surface private JSON, URLs or identifiers.
 
 
+def _volume_unsupported(method, route, request, status, response):
+    return (method == "POST" and route == "command" and status == 200 and request.get("command") == "set_volume"
+            and response.get("success") is False and response.get("command") == "set_volume"
+            and response.get("error_scope") == "command"
+            and response.get("error") == "unsupported_backend_capability"
+            and response.get("capability") == "supports_volume")
+
+
 def _reply_choice_failure(binding, method, route, body, status, reply):
     choice = body.get("choice_action")
     if (method != "POST" or route != "ask_dj/message" or not isinstance(choice, dict)
@@ -258,6 +266,8 @@ class SessionTransport:
         if not current():
             raise SessionError("context_changed")
         code = reply.body.get("error")
+        if _volume_unsupported(method, route, body, reply.status, reply.body):
+            raise SessionError("volume_unsupported")
         if route == "session/active" and reply.status == 413 and code == "projection_too_large":
             raise SessionError("session_projection_too_large", code)
         if route == "ask_dj/message" and reply.status == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
@@ -551,10 +561,7 @@ class SessionTransport:
                     if code in {"device_not_mapped", "profile_required", "invalid_profile", "profile_access_denied"}:
                         raise SessionError("profile_unavailable")
                     raise SessionError("conflict")
-                if (method == "POST" and route == "command" and body.get("command") == "set_volume"
-                        and response.status_code == 200 and data.get("success") is False
-                        and data.get("error_scope") == "command" and data.get("command") == "set_volume"
-                        and code == "unsupported_backend_capability" and data.get("capability") == "supports_volume"):
+                if _volume_unsupported(method, route, body, response.status_code, data):
                     raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
                 direct_insight = method == "POST" and route == TRACK_INSIGHT and response.status_code == 200
