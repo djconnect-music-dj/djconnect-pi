@@ -1,6 +1,6 @@
 from copy import deepcopy
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -12,7 +12,7 @@ def reaction(monkeypatch):
     monkeypatch.setattr("djconnect_pi.persona_reaction.monotonic", lambda: 10)
     monkeypatch.setattr("djconnect_pi.persona_reaction.time", lambda: 1000)
     scope = ReactionScope("session", "generation", 1, "club_dj", 2, "groove", 3, "nl", "text_only")
-    expiry = datetime.fromtimestamp(1020, timezone.utc).isoformat()
+    expiry = datetime.fromtimestamp(1020, UTC).isoformat()
     result = {
         "persona_reaction": {
             "schema_version": 1, "reaction_id": "original", "kind": "playful",

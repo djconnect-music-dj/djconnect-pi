@@ -10,7 +10,12 @@ from .i18n import normalize_language
 from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
 from .session_current_reply import moment_reference
-from .session_history_view import bulletin_display, moment_speaker_replay, sources, spotify_source
+from .session_history_view import (
+    bulletin_display,
+    moment_speaker_replay,
+    sources,
+    spotify_source,
+)
 from .session_live_impression_photo import (
     ImpressionImages,
     requested_photo_leases,
@@ -21,7 +26,12 @@ from .session_projection import (
     text,
     timestamp,
 )
-from .session_transport import SessionError, identifier, private_binding_allowed, private_scope_allowed
+from .session_transport import (
+    SessionError,
+    identifier,
+    private_binding_allowed,
+    private_scope_allowed,
+)
 
 READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}

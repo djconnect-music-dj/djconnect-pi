@@ -1,12 +1,12 @@
 """Verify the three distinct avatar gestures through the real Session screen."""
 
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep, time
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer, Qt
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -16,11 +16,15 @@ from shiboken6 import delete
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.paired_websocket import (
-    EXECUTE, MOMENT_SPEAKER_PLAY, PERSONA_REACTION, PERSONA_REACTION_CANCEL, PERSONA_REACTION_OBSERVE, PairedReply,
+    EXECUTE,
+    MOMENT_SPEAKER_PLAY,
+    PERSONA_REACTION,
+    PERSONA_REACTION_CANCEL,
+    PERSONA_REACTION_OBSERVE,
+    PairedReply,
 )
 from djconnect_pi.requested_moments import ACTION_OPERATIONS, READ_OPERATIONS
 from djconnect_pi.session_transport import SessionBinding
-
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -77,7 +81,7 @@ def watch(ticket, identifier, payload, current, admit, withdraw):
         local = "not_requested"
         reason = "persona_reaction_speaker_not_qualified" if output == "ha_speaker" else "announcement_text_only"
         speech = {"state": "unavailable", "reason": reason, "segments": [], "processors": []}
-    expiry = datetime.fromtimestamp(time() + 8, timezone.utc).isoformat()
+    expiry = datetime.fromtimestamp(time() + 8, UTC).isoformat()
     result = {
         "persona_reaction": {
             "schema_version": 1, "reaction_id": identifier, "kind": payload["kind"],
@@ -115,7 +119,7 @@ def moments_catalogue():
 
 
 def requested_moment(binding, session, epoch, operation, *, selection):
-    expiry = datetime.fromtimestamp(time() + 40, timezone.utc).isoformat()
+    expiry = datetime.fromtimestamp(time() + 40, UTC).isoformat()
     moment_id = "requested-album"
     body = "Dit is alleen het gekozen albumverhaal."
     return {

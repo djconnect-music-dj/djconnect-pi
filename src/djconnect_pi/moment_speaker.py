@@ -3,7 +3,13 @@
 from PySide6.QtCore import QObject, Signal
 
 from .config import CLIENT_TYPE
-from .paired_websocket import EXECUTE, MOMENT_SPEAKER_PLAY, PairedDenied, PairedWriteUnconfirmed, _supports
+from .paired_websocket import (
+    EXECUTE,
+    MOMENT_SPEAKER_PLAY,
+    PairedDenied,
+    PairedWriteUnconfirmed,
+    _supports,
+)
 
 
 class MomentSpeaker(QObject):

@@ -5,8 +5,15 @@ import re
 
 from .i18n import translate
 from .session_forecast import projection as forecast_projection
-from .session_history_view import accepted_question, live_presentations, presented_history, sources, spotify_source
-from .session_projection import session_playback, text as bounded_text, timestamp
+from .session_history_view import (
+    accepted_question,
+    live_presentations,
+    presented_history,
+    sources,
+    spotify_source,
+)
+from .session_projection import session_playback, timestamp
+from .session_projection import text as bounded_text
 from .session_transport import SessionError, identifier
 
 

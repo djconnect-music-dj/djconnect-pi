@@ -24,9 +24,9 @@ from PySide6.QtCore import (
 from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
 from .i18n import format_duration_minutes, locale_for_language, translate
+from .moment_speaker import MomentSpeaker
 from .music_canvas import MusicCanvas
 from .persona_reaction import PersonaReaction
-from .moment_speaker import MomentSpeaker
 from .requested_moments import RequestedMoments
 from .session_artwork import MomentImages
 from .session_artwork_prepare import ArtworkPreparation

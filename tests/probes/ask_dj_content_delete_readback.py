@@ -10,14 +10,13 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
+from test_session_content_delete import CAPS, preview
+from test_session_history_delete import NOW, OP
 
 from djconnect_pi import session_content_delete
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.session_transport import SessionError
-from test_session_content_delete import CAPS, preview
-from test_session_history_delete import NOW, OP
-
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
