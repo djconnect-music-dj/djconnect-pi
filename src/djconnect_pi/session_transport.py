@@ -130,6 +130,14 @@ class SessionError(Exception):
         super().__init__(category)  # Never surface private JSON, URLs or identifiers.
 
 
+def _volume_unsupported(method, route, request, status, response):
+    return (method == "POST" and route == "command" and status == 200 and request.get("command") == "set_volume"
+            and response.get("success") is False and response.get("command") == "set_volume"
+            and response.get("error_scope") == "command"
+            and response.get("error") == "unsupported_backend_capability"
+            and response.get("capability") == "supports_volume")
+
+
 def _reply_choice_failure(binding, method, route, body, status, reply):
     choice = body.get("choice_action")
     if (method != "POST" or route != "ask_dj/message" or not isinstance(choice, dict)
@@ -219,7 +227,7 @@ class SessionTransport:
         self.paired_websocket = paired_websocket
         self.active_session_id = active_session_id
 
-    def _paired_request(self, binding, method, route, payload, timeout):
+    def _paired_request(self, binding, method, route, payload, timeout, current):
         if self.paired_websocket is None or binding.private_session:
             return None
         operation, body, envelope, session_id = route, dict(payload or {}), None, ""
@@ -246,7 +254,7 @@ class SessionTransport:
         try:
             reply = self.paired_websocket.request(operation, body, write=write,
                 timeout=(timeout[-1] if isinstance(timeout, tuple) else timeout) or self.timeout, envelope=envelope,
-                current=lambda: binding == self.binding() and (not session_id or session_id == self.active_session_id()))
+                current=lambda: current() and (not session_id or session_id == self.active_session_id()))
         except PairedDenied:
             raise SessionError("denied") from None
         except PairedWriteConfirmed:
@@ -255,9 +263,11 @@ class SessionTransport:
             raise SessionError("uncertain") from None
         if reply is None:
             return None
-        if binding != self.binding():
+        if not current():
             raise SessionError("context_changed")
         code = reply.body.get("error")
+        if _volume_unsupported(method, route, body, reply.status, reply.body):
+            raise SessionError("volume_unsupported")
         if route == "session/active" and reply.status == 413 and code == "projection_too_large":
             raise SessionError("session_projection_too_large", code)
         if route == "ask_dj/message" and reply.status == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
@@ -304,9 +314,12 @@ class SessionTransport:
         self, binding: SessionBinding, method: str, route: str, payload=None, *,
         timeout=None, isolated=False, archive_delete=False, content_delete=False,
         private_probe=False, display_owner=False, optional_capabilities=False,
-        help_request=None, canvas=False, hybrid_moments=False,
+        help_request=None, canvas=False, hybrid_moments=False, scope_current=None,
     ) -> dict | HelpObservation | bytes:
-        if binding != self.binding():
+        def current():
+            return binding == self.binding() and (scope_current is None or scope_current())
+
+        if not current():
             raise SessionError("context_changed")
         ai_costs = route == AI_COSTS_ROUTE
         if ai_costs:
@@ -388,7 +401,9 @@ class SessionTransport:
                 raise SessionError("invalid") from None
             if hybrid_moments and base.scheme != "https":
                 raise SessionError("https_required")
-        paired = self._paired_request(binding, method, route, payload, timeout)
+        paired = self._paired_request(binding, method, route, payload, timeout, current)
+        if scope_current is not None and not current():
+            raise SessionError("context_changed")
         if paired is not None:
             return paired
         headers = {
@@ -426,11 +441,15 @@ class SessionTransport:
                     # Keep the isolated session alive until its streamed response closes.
                     session = stack.enter_context(requests.Session())
                     session.trust_env = False
+                    if scope_current is not None and not current():
+                        raise SessionError("context_changed")
                     response = session.request(method, binding.ha_url + PREFIX + route, **options)
                 else:
+                    if scope_current is not None and not current():
+                        raise SessionError("context_changed")
                     response = requests.request(method, binding.ha_url + PREFIX + route, **options)
                 stack.callback(response.close)
-                if binding != self.binding():
+                if not current():
                     raise SessionError("context_changed")
                 # Denial is authoritative before any header/body allocation or JSON decode.
                 if response.status_code in (401, 403):
@@ -474,14 +493,14 @@ class SessionTransport:
                 raw = bytearray()
                 shape = _JSONShape()
                 for chunk in response.iter_content(chunk_size=JSON_CHUNK_BYTES):
-                    if binding != self.binding():
+                    if not current():
                         raise SessionError("context_changed")
                     if not isinstance(chunk, bytes) or len(chunk) > maximum - len(raw):
                         raise SessionError(category)
                     if not canvas_preview and not shape.accept(chunk):
                         raise SessionError(category)
                     raw.extend(chunk)  # iter_content counts decoded bytes, including compressed responses.
-                if binding != self.binding():
+                if not current():
                     raise SessionError("context_changed")
                 if canvas_preview:
                     if not raw.startswith(b"\xff\xd8") or not raw.endswith(b"\xff\xd9"):
@@ -492,7 +511,7 @@ class SessionTransport:
                             else json.loads(raw))
                 except (ValueError, TypeError, RecursionError, OSError):
                     raise SessionError(category) from None
-                if binding != self.binding():
+                if not current():
                     raise SessionError("context_changed")
                 if help_request is not None:
                     return data
@@ -542,10 +561,7 @@ class SessionTransport:
                     if code in {"device_not_mapped", "profile_required", "invalid_profile", "profile_access_denied"}:
                         raise SessionError("profile_unavailable")
                     raise SessionError("conflict")
-                if (method == "POST" and route == "command" and body.get("command") == "set_volume"
-                        and response.status_code == 200 and data.get("success") is False
-                        and data.get("error_scope") == "command" and data.get("command") == "set_volume"
-                        and code == "unsupported_backend_capability" and data.get("capability") == "supports_volume"):
+                if _volume_unsupported(method, route, body, response.status_code, data):
                     raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
                 direct_insight = method == "POST" and route == TRACK_INSIGHT and response.status_code == 200
@@ -554,7 +570,7 @@ class SessionTransport:
                 # Parsing creates a fresh exclusively owned tree; no second deep-copy allocation.
                 return data
         except requests.RequestException:
-            if binding != self.binding():
+            if not current():
                 raise SessionError("context_changed") from None
             raise SessionError("offline" if method == "GET" else "uncertain") from None
 
@@ -727,8 +743,8 @@ class SessionTransport:
             raise SessionError("invalid") from None
         return self._request(binding, "GET", HELP_ROUTE, isolated=True, help_request=request)
 
-    def active(self, binding, *, isolated=False):
-        return self._request(binding, "GET", "session/active", isolated=isolated)
+    def active(self, binding, *, isolated=False, scope_current=None):
+        return self._request(binding, "GET", "session/active", isolated=isolated, scope_current=scope_current)
 
     def forecast(self, binding, session_id):
         sid = identifier(session_id)
@@ -749,7 +765,7 @@ class SessionTransport:
         if not isinstance(mood, str) or mood not in MOODS:
             raise SessionError("invalid")
         return self._request(binding, "POST", "session/start", {
-            "mood": mood, "language": locale_for_language(binding.language)})
+            "mood": mood, "language": locale_for_language(binding.language), "for_you_manual": True})
 
     def prepare_artwork(self, binding, session_id: str, moment_id: str):
         sid, mid = identifier(session_id), identifier(moment_id)
@@ -781,13 +797,13 @@ class SessionTransport:
             "command": "status", "request_source": "device_command", "app_version": PROTOCOL_VERSION},
             isolated=True, timeout=timeout)
 
-    def playback_command(self, binding, command: str):
+    def playback_command(self, binding, command: str, *, scope_current=None):
         if not isinstance(command, str) or command not in {"play", "pause", "previous", "next", "save_current_track"}:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
-            "command": command, "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "command": command, "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_adjustment(self, binding, command: str, value: int | bool | str):
+    def playback_adjustment(self, binding, command: str, value: int | bool | str, *, scope_current=None):
         if not (
             command == "seek_relative" and type(value) is int and value in (-15000, 15000)
             or command == "set_shuffle" and type(value) is bool
@@ -796,16 +812,16 @@ class SessionTransport:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
             "command": command, "value": value,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_seek_offset(self, binding, milliseconds: int):
+    def playback_seek_offset(self, binding, milliseconds: int, *, scope_current=None):
         if type(milliseconds) is not int or milliseconds == 0:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
             "command": "seek_relative", "value": milliseconds,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_volume(self, binding, value: int, backend: str):
+    def playback_volume(self, binding, value: int, backend: str, *, scope_current=None):
         if (type(value) is not int or not 0 <= value <= 60
                 or not isinstance(backend, str) or backend not in {"spotify_direct", "music_assistant"}):
             raise SessionError("invalid")
@@ -814,14 +830,14 @@ class SessionTransport:
         wire_value = value / 100 if backend == "music_assistant" else value
         return self._request(binding, "POST", "command", {
             "command": "set_volume", "value": wire_value,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
-    def playback_favorite(self, binding, value: bool):
+    def playback_favorite(self, binding, value: bool, *, scope_current=None):
         if type(value) is not bool:
             raise SessionError("invalid")
         return self._request(binding, "POST", "command", {
             "command": "set_current_track_favorite", "value": value,
-            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True)
+            "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
     def playback_outputs(self, binding):
         return self._request(binding, "POST", "command", {
@@ -1028,6 +1044,38 @@ class SessionTransport:
             "text": body, "client_message_id": request["client_message_id"],
             "conversation_context": context, "conversation_scope": "profile",
             "language": locale_for_language(binding.language), "audio_response": "never"}, timeout=(8, 120))
+
+    def open_for_you(self, binding, session_id, message_id, *, scope_current):
+        if not private_binding_allowed(binding):
+            raise SessionError("denied")
+        return self._request(binding, "POST", "ask_dj/message", {
+            "for_you_action": "open", "text": "", "client_message_id": identifier(message_id),
+            "conversation_context": {"session_id": identifier(session_id)}, "conversation_scope": "profile",
+            "language": locale_for_language(binding.language), "audio_response": "never",
+        }, timeout=(8, 120), scope_current=scope_current)
+
+    def for_you_action(self, binding, *, context, operation, result_id="", action_id="",
+                       text="", message_id="", scope_current):
+        if not private_binding_allowed(binding) or set(context) != {"session_id", "thread_id"}:
+            raise SessionError("denied")
+        context = {key: identifier(value) for key, value in context.items()}
+        if any(len(value) > 256 or value != value.strip() for value in context.values()):
+            raise SessionError("invalid")
+        payload = {"conversation_context": context, "conversation_scope": "profile",
+                   "language": locale_for_language(binding.language), "audio_response": "never"}
+        if operation in ("select", "dismiss"):
+            payload["choice_action"] = {
+                "operation": operation, "result_set_id": identifier(result_id),
+                "action_id": identifier(action_id) if operation == "select" else "",
+            }
+        elif operation != "refresh":
+            raise SessionError("invalid")
+        if operation != "dismiss":
+            if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 720:
+                raise SessionError("invalid")
+            payload.update(text=text, client_message_id=identifier(message_id))
+        return self._request(binding, "POST", "ask_dj/message", payload,
+                             timeout=(8, 120), scope_current=scope_current)
 
     def play_reply_choice(self, binding, session_id, message_id, result_id, action_id):
         context = {} if session_id is None else {"session_id": identifier(session_id)}

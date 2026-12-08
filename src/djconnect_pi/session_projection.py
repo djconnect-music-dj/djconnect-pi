@@ -54,6 +54,26 @@ def safe_link(value):
         return ""
 
 
+_TRACK_INSIGHT_LEGACY_UNAVAILABLE = frozenset({
+    ("No qualified musical analysis is available for this recording. Playback metadata is shown separately; "
+     "no audio was measured."),
+    ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. Playbackmetadata staat apart; "
+     "de audio is niet gemeten."),
+    ("Für diese Aufnahme ist keine qualifizierte musikalische Analyse verfügbar. Wiedergabemetadaten stehen separat; "
+     "das Audio wurde nicht gemessen."),
+    ("Aucune analyse musicale qualifiée n’est disponible pour cet enregistrement. Les métadonnées de lecture "
+     "sont séparées ; l’audio n’a pas été mesuré."),
+    ("No hay un análisis musical cualificado para esta grabación. Los metadatos de reproducción se muestran aparte; "
+     "no se ha medido el audio."),
+})
+
+
+def track_insight_summary_key(summary: str, basis: object, verified_credit: object) -> str:
+    if summary in _TRACK_INSIGHT_LEGACY_UNAVAILABLE and (basis == "unmeasured_metadata_only_v1" or not verified_credit):
+        return "track_insight_analysis_unavailable"
+    return ""
+
+
 def track_insight_verified_credit(analysis: dict[str, object]) -> dict[str, str]:
     if analysis.get("basis") != "qualified_credit_and_interpretation_v1" or analysis.get("measured_audio") is not False:
         return {}

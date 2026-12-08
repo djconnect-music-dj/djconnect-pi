@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 from types import ModuleType
-from unittest.mock import Mock, call, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 import requests
@@ -66,6 +66,7 @@ from djconnect_pi.ha import (
     StatusObservation,
     UnsupportedBackendCapability,
 )
+from djconnect_pi.paired_websocket import PairedDenied, PairedReply
 from djconnect_pi.session_transport import SessionError
 
 
@@ -420,7 +421,7 @@ def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_pa
     assert backend.musicDiscoveryBusy
     backend._run.call_args.args[1]()
 
-    backend.client.music_dna_settings.assert_called_once_with(enabled=True)
+    backend.client.music_dna_settings.assert_called_once_with(enabled=True, scope_current=ANY)
     backend.client.music_discovery_feed.assert_not_called()
     compact = context_change is None and reply.get("success") is True and type(reply.get("enabled")) is bool and "profile" not in reply
     reads = backend._run.call_args_list[1:]
@@ -430,7 +431,7 @@ def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_pa
         assert readback.args[0] == backend.t("music_dna")
         readback.args[1]()
         readback.kwargs["done"]()
-        backend.client.music_dna_profile.assert_called_once_with()
+        backend.client.music_dna_profile.assert_called_once_with(scope_current=ANY)
         assert backend.musicDnaLoaded
     if reads_feed:
         assert backend.musicDnaEnabled and backend.musicDiscoveryBusy
@@ -469,7 +470,8 @@ def test_music_dna_writes_read_back_one_current_profile(tmp_path, action, interr
     backend.client.music_dna_settings = Mock(return_value=acknowledgement)
     backend.client.music_dna_clear = Mock(return_value=acknowledgement)
 
-    def profile():
+    def profile(*, scope_current):
+        assert scope_current()
         if interruption == "offline":
             raise BackendUnavailable("fixture offline")
         if interruption == "malformed":
@@ -501,13 +503,13 @@ def test_music_dna_writes_read_back_one_current_profile(tmp_path, action, interr
     readback.args[1]()
     readback.kwargs["done"]()
 
-    backend.client.music_dna_profile.assert_called_once_with()
+    backend.client.music_dna_profile.assert_called_once_with(scope_current=ANY)
     assert not backend.musicDnaBusy and backend._run.call_count == 2
     if action == "clear":
-        backend.client.music_dna_clear.assert_called_once_with()
+        backend.client.music_dna_clear.assert_called_once_with(scope_current=ANY)
         backend.client.music_dna_settings.assert_not_called()
     else:
-        backend.client.music_dna_settings.assert_called_once_with(enabled=enabled)
+        backend.client.music_dna_settings.assert_called_once_with(enabled=enabled, scope_current=ANY)
         backend.client.music_dna_clear.assert_not_called()
     if interruption is None:
         assert backend.musicDnaLoaded and backend.musicDnaEnabled is enabled
@@ -676,7 +678,8 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
         backend.playMusicDiscoveryItem(payload)
         backend._executor.submit.assert_not_called()
     elif stage == "request":
-        def respond(_item):
+        def respond(_item, *, scope_current):
+            assert scope_current()
             backend.cfg.active_profile_id = "profile-b"
             return {"success": True, "playback": {"title": "Previous profile"}}
 
@@ -688,12 +691,56 @@ def test_discovery_play_ignores_results_when_profile_changes(tmp_path, stage):
         ticket = backend._private_read_context()
         backend.cfg.active_profile_id = "profile-b"
         backend._musicDiscoveryPlayConfirmed.emit(
-            (ticket, backend._music_discovery_consent_epoch), "daily", "suggestion",
+            (ticket, backend._music_discovery_consent_epoch), "daily", "suggestion", "",
             Playback(title="Previous profile"), time.monotonic(),
         )
 
     confirmed.assert_not_called()
     assert backend.playback.title == ""
+
+
+@pytest.mark.parametrize("operation", ["play", "feedback", "feed", "refresh"])
+def test_discovery_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, operation):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend._music_discovery_feedback_supported = True
+    backend._load_queue_worker = Mock()
+    backend._refresh_worker = Mock()
+
+    def reply(*_args, **_kwargs):
+        backend.cfg.active_profile_id = "replacement"
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {"success": True, "profile_id": "original", "enabled": True, "sections": [
+            {"id": "stale", "items": [{"id": "old-item", "title": "Original profile recommendation"}]},
+        ]}
+        return response
+
+    post = Mock(side_effect=reply)
+    get = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    monkeypatch.setattr("djconnect_pi.ha.requests.get", get)
+    payload = json.dumps({"discovery_item_id": "suggestion", "section_id": "daily"})
+    if operation in {"feed", "refresh"}:
+        backend._music_discovery_feed_worker(manual=operation == "refresh")
+    else:
+        if operation == "play":
+            backend.playMusicDiscoveryItem(payload)
+        else:
+            backend.sendMusicDiscoveryFeedback(payload, "not_for_me")
+        backend._executor.submit.call_args.args[0]()
+
+    assert backend.cfg.active_profile_id == "replacement"
+    assert post.call_count == int(operation != "feed")
+    assert get.call_count == int(operation == "feed")
+    assert not backend.musicDiscoveryItems
+    assert not backend.musicDiscoveryActionError
+    backend._load_queue_worker.assert_not_called()
+    backend._refresh_worker.assert_not_called()
 
 
 def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path):
@@ -708,7 +755,8 @@ def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path
     backend._refresh_worker = Mock()
     backend._music_discovery_feed_worker = Mock()
 
-    def respond(_item):
+    def respond(_item, *, scope_current):
+        assert scope_current()
         backend._apply_playback_status(Playback(title="Newer playback"), backend._about_music_scope(),
                                        time.monotonic(), {"success": True})
         return {"success": True, "playback": {"title": "Previous playback"}}
@@ -719,7 +767,7 @@ def test_discovery_play_ack_does_not_replace_newer_independent_playback(tmp_path
     backend.playMusicDiscoveryItem(json.dumps({"section_id": "daily", "discovery_item_id": "suggestion"}))
     backend._executor.submit.call_args.args[0]()
     assert backend.title == "Newer playback"
-    confirmed.assert_called_once_with("daily", "suggestion")
+    confirmed.assert_called_once_with("daily", "suggestion", "")
     backend._refresh_worker.assert_called_once()
     backend.shutdown()
 
@@ -748,7 +796,8 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
             {"id": "daily", "items": [{"id": "same-id", "title": "Replacement", "uri": replacement}]},
         ]})
 
-    def respond(*_args):
+    def respond(*_args, scope_current):
+        assert scope_current()
         if stage == "matching_receipt":
             replace_recommendation()
         return {"success": True, "played": True, "feedback": "not_for_me",
@@ -759,6 +808,7 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
         backend.musicDiscoveryPlayed.connect(confirmed)
         operation = backend.client.music_discovery_play = Mock(side_effect=respond)
         backend.playMusicDiscoveryItem(item["payload"], item["_media_key"])
+        assert backend.musicDiscoveryPlayingMediaKey == item["_media_key"]
     else:
         backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
         operation = backend.client.music_discovery_feedback = Mock(side_effect=respond)
@@ -768,9 +818,14 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
         replace_recommendation()
     job()
     assert operation.call_count == (0 if stage == "queued" else 1)
-    assert confirmed.call_count == (1 if stage == "matching_receipt" else 0)
+    if stage == "matching_receipt":
+        confirmed.assert_called_once_with("daily", "same-id", item["_media_key"])
+    else:
+        confirmed.assert_not_called()
     assert [row["title"] for row in backend.musicDiscoveryItems] == [
         "Original" if stage == "different_receipt" else "Replacement"]
+    if stage == "different_receipt":
+        assert backend.musicDiscoveryActionError["mediaKey"] == item["_media_key"]
     backend.shutdown()
 
 
@@ -807,13 +862,15 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     confirmed = Mock()
     backend.musicDiscoveryFeedbackConfirmed.connect(confirmed)
 
-    backend.sendMusicDiscoveryFeedback(backend.musicDiscoveryItems[0]["payload"], "not_for_me")
+    selected = backend.musicDiscoveryItems[0]
+    backend.sendMusicDiscoveryFeedback(selected["payload"], "not_for_me")
     original_titles = ["Selected", "Different section", "Same recording", "Unrelated"]
     assert [item["title"] for item in backend.musicDiscoveryItems] == original_titles
     backend._executor.submit.call_args.args[0]()
 
     if accepted:
-        confirmed.assert_called_once_with("daily", "fixture-id")
+        media_key = selected["_media_key"] if receipt.get("item", {}).get("uri") else ""
+        confirmed.assert_called_once_with("daily", "fixture-id", media_key)
         if receipt.get("item", {}).get("uri"):
             expected = ["Unrelated"]
         elif "item" in receipt:
@@ -859,7 +916,8 @@ def test_discovery_action_disabled_response_withdraws_only_the_original_context(
     revision = backend.musicDnaContextRevision
     payload = backend.musicDiscoveryItems[0]["payload"]
 
-    def acknowledge(*args):
+    def acknowledge(*args, scope_current):
+        assert scope_current()
         if stale:
             backend.cfg.active_profile_id = "current-profile"
             backend.cfg.explicit_profile_id = "current-profile"
@@ -1219,7 +1277,7 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
         backend.client.ask_dj_history = Mock(return_value=answer)
         backend._persist_backend_summary = Mock()
         backend._poll_ask_dj_history_worker()
-        backend.client.ask_dj_history.assert_called_once_with(3)
+        backend.client.ask_dj_history.assert_called_once_with(3, scope_current=ANY)
     else:
         backend._apply_ask_dj_refresh_result(answer)
     assert not backend.askDjDeliveryKey
@@ -2869,6 +2927,38 @@ def test_track_insight_uses_explicit_unmeasured_basis_without_inventing_metrics(
     assert not backend.trackInsightAudioNotice
 
 
+@pytest.mark.parametrize("language,expected", [
+    ("en", "Audio measurements are not available for this track."),
+    ("nl", "Voor dit nummer zijn geen audiometingen beschikbaar."),
+    ("de", "Für diesen Titel sind keine Audiomessungen verfügbar."),
+    ("fr", "Aucune mesure audio n’est disponible pour ce morceau."),
+    ("es", "No hay mediciones de audio disponibles para esta canción."),
+])
+@pytest.mark.parametrize("basis", ["unmeasured_metadata_only_v1", None])
+def test_track_insight_localizes_unavailable_analysis_in_view_and_share(tmp_path: Path, language, expected, basis) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.cfg.language = language
+    backend.cfg.ha_url = "https://fixture.invalid"
+    backend.cfg.paired, backend.cfg.device_token = True, "fixture-token"
+    technical = ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. "
+                 "Playbackmetadata staat apart; de audio is niet gemeten.")
+    analysis = {"summary": technical, "full_text": technical}
+    if basis is not None:
+        analysis.update(basis=basis, measured_audio=False)
+    backend._apply_track_insight_data({"track": {"title": "Fixture"}, "analysis": analysis})
+
+    assert backend.trackInsightText.startswith(expected)
+    assert backend.trackInsightText in backend.trackInsightShareText
+    assert technical not in backend.trackInsightShareText
+    assert analysis["summary"] == analysis["full_text"] == technical
+
+    analysis.update(summary="Original interpretation", full_text="Original interpretation")
+    backend._apply_track_insight_data({"track": {"title": "Fixture"}, "analysis": analysis})
+    assert backend.trackInsightText == "Original interpretation"
+    assert "Original interpretation" in backend.trackInsightShareText
+
+
 def test_track_insight_visualizer_decodes_backend_visualisation_payload(tmp_path: Path, monkeypatch) -> None:
     ensure_app()
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", lambda url: f"file:///cache/{url.rsplit('/', 1)[-1]}")
@@ -2965,6 +3055,28 @@ def test_ask_dj_track_insight_error_keeps_a_localized_notice(error, key, text) -
     assert messages[0]["text"] == text
     assert messages[0]["actions"] == []
     assert messages[0]["items"] == []
+
+
+def test_ask_dj_archived_track_insight_marks_unavailable_copy_without_replacing_raw_text() -> None:
+    technical = ("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. "
+                 "Playbackmetadata staat apart; de audio is niet gemeten.")
+    nested = {"track": {"title": "Fixture"}, "analysis": {"summary": technical}}
+    messages = parse_ask_dj_messages({"messages": [
+        {"role": "assistant", "id": "insight", "track_insight": nested, "is_generated_text": True},
+        {"role": "assistant", "id": "ordinary", "text": technical},
+        {"role": "assistant", "id": "interpretation", "track_insight": {
+            **nested, "analysis": {"summary": "Original interpretation", "basis": "unmeasured_metadata_only_v1"},
+        }},
+    ]})
+
+    insight, ordinary, interpretation = messages
+    assert insight["text"] == technical
+    assert insight["trackInsightSummaryKey"] == "track_insight_analysis_unavailable"
+    assert insight["role"] == "assistant" and "noticeKey" not in insight
+    assert not insight["showGeneratedText"]
+    assert "trackInsightSummaryKey" not in ordinary
+    assert "trackInsightSummaryKey" not in interpretation
+    assert interpretation["displayText"] == "Original interpretation"
 
 
 def test_track_insight_no_track_and_rate_limit_clear_previous_view(tmp_path: Path) -> None:
@@ -3521,7 +3633,7 @@ def test_ask_dj_poll_worker_uses_revision_and_applies_backoff(tmp_path: Path) ->
 
     backend._poll_ask_dj_history_worker()
 
-    backend.client.ask_dj_history.assert_called_once_with(7)
+    backend.client.ask_dj_history.assert_called_once_with(7, scope_current=ANY)
     assert backend.askDjMessages[0]["text"] == "Hoi"
     assert backend._ask_dj_history_revision == 8
     assert backend._ask_dj_poll_error_count == 0
@@ -3531,6 +3643,60 @@ def test_ask_dj_poll_worker_uses_revision_and_applies_backoff(tmp_path: Path) ->
 
     assert backend._ask_dj_poll_error_count == 1
     assert backend._ask_dj_unavailable_until > 0
+
+
+@pytest.mark.parametrize("poll", [False, True])
+def test_ask_dj_history_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, poll):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_type="personal", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+
+    def reply(*_args, **_kwargs):
+        backend.cfg.active_profile_id = "replacement"
+        backend._clear_ask_dj_cache()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {"success": True, "profile_id": "original", "history_revision": 9,
+                                      "messages": [{"id": "stale", "role": "assistant", "text": "Test answer"}]}
+        return response
+
+    get = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.get", get)
+    if poll:
+        backend._poll_ask_dj_history_worker()
+    else:
+        backend._load_ask_dj_history_worker(
+            ticket=backend._private_read_context(), show_toast=True, context_request=None,
+        )
+
+    get.assert_called_once()
+    assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.askDjMessages and not backend._ask_dj_history_revision
+    assert not backend._ask_dj_poll_error_count and not backend._ask_dj_unavailable_until
+
+
+def test_queued_ask_dj_poll_cannot_read_the_replacement_profile(tmp_path: Path):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(paired=True, device_token="fixture", active_profile_id="original"))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.client.ask_dj_history = Mock(return_value={"success": True, "messages": []})
+
+    backend.pollAskDjHistory()
+    assert backend._ask_dj_poll_in_flight
+    old = backend._executor.submit.call_args
+    backend.cfg.active_profile_id = "replacement"
+    backend._clear_ask_dj_cache()
+    backend._sync_config_from_disk = Mock()
+    backend.pollAskDjHistory()
+    old.args[0](*old.args[1:])
+
+    backend.client.ask_dj_history.assert_not_called()
+    assert backend._ask_dj_poll_in_flight
 
 
 def test_ask_dj_action_tap_sends_structured_payload_only(tmp_path: Path) -> None:
@@ -3588,7 +3754,7 @@ def test_ask_dj_reports_a_rejected_action_and_allows_an_explicit_retry(tmp_path:
     backend._run.call_args.kwargs["done"]()
     assert backend.toastText == backend.t("ask_dj_action_rejected")
     assert backend.toastIcon == "chat" and not backend.askDjBusy
-    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
+    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload), scope_current=ANY)
 
     backend.hideToast()
     assert backend.sendAskDjAction(payload)
@@ -3628,7 +3794,7 @@ def test_ask_dj_action_requires_current_connection_and_profile(tmp_path: Path, c
     assert backend.sendAskDjAction(payload)
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
-    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
+    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload), scope_current=ANY)
 
 
 @pytest.mark.parametrize(("observed", "output", "key"), [
@@ -3657,7 +3823,7 @@ def test_ask_dj_speaker_notice_requires_matching_typed_readback(tmp_path: Path, 
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
     assert backend.toastText == (backend.t(key) if key else "")
-    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.client.ask_dj_action.assert_called_once_with(action, scope_current=ANY)
 
 
 def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_payload(tmp_path):
@@ -3678,7 +3844,7 @@ def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_
     backend.sendAskDjAction(json.dumps(action))
     assert backend.askDjBusy
     backend._run.call_args.args[1]()
-    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.client.ask_dj_action.assert_called_once_with(action, scope_current=ANY)
     backend.sendAskDjAction(json.dumps(action))
     backend._run.assert_called_once()
     backend._run.call_args.kwargs["done"]()
@@ -3719,7 +3885,7 @@ def test_ask_dj_active_favorite_is_read_only_but_toggle_removal_sends_original_p
               "toggle": True, "toggle_state": "on", "value": False}
     assert backend.sendAskDjAction(json.dumps(remove))
     backend._run.call_args.args[1]()
-    backend.client.ask_dj_action.assert_called_once_with(remove)
+    backend.client.ask_dj_action.assert_called_once_with(remove, scope_current=ANY)
     backend._run.call_args.kwargs["done"]()
     assert not backend.askDjBusy
 
@@ -3752,7 +3918,7 @@ def test_ask_dj_favorite_completion_requires_matching_core_observation(tmp_path:
     assert backend.sendAskDjAction(payload)
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
-    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.client.ask_dj_action.assert_called_once_with(action, scope_current=ANY)
     if key:
         confirmation.assert_called_once_with(payload, key)
     else:
@@ -3771,7 +3937,8 @@ def test_ask_dj_favorite_confirmation_is_discarded_after_track_change(tmp_path: 
     confirmation = Mock()
     backend.askDjFavoriteConfirmed.connect(confirmation)
 
-    def acknowledge(_action):
+    def acknowledge(_action, *, scope_current):
+        assert scope_current()
         backend.playback.uri = "successor"
         return {"success": True, "playback": {"uri": "original", "favorite_status": True}}
 
@@ -3781,6 +3948,45 @@ def test_ask_dj_favorite_confirmation_is_discarded_after_track_change(tmp_path: 
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
     confirmation.assert_not_called()
+    assert not backend.askDjBusy
+
+
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_ask_dj_playback_ignores_late_https_reply_from_old_profile(tmp_path: Path, monkeypatch, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Current track")
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {
+            "success": True, "profile_id": "original", "playback": {"title": "Original profile track"},
+        }
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    action = {"kind": "track", "command": "ask_dj_play_recommendation", "value": "spotify:track:fixture"}
+    assert backend.sendAskDjAction(json.dumps(action))
+    backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.title == "Current track"
     assert not backend.askDjBusy
 
 
@@ -4700,6 +4906,64 @@ def test_backend_demo_mode_is_local_only(tmp_path: Path) -> None:
     assert not backend.musicDnaEnabled and not backend.trackInsightText
 
 
+@pytest.mark.parametrize("manual", [True, False])
+def test_for_you_avatar_requests_once_per_visit_and_back_cancels_the_queued_request(tmp_path: Path, manual):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        explicit_profile_id="original", active_profile_type="personal", active_profile_privacy_mode="private",
+    ))
+    backend = DJConnectBackend(path)
+    backend._question_executor.submit = Mock()
+    owner = backend.djSession
+    owner._loaded = True
+    owner._view_active = True
+    owner._caps = {
+        "capabilities": {"session_start_actions": True, "session_first_play_surprise_mix": True,
+                         "session_for_you_manual_open": manual},
+        "contract_versions": {"session_start_actions": 2, "session_first_play_surprise_mix": 3,
+                              "session_for_you_manual_open": 1},
+    }
+    owner._session = {"session_id": "session", "runtime_state": "active", "mood_revision": 5,
+                      "broadcast": {"session": {"session_id": "session"}}}
+    wire = {
+        "schema_version": 1, "session_id": "session", "offer_id": "old-offer",
+        "mood_revision": 5, "title": "For you", "visible": True, "state": "unavailable", "options": [],
+        "conversation_context": {"session_id": "session", "thread_id": "owned"},
+        "refresh_request": {"prompt": "Refresh original offer", "automatic": False},
+    }
+    transport = owner.transport
+    transport.active = Mock(return_value={"success": True, "session": owner._session, "for_you": wire})
+    spy = Mock(return_value={"success": True, "for_you": wire})
+    if manual:
+        transport.open_for_you = spy
+    else:
+        transport.for_you_action = spy
+
+    assert owner.forYouAvailable and not owner.forYouDetailOpen and not owner.forYouOffer
+    assert owner.openForYou() and not owner.openForYou()
+    owner.closeForYou()
+    backend._question_executor.submit.call_args.args[0]()
+    spy.assert_not_called()
+    transport.active.assert_not_called()
+
+    assert owner.openForYou() and owner.forYouLoading
+    backend._question_executor.submit.call_args.args[0]()
+    assert owner.forYouOffer["offer_id"] == "old-offer" and not owner.forYouLoading
+    assert owner.forYouOffer["can_refresh"]
+    spy.assert_called_once()
+    if not manual:
+        assert spy.call_args.kwargs["text"] == wire["refresh_request"]["prompt"]
+        assert spy.call_args.kwargs["context"] == wire["conversation_context"]
+    owner._session = {**owner._session, "mood_revision": 6}
+    owner.changed.emit()
+    assert not owner.forYouOffer["can_refresh"]
+    owner.closeForYou()
+    assert not owner.forYouOffer
+    spy.assert_called_once()
+
+
 def test_backend_wakes_screen_for_previous_next(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -4715,14 +4979,68 @@ def test_backend_wakes_screen_for_previous_next(tmp_path: Path) -> None:
     assert calls == [("previous", {}), ("next", {})]
 
 
-def test_backend_wake_display_resets_x11_dpms(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("stage", ["queued", "reply", "delivery", "current_background"])
+def test_playback_command_keeps_its_original_scope(tmp_path: Path, monkeypatch, stage):
+    app = ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_id="original", music_backend="spotify_direct",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Before command", uri="fixture:before")
+
+    def replace_profile():
+        backend.cfg.active_profile_id = "replacement"
+        backend.playback = Playback(title="Replacement track", uri="fixture:replacement")
+
+    def reply(*_args, **_kwargs):
+        if stage == "reply":
+            replace_profile()
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original", "playback": {
+            "title": "After command", "uri": "fixture:after",
+        }}
+        return response
+
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if stage == "current_background":
+        backend._application_foreground = False
+    backend.next()
+    if stage == "queued":
+        replace_profile()
+    worker = Thread(target=backend._executor.submit.call_args.args[0])
+    worker.start()
+    worker.join(timeout=3)
+    assert not worker.is_alive()
+    if stage == "delivery":
+        replace_profile()
+    app.processEvents()
+
+    assert post.call_count == int(stage != "queued")
+    if stage == "current_background":
+        assert post.call_args.kwargs["json"]["command"] == "next"
+        assert backend.title == "After command"
+    else:
+        assert backend.cfg.active_profile_id == "replacement"
+        assert backend.title == "Replacement track"
+
+
+@pytest.mark.parametrize("reset_times_out", [False, True])
+def test_backend_wake_display_resets_x11_dpms(tmp_path: Path, monkeypatch, reset_times_out: bool) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     commands: list[list[str]] = []
     wake_time = 100.0
 
-    def fake_run(command, **kwargs):
+    def fake_run(command, *, timeout, **kwargs):
+        assert 0 < timeout <= 1
         commands.append(command)
+        if reset_times_out and len(commands) == 1:
+            raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(time, "monotonic", lambda: wake_time)
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -4801,9 +5119,51 @@ def test_backend_save_current_track_uses_existing_command_route_and_busy_state(t
 
     backend.saveCurrentTrack()
 
-    assert calls == [("save_current_track", {})]
+    assert calls == [("save_current_track", {"scope_current": ANY})]
     assert backend.favoriteBusy is False
     assert backend.currentTrackFavorite is True
+
+
+@pytest.mark.parametrize("stage", ["queued", "reply", "different_receipt"])
+def test_save_favorite_does_not_replace_or_dispatch_for_a_changed_track(tmp_path: Path, monkeypatch, stage):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        music_backend="spotify_direct", music_backend_capabilities={"supports_favorites": True},
+    ))
+    backend = DJConnectBackend(path)
+    backend._sync_config_from_disk = Mock()
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Original track", uri="spotify:track:original")
+    replacement = Playback(title="Replacement track", uri="spotify:track:replacement")
+
+    def reply(*_args, **_kwargs):
+        if stage == "reply":
+            backend.cfg.active_profile_id = "replacement"
+            backend.playback = replacement
+        playback = replacement if stage == "different_receipt" else backend_result
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original", "playback": {
+            "title": playback.title, "uri": playback.uri, "favorite_status": True,
+        }}
+        return response
+
+    backend_result = backend.playback
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    backend.saveCurrentTrack()
+    if stage == "queued":
+        backend.playback = replacement
+    backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(stage != "queued")
+    assert backend.title == ("Original track" if stage == "different_receipt" else "Replacement track")
+    if stage == "reply":
+        assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.favoriteBusy and not backend.currentTrackFavorite
+    assert backend.toastText != backend.t("favorite_saved")
 
 
 @pytest.mark.parametrize("observed_uri", ["spotify:track:current", "spotify:track:other"])
@@ -4829,10 +5189,10 @@ def test_backend_removes_only_the_current_observed_favorite(tmp_path: Path, monk
     assert not backend.favoriteBusy and backend.title == "Fixture"
     if observed_uri == backend.playback.uri:
         assert [entry.args for entry in command.call_args_list] == [("status",), ("set_current_track_favorite",)]
-        assert command.call_args.kwargs == {"value": False}
+        assert command.call_args.kwargs == {"value": False, "scope_current": ANY}
         assert not backend.currentTrackFavorite and backend.toastText == backend.t("favorite_removed")
     else:
-        command.assert_called_once_with("status")
+        command.assert_called_once_with("status", scope_current=ANY)
         assert backend.currentTrackFavorite
 
 
@@ -5547,7 +5907,7 @@ def test_output_name_metadata_keeps_confirmation_and_commands_bound_to_the_origi
     backend.playback.output_device_details = ()
     assert backend.pendingOutputChoiceNameFromId
     backend._run.call_args.args[1]()
-    backend.client.command.assert_called_once_with("set_output", value="speaker-without-name")
+    backend.client.command.assert_called_once_with("set_output", value="speaker-without-name", scope_current=ANY)
     assert backend.outputDevice == "Keuken" and backend.outputDeviceId == "speaker-current"
     backend._run.call_args.kwargs["done"]()
     assert backend.outputDeviceId == "speaker-without-name"
@@ -5650,7 +6010,7 @@ def test_backend_output_choice_confirms_the_exact_id_with_bounded_reads(tmp_path
         reads += 1
         assert binding == transport.binding()
         assert backend.pendingOutputChoiceName == "Speaker" and backend.outputDeviceId == "speaker-a"
-        backend.client.command.assert_called_once_with("set_output", value="speaker-b")
+        backend.client.command.assert_called_once_with("set_output", value="speaker-b", scope_current=ANY)
         if outcome == "offline":
             raise SessionError("offline")
         active = "speaker-a"
@@ -5675,7 +6035,7 @@ def test_backend_output_choice_confirms_the_exact_id_with_bounded_reads(tmp_path
     backend._run.assert_called_once()
     command = backend._run.call_args
     command.args[1]()
-    backend.client.command.assert_called_once_with("set_output", value="speaker-b")
+    backend.client.command.assert_called_once_with("set_output", value="speaker-b", scope_current=ANY)
     backend._refresh_worker.assert_not_called()
     assert backend.outputDeviceId == "speaker-a"
     assert reads == {"confirmed": 2, "stale": 3, "rejected": 0, "profile": 2, "output_changed": 2}.get(outcome, 1)
@@ -5711,7 +6071,7 @@ def test_compact_output_refresh_updates_inventory_without_changing_playback(tmp_
     assert backend.controlOutputsRefreshing
     backend._run.assert_called_once()
     backend._run.call_args.args[1]()
-    backend.client.command.assert_called_once_with("devices")
+    backend.client.command.assert_called_once_with("devices", scope_current=ANY)
     backend._run.call_args.kwargs["done"]()
     assert not backend.controlOutputsRefreshing and backend.outputDeviceId == "active"
     assert backend.controlOutputsStatus == ("unavailable" if outcome == "failed" else "ready")
@@ -5751,13 +6111,64 @@ def test_manual_control_output_refresh_rechecks_the_active_device_without_replac
     elif outcome == "profile":
         backend.cfg.active_profile_id = "another-profile"
     task.kwargs["done"]()
-    backend.client.command.assert_called_once_with("devices")
+    backend.client.command.assert_called_once_with("devices", scope_current=ANY)
     transport.playback_status.assert_called_once_with(binding)
     expected_output = {"confirmed": "after", "inventory_failed": "after", "stale": "newer"}.get(outcome, "before")
     assert backend.outputDeviceId == expected_output
     assert backend.playback.title == ("Newer track" if outcome == "stale" else "Original track")
     assert backend.playback.volume_output_id == ("before" if expected_output == "before" else "")
     assert not backend.controlOutputsRefreshing
+
+
+@pytest.mark.parametrize("operation", ["inventory", "select"])
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_control_outputs_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, operation, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_id="original", explicit_profile_id="original",
+        music_backend="spotify_direct", music_backend_available=True,
+    ))
+    backend = DJConnectBackend(path)
+    backend._set_backend_available(True)
+    backend._run = Mock()
+    backend._read_active_control_output = Mock()
+    backend.playback = Playback(title="Current track", uri="fixture:current",
+        output_device="Original", output_device_id="before", output_device_active=True,
+        output_devices=("Original", "Selected"), output_device_details=(
+            {"name": "Original", "value": "before"}, {"name": "Selected", "value": "after"},
+        ))
+
+    def change_profile():
+        backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original", "devices": []}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if operation == "inventory":
+        backend.refreshControlOutputs()
+    else:
+        backend.setOutputChoice("after")
+    task = backend._run.call_args
+    task.args[1]()
+    task.kwargs["done"]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.outputDeviceId == "before" and backend.outputDevices == ["Original", "Selected"]
+    assert not backend.controlOutputsRefreshing and not backend.pendingOutputChoiceName
+    backend._read_active_control_output.assert_not_called()
 
 
 def test_backend_manual_refresh_clears_pending_output_device(tmp_path: Path) -> None:
@@ -6809,6 +7220,54 @@ def test_backend_refresh_deduplicates_without_global_busy_or_unchanged_config_si
     signals.busy.assert_not_called()
 
 
+@pytest.mark.parametrize("stage", ["status", "devices", "supplementary"])
+def test_playback_refresh_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, stage):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend.playback = Playback(title="Current track")
+    calls = []
+
+    def reply(_url, *, json, **_kwargs):
+        route = json.get("command") or "supplementary"
+        calls.append(route)
+        if route == stage:
+            backend.cfg.active_profile_id = "replacement"
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original",
+                                      "playback": {"title": "Original profile track"}}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", reply)
+    backend._refresh_worker()
+
+    assert calls[-1] == stage
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.title == "Current track"
+
+
+def test_playback_refresh_keeps_a_new_authoritative_profile_resolution(tmp_path: Path, monkeypatch):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="fixture"))
+    backend = DJConnectBackend(path)
+    response = Mock(status_code=200, content=b"reply", history=[])
+    response.json.return_value = {"success": True, "profile_id": "resolved",
+                                  "playback": {"title": "Track from a newly resolved profile"}}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+
+    backend._refresh_worker()
+
+    post.assert_called_once()
+    assert backend.cfg.active_profile_id == load_config(path).active_profile_id == "resolved"
+
+
 def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -6819,7 +7278,8 @@ def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: P
     statuses: list[object] = []
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             if command == "status":
                 return {"playback": {"title": "Song", "artist": "Artist"}}
@@ -6830,7 +7290,8 @@ def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: P
         def playback_from_status(self, data: dict[str, object]) -> object:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             statuses.append((playback, queue_items))
             return {"success": True}
 
@@ -6900,7 +7361,8 @@ def test_backend_refresh_replaces_local_output_list_with_latest_ha_list(tmp_path
         def playback_from_status(self, data: dict[str, object]) -> Playback:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             return {"success": True}
 
     backend.client = FakeClient()  # type: ignore[assignment]
@@ -6927,7 +7389,8 @@ def test_backend_refresh_caches_now_playing_artwork_before_render(tmp_path: Path
         def playback_from_status(self, data: dict[str, object]) -> Playback:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             return {"success": True}
 
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", lambda url, **kwargs: "file:///cache/art.jpg")
@@ -6988,7 +7451,8 @@ def test_backend_refresh_loads_active_output_device_when_status_omits_it(tmp_pat
         def playback_from_status(self, data: dict[str, object]) -> object:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             statuses.append(playback)
             return {"success": True}
 
@@ -7020,7 +7484,8 @@ def test_backend_refresh_preserves_selected_output_device_when_status_omits_it(t
         def playback_from_status(self, data: dict[str, object]) -> object:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             statuses.append(playback)
             return {"success": True}
 
@@ -7102,7 +7567,7 @@ def test_media_list_requests_coalesce_per_list_and_release_after_failure(tmp_pat
 
     queue_job, playlist_job = [call.args[0] for call in backend._executor.submit.call_args_list]
     queue_job()
-    backend.client.command.assert_called_once_with("queue", limit=100)
+    backend.client.command.assert_called_once_with("queue", limit=100, scope_current=ANY)
     assert backend._media_loads_in_flight == {"playlists"}
 
     backend.loadQueue()
@@ -7116,13 +7581,54 @@ def test_media_list_requests_coalesce_per_list_and_release_after_failure(tmp_pat
     assert not backend._media_loads_in_flight
 
 
+@pytest.mark.parametrize("kind", ["queue", "playlists"])
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_media_list_reads_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, kind, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend._cache_media_artwork_async = Mock()
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {"success": True, "profile_id": "original",
+                                      kind: [{"name": "Original list", "uri": "spotify:playlist:fixture"}]}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    load = backend.loadQueue if kind == "queue" else backend.loadPlaylists
+    load()
+    backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.queueItems and not backend.playlistItems
+    assert not backend.queueLoading and not backend.playlistsLoading
+    backend._cache_media_artwork_async.assert_not_called()
+
+
 def test_backend_queue_request_is_limited_to_100_items(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     calls: list[tuple[str, dict[str, object]]] = []
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             return {"queue": {"items": []}}
 
@@ -7187,7 +7693,7 @@ def test_media_command_ack_waits_for_playback_status_without_clearing_current_tr
 
 
 @pytest.mark.parametrize("command", ["play_context_at", "start_playlist"])
-@pytest.mark.parametrize("context_change", [None, "profile", "shutdown"])
+@pytest.mark.parametrize("context_change", [None, "profile", "session", "shutdown"])
 def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, command, context_change):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -7230,6 +7736,9 @@ def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, comm
 
     if context_change == "profile":
         backend.cfg.active_profile_id = "another"
+    elif context_change == "session":
+        backend.djSession._loaded = True
+        backend.djSession._session = {"session_id": "replacement", "runtime_state": "active"}
     elif context_change == "shutdown":
         backend.shutdown()
     read_back()
@@ -7268,7 +7777,9 @@ def test_media_command_rejection_preserves_current_track(tmp_path: Path, command
     backend._load_queue_worker.assert_not_called()
 
 
-@pytest.mark.parametrize("reply", [{}, {"success": "true", "playback": {"title": "Unconfirmed track"}}])
+@pytest.mark.parametrize("reply", [
+    {}, {"action_outcome": {"state": "unknown"}}, {"success": "true", "playback": {"title": "Unconfirmed track"}},
+])
 def test_media_command_missing_confirmation_preserves_current_track(tmp_path: Path, reply: dict) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -7315,6 +7826,47 @@ def test_media_start_from_an_old_profile_cannot_change_playback(tmp_path: Path, 
     backend._load_queue_worker.assert_not_called()
 
 
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_https_media_start_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Current track")
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {
+            "success": True, "profile_id": "original", "playback": {"title": "Original profile track"},
+        }
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    timer = Mock()
+    with patch.object(QTimer, "singleShot", timer):
+        backend.playMediaItem("start_playlist", "spotify:playlist:fixture")
+        backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.title == "Current track"
+    assert not backend.mediaPlaybackBusy
+    timer.assert_not_called()
+
+
 def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -7328,7 +7880,8 @@ def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) ->
         worker()
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             return {"playback": {"title": "Queued Track"}}
 
@@ -7354,6 +7907,7 @@ def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) ->
                     "index": 2,
                 },
                 "play": True,
+                "expected_session_id": "",
             },
         ),
     ]
@@ -7446,7 +8000,8 @@ def test_backend_playlists_are_emitted_before_artwork_cache(tmp_path: Path, monk
             submitted.append(worker)
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             return {"playlists": [{"name": "Friday Night", "uri": "spotify:playlist:1", "image_url": "https://example.test/a.jpg"}]}
 
@@ -7593,6 +8148,26 @@ def test_queued_media_start_revalidates_its_selected_list_item(tmp_path, kind, c
     backend.shutdown()
 
 
+@pytest.mark.parametrize("command", ["start_playlist", "play_context_at"])
+def test_queued_media_start_cannot_switch_to_a_replacement_session(tmp_path, command):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    backend.client.command = Mock()
+    owner = backend.djSession
+    owner._loaded = True
+    owner._session = {"session_id": "original", "runtime_state": "active"}
+
+    backend.playMediaItem(command, "spotify:playlist:fixture" if command == "start_playlist" else "spotify:track:fixture")
+    backend._executor.submit.assert_called_once()
+    owner._session = {"session_id": "replacement", "runtime_state": "active"}
+    backend._executor.submit.call_args.args[0]()
+
+    backend.client.command.assert_not_called()
+    assert not backend.mediaPlaybackBusy
+    backend.shutdown()
+
+
 @pytest.mark.parametrize("new_positions", [[5], [5, 6], [4, 5]])
 def test_queued_playback_follows_a_moved_track_only_when_its_position_is_known(tmp_path, new_positions):
     ensure_app()
@@ -7652,11 +8227,11 @@ def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:
     assert backend.repeat == "off"
 
     assert backend.client.command.call_args_list == [
-        call("set_shuffle", value=True),
-        call("set_shuffle", value=True),
-        call("set_repeat", value="track"),
-        call("set_repeat", value="context"),
-        call("set_repeat", value="off"),
+        call("set_shuffle", value=True, scope_current=ANY),
+        call("set_shuffle", value=True, scope_current=ANY),
+        call("set_repeat", value="track", scope_current=ANY),
+        call("set_repeat", value="context", scope_current=ANY),
+        call("set_repeat", value="off", scope_current=ANY),
     ]
     assert backend.djSession.transport.playback_status.call_count == 4
 
@@ -7721,7 +8296,52 @@ def test_playback_mode_confirmation_is_bound_to_the_observed_output(
     assert reads == (2 if outcome in {"delayed", "stale"} else 1)
     if outcome not in {"confirmed", "delayed", "late_scope"}:
         assert backend.toastText == backend.tr_key("session_uncertain")
-    backend.client.command.assert_called_once_with(f"set_{mode}", value=value)
+    backend.client.command.assert_called_once_with(f"set_{mode}", value=value, scope_current=ANY)
+
+
+@pytest.mark.parametrize("mode", ["shuffle", "repeat"])
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_playback_modes_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, mode, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        music_backend="spotify_direct", music_backend_available=True,
+    ))
+    backend = DJConnectBackend(path)
+    backend._apply_playback(Playback(title="Current track", uri="fixture:current",
+                                     output_device="Original", output_device_id="before", output_device_active=True))
+    backend._run = Mock()
+    backend.djSession.transport.playback_status = Mock(return_value={})
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original"}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if mode == "shuffle":
+        backend.toggleShuffle()
+    else:
+        backend.cycleRepeat()
+    task = backend._run.call_args
+    task.args[1]()
+    task.kwargs["done"]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.playbackModePending and not backend.shuffle and backend.repeat == "off"
+    backend.djSession.transport.playback_status.assert_not_called()
 
 
 def test_shared_settings_quick_controls_do_not_persist_or_optimistically_confirm(tmp_path: Path) -> None:
@@ -8004,7 +8624,8 @@ def test_owner_scope_notification_clears_private_views_without_invalidating_curr
 def test_worker_drops_changed_owner_before_profile_metadata_adoption(tmp_path):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
-    def delayed():
+    def delayed(*, scope_current):
+        assert scope_current()
         backend._session_controller._owner_epoch += 1
         return {"success": True, "profile_id": "stale-private"}
     backend.client.music_dna_profile = Mock(side_effect=delayed)
@@ -8012,6 +8633,56 @@ def test_worker_drops_changed_owner_before_profile_metadata_adoption(tmp_path):
         backend._music_dna_profile_worker()
     adopt.assert_not_called()
     assert backend.cfg.active_profile_id != "stale-private"
+
+
+@pytest.mark.parametrize("operation", ["profile", "settings", "clear", "consent", "export"])
+def test_music_dna_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, operation):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_type="personal", active_profile_id="original", music_dna_key="original-key",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend._set_backend_available(True)
+    destination = tmp_path / "profile-export.json"
+
+    def reply(*_args, **_kwargs):
+        backend.cfg.active_profile_id = "replacement"
+        backend.cfg.music_dna_key = "replacement-key"
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {
+            "success": True, "profile_id": "original", "music_dna_key": "original-key",
+            "enabled": True, "profile": {"summary": "Original profile"},
+        }
+        if operation == "export":
+            response.json.return_value.update(
+                format="djconnect.music_dna.export", schema_version=1,
+                profile={"music_dna_key": "original-key", "enabled": True, "profile": {"summary": "Original"}},
+            )
+        return response
+
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if operation == "profile":
+        backend._music_dna_profile_worker()
+    elif operation == "settings":
+        backend._music_dna_settings_worker(enabled=False)
+    elif operation == "clear":
+        backend._music_dna_clear_worker()
+    elif operation == "consent":
+        backend._music_discovery_accept_worker()
+    else:
+        backend._music_dna_loaded = backend._music_dna_enabled = True
+        backend.exportMusicDna(QUrl.fromLocalFile(str(destination)), backend.musicDnaContextRevision)
+        backend._executor.submit.call_args.args[0]()
+
+    post.assert_called_once()
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.cfg.music_dna_key == "replacement-key"
+    assert not backend.musicDnaSummary
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("action,method", [
@@ -8170,7 +8841,7 @@ def test_only_independent_typed_status_reanchors_compact_progress(tmp_path, monk
     now[0] += 2
     assert backend.compactPlaybackPositionMilliseconds == (14_750 if playing is True else 12_750)
     assert backend.positionMilliseconds == 12_750
-    assert backend.client.command.call_args_list == [call("status"), call("status")]
+    assert backend.client.command.call_args_list == [call("status", scope_current=ANY), call("status", scope_current=ANY)]
     backend.shutdown()
 
 
@@ -8227,11 +8898,11 @@ def test_now_playing_seek_requires_the_same_observed_output(
     command.args[1]()
     if reported_device == "speaker-a":
         if expected_delta is not None:
-            transport.playback_seek_offset.assert_called_once_with(transport.binding(), expected_delta)
+            transport.playback_seek_offset.assert_called_once_with(transport.binding(), expected_delta, scope_current=ANY)
         else:
             transport.playback_seek_offset.assert_not_called()
         if mode == "relative":
-            transport.playback_adjustment.assert_called_once_with(transport.binding(), "seek_relative", target)
+            transport.playback_adjustment.assert_called_once_with(transport.binding(), "seek_relative", target, scope_current=ANY)
         assert backend._refresh_worker.call_count == int(mode == "relative" or expected_delta is not None)
         assert not notifications
     else:
@@ -8276,7 +8947,7 @@ def test_compact_seek_preview_does_not_replace_playback_or_survive_its_scope(tmp
     command = backend._run.call_args
     assert backend.pendingSeekPositionMilliseconds == 0 and backend.playback is original
     command.args[1]()
-    transport.playback_seek_offset.assert_called_once_with(transport.binding(), -2800)
+    transport.playback_seek_offset.assert_called_once_with(transport.binding(), -2800, scope_current=ANY)
     if outcome == "failed":
         backend._refresh_worker.assert_not_called()
         command.kwargs["done"]()
@@ -8385,10 +9056,58 @@ def test_now_playing_seek_stays_with_its_original_dj_session(tmp_path: Path, pha
             observe("original")
         backend._run.call_args.args[1]()
     if phase == "unchanged":
-        transport.playback_seek_offset.assert_called_once_with(transport.binding(), 22000)
+        transport.playback_seek_offset.assert_called_once_with(transport.binding(), 22000, scope_current=ANY)
     else:
         transport.playback_seek_offset.assert_not_called()
     assert transport.playback_status.call_count == int(phase in {"unchanged", "during_status"})
+
+
+@pytest.mark.parametrize("route", ["websocket", "https_fallback"])
+def test_seek_drops_a_replaced_track_at_transport_dispatch(tmp_path, monkeypatch, route):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_id="original", explicit_profile_id="original", music_backend="spotify_direct",
+        music_backend_available=True, music_backend_revision=3, music_backend_capabilities={"supports_seek": True},
+    ))
+    backend = DJConnectBackend(path)
+    backend._apply_playback(Playback(uri="fixture:original", duration_seconds=240, output_device_id="speaker-a"))
+    backend._run = Mock()
+    backend._refresh_worker = Mock()
+    transport = backend.djSession.transport
+    transport.active_session_id = lambda: "active-session"
+    transport.playback_status = Mock(return_value={
+        "music_backend": "spotify_direct", "music_backend_revision": 3,
+        "backend_available": True, "music_backend_available": True,
+        "music_backend_capabilities": {"supports_seek": True},
+        "playback": {"uri": "fixture:original", "has_playback": True,
+                     "device": {"id": "speaker-a", "active": True, "is_restricted": False}},
+    })
+    sent = Mock()
+
+    def request(operation, payload, *, write, current, **_kwargs):
+        assert write and operation == "command" and payload["session_id"] == "active-session"
+        backend._apply_playback(Playback(uri="fixture:replacement", duration_seconds=240, output_device_id="speaker-a"))
+        if route == "https_fallback":
+            return None
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket = Mock()
+    transport.paired_websocket.request.side_effect = request
+    fallback = Mock(side_effect=SessionError("uncertain"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session.request", fallback)
+
+    backend.seekPlayback(15_000)
+    backend._run.call_args.args[1]()
+
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()
+    fallback.assert_not_called()
+    backend._refresh_worker.assert_not_called()
 
 
 @pytest.mark.parametrize("transition", [
@@ -8496,7 +9215,7 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
     followup = {"none", "delayed_readback", "followup_offline", "late_followup"}
     readback = followup | {"readback", "zero_readback", "wrong_readback", "offline_readback", "late_readback", "already_at_target"}
     if transition in readback | {"rejection", "uncertain", "rejection_after_handoff", "rejection_after_rebind"}:
-        transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct")
+        transport.playback_volume.assert_called_once_with(transport.binding(), 40, "spotify_direct", scope_current=ANY)
     else:
         transport.playback_volume.assert_not_called()
     if transition in {"offline", "provider", "version"}:
@@ -8519,6 +9238,56 @@ def test_control_volume_rechecks_original_context_before_sending(tmp_path: Path,
         assert backend.controlVolumeRejected is (transition == "rejection")
         assert backend.djSession._playback_control.volume_supported() is (transition != "rejection")
         assert backend.controlVolumeAvailable is (transition != "rejection")
+
+
+@pytest.mark.parametrize("route", ["websocket", "https_fallback"])
+def test_compact_volume_does_not_send_after_the_output_changes_at_transport_dispatch(tmp_path, monkeypatch, route):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        explicit_profile_id="original", music_backend="spotify_direct",
+        music_backend_available=True, music_backend_capabilities={"supports_volume": True},
+    ))
+    backend = DJConnectBackend(path)
+    backend._apply_playback(Playback(uri="fixture:track", output_device_id="before", volume_output_id="before", volume=25))
+    backend._run = Mock()
+    transport = backend.djSession.transport
+    transport.active_session_id = lambda: "active"
+    transport.playback_status = Mock(return_value={
+        "success": True, "music_backend": "spotify_direct", "music_backend_revision": 0,
+        "backend_available": True, "music_backend_available": True,
+        "music_backend_capabilities": {"supports_volume": True},
+        "playback": {"uri": "fixture:track", "has_playback": True, "volume_percent": 25,
+                     "device": {"id": "before", "active": True, "supports_volume": True, "is_restricted": False}},
+    })
+    sent = Mock()
+    fallback = Mock(side_effect=SessionError("uncertain"))
+    monkeypatch.setattr("djconnect_pi.session_transport.requests.Session.request", fallback)
+
+    def send(operation, payload, *, write, current, **_kwargs):
+        assert operation == "command" and write and payload["session_id"] == "active" and current()
+        backend._apply_playback(Playback(uri="fixture:track", output_device_id="after", volume_output_id="after", volume=10))
+        if route == "https_fallback":
+            return None
+        if not current():
+            raise PairedDenied("profile_changed")
+        sent(payload)
+        return PairedReply(200, {"success": True})
+
+    transport.paired_websocket = Mock()
+    transport.paired_websocket.request.side_effect = send
+    lease = backend.beginControlVolume()
+    assert lease > 0
+    backend.commitControlVolume(lease, 35)
+    run = backend._run.call_args
+    run.args[1]()
+    run.kwargs["done"]()
+
+    transport.paired_websocket.request.assert_called_once()
+    sent.assert_not_called()
+    fallback.assert_not_called()
+    assert backend.volume == 10 and backend.controlVolumeAvailable
 
 
 def test_output_row_volume_rejection_requires_the_exact_active_sink(tmp_path: Path) -> None:

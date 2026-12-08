@@ -32,6 +32,7 @@ Window {{
     property string submittedHeight: ""
     property string targetStatus: "ready"
     property bool artworkPending: false
+    property bool trackTitleEnabled: true
     property string composition: "central"
     property int writes: 0
     property int forgets: 0
@@ -59,7 +60,7 @@ Window {{
             remote_cleanup: true,
             presentation_available: true, per_screen: true, matte_size_available: true,
             frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
-                                          matte_size: "medium", frame_finish: "teak", show_track_title: true}}
+                                          matte_size: "medium", frame_finish: "teak", show_track_title: fixture.trackTitleEnabled}}
         }} : {{}}}})
         function select(id) {{ fixture.screenId = id; return true }}
         function toggleTarget(id) {{
@@ -71,6 +72,7 @@ Window {{
             if (setting === "composition") fixture.composition = value
             fixture.writes++
         }}
+        function setTrackTitle(value) {{ fixture.trackTitleEnabled = value }}
         function setup(width, height, orientation) {{
             fixture.submittedWidth = width
             fixture.submittedHeight = height
@@ -81,7 +83,8 @@ Window {{
     }}
     MusicCanvasPanel {{
         controller: canvas
-        translate: key => key
+        translate: key => ({{canvas_composition: "Compositie", canvas_cadence: "Kunstwerk wisselen",
+                            canvas_matte: "Passe-partout"}})[key] || key
         Component.onCompleted: open()
     }}
 }}
@@ -123,9 +126,25 @@ def click(item, x):
     QTest.qWait(120)
 
 
+def spinner_color(item):
+    value, undefined = QQmlExpression(QQmlEngine.contextForObject(item), item, "palette.dark").evaluate()
+    assert not undefined
+    return value
+
+
 description = item_named("musicCanvasDescription")
 assert description.isVisible() and item_named("musicCanvasScreenToggle") is None
+window.setProperty("refreshing", True)
+QTest.qWait(120)
+initial_progress = item_named("musicCanvasInitialProgress")
+list_progress = item_named("musicCanvasListProgress")
+assert initial_progress.isVisible() and not list_progress.isVisible()
+assert spinner_color(initial_progress).lightnessF() > 0.8
 window.setProperty("loaded", True)
+QTest.qWait(120)
+assert list_progress.isVisible() and not initial_progress.isVisible()
+assert spinner_color(list_progress) == spinner_color(initial_progress)
+window.setProperty("refreshing", False)
 QTest.qWait(120)
 toggle = item_named("musicCanvasScreenToggle")
 assert toggle.isVisible() and not toggle.property("checked")
@@ -180,7 +199,9 @@ assert item_named("musicCanvasPreviewArea").isVisible() and new_artwork.isVisibl
 window.setProperty("artworkPending", True)
 QTest.qWait(120)
 assert not new_artwork.isEnabled() and new_artwork.opacity() == 1
-assert item_named("buttonBusyIndicator", new_artwork).isVisible()
+progress = item_named("buttonBusyIndicator", new_artwork)
+assert progress.isVisible()
+assert spinner_color(progress) == new_artwork.property("foregroundColor")
 window.setProperty("artworkPending", False)
 QTest.qWait(120)
 assert new_artwork.isEnabled() and item_named("buttonBusyIndicator", new_artwork) is None
@@ -194,13 +215,22 @@ for setting in ("composition", "cadence", "matte", "frame_finish", "matte_size")
     label = item_named(f"musicCanvasChoiceLabel-{setting}")
     choice_button = item_named(f"musicCanvasChoice-{setting}")
     assert label.isVisible() and choice_button.isVisible()
+    if setting in {"composition", "cadence", "matte"}:
+        assert label.property("lineCount") == 1, (setting, label.width())
     label_center = label.mapToScene(label.boundingRect().center())
     choice_center = choice_button.mapToScene(choice_button.boundingRect().center())
     assert label_center.x() + label.width() / 2 <= choice_center.x() - choice_button.width() / 2
     assert abs(label_center.y() - choice_center.y()) <= 1
     choice_positions.append(choice_center.y())
 assert choice_positions == sorted(choice_positions)
-assert item_named("musicCanvasTrackTitle").property("checked")
+track_title = item_named("musicCanvasTrackTitle")
+track_title_label = item_named("musicCanvasTrackTitleLabel")
+assert track_title.property("checked")
+assert track_title_label and track_title_label.isVisible()
+assert track_title_label.mapToScene(QPointF()).x() < track_title.mapToScene(QPointF()).x()
+assert track_title.height() >= 44
+click(track_title, track_title.width() / 2)
+assert not window.property("trackTitleEnabled") and not track_title.property("checked")
 click(settings, 12)
 assert not fields.property("active") and item_named("musicCanvasTrackTitle") is None
 click(settings, settings.width() / 2)

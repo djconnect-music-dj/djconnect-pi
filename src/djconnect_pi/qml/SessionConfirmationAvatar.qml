@@ -30,7 +30,7 @@ Item {
     Keys.onReturnPressed: if (momentsAvailable) momentsRequested()
     Keys.onSpacePressed: if (momentsAvailable) momentsRequested()
     Keys.onPressed: function(event) {
-        if (reactionAvailable && (event.key === Qt.Key_Menu
+        if (activeFocusOnTab && (event.key === Qt.Key_Menu
                 || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))) {
             openReactionMenu()
             event.accepted = true
@@ -46,6 +46,7 @@ Item {
         tapCount = 0
         if (!reactionAvailable) reactionMenu.close()
     }
+    onMomentsAvailableChanged: if (!momentsAvailable && !reactionAvailable) reactionMenu.close()
     onReactionScopeGenerationChanged: {
         tapSequence.stop()
         tapCount = 0
@@ -74,13 +75,12 @@ Item {
                 tapSequence.restart()
             }
         }
-        onLongPressed: if (avatar.reactionAvailable
-                && avatar.pressedReactionGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
+        onLongPressed: if (avatar.pressedReactionGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
     }
     TapHandler {
         id: contextTap
         property int pressedGeneration: 0
-        enabled: avatar.reactionAvailable
+        enabled: avatar.activeFocusOnTab
         acceptedButtons: Qt.RightButton
         onPressedChanged: if (pressed) pressedGeneration = avatar.reactionScopeGeneration
         onTapped: if (pressedGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
@@ -99,6 +99,7 @@ Item {
         id: reactionMenu
         objectName: "sessionAvatarReactionMenu"
         MenuItem {
+            objectName: "sessionAvatarMoments"
             text: avatar.momentsLabel
             enabled: avatar.momentsAvailable
             onTriggered: avatar.momentsRequested()
@@ -106,10 +107,12 @@ Item {
         MenuItem {
             objectName: "sessionAvatarPlayfulReaction"
             text: avatar.playfulLabel
+            enabled: avatar.reactionAvailable
             onTriggered: avatar.reactionRequested("playful")
         }
         MenuItem {
             text: avatar.easterEggLabel
+            enabled: avatar.reactionAvailable
             onTriggered: avatar.reactionRequested("easter_egg")
         }
     }

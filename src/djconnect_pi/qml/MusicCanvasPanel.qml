@@ -98,14 +98,14 @@ GlassSheet {
             CanvasText {
                 objectName: "musicCanvasChoiceLabel-" + field.setting
                 text: panel.tr(field.setting)
-                Layout.preferredWidth: 1
+                Layout.preferredWidth: 240
                 Layout.minimumWidth: 0
                 Accessible.ignored: true
             }
             GlassButton {
                 objectName: "musicCanvasChoice-" + field.setting
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
+                Layout.preferredWidth: 240
                 Layout.minimumWidth: 52
                 implicitHeight: Math.max(panel.compact ? 54 : 62, contentItem.implicitHeight + topPadding + bottomPadding)
                 font.pixelSize: panel.compact ? 18 : 23
@@ -202,7 +202,7 @@ GlassSheet {
                 onClicked: panel.selectScreen("")
             }
             CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
-            BusyIndicator {
+            BrandBusyIndicator {
                 objectName: "musicCanvasListProgress"
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
@@ -269,7 +269,8 @@ GlassSheet {
                     text: panel.tr("description")
                     color: BrandTheme.colors.muted
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
+                    objectName: "musicCanvasInitialProgress"
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredHeight: 42
                     Layout.preferredWidth: 42
@@ -506,15 +507,25 @@ GlassSheet {
                                 setting: "matte_size"; selection: panel.style.matte_size || ""
                                 choices: ["small", "medium", "large"]
                             }
-                            BrandSwitch {
-                                objectName: "musicCanvasTrackTitle"
+                            RowLayout {
                                 visible: !!panel.target.presentation_available
-                                enabled: !!panel.state.can_edit
-                                text: panel.tr("show_track_title")
-                                checked: !!panel.style.show_track_title
-                                onClicked: {
-                                    panel.controller.setTrackTitle(checked)
-                                    checked = Qt.binding(() => !!panel.style.show_track_title)
+                                Layout.fillWidth: true
+                                spacing: 12
+                                CanvasText {
+                                    objectName: "musicCanvasTrackTitleLabel"
+                                    text: panel.tr("show_track_title")
+                                    Accessible.ignored: true
+                                }
+                                BrandSwitch {
+                                    objectName: "musicCanvasTrackTitle"
+                                    Layout.minimumHeight: 44
+                                    Accessible.name: panel.tr("show_track_title")
+                                    enabled: !!panel.state.can_edit
+                                    checked: !!panel.style.show_track_title
+                                    onClicked: {
+                                        panel.controller.setTrackTitle(checked)
+                                        checked = Qt.binding(() => !!panel.style.show_track_title)
+                                    }
                                 }
                             }
                         }

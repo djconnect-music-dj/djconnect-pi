@@ -59,15 +59,16 @@ Rectangle {
             if (horizontalControls) moveHorizontal(direction === "left" ? -1 : 1)
         } else if (verticalControls) move(direction === "up" ? -1 : 1)
     }
-    onVisibleChanged: {
-        if (visible) forceActiveFocus()
-    }
     onRouteOpenChanged: {
         if (routeOpen || !gameCanvas) return
         resetRound()
     }
     onGameplayActiveChanged: {
-        if (gameplayActive || !playing) return
+        if (gameplayActive) {
+            forceActiveFocus()
+            return
+        }
+        if (!playing) return
         pauseRound()
         gameCanvas.requestPaint()
     }

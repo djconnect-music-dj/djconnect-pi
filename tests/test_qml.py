@@ -369,7 +369,10 @@ def test_qml_has_bottom_navigation_bar() -> None:
     assert "root.activeScreen = modelData.screen" in nav
     assert "radius: height / 2" in nav
     assert "GridLayout" in more and "columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))" in more
-    more_keys = ["ask_dj", "session_history", "music_dna", "playlists", "games", "setup", "logs", "about", "legal", "privacy"]
+    more_keys = [
+        "ask_dj", "session_history", "music_dna", "playlists", "games", "settings",
+        "logs", "about", "legal", "privacy", "feedback_share",
+    ]
     offsets = [more.index(f'root.tr("{key}")') for key in more_keys]
     assert offsets == sorted(offsets)
     assert 'root.tr("queue")' not in more
@@ -701,6 +704,12 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     assert "activeScreen" not in record_activity
     assert "root.suppressNextNowPanelTap = true" in record_activity
     assert "root.hideTransientUi()" in record_activity
+    hide_transient = main_qml[main_qml.index("function hideTransientUi()"):main_qml.index("function restoreSessionFromSleep()")]
+    assert "sharedSessionScreen.closeSearchForSleep()" in hide_transient
+    session_qml = files("djconnect_pi.qml").joinpath("SessionScreen.qml").read_text(encoding="utf-8")
+    close_search = session_qml[session_qml.index("function closeSearchForSleep()"):session_qml.index("function restoreSearchControlFocus()")]
+    assert "pendingArchiveSearchReturn = null" in close_search
+    assert "searchPanel.close()" in close_search
     assert "djconnect.refresh()" in record_activity
     assert "function restartIdleTimer()" in main_qml
     assert "onActiveScreenChanged: {" in main_qml
@@ -711,11 +720,11 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     assert "splashTimer.restart()" not in record_activity
     screenshot_handler = main_qml[main_qml.index("function onScreenshotRequested()") : main_qml.index("function onDebugScreenRequested(screen)")]
     assert "root.wakeDisplay()" in screenshot_handler
-    assert "Qt.callLater(function()" in screenshot_handler
-    assert "djconnect.saveWindowScreenshot(root)" in screenshot_handler
+    assert "Qt.callLater(brightnessOverlay.captureWindow)" in screenshot_handler
     assert "grabToImage" not in screenshot_handler
     assert "z: -1000" in main_qml
-    blackout = main_qml.index("Rectangle {\n        anchors.fill: parent\n        color: \"#000000\"")
+    blackout = main_qml.index("id: brightnessOverlay")
+    assert "djconnect.saveWindowScreenshot(root)" in main_qml[blackout : main_qml.index("id: screenWakeOverlay")]
     activity_catcher = main_qml[main_qml.rindex("MouseArea {", 0, blackout) : blackout]
     assert "z: 199" in activity_catcher
     assert "enabled: !root.screenBlanked" in activity_catcher
@@ -759,6 +768,34 @@ def test_qml_has_blocking_version_mismatch_view() -> None:
     assert "id: versionMismatchPanel" in main_qml
     assert "djconnect.versionMismatchVisible" in main_qml
     assert "djconnect.versionMismatchText" in main_qml
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_required_update_keeps_keyboard_out_of_underlying_search(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/required_update_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=25,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_screenshot_requested_during_sleep_captures_the_awake_screen(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/screenshot_wake_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(tmp_path / "config.json"), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=25,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_qml_startup_card_uses_visible_only_vinyl_and_spinner_motion() -> None:
@@ -940,10 +977,38 @@ def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("width", (720, 1200))
+def test_qml_saved_session_search_returns_to_results_in_one_tap(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/saved_session_search_back_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
 def test_qml_session_introduction_tracks_the_highlighted_control(width: int) -> None:
     probe = Path(__file__).parent / "probes/session_introduction_highlight.py"
     result = subprocess.run(
         [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_idle_avatar_offers_moments_with_retained_flow(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_idle_moments.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "session.json")],
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
@@ -985,6 +1050,20 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_qml_shared_settings_keeps_voice_compatible_with_gender() -> None:
+    probe = Path(__file__).parent / "probes/shared_settings_voice_readback.py"
+    for width in (720, 1200):
+        result = subprocess.run(
+            [sys.executable, str(probe), str(width)],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_music_canvas_opens_each_screen_with_presentation_settings_collapsed() -> None:
     probe = Path(__file__).parent / "probes/music_canvas_settings_readback.py"
     for width in (720, 1200):
@@ -1011,6 +1090,20 @@ def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_spotify_attribution_ignores_a_tap_across_track_changes(width: int) -> None:
+    probe = Path(__file__).parent / "probes/spotify_attribution_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_path: Path) -> None:

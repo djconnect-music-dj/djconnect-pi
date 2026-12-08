@@ -153,7 +153,8 @@ def test_saved_timeline_auto_retry_keeps_failure_until_recovery(opened_terminal_
     owner.savedRefreshFinished.connect(finished)
     owner.transport.timeline.side_effect = SessionError(outcome) if outcome in {"offline", "denied"} else None
     owner.refreshSaved(manual=manual)
-    assert owner.busy and owner.state["timeline"] == timeline
+    assert owner.busy is manual
+    assert owner.state["timeline"] == timeline
     assert owner.state["error"] == ("" if manual else "offline")
     if outcome == "expired":
         host.tick = 5

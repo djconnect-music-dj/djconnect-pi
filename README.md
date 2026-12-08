@@ -5,7 +5,7 @@
   <img src="https://raw.githubusercontent.com/djconnect-music-dj/djconnect/7e14e5970b3f68d33d243ae6bab2b281fad59bb2/assets/djconnect/brand-v2/wordmark-primary-light.png" alt="DJConnect" width="640">
 </picture>
 
-Source version: `4.1.12`. Stable downloads below use `4.1.0`.
+Source version: `4.1.13`. Stable downloads below use `4.1.0`.
 
 One shared Qt Quick/QML application with a PySide6 backend serves the compact
 4-inch Pi and the portrait Pi10. The selected product target is the full
@@ -136,6 +136,9 @@ authorized Universal Receiver session/Broadcast smoke scenario.
   HA response, preferring backend `visualisation`/`visualization`/`visualizer`
   bars and colors and falling back to a visual-only bar model from existing
   response fields without extra network calls or local analysis.
+  Clip export uses Qt's H.264 encoder when available, or FFmpeg with libx264.
+  Raspberry Pi OS bootstrap installs FFmpeg. Existing devices may need the
+  OS package separately before clip export appears.
 - Music DNA is Home Assistant authoritative. The Pi can call profile, settings
   and clear endpoints over HTTP or the advertised websocket fast path, but it
   does not calculate, store or replay Music DNA as a local source of truth.

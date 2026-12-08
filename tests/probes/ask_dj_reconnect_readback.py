@@ -95,6 +95,9 @@ try:
     backend._question_executor.submit.assert_not_called()
     backend._ask_dj_history_loading = False
     backend._set_ask_dj_busy(False)
+    backend.askDjChanged.emit()
+    QTest.qWait(120)
+    assert visible_item(window.contentItem(), "askDjIntroduction") is not None
 
     for row, expected in (
         ({"role": "assistant", "is_generated_text": True, "text_source": "generated"}, True),
@@ -108,6 +111,7 @@ try:
         QTest.qWait(120)
         body = visible_item(window.contentItem(), "askDjMessageBody")
         assert body is not None and body.property("text") == "Example message"
+        assert visible_item(window.contentItem(), "askDjIntroduction") is None
         icon = visible_item(window.contentItem(), "askDjGeneratedTextIcon")
         assert (icon is not None) == expected, row
 

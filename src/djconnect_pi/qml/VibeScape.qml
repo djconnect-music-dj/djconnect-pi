@@ -245,6 +245,7 @@ Rectangle {
         vibeScapeAvailable: true
         inVibeScape: true
         nextAfterModes: dynamicsSlider.visible ? dynamicsSlider : null
+        previousBeforeModes: helpButton.visible ? helpButton : null
         anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Math.min(Math.max(4, scene.pickerTop), Math.max(4, scene.height - height - 12))
         visible: scene.controlsVisible || opacity > 0
@@ -399,11 +400,25 @@ Rectangle {
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: 12
-            Text {
-                text: scene.tr("vibescape_help")
-                color: BrandTheme.colors.text
-                font.bold: true
-                font.pixelSize: 24
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: scene.tr("vibescape_help")
+                    color: BrandTheme.colors.text
+                    font.bold: true
+                    font.pixelSize: 24
+                    wrapMode: Text.Wrap
+                }
+                GlassButton {
+                    objectName: "vibeScapeCloseHelp"
+                    iconName: "close"
+                    tertiary: true
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    Accessible.name: scene.tr("close")
+                    onClicked: helpPanel.close()
+                }
             }
             Repeater {
                 model: ["vibescape_help_touch", "vibescape_help_dynamics", "vibescape_help_controls"]
@@ -416,12 +431,6 @@ Rectangle {
                     wrapMode: Text.Wrap
                     font.pixelSize: 18
                 }
-            }
-            GlassButton {
-                objectName: "vibeScapeCloseHelp"
-                Layout.fillWidth: true
-                text: scene.tr("close")
-                onClicked: helpPanel.close()
             }
         }
     }

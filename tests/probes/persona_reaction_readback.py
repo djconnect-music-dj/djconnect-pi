@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -105,10 +105,12 @@ def moments_catalogue():
     subject = {"subject_ref": "current-track", "title": "Synthetic track", "subtitle": "Synthetic artist"}
     return {
         "success": True, "contract_version": 1, "session_id": "original-session",
+        "subject_context": {"subject_ref": "current-track", "track_title": "Synthetic track", "artist": "Synthetic artist"},
         "types": [
             {"type_id": kind, "moment_type": kind, "order": index, "available": available,
              "label": {lang: label for lang in ("en", "nl", "de", "fr", "es")},
-             "subject": subject, "reason": "temporarily_unavailable" if not available else ""}
+             "subject": {**subject, "title": "Synthetic guest", "subtitle": "Synthetic guest"} if kind == "artist" else subject,
+             "reason": "temporarily_unavailable" if not available else ""}
             for index, (kind, label, available) in enumerate((
                 ("album", "Over het album", True),
                 ("artist", "Over de artiest", True),
@@ -130,6 +132,11 @@ def requested_moment(binding, session, epoch, operation, *, selection):
                 "moment_id": moment_id, "session_id": session, "type": selection["moment_type"],
                 "title": "Een albumverhaal", "content": body,
                 "created_at": "2026-12-03T11:00:00+00:00",
+                "sources": [
+                    {"provider": "Fixture archive", "title": "Original album credits",
+                     "url": "https://fixture.invalid/album-notes"},
+                    {"provider": "Fixture archive", "url": "https://fixture.invalid/recording-notes"},
+                ],
                 "user_requested": {"contract_version": 1, "operation_id": operation,
                                    "type_id": selection["type_id"], "subject_ref": selection["subject_ref"]},
             },
@@ -263,6 +270,10 @@ try:
     assert album is not None and album.isEnabled() and album.property("text") == "Over het album"
     assert artist is not None and artist.isEnabled()
     assert unavailable is not None and not unavailable.isEnabled()
+    assert find_item(window.contentItem(), "requestedMomentSubject-track_title").property("text") == "Synthetic track"
+    for choice, expected in ((album, ""), (artist, "Synthetic guest")):
+        details = QQmlExpression(QQmlEngine.contextForObject(choice), choice, "subjectDetails.join('|')")
+        assert details.evaluate() == (expected, False)
     backend._question_executor.submit.reset_mock()
     touch_tap(album)
     backend._question_executor.submit.assert_called_once()
@@ -273,6 +284,14 @@ try:
     assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
     result = find_item(window.contentItem(), "sessionLiveMomentBody")
     assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
+    source_link = find_item(window.contentItem(), "sessionAttributionSourceLink")
+    assert source_link is not None, "A Moment's sources should be directly visible"
+    source_links = [
+        item.property("targetUrl") for item in source_link.parentItem().childItems()
+        if item.objectName() == "sessionAttributionSourceLink" and item.isVisible()
+    ]
+    assert source_links == ["https://fixture.invalid/album-notes", "https://fixture.invalid/recording-notes"]
+    assert source_link.property("text") == "Original album credits · Fixture archive"
     kind = find_item(window.contentItem(), "sessionLiveMomentType")
     assert kind is not None and kind.property("text") == backend.t("session_moment_album_story")
     moment_date = find_item(window.contentItem(), "sessionLiveMomentDate")
@@ -362,6 +381,26 @@ try:
     owner.changed.emit()
     QTest.qWait(80)
     assert not avatar.property("reactionAvailable") and avatar.property("momentsAvailable")
+    avatar.forceActiveFocus(Qt.TabFocusReason)
+    QTest.keyClick(window, Qt.Key_F10, Qt.ShiftModifier)
+    assert menu.property("visible"), "DJ Moments remains available through the avatar context menu"
+    playful = find_item(window.contentItem(), "sessionAvatarPlayfulReaction")
+    assert playful is not None and not playful.isEnabled()
+    QMetaObject.invokeMethod(menu, "close")
+    QTest.qWait(200)
+    avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
+    QTest.mouseClick(window, Qt.RightButton, Qt.NoModifier, avatar_point)
+    assert menu.property("visible") and not moments.property("visible")
+    QMetaObject.invokeMethod(menu, "close")
+    QTest.qWait(200)
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
+    QTest.qWait(1100)
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
+    assert menu.property("visible") and not moments.property("visible")
+    QTest.qWait(150)
+    tap(find_item(window.contentItem(), "sessionAvatarMoments"))
+    assert moments.property("visible") and not menu.property("visible")
+    assert calls == ["playful", "easter_egg"]
 finally:
     owner.dismissPersonaReaction()
     window.close()

@@ -39,7 +39,8 @@ TRACK_INSIGHT_NO_RESULT = frozenset({
 ASK_DJ_AGENT_UNAVAILABLE = "conversation_agent_scope_unqualified"
 READ_COMMANDS = frozenset({"status", "devices", "queue", "playlists", "search_tracks",
                            "search_albums", "search_playlists", "search_media"})
-WRITE_COMMANDS = frozenset({"play", "play_uris", "pause", "next", "previous", "set_output",
+MEDIA_START_COMMANDS = frozenset({"start_playlist", "play_context_at"})
+WRITE_COMMANDS = MEDIA_START_COMMANDS | frozenset({"play", "play_uris", "pause", "next", "previous", "set_output",
                             "set_volume", "volume_delta", "set_shuffle", "set_repeat", "seek_relative",
                             "save_current_track", "set_current_track_favorite",
                             "ask_dj_play_recommendation", "ask_dj_play_recommendation_on_output",
@@ -368,7 +369,8 @@ class PairedWebSocket:
                     # The Settings owner checks its own operation receipt.
                     raise PairedWriteUnconfirmed("settings_result_unavailable") from None
                 confirmed = self._reconcile(ticket, install, policy, active_envelope, timeout)
-                if confirmed and operation == "ask_dj/message" and "choice_action" not in body:
+                if confirmed and (command in MEDIA_START_COMMANDS
+                                  or (operation == "ask_dj/message" and "choice_action" not in body)):
                     self._require_current(ticket)
                     if current is None or current():
                         raise PairedWriteConfirmed("operation_confirmed") from None
@@ -469,6 +471,7 @@ class PairedWebSocket:
 
     def watch(self, ticket, session_id, stop, notify):
         cursor = ""
+        resubscribing = False
         while not stop.is_set():
             try:
                 _, _, enabled = self._qualify(ticket)
@@ -492,13 +495,15 @@ class PairedWebSocket:
                             raise PairedDenied("broadcast_scope_withdrawn")
                         if cursor:
                             cursor = ""
+                            resubscribing = True
                             continue
                         return
                     cursor = data.get("recovery_cursor")
                     cursor = cursor if isinstance(cursor, str) else ""
-                    if command == RECOVER and not stop.is_set():
+                    if (command == RECOVER or resubscribing) and not stop.is_set():
                         self._require_current(ticket)
                         notify("refresh")
+                    resubscribing = False
                     last_frame = monotonic()
                     socket.settimeout(1)
                     while not stop.is_set():

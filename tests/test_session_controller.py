@@ -817,12 +817,13 @@ def test_moment_insight_offer_requires_capability_and_live_private_session(contr
     assert not owner.screenState["moment_insight_offer"]
 
 
-@pytest.mark.parametrize(("source_withdrawn", "retry_first", "mood_changes"), [
-    (False, False, False), (False, True, False), (True, False, False), (True, True, False),
-    (False, False, True),
+@pytest.mark.parametrize(("source_withdrawn", "retry_first", "mood_changes", "metadata_only"), [
+    (False, False, False, False), (False, True, False, False),
+    (True, False, False, False), (True, True, False, False),
+    (False, False, True, False), (False, False, False, True),
 ])
 def test_moment_insight_keeps_the_original_recording_across_playback_changes(
-    controller, source_withdrawn, retry_first, mood_changes,
+    controller, source_withdrawn, retry_first, mood_changes, metadata_only,
 ):
     owner, backend = controller
     owner._clock = Mock()
@@ -838,6 +839,13 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(
                    "contract_versions": {"moment_track_insight_navigation": 1}}
     owner._moments = [{"current": True, "display_expires_at": "1970-01-01T00:02:30Z",
                       "insight_navigation": {"reference": reference, "expires_at": 200}}]
+    analysis = {"summary": "Original insight"}
+    if metadata_only:
+        analysis.update(
+            basis="unmeasured_metadata_only_v1", measured_audio=False,
+            summary=("Er is geen gekwalificeerde muzikale analyse voor deze opname beschikbaar. "
+                     "Playbackmetadata staat apart; de audio is niet gemeten."),
+        )
 
     def read(_binding, requested, mood):
         assert requested == reference
@@ -848,7 +856,7 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(
         if mood_changes and mood == "chill":
             owner._session.update(selected_mood="energy", mood_revision=2)
         return {"track": {"title": "Original song", "artist": "Original artist"},
-                "analysis": {"summary": "Original insight"}, "subject": {"expires_in": 50}}
+                "analysis": analysis, "subject": {"expires_in": 50}}
 
     calls = []
     def read_attempt(binding, requested, *, mood):
@@ -887,6 +895,10 @@ def test_moment_insight_keeps_the_original_recording_across_playback_changes(
         assert owner.momentTrackInsight == {"status": "expired"}
     else:
         assert owner.momentTrackInsight["title"] == "Original song"
+        assert owner.momentTrackInsight["summary"] == analysis["summary"]
+        if metadata_only:
+            assert owner.momentTrackInsight["summary_key"] == "track_insight_analysis_unavailable"
+            assert not owner.momentTrackInsight["unmeasured_audio"]
         owner._clock.now.return_value = 150
         owner._reconcile_moment_insight()
         assert owner.momentTrackInsight == {"status": "expired"}
@@ -1992,6 +2004,26 @@ def test_previous_page_is_a_fresh_server_read_with_no_retained_body_cache(contro
     assert owner.state['timeline']['entries'][0]['entry_id'] == pages[1]['entries'][0]['entry_id']
     owner.previousEntries(); backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {'window':None,'cursor':''}
+    assert not owner.state['has_previous_entries']
+
+
+def test_reading_from_the_beginning_supersedes_a_passive_history_refresh(controller):
+    owner, backend = controller
+    pages = paged_timeline(owner)
+    backend.jobs.pop()()
+    owner.nextEntries()
+    backend.jobs.pop()()
+
+    owner.refreshSaved(pages[1]['entries'][0]['entry_id'])
+    passive_refresh = backend.jobs.pop()
+    assert not owner.busy
+
+    owner.firstEntries()
+    backend.jobs.pop()()
+    assert owner.transport.timeline.call_args.kwargs == {'window': None, 'cursor': ''}
+    passive_refresh()
+
+    assert owner.state['timeline']['entries'][0]['entry_id'] == pages[0]['entries'][0]['entry_id']
     assert not owner.state['has_previous_entries']
 
 

@@ -65,9 +65,15 @@ GlassButton {
         target: null
         enabled: deletionAction.canReveal
         yAxis.enabled: false
+        property string pressedScope: ""
         onGrabChanged: (transition, point) => {
+            if (transition === PointerDevice.GrabPassive) {
+                pressedScope = deletionAction.scope
+                return
+            }
             if (transition !== PointerDevice.UngrabExclusive
-                    || point.state !== EventPoint.Released || !deletionAction.canReveal) return
+                    || point.state !== EventPoint.Released || !deletionAction.canReveal
+                    || pressedScope !== deletionAction.scope) return
             const dx = point.scenePosition.x - point.scenePressPosition.x
             const dy = point.scenePosition.y - point.scenePressPosition.y
             if (Math.abs(dx) <= 1.5 * Math.abs(dy)) return
@@ -79,7 +85,10 @@ GlassButton {
     TapHandler {
         parent: deletionAction.card
         enabled: deletionAction.canOpenContext
+        property string pressedScope: ""
+        onPressedChanged: if (pressed) pressedScope = deletionAction.scope
         onLongPressed: {
+            if (pressedScope !== deletionAction.scope) return
             const text = deletionAction.contextText
             if (!text || !text.contains(text.mapFromItem(deletionAction.card, point.position)))
                 contextMenu.popup(card, point.position)

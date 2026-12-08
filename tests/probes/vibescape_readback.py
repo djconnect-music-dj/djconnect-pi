@@ -184,6 +184,7 @@ with (
                 warnings,
             )
             strip = find(visit, "vibeScapeModeStrip")
+            assert not owner.musicCanvas.toolbar_poll.isActive()
             source_strip = find(screen, "sessionModeStrip")
             assert strip.width() == source_strip.width() == 420
             assert strip.height() == source_strip.height() == 64
@@ -452,15 +453,16 @@ with (
             QTest.keyClick(w, Qt.Key_Escape)
             QTest.qWait(80)
             assert not w.property("vibeScapeRequested") and screen.property("showForecast")
-            # Rendering and all local gestures must not queue an app/HA action.
-            # Foreground recovery may queue the existing independent owner refresh.
+            # Local gestures never send actions. Foreground recovery and returning
+            # to Flow or Horizon can restart their independent read-only work.
             jobs = [
                 getattr(c.args[0], "__qualname__", "")
                 for pool in pools
                 for c in pool.submit.call_args_list
             ]
             assert all(
-                name == "SessionController._launch.<locals>.worker" for name in jobs
+                name in {"SessionController._launch.<locals>.worker", "MusicCanvas.refresh_toolbar.<locals>.worker"}
+                for name in jobs
             ), jobs
             assert (
                 owner._running_action in ("", "refresh") and not owner._question_running

@@ -25,7 +25,11 @@ ColumnLayout {
         }
         return Array.from(destinations)
     }
-    onSpotifyDestinationsChanged: if (spotifyMenu && spotifyMenu.opened) spotifyMenu.close()
+    property int spotifyDestinationsRevision: 0
+    onSpotifyDestinationsChanged: {
+        spotifyDestinationsRevision += 1
+        if (spotifyMenu && spotifyMenu.opened) spotifyMenu.close()
+    }
     spacing: 4
 
     function destinationLabel(url) {
@@ -50,7 +54,12 @@ ColumnLayout {
         activeFocusOnTab: visible && attribution.ready
         Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) activate() }
         Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) activate() }
-        TapHandler { enabled: attribution.ready; onTapped: spotifyLogo.activate() }
+        TapHandler {
+            property int pressedRevision: 0
+            enabled: attribution.ready
+            onPressedChanged: if (pressed) pressedRevision = attribution.spotifyDestinationsRevision
+            onTapped: if (pressedRevision === attribution.spotifyDestinationsRevision) spotifyLogo.activate()
+        }
         onVisibleChanged: if (!visible && spotifyMenu) spotifyMenu.close()
         Rectangle {
             anchors.fill: parent
@@ -139,6 +148,12 @@ ColumnLayout {
                 djconnect.translationVersion
                 return djconnect.t("session_attribution_source")
             }
+            function labelForLink(url) {
+                const title = (modelData.link_titles || {})[url]
+                if (title) return providerName && title !== providerName ? title + " · " + providerName : title
+                return sourceUrls.length > 1 ? linkLabel + " · " + attribution.destinationLabel(url) : linkLabel
+            }
+
             Layout.fillWidth: true
             spacing: 8
 
@@ -147,8 +162,7 @@ ColumnLayout {
                     ? sourceRow.sourceUrls : []
                 SourceLink {
                     required property string modelData
-                    text: sourceRow.sourceUrls.length > 1
-                        ? sourceRow.linkLabel + " · " + attribution.destinationLabel(modelData) : sourceRow.linkLabel
+                    text: sourceRow.labelForLink(modelData)
                     targetUrl: modelData
                     width: Math.min(implicitWidth, sourceRow.width)
                 }

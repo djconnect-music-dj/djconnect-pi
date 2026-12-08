@@ -1177,12 +1177,17 @@ class PlaybackControl(QObject):
                             raise SessionError("context_changed")
                         if not self.valid() or self.request != request:
                             raise SessionError("context_changed")
-                        self.owner.transport.playback_volume(binding, request["value"], request["reference"][4])
+                        self.owner.transport.playback_volume(
+                            binding, request["value"], request["reference"][4],
+                            scope_current=lambda: self.valid() and self.request == request)
                         confirmed_volume = self._confirm_volume(request, result)
                         if confirmed_volume is not None:
                             result["confirmed_volume"] = confirmed_volume
                 else:
-                    reply = self.owner.transport.playback_command(binding, command)
+                    selected_output = getattr(self.owner.backend, "outputDeviceId", "")
+                    reply = self.owner.transport.playback_command(
+                        binding, command, scope_current=lambda: self.valid() and self.request == request
+                        and selected_output == getattr(self.owner.backend, "outputDeviceId", ""))
                     if confirmation and isinstance(reply, dict) and reply.get("success") is True:
                         accepted_at = monotonic()
                     if artwork_skip_scope and isinstance(reply, dict) and reply.get("success") is True:
@@ -1376,16 +1381,22 @@ class PlaybackControl(QObject):
             wire_command, value = "set_repeat", REPEAT_NEXT[repeat]
         else:
             wire_command, value = "seek_relative", -15000 if command == "seek_back_15" else 15000
-        if not self.valid() or self.request != request:
+        selected_output = getattr(self.owner.backend, "outputDeviceId", "")
+
+        def current():
+            return (self.valid() and self.request == request
+                    and selected_output == getattr(self.owner.backend, "outputDeviceId", ""))
+
+        if (selected_output and selected_output != device["id"]) or not current():
             raise SessionError("context_changed")
         if command == "toggle_favorite":
-            self.owner.transport.playback_favorite(binding, value)
+            self.owner.transport.playback_favorite(binding, value, scope_current=current)
         elif command == "seek_to":
             if abs(value) < 500:
                 return False
-            self.owner.transport.playback_seek_offset(binding, value)
+            self.owner.transport.playback_seek_offset(binding, value, scope_current=current)
         else:
-            self.owner.transport.playback_adjustment(binding, wire_command, value)
+            self.owner.transport.playback_adjustment(binding, wire_command, value, scope_current=current)
 
     @Slot(object)
     def finish(self, result):

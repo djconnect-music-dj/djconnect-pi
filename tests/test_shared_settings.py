@@ -71,6 +71,28 @@ def test_uuid7_and_owner_read_have_exact_closed_identity(owner):
     assert cfg.mood == 99
 
 
+def test_announcement_output_requires_the_confirmed_core_availability(owner, monkeypatch):
+    client, _, get = owner
+    state = client.read()
+    assert state["available_announcement_outputs"] == ["client_device", "text_only"]
+    patch = Mock(side_effect=lambda *args, **kw: response({
+        "success": True, "accepted": True, "operation_id": kw["json"]["operation_id"],
+    }))
+    monkeypatch.setattr(requests, "patch", patch)
+    with pytest.raises(SettingsError, match="rejected"):
+        client.update({"announcement_output": "ha_speaker"}, state["edit_token"])
+    patch.assert_not_called()
+
+    data = fixture()
+    outputs = data["announcement_output"]["outputs"]
+    next(output for output in outputs if output["value"] == "ha_speaker")["available"] = True
+    get.return_value = response(data)
+    state = client.read()
+    assert "ha_speaker" in state["available_announcement_outputs"]
+    client.update({"announcement_output": "ha_speaker"}, state["edit_token"])
+    assert patch.call_args.kwargs["json"]["patch"] == {"announcement_output": "ha_speaker"}
+
+
 @pytest.mark.parametrize(
     "withdraw_confirmation",
     [None, "activated", "output_choice_confirmed", "accepted_contract_version"],

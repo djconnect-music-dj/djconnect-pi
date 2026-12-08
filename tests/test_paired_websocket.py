@@ -7,7 +7,7 @@ import pytest
 import websocket
 
 from djconnect_pi.config import Config
-from djconnect_pi.ha import DJConnectError, HAClient
+from djconnect_pi.ha import DJConnectError, HAClient, StaleBackendAction
 from djconnect_pi.paired_websocket import (
     ACTION_PATH,
     ACTIONS,
@@ -530,6 +530,58 @@ def test_acknowledged_playback_keeps_exact_owner_and_receipt(connection):
     assert socket.sent[1]["payload"]["profile_id"] == "owner"
 
 
+@pytest.mark.parametrize(("command", "payload"), [
+    ("start_playlist", {"value": "spotify:playlist:" + "p" * 22}),
+    ("play_context_at", {"value": {"context_uri": "spotify:playlist:" + "p" * 22,
+        "uri": "spotify:track:" + "t" * 22, "index": 8}, "play": True}),
+])
+@pytest.mark.parametrize("outcome", ["confirmed", "receipt_only", "unknown", "not_advertised", "no_session"])
+def test_media_list_start_uses_paired_wss_or_the_existing_pre_send_fallback(connection, monkeypatch, command, payload, outcome):
+    cfg, _, connect = connection
+    if outcome != "not_advertised":
+        monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], command])
+
+    def receipt(frame):
+        state = "unknown" if outcome == "unknown" else "confirmed"
+        return result({"success": True, "operation_receipt": {
+            "contract_version": 1, "operation_id": frame["operation_id"],
+            "operation_epoch": frame["operation_epoch"], "phase": state,
+        }})
+
+    mutation = Socket([receipt if outcome == "confirmed" else websocket.WebSocketConnectionClosedException()])
+    recovery = Socket([receipt])
+    connect.side_effect = [mutation, recovery]
+    https = Mock(return_value=http_response({"success": True}))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    client = HAClient(cfg)
+    expected_session_id = "" if outcome == "no_session" else "active"
+    client.active_session_id = lambda: expected_session_id
+
+    if outcome == "unknown":
+        assert client.command(command, expected_session_id=expected_session_id, **payload) == {
+            "action_outcome": {"state": "unknown"},
+        }
+    else:
+        assert client.command(command, expected_session_id=expected_session_id, **payload)["success"]
+
+    if outcome in {"not_advertised", "no_session"}:
+        connect.assert_not_called()
+        https.assert_called_once()
+        assert https.call_args.kwargs["json"]["value"] == payload["value"]
+        assert "session_id" not in https.call_args.kwargs["json"]
+        return
+    https.assert_not_called()
+    sent = mutation.sent[1]
+    assert sent["type"] == EXECUTE and sent["operation"] == "command"
+    assert sent["payload"]["command"] == command and sent["payload"]["session_id"] == "active"
+    assert sent["payload"]["profile_id"] == "owner"
+    assert all(sent["payload"][key] == value for key, value in payload.items())
+    if outcome != "confirmed":
+        assert recovery.sent[1] == {
+            "id": 1, "type": STATUS, **{key: sent[key] for key in ("contract_version", "operation_id", "operation_epoch")},
+        }
+
+
 def test_session_change_during_handshake_blocks_playback_dispatch(connection, monkeypatch):
     cfg, _, connect = connection
     socket = Socket([])
@@ -544,6 +596,67 @@ def test_session_change_during_handshake_blocks_playback_dispatch(connection, mo
 
     assert len(socket.sent) == 1
     https.assert_not_called()
+
+
+def test_bound_media_start_does_not_move_to_a_replacement_session_during_handshake(connection, monkeypatch):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], "start_playlist"])
+    https = Mock(side_effect=AssertionError("The stale media start must not be sent over HTTPS"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "original"
+    socket = Socket([])
+
+    def replace_session(*_args, **_kwargs):
+        client.active_session_id = lambda: "replacement"
+        return socket
+
+    connect.side_effect = replace_session
+
+    with pytest.raises(StaleBackendAction):
+        client.command("start_playlist", value="spotify:playlist:" + "p" * 22, expected_session_id="original")
+
+    assert len(socket.sent) == 1
+    https.assert_not_called()
+
+
+@pytest.mark.parametrize("transport", ["wss", "https"])
+def test_bound_media_start_ignores_reply_after_session_replacement(connection, monkeypatch, transport):
+    cfg, _, connect = connection
+    cfg.music_backend_available = True
+    client = HAClient(cfg)
+    session_id = "original"
+    client.active_session_id = lambda: session_id
+    reply = {"success": True, "music_backend_available": False}
+
+    def replace_before_reply():
+        nonlocal session_id
+        session_id = "replacement"
+        return reply
+
+    def received(frame):
+        return result({**replace_before_reply(), "operation_receipt": {
+            "contract_version": 1, "operation_id": frame["operation_id"],
+            "operation_epoch": frame["operation_epoch"], "phase": "confirmed",
+        }})
+
+    https = Mock(side_effect=lambda *_args, **_kwargs: http_response(replace_before_reply()))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    if transport == "wss":
+        monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], "start_playlist"])
+        socket = Socket([received])
+        connect.return_value = socket
+
+    with pytest.raises(StaleBackendAction):
+        client.command("start_playlist", value="spotify:playlist:" + "p" * 22, expected_session_id="original")
+
+    assert cfg.music_backend_available is True
+    if transport == "wss":
+        assert len(socket.sent) == 2
+        https.assert_not_called()
+    else:
+        https.assert_called_once()
+        connect.assert_not_called()
 
 
 def test_missing_pi_admission_selects_existing_https_route(connection, monkeypatch):
@@ -654,3 +767,35 @@ def test_broadcast_waits_through_core_heartbeat_interval(connection, monkeypatch
 
     connect.assert_called_once()
     notify.assert_not_called()
+
+
+def test_broadcast_refreshes_after_oversized_replay_requires_a_snapshot(connection):
+    cfg, _, connect = connection
+    stop = Event()
+    stop.wait = Mock(return_value=False)
+
+    def subscribed(cursor):
+        return {"type": "result", "id": 1, "success": True,
+                "result": {"session_id": "active", "recovery_cursor": cursor}}
+
+    initial = Socket([subscribed("original-cursor")], audience=BROADCAST)
+    initial.recv_data = Mock(return_value=(websocket.ABNF.OPCODE_CLOSE, b"\x03\xf1"))
+    replay = Socket([{"type": "result", "id": 1, "success": False,
+                      "error": {"code": "projection_too_large"}}], audience=BROADCAST)
+    fresh = Socket([subscribed("fresh-cursor")], audience=BROADCAST)
+
+    def no_later_event(*, control_frame):
+        assert control_frame
+        stop.set()
+        return websocket.ABNF.OPCODE_PING, b""
+
+    fresh.recv_data = no_later_event
+    connect.side_effect = [initial, replay, fresh]
+    notify = Mock()
+    adapter = PairedWebSocket(lambda: cfg)
+    adapter.watch(adapter.ticket(), "active", stop, notify)
+
+    assert replay.sent[1] == {"id": 1, "type": RECOVER, "session_id": "active",
+                              "recovery_cursor": "original-cursor"}
+    assert fresh.sent[1] == {"id": 1, "type": SUBSCRIBE, "session_id": "active"}
+    assert notify.call_args_list == [call("refresh"), call("refresh")]

@@ -343,12 +343,14 @@ BrandWindow {
     property int trVersion: djconnect.translationVersion
 
     readonly property string edgeBackRoute: {
-        if (!root.active || root.screenBlanked || root.splashVisible || (!djconnect.paired && !djconnect.demoMode)
+        if (!root.active || root.screenBlanked || root.splashVisible || Overlay.overlay.visible
+                || (!djconnect.paired && !djconnect.demoMode)
                 || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptIn.visible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
                 || root.shutdownConfirmOpen || root.clearLogsConfirmOpen || root.askDjClearConfirmOpen
                 || root.musicDnaDisableConfirmOpen || root.musicDnaClearConfirmOpen || (musicDiscoveryLoader.item && musicDiscoveryLoader.item.detailVisible))
             return ""
         if (djconnect.logsVisible) return "logs"
+        if (djconnect.versionMismatchVisible) return ""
         if (root.aboutOpen) return "about"
         if (root.activeScreen === "history" || root.activeScreen === "session-history") {
             if (sharedSessionScreen.historyNavigationBlocked) return ""
@@ -560,6 +562,7 @@ BrandWindow {
         root.clearLogsConfirmOpen = false
         root.askDjClearConfirmOpen = false
         if (askDjLoader.item) askDjLoader.item.closeSearch()
+        sharedSessionScreen.closeSearchForSleep()
         root.closeMusicDnaConfirmation()
         root.closeDiscoveryDetail()
         musicDnaOptIn.close()
@@ -689,7 +692,7 @@ BrandWindow {
                 height: 28
                 visible: !refreshControl.loading
             }
-            BusyIndicator {
+            BrandBusyIndicator {
                 anchors.centerIn: parent
                 width: 28
                 height: width
@@ -850,9 +853,20 @@ BrandWindow {
     }
 
     component CompactPageLoader: Loader {
+        id: page
         anchors.fill: parent
         active: !root.lowMemoryProfile || visible
         asynchronous: root.lowMemoryProfile
+
+        Text {
+            objectName: "compactPageLoading"
+            anchors.centerIn: parent
+            visible: page.status === Loader.Loading
+            text: root.tr("loading")
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.muted
+            font.pixelSize: 24
+        }
     }
 
     component AppBackground: Item {
@@ -1090,7 +1104,7 @@ BrandWindow {
             width: 42
             height: width
             active: control.waiting
-            sourceComponent: BusyIndicator {
+            sourceComponent: BrandBusyIndicator {
                 objectName: "playbackControlFavoriteSpinner"
                 running: true
             }
@@ -1159,7 +1173,7 @@ BrandWindow {
         required property bool pageReady
         sequences: [StandardKey.Find]
         enabled: pageReady && root.active && !root.screenBlanked && !root.splashVisible
-            && !root.trackArtworkOpen && !djconnect.logsVisible
+            && !root.trackArtworkOpen && !djconnect.logsVisible && !djconnect.versionMismatchVisible
     }
 
     component MediaListPanel: Rectangle {
@@ -1652,7 +1666,7 @@ BrandWindow {
                                     visible: !mediaRow.starting
                                     iconName: "play"
                                 }
-                                BusyIndicator {
+                                BrandBusyIndicator {
                                     objectName: "mediaPlaySpinner"
                                     anchors.fill: parent
                                     visible: mediaRow.starting
@@ -1662,7 +1676,7 @@ BrandWindow {
                         }
                     }
                 }
-                BusyIndicator {
+                BrandBusyIndicator {
                     id: mediaPullSpinner
                     objectName: "mediaPullRefreshSpinner"
                     property bool requested: false
@@ -1817,11 +1831,14 @@ BrandWindow {
             root.temporaryWake(10, false)
             root.restartIdleTimer()
             root.wakeDisplay()
-            Qt.callLater(function() {
-                djconnect.saveWindowScreenshot(root)
-            })
+            brightnessOverlay.beginCapture()
+            Qt.callLater(brightnessOverlay.captureWindow)
         }
         function onDebugScreenRequested(screen) {
+            if (root.screenBlanked) {
+                root.temporaryWake(10, false)
+                root.wakeDisplay()
+            }
             root.splashVisible = false
             root.aboutOpen = false
             root.resetPairingConfirmOpen = false
@@ -1849,7 +1866,8 @@ BrandWindow {
                 djconnect.loadPlaylists()
                 return
             }
-            if (screen === "games" || screen === "settings" || screen === "now" || screen === "control" || screen === "askdj") {
+            if (screen === "session" || screen === "games" || screen === "settings"
+                    || screen === "now" || screen === "control" || screen === "askdj") {
                 root.activeScreen = screen
             }
         }
@@ -2064,7 +2082,7 @@ BrandWindow {
                 connectionLabel: root.tr("connection_type")
                 Layout.fillWidth: true
 
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: visible
                     visible: djconnect.busy && !djconnect.statusRefreshing
                     implicitWidth: 28
@@ -2366,7 +2384,7 @@ BrandWindow {
                 connectionLabel: root.tr("connection_type")
                 Layout.fillWidth: true
 
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: visible
                     visible: djconnect.busy && !djconnect.statusRefreshing
                     implicitWidth: 30
@@ -2773,7 +2791,7 @@ BrandWindow {
                         && !djconnect.controlOutputsRefreshing && djconnect.pendingOutputChoiceName.length === 0
                     opacity: enabled || djconnect.controlOutputsRefreshing ? 1 : 0.4
                     onClicked: djconnect.refreshControlOutputs()
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         anchors.centerIn: parent
                         width: 26; height: 26
                         visible: djconnect.controlOutputsRefreshing
@@ -3311,7 +3329,7 @@ BrandWindow {
                     opacity: enabled || uploading ? 1 : 0.5
                     Layout.fillWidth: true
                     onClicked: djconnect.confirmMusicDnaImport()
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         objectName: "musicDnaImportSpinner"
                         anchors.left: parent.left
                         anchors.leftMargin: 14
@@ -3969,7 +3987,7 @@ BrandWindow {
                         onClicked: { root.activeScreen = "askdj"; djconnect.loadAskDjHistory() }
                     }
                     MoreMenuButton {
-                        text: root.tr("session_history"); iconName: "session"
+                        text: root.tr("session_history"); iconName: "headphones"
                         objectName: "openSessionArchive"
                         onClicked: sharedSessionScreen.openArchive()
                     }
@@ -3986,7 +4004,7 @@ BrandWindow {
                         onClicked: root.activeScreen = "games"
                     }
                     MoreMenuButton {
-                        text: root.tr("setup"); iconName: "settings"
+                        text: root.tr("settings"); iconName: "settings"
                         onClicked: root.activeScreen = "settings"
                     }
                     MoreMenuButton {
@@ -4011,7 +4029,7 @@ BrandWindow {
                     }
                     MoreMenuButton {
                         objectName: "openFeedback"
-                        text: root.tr("feedback"); iconName: "chat"
+                        text: root.tr("feedback_share"); iconName: "chat"
                         onClicked: root.activeScreen = "feedback"
                     }
                 }
@@ -4067,7 +4085,10 @@ BrandWindow {
         readonly property bool canShareInsight: visible && (root.active || insightSaveDialog.visible)
             && !root.screenBlanked && !root.splashVisible && !djconnect.versionMismatchVisible
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
-        onCanShareInsightChanged: if (!canShareInsight && insightSharePopup) insightSharePopup.close()
+        onCanShareInsightChanged: {
+            if (canShareInsight) djconnect.prepareTrackInsightClip()
+            else if (insightSharePopup) insightSharePopup.close()
+        }
         readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
             && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing))
         readonly property string autoInsightKey: (djconnect.demoMode ? djconnect.hasTrackTitle
@@ -4426,7 +4447,7 @@ BrandWindow {
                     objectName: "trackInsightCardExportProgress"
                     visible: insightSharePopup.renderingCard
                     Layout.fillWidth: true
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         running: parent.visible
                         Layout.preferredWidth: 26
                         Layout.preferredHeight: 26
@@ -5460,6 +5481,8 @@ BrandWindow {
             return !!recommendation && djconnect.musicDiscoveryPlayingId.length > 0
                 && djconnect.musicDiscoveryPlayingId === recommendation.discoveryItemId
                 && djconnect.musicDiscoveryPlayingSectionId === recommendation.sectionId
+                && (!djconnect.musicDiscoveryPlayingMediaKey
+                    || djconnect.musicDiscoveryPlayingMediaKey === recommendation._media_key)
         }
 
         function kindLabel(kind) {
@@ -5773,8 +5796,8 @@ BrandWindow {
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
             readonly property string actionError: {
                 const error = djconnect.musicDiscoveryActionError || ({})
-                return selected && error.sectionId === selected.sectionId && error.itemId === selected.discoveryItemId
-                    ? root.tr(error.key) : ""
+                return item && error.sectionId === item.sectionId && error.itemId === item.discoveryItemId
+                    && (!error.mediaKey || error.mediaKey === item._media_key) ? root.tr(error.key) : ""
             }
             readonly property var qualityChips: {
                 if (!item) return []
@@ -5834,8 +5857,9 @@ BrandWindow {
                 if (!item) close()
             }
 
-            function closeCompletedRecommendation(sectionId, itemId) {
-                if (selected && selected.sectionId === sectionId && selected.discoveryItemId === itemId)
+            function closeCompletedRecommendation(sectionId, itemId, mediaKey) {
+                if (selected && selected.sectionId === sectionId && selected.discoveryItemId === itemId
+                        && (!mediaKey || selected.mediaKey === mediaKey))
                     close()
             }
 
@@ -5846,7 +5870,7 @@ BrandWindow {
 
             function showRecommendation(recommendation) {
                 selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId,
-                    key: recommendationKey(recommendation)}
+                    key: recommendationKey(recommendation), mediaKey: recommendation._media_key || ""}
                 if (item) open()
             }
 
@@ -5865,11 +5889,11 @@ BrandWindow {
             Connections {
                 target: djconnect
                 function onDemoModeChanged() { discoveryDetail.close() }
-                function onMusicDiscoveryPlayed(sectionId, itemId) {
-                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
+                function onMusicDiscoveryPlayed(sectionId, itemId, mediaKey) {
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId, mediaKey)
                 }
-                function onMusicDiscoveryFeedbackConfirmed(sectionId, itemId) {
-                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId)
+                function onMusicDiscoveryFeedbackConfirmed(sectionId, itemId, mediaKey) {
+                    discoveryDetail.closeCompletedRecommendation(sectionId, itemId, mediaKey)
                 }
             }
 
@@ -6277,7 +6301,7 @@ BrandWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    BusyIndicator {
+                    BrandBusyIndicator {
                         running: visible
                         Layout.preferredWidth: 36
                         Layout.preferredHeight: 36
@@ -6933,8 +6957,15 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
+        function localizedMessageText(message) {
+            const key = message.noticeKey || message.trackInsightSummaryKey
+            return key ? root.tr(key) : ""
+        }
         function displayedMessageText(message) {
-            return message.noticeKey ? root.tr(message.noticeKey) : message.displayText ?? message.text ?? ""
+            return localizedMessageText(message) || (message.displayText ?? message.text ?? "")
+        }
+        function plainMessageText(message) {
+            return localizedMessageText(message) || message.text || ""
         }
         readonly property bool hasSavedMessages: displayedMessages.some(message => !message.privateCatalogue)
         property real messageClock: Date.now()
@@ -6961,8 +6992,7 @@ BrandWindow {
             const results = []
             if (query) {
                 for (let i = 0; i < messages.length; i++) {
-                    if (!messages[i].privateCatalogue && searchText(messages[i].noticeKey
-                            ? displayedMessageText(messages[i]) : messages[i].text || "").includes(query))
+                    if (!messages[i].privateCatalogue && searchText(plainMessageText(messages[i])).includes(query))
                         results.push({row: i, messageId: messages[i].id || ""})
                 }
             }
@@ -7324,13 +7354,15 @@ BrandWindow {
 
                         IntroductionCard {
                             objectName: "askDjIntroduction"
+                            visible: !askDjPanel.searchOpen && !askDjPanel.displayedMessages.length
+                                && !djconnect.askDjHistoryLoading && !djconnect.askDjHistoryDenied
                             compact: root.width < 900
                             iconName: "chat"
                             title: root.tr("ask_dj")
                             message: root.tr("ask_dj_introduction")
                         }
 
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "askDjInitialHistoryProgress"
                             running: askDjPanel.visible && !root.screenBlanked
                                 && djconnect.askDjMessages.length === 0 && djconnect.askDjHistoryLoading
@@ -7416,7 +7448,7 @@ BrandWindow {
                                 contextActions: (bubble.canUseDraft ? [{name: "draft", label: bubble.draftActionLabel}] : [])
                                     .concat(bubble.canOpenFeedback ? [{name: "feedback", label: root.tr("ask_dj_feedback_title")}] : [])
                                 onContextActionRequested: name => {
-                                    if (name === "draft") askDjPanel.useMessageAsDraft(modelData.text)
+                                    if (name === "draft") askDjPanel.useMessageAsDraft(askDjPanel.plainMessageText(modelData))
                                     else if (name === "feedback") askDjPanel.openMessageFeedback(bubble.messageId)
                                 }
                                 onDeleteRequested: {
@@ -7562,7 +7594,7 @@ BrandWindow {
                                         Accessible.name: bubble.draftActionLabel
                                         ToolTip.text: bubble.draftActionLabel
                                         ToolTip.visible: hovered
-                                        onClicked: askDjPanel.useMessageAsDraft(modelData.text)
+                                        onClicked: askDjPanel.useMessageAsDraft(askDjPanel.plainMessageText(modelData))
                                     }
                                     GlassButton {
                                         objectName: "askDjAnswerFeedback"
@@ -8123,7 +8155,7 @@ BrandWindow {
                                                         iconName: "play"
                                                         visible: !askDjItemRow.starting
                                                     }
-                                                    BusyIndicator {
+                                                    BrandBusyIndicator {
                                                         objectName: "askDjInlineMediaSpinner"
                                                         anchors.centerIn: parent
                                                         width: 22
@@ -8461,7 +8493,7 @@ BrandWindow {
                                                             }
                                                         }
 
-                                                        BusyIndicator {
+                                                        BrandBusyIndicator {
                                                             objectName: modelData.isFavorite ? "askDjFavoriteSpinner"
                                                                 : modelData.isFollowup ? "askDjFollowupSpinner"
                                                                 : modelData.isOutput ? "askDjOutputSpinner" : "askDjMediaSpinner"
@@ -8846,7 +8878,7 @@ BrandWindow {
                         Layout.preferredWidth: 52; Layout.fillHeight: true
                         enabled: askDjPanel.questionActionsReady
                             && askDjChatInput.enabled && askDjChatInput.text.trim().length > 0
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "askDjSendSpinner"
                             anchors.centerIn: parent
                             width: 26
@@ -8930,6 +8962,7 @@ BrandWindow {
         anchors.fill: parent
         routeOpen: root.gamesOpen
         foreground: root.active && !root.screenBlanked && !root.splashVisible
+            && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
         onCloseRequested: root.activeScreen = "more"
         onActivity: root.recordActivity()
@@ -9420,10 +9453,23 @@ BrandWindow {
 
     Rectangle {
         id: versionMismatchPanel
+        objectName: "versionMismatchPanel"
         anchors.fill: parent
         color: BrandTheme.alpha(BrandTheme.colors.background, "f2")
-        visible: !root.splashVisible && djconnect.versionMismatchVisible
+        visible: !root.splashVisible && djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 60
+        onVisibleChanged: if (visible) focusUpdateControls()
+
+        Shortcut {
+            sequences: ["Tab", "Shift+Tab"]
+            enabled: versionMismatchPanel.visible
+            onActivated: versionMismatchPanel.focusUpdateControls()
+        }
+
+        function focusUpdateControls() {
+            if (updateLogsButton.visible) updateLogsButton.forceActiveFocus()
+            else forceActiveFocus()
+        }
 
         ModalBlocker {}
 
@@ -9454,7 +9500,7 @@ BrandWindow {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 12
 
-                BusyIndicator {
+                BrandBusyIndicator {
                     running: versionMismatchPanel.visible
                     implicitWidth: 34
                     implicitHeight: 34
@@ -9472,6 +9518,7 @@ BrandWindow {
                 spacing: 12
 
                 PurpleButton {
+                    id: updateLogsButton
                     visible: djconnect.logLevel !== "OFF"
                     text: root.tr("view_logs")
                     font.pixelSize: 18
@@ -10369,7 +10416,7 @@ BrandWindow {
                         visible: aboutAiCostsCard.costs.state !== "ready"
                         Layout.fillWidth: true
                         spacing: 10
-                        BusyIndicator {
+                        BrandBusyIndicator {
                             objectName: "aboutAiCostsLoading"
                             visible: aboutAiCostsCard.costs.state === "loading"
                             running: visible
@@ -10823,13 +10870,50 @@ BrandWindow {
     }
 
     Rectangle {
+        id: brightnessOverlay
         anchors.fill: parent
         color: "#000000"
         opacity: root.screenBlanked ? 1 : root.brightnessOverlayOpacity
         visible: opacity > 0
         z: 200
+        property bool capturePending: false
+        property int captureAttemptsRemaining: 0
 
-        Behavior on opacity { NumberAnimation { duration: 450 } }
+        function beginCapture() {
+            captureRetry.stop()
+            capturePending = false
+            captureAttemptsRemaining = 4
+        }
+
+        function captureWindow() {
+            if (captureAttemptsRemaining <= 0) return
+            if (brightnessFade.running) {
+                capturePending = true
+                return
+            }
+            capturePending = false
+            captureAttemptsRemaining -= 1
+            if (djconnect.saveWindowScreenshot(root)) {
+                captureAttemptsRemaining = 0
+            } else if (captureAttemptsRemaining > 0) {
+                captureRetry.restart()
+            }
+        }
+
+        Timer {
+            id: captureRetry
+            interval: 400
+            onTriggered: brightnessOverlay.captureWindow()
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                id: brightnessFade
+                duration: 450
+                onRunningChanged: if (!running && brightnessOverlay.capturePending)
+                    Qt.callLater(brightnessOverlay.captureWindow)
+            }
+        }
     }
 
     Popup {

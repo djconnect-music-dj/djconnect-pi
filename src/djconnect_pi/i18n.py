@@ -51,6 +51,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "track_insight_retry_action": "Opnieuw proberen",
         "track_insight_summary": "Samenvatting",
         "track_insight_analysis_heading": "Analyse",
+        "track_insight_analysis_unavailable": (
+            "Voor dit nummer zijn geen audiometingen beschikbaar. Achtergrondinformatie en duiding staan los van audiometingen."
+        ),
         "track_insight_unmeasured_audio": "Voor deze analyse is geen audio gemeten.",
         "track_insight_verified_credits": "Geverifieerde credits",
         "track_insight_interpretation": "Duiding",
@@ -345,6 +348,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "track_insight_retry_action": "Try again",
         "track_insight_summary": "Summary",
         "track_insight_analysis_heading": "Analysis",
+        "track_insight_analysis_unavailable": (
+            "Audio measurements are not available for this track. Background information and interpretation are separate from audio measurements."
+        ),
         "track_insight_unmeasured_audio": "No audio was measured for this analysis.",
         "track_insight_verified_credits": "Verified credits",
         "track_insight_interpretation": "Interpretation",
@@ -648,6 +654,9 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_less_like_this": "Weniger davon", "music_discovery_hide_artist": "Künstler ausblenden",
         "track_insight_summary": "Zusammenfassung", "track_insight_genre": "Genre", "track_insight_vibe": "Stimmung",
         "track_insight_analysis_heading": "Analyse",
+        "track_insight_analysis_unavailable": (
+            "Für diesen Titel sind keine Audiomessungen verfügbar. Hintergrundinformationen und Einordnung sind von Audiomessungen getrennt."
+        ),
         "track_insight_unmeasured_audio": "Für diese Analyse wurde kein Audio gemessen.",
         "track_insight_retry_action": "Erneut versuchen",
         "track_insight_verified_credits": "Verifizierte Credits",
@@ -772,6 +781,9 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_less_like_this": "Moins comme ça", "music_discovery_hide_artist": "Masquer l'artiste",
         "track_insight_summary": "Résumé", "track_insight_genre": "Genre", "track_insight_vibe": "Ambiance",
         "track_insight_analysis_heading": "Analyse",
+        "track_insight_analysis_unavailable": (
+            "Aucune mesure audio n’est disponible pour ce morceau. Le contexte et l’interprétation sont distincts des mesures audio."
+        ),
         "track_insight_unmeasured_audio": "Aucun audio n’a été mesuré pour cette analyse.",
         "track_insight_retry_action": "Réessayer",
         "track_insight_verified_credits": "Crédits vérifiés",
@@ -892,6 +904,9 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_less_like_this": "Menos así", "music_discovery_hide_artist": "Ocultar artista",
         "track_insight_summary": "Resumen", "track_insight_genre": "Género", "track_insight_vibe": "Ambiente",
         "track_insight_analysis_heading": "Análisis",
+        "track_insight_analysis_unavailable": (
+            "No hay mediciones de audio disponibles para esta canción. La información de contexto y la interpretación son independientes de las mediciones de audio."
+        ),
         "track_insight_unmeasured_audio": "No se midió audio para este análisis.",
         "track_insight_retry_action": "Volver a intentar",
         "track_insight_verified_credits": "Créditos verificados",
@@ -1450,6 +1465,53 @@ for _key, _values in _SESSION_TRANSLATIONS.items():
         TRANSLATIONS[_language][_key] = _value
 
 
+
+TRANSLATIONS['nl'].update({
+    'session_for_you_pending': 'Wachten op bevestiging van het afspelen.',
+    'session_for_you_title': 'Voor jou',
+    'session_for_you_back': 'Terug naar Moments',
+    'session_for_you_output': 'Kies een luidspreker',
+    'session_for_you_preparing': 'Voorstel voorbereiden…',
+    'session_for_you_unavailable': 'Er is nu geen voorstel beschikbaar.',
+})
+
+TRANSLATIONS['en'].update({
+    'session_for_you_pending': 'Waiting for playback confirmation.',
+    'session_for_you_title': 'For you',
+    'session_for_you_back': 'Back to Moments',
+    'session_for_you_output': 'Choose a speaker',
+    'session_for_you_preparing': 'Preparing a suggestion…',
+    'session_for_you_unavailable': 'No suggestion is available right now.',
+})
+
+TRANSLATIONS['de'].update({
+    'session_for_you_pending': 'Warte auf die Wiedergabebestätigung.',
+    'session_for_you_title': 'Für dich',
+    'session_for_you_back': 'Zurück zu Moments',
+    'session_for_you_output': 'Lautsprecher auswählen',
+    'session_for_you_preparing': 'Vorschlag wird vorbereitet…',
+    'session_for_you_unavailable': 'Momentan ist kein Vorschlag verfügbar.',
+})
+
+TRANSLATIONS['fr'].update({
+    'session_for_you_pending': 'En attente de la confirmation de lecture.',
+    'session_for_you_title': 'Pour toi',
+    'session_for_you_back': 'Retour aux Moments',
+    'session_for_you_output': 'Choisir une enceinte',
+    'session_for_you_preparing': 'Préparation d’une suggestion…',
+    'session_for_you_unavailable': 'Aucune suggestion disponible pour le moment.',
+})
+
+TRANSLATIONS['es'].update({
+    'session_for_you_pending': 'Esperando la confirmación de reproducción.',
+    'session_for_you_title': 'Para ti',
+    'session_for_you_back': 'Volver a Moments',
+    'session_for_you_output': 'Elige un altavoz',
+    'session_for_you_preparing': 'Preparando una sugerencia…',
+    'session_for_you_unavailable': 'No hay ninguna sugerencia disponible ahora.',
+})
+
+
 def normalize_language(language: str) -> str:
     if not language:
         return "en"
@@ -1714,7 +1776,7 @@ _KEYBOARD_TRANSLATIONS = {
     "media_no_matches": ("No search results", "Geen zoekresultaten", "Keine Suchergebnisse", "Aucun résultat", "Sin resultados"),
     "close_search": ("Close search", "Zoeken sluiten", "Suche schließen", "Fermer la recherche", "Cerrar búsqueda"),
     "refresh_queue": ("Refresh queue", "Wachtrij vernieuwen", "Warteschlange aktualisieren", "Actualiser la file d’attente", "Actualizar cola"),
-    "refresh_playlists": ("Refresh playlists", "Playlists vernieuwen", "Playlists aktualisieren", "Actualiser les playlists", "Actualizar listas"),
+    "refresh_playlists": ("Refresh playlists", "Afspeellijsten herladen", "Playlists aktualisieren", "Actualiser les playlists", "Actualizar listas"),
     "refresh_discovery": ("Refresh Discover", "Ontdekken vernieuwen", "Entdecken aktualisieren", "Actualiser Découvrir", "Actualizar Descubrir"),
     "refresh_music_dna": ("Refresh Music DNA", "Music DNA vernieuwen", "Music DNA aktualisieren", "Actualiser Music DNA", "Actualizar Music DNA"),
     "refresh_track_insight": ("Refresh Track Insight", "Track Insight vernieuwen", "Track Insight aktualisieren", "Actualiser Track Insight", "Actualizar Track Insight"),
@@ -1839,8 +1901,8 @@ _KEYBOARD_TRANSLATIONS = {
     ),
     "queue_updated": ("Queue updated", "Wachtrij vernieuwd", "Warteschlange aktualisiert", "File d’attente actualisée", "Cola actualizada"),
     "queue_update_failed": ("Could not refresh the queue", "Wachtrij kon niet worden vernieuwd", "Warteschlange konnte nicht aktualisiert werden", "Impossible d’actualiser la file d’attente", "No se pudo actualizar la cola"),
-    "playlists_updated": ("Playlists updated", "Playlists vernieuwd", "Playlists aktualisiert", "Playlists actualisées", "Listas actualizadas"),
-    "playlists_update_failed": ("Could not refresh playlists", "Playlists konden niet worden vernieuwd", "Playlists konnten nicht aktualisiert werden", "Impossible d’actualiser les playlists", "No se pudieron actualizar las listas"),
+    "playlists_updated": ("Playlists updated", "Afspeellijsten bijgewerkt", "Playlists aktualisiert", "Playlists actualisées", "Listas actualizadas"),
+    "playlists_update_failed": ("Could not refresh playlists", "Afspeellijsten bijwerken mislukt", "Playlists konnten nicht aktualisiert werden", "Impossible d’actualiser les playlists", "No se pudieron actualizar las listas"),
     "keyboard_shift": ("Uppercase", "Hoofdletters", "Großbuchstaben", "Majuscules", "Mayúsculas"),
     "keyboard_symbols": ("Letters and symbols", "Letters en symbolen", "Buchstaben und Symbole", "Lettres et symboles", "Letras y símbolos"),
     "keyboard_accents": ("Accented letters", "Letters met accenten", "Akzentbuchstaben", "Lettres accentuées", "Letras acentuadas"),

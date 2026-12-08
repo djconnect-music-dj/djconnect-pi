@@ -60,6 +60,7 @@ Button {
             Layout.alignment: Qt.AlignHCenter
             sourceComponent: BusyIndicator {
                 objectName: "buttonBusyIndicator"
+                palette.dark: control.foregroundColor
                 running: true
             }
         }

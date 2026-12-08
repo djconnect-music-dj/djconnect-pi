@@ -98,6 +98,41 @@ def canvas():
     app.processEvents()
 
 
+def test_toolbar_observes_canvas_only_for_the_visible_session(canvas):
+    panel, owner = canvas
+    panel.setToolbarVisible(True)
+    assert not panel.activeOnToolbar and not panel.toolbar_poll.isActive()
+    panel.refresh()
+    owner.flush()
+    assert panel.activeOnToolbar
+
+    panel.close()
+    assert panel.toolbar_poll.isActive()
+    owner.document["preferences"]["enabled"] = False
+    owner.flush()
+    assert not panel.activeOnToolbar
+
+    owner.document["preferences"]["enabled"] = True
+    panel.refresh_toolbar()
+    assert len(owner.tasks) == 1
+    panel.setToolbarVisible(False)
+    count = len(owner.calls)
+    owner.flush()
+    assert not panel.activeOnToolbar and not panel.toolbar_poll.isActive()
+    assert len(owner.calls) == count
+
+    panel.setToolbarVisible(True)
+    owner.flush()
+    assert panel.activeOnToolbar
+    owner._owner_epoch += 1
+    owner.changed.emit()
+    assert not panel.activeOnToolbar
+    owner._connection_offline = True
+    owner.changed.emit()
+    owner.flush()
+    assert not panel.activeOnToolbar and not panel.toolbar_poll.isActive()
+
+
 @pytest.mark.parametrize(("observed", "presented", "adapter"), [
     ("waiting_screen", "waiting_screen", "switchbot"),
     ("canvas_upload_unknown", "canvas_upload_unknown", "samsung"),
@@ -497,6 +532,10 @@ def test_canvas_requires_a_fresh_snapshot_after_connection_changes_during_a_read
 @pytest.mark.parametrize("status", [429, 503, 403, 404])
 def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypatch, status):
     panel, owner = canvas
+    panel.setToolbarVisible(True)
+    panel.refresh()
+    owner.flush()
+    assert panel.activeOnToolbar
     image = QUrl("data:image/jpeg;base64,AAAA")
     monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _content: image)
     owner.document["targets"][1].update(preview_available=True)
@@ -523,6 +562,7 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.flush()
 
     transient = status in {429, 503}
+    assert panel.activeOnToolbar == transient
     assert panel.state["loaded"] == transient
     assert bool(panel.state.get("detail_open")) == transient
     assert panel.state.get("detail_target_id", "") == ("frame" if transient else "")
@@ -541,6 +581,7 @@ def test_canvas_withdraws_details_and_grants_when_a_read_fails(canvas, monkeypat
     owner.document["can_manage_devices"] = False
     panel.refresh()
     owner.flush()
+    assert panel.activeOnToolbar
     assert not panel.state["notice"] and not panel.state["can_manage"]
     assert panel.state["can_open_screen"] and panel.state["can_edit"]
     assert panel.state["detail_target_id"] == ("frame" if transient else "")

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 4.1.13
+
+- Add For You alongside DJ Moments in the Session avatar menu when Home Assistant offers it, and keep each choice tied to the active session.
+- Improve Ask DJ recommendations, DJ Moment sources, and the active and saved Session reading experience.
+- Preserve the selected recording, playlist, speaker, and session through playback confirmation and connection interruptions.
+- Refine Music Canvas controls, VibeScape help, and fullscreen artwork. Offer H.264 Track Insight clips when a supported encoder is available.
+- Improve game focus, compact-page loading feedback, and diagnostic screen wake and capture.
+
 ## 4.1.12
 
 - Bring the DJ Session closer to iPad with a guided introduction, clearer connection and playback controls, and better recovery of active sessions, replies and reading positions.
