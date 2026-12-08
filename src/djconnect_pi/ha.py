@@ -265,7 +265,8 @@ class HAClient:
                 origin = urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[-1], "", "", ""))
         return StatusObservation(data, origin)
 
-    def command(self, command: str, **payload: Any) -> dict[str, Any]:
+    def command(self, command: str, *, expected_session_id: str | None = None, **payload: Any) -> dict[str, Any]:
+        self._require_command_session(expected_session_id)
         body = self._base_payload(command=command, request_source="device_command", **payload)
         if command.startswith("ask_dj_") and not (self.cfg.paired or self.shared_settings.managed):
             body["dj_announcement_output"] = normalize_dj_announcement_output(
@@ -273,7 +274,10 @@ class HAClient:
                 self.cfg.music_backend_capabilities,
             )
         if command in WEBSOCKET_COMMANDS or (tls_origin(self.cfg.ha_url) and command in READ_COMMANDS | WRITE_COMMANDS):
-            data = self._try_websocket("djconnect/command", body, command="djconnect/command", timeout=_command_timeout(command, self.timeout))
+            data = self._try_websocket(
+                "djconnect/command", body, command="djconnect/command", timeout=_command_timeout(command, self.timeout),
+                expected_session_id=expected_session_id,
+            )
             if data is not None:
                 self.update_backend_summary(data)
                 self.apply_profile_context(data)
@@ -281,6 +285,7 @@ class HAClient:
                 if command == "status" and data.get("success") is True and self.cfg.paired and self.cfg.device_token:
                     return data if isinstance(data, StatusObservation) else StatusObservation(data, via_websocket=True)
                 return data
+        self._require_command_session(expected_session_id)
         url = self._djconnect_url("command")
         _LOGGER.debug(
             "POST %s command=%s client_type=%s device_id=%s requested_limit=%s payload_keys=%s",
@@ -305,6 +310,10 @@ class HAClient:
         self.update_backend_summary(data)
         self._validate_ha_version(data)
         return data
+
+    def _require_command_session(self, expected_session_id: str | None) -> None:
+        if expected_session_id is not None and expected_session_id != self.active_session_id():
+            raise StaleBackendAction(translate(self.cfg.language, "media_choice_changed"))
 
     def ask_dj_history(self, since_revision: int = 0) -> dict[str, Any]:
         url = self._djconnect_url(f"ask_dj/history?since_revision={max(0, int(since_revision))}")
@@ -961,15 +970,19 @@ class HAClient:
     def _djconnect_url(self, route: str) -> str:
         return self._url(f"{DJCONNECT_API_PREFIX}/{route.lstrip('/')}")
 
-    def _try_websocket(self, message_type: str, body: dict[str, Any], *, command: str, timeout: float) -> dict[str, Any] | None:
+    def _try_websocket(
+        self, message_type: str, body: dict[str, Any], *, command: str, timeout: float,
+        expected_session_id: str | None = None,
+    ) -> dict[str, Any] | None:
         if tls_origin(self.cfg.ha_url):
             if message_type == "djconnect/track_insight":
                 operation, write, session_id = TRACK_INSIGHT, True, ""
             elif message_type == "djconnect/command":
                 operation = "command"
                 write = body.get("command") in WRITE_COMMANDS
-                session_id = self.active_session_id() if write else ""
+                session_id = ""
                 if write:
+                    session_id = self.active_session_id() if expected_session_id is None else expected_session_id
                     body = {**body, "session_id": session_id}
             else:
                 return None
@@ -977,6 +990,7 @@ class HAClient:
                 reply = self.paired_websocket.request(operation, body, write=write, timeout=timeout,
                     current=lambda: not session_id or session_id == self.active_session_id())
             except PairedDenied:
+                self._require_command_session(expected_session_id)
                 raise ProfileContextError("profile_access_denied", translate(self.cfg.language, "shared_error_denied")) from None
             except PairedWriteConfirmed:
                 # The media-list caller reads back playback and queue after the original start is confirmed.

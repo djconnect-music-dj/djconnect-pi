@@ -7,7 +7,7 @@ import pytest
 import websocket
 
 from djconnect_pi.config import Config
-from djconnect_pi.ha import DJConnectError, HAClient
+from djconnect_pi.ha import DJConnectError, HAClient, StaleBackendAction
 from djconnect_pi.paired_websocket import (
     ACTION_PATH,
     ACTIONS,
@@ -554,17 +554,21 @@ def test_media_list_start_uses_paired_wss_or_the_existing_pre_send_fallback(conn
     https = Mock(return_value=http_response({"success": True}))
     monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
     client = HAClient(cfg)
-    client.active_session_id = lambda: "" if outcome == "no_session" else "active"
+    expected_session_id = "" if outcome == "no_session" else "active"
+    client.active_session_id = lambda: expected_session_id
 
     if outcome == "unknown":
-        assert client.command(command, **payload) == {"action_outcome": {"state": "unknown"}}
+        assert client.command(command, expected_session_id=expected_session_id, **payload) == {
+            "action_outcome": {"state": "unknown"},
+        }
     else:
-        assert client.command(command, **payload)["success"]
+        assert client.command(command, expected_session_id=expected_session_id, **payload)["success"]
 
     if outcome in {"not_advertised", "no_session"}:
         connect.assert_not_called()
         https.assert_called_once()
         assert https.call_args.kwargs["json"]["value"] == payload["value"]
+        assert "session_id" not in https.call_args.kwargs["json"]
         return
     https.assert_not_called()
     sent = mutation.sent[1]
@@ -589,6 +593,28 @@ def test_session_change_during_handshake_blocks_playback_dispatch(connection, mo
 
     with pytest.raises(DJConnectError):
         client.command("next")
+
+    assert len(socket.sent) == 1
+    https.assert_not_called()
+
+
+def test_bound_media_start_does_not_move_to_a_replacement_session_during_handshake(connection, monkeypatch):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "action_commands", [*POLICY["action_commands"], "start_playlist"])
+    https = Mock(side_effect=AssertionError("The stale media start must not be sent over HTTPS"))
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", https)
+    client = HAClient(cfg)
+    client.active_session_id = lambda: "original"
+    socket = Socket([])
+
+    def replace_session(*_args, **_kwargs):
+        client.active_session_id = lambda: "replacement"
+        return socket
+
+    connect.side_effect = replace_session
+
+    with pytest.raises(StaleBackendAction):
+        client.command("start_playlist", value="spotify:playlist:" + "p" * 22, expected_session_id="original")
 
     assert len(socket.sent) == 1
     https.assert_not_called()

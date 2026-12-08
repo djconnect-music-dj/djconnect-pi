@@ -7253,7 +7253,7 @@ def test_media_command_ack_waits_for_playback_status_without_clearing_current_tr
 
 
 @pytest.mark.parametrize("command", ["play_context_at", "start_playlist"])
-@pytest.mark.parametrize("context_change", [None, "profile", "shutdown"])
+@pytest.mark.parametrize("context_change", [None, "profile", "session", "shutdown"])
 def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, command, context_change):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -7296,6 +7296,9 @@ def test_media_start_reads_after_provider_transition(tmp_path, monkeypatch, comm
 
     if context_change == "profile":
         backend.cfg.active_profile_id = "another"
+    elif context_change == "session":
+        backend.djSession._loaded = True
+        backend.djSession._session = {"session_id": "replacement", "runtime_state": "active"}
     elif context_change == "shutdown":
         backend.shutdown()
     read_back()
@@ -7422,6 +7425,7 @@ def test_backend_queue_item_play_uses_play_context_at_command(tmp_path: Path) ->
                     "index": 2,
                 },
                 "play": True,
+                "expected_session_id": "",
             },
         ),
     ]
@@ -7657,6 +7661,26 @@ def test_queued_media_start_revalidates_its_selected_list_item(tmp_path, kind, c
     backend._apply_media_list(kind, [changed_row if changed else {**row, "imageUrl": "file:///local-cover.jpg"}])
     backend._executor.submit.call_args.args[0]()
     assert backend._play_media_item_worker.call_count == (0 if changed else 1)
+    assert not backend.mediaPlaybackBusy
+    backend.shutdown()
+
+
+@pytest.mark.parametrize("command", ["start_playlist", "play_context_at"])
+def test_queued_media_start_cannot_switch_to_a_replacement_session(tmp_path, command):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._executor.submit = Mock()
+    backend.client.command = Mock()
+    owner = backend.djSession
+    owner._loaded = True
+    owner._session = {"session_id": "original", "runtime_state": "active"}
+
+    backend.playMediaItem(command, "spotify:playlist:fixture" if command == "start_playlist" else "spotify:track:fixture")
+    backend._executor.submit.assert_called_once()
+    owner._session = {"session_id": "replacement", "runtime_state": "active"}
+    backend._executor.submit.call_args.args[0]()
+
+    backend.client.command.assert_not_called()
     assert not backend.mediaPlaybackBusy
     backend.shutdown()
 

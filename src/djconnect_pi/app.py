@@ -242,6 +242,15 @@ class _TrackInsightResult(dict):
 
 
 @dataclass(frozen=True)
+class _MediaPlaybackScope:
+    profile_context: tuple
+    backend: str
+    backend_revision: int
+    target_id: str
+    session_id: str
+
+
+@dataclass(frozen=True)
 class _OutputChoiceRequest:
     output_id: str
     name: str
@@ -5016,9 +5025,11 @@ class DJConnectBackend(QObject):
                 matches.append(command_payload)
         return matches[0] if len(matches) == 1 else {}
 
-    def _media_playback_scope(self):
-        return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
-                self.cfg.music_target_player.get("id", ""))
+    def _media_playback_scope(self) -> _MediaPlaybackScope:
+        return _MediaPlaybackScope(
+            self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision,
+            self.cfg.music_target_player.get("id", ""), self._session_controller.active_session_id(),
+        )
 
     def _media_playback_current(self, scope):
         return (not self._demo_mode and not self._shutting_down and self._application_foreground
@@ -5487,7 +5498,7 @@ class DJConnectBackend(QObject):
         started = time.monotonic()
         _LOGGER.info("Sending media item command: %s", command)
         try:
-            data = self.client.command(command, **payload)
+            data = self.client.command(command, expected_session_id=scope.session_id if scope else None, **payload)
         except DJConnectError:
             if self._media_playback_current(scope):
                 raise
@@ -5525,7 +5536,7 @@ class DJConnectBackend(QObject):
             if not self._media_playback_current(scope):
                 return
             try:
-                read(ticket=scope[0])
+                read(ticket=scope.profile_context)
             except (AuthenticationError, ProtocolVersionMismatch):
                 if self._media_playback_current(scope):
                     raise
