@@ -25,7 +25,11 @@ ColumnLayout {
         }
         return Array.from(destinations)
     }
-    onSpotifyDestinationsChanged: if (spotifyMenu && spotifyMenu.opened) spotifyMenu.close()
+    property int spotifyDestinationsRevision: 0
+    onSpotifyDestinationsChanged: {
+        spotifyDestinationsRevision += 1
+        if (spotifyMenu && spotifyMenu.opened) spotifyMenu.close()
+    }
     spacing: 4
 
     function destinationLabel(url) {
@@ -50,7 +54,12 @@ ColumnLayout {
         activeFocusOnTab: visible && attribution.ready
         Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) activate() }
         Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) activate() }
-        TapHandler { enabled: attribution.ready; onTapped: spotifyLogo.activate() }
+        TapHandler {
+            property int pressedRevision: 0
+            enabled: attribution.ready
+            onPressedChanged: if (pressed) pressedRevision = attribution.spotifyDestinationsRevision
+            onTapped: if (pressedRevision === attribution.spotifyDestinationsRevision) spotifyLogo.activate()
+        }
         onVisibleChanged: if (!visible && spotifyMenu) spotifyMenu.close()
         Rectangle {
             anchors.fill: parent

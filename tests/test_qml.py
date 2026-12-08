@@ -1050,6 +1050,20 @@ def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_spotify_attribution_ignores_a_tap_across_track_changes(width: int) -> None:
+    probe = Path(__file__).parent / "probes/spotify_attribution_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/vibecast_lookup_readback.py"
     for width in (720, 1200):
