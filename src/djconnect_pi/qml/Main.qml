@@ -9434,11 +9434,23 @@ BrandWindow {
 
     Rectangle {
         id: versionMismatchPanel
+        objectName: "versionMismatchPanel"
         anchors.fill: parent
         color: BrandTheme.alpha(BrandTheme.colors.background, "f2")
-        visible: !root.splashVisible && djconnect.versionMismatchVisible
+        visible: !root.splashVisible && djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 60
-        onVisibleChanged: if (visible) forceActiveFocus()
+        onVisibleChanged: if (visible) focusUpdateControls()
+
+        Shortcut {
+            sequences: ["Tab", "Shift+Tab"]
+            enabled: versionMismatchPanel.visible
+            onActivated: versionMismatchPanel.focusUpdateControls()
+        }
+
+        function focusUpdateControls() {
+            if (updateLogsButton.visible) updateLogsButton.forceActiveFocus()
+            else forceActiveFocus()
+        }
 
         ModalBlocker {}
 
@@ -9487,6 +9499,7 @@ BrandWindow {
                 spacing: 12
 
                 PurpleButton {
+                    id: updateLogsButton
                     visible: djconnect.logLevel !== "OFF"
                     text: root.tr("view_logs")
                     font.pixelSize: 18

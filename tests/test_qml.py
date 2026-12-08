@@ -770,6 +770,20 @@ def test_qml_has_blocking_version_mismatch_view() -> None:
     assert "djconnect.versionMismatchText" in main_qml
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_required_update_keeps_keyboard_out_of_underlying_search(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/required_update_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=25,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_startup_card_uses_visible_only_vinyl_and_spinner_motion() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
     splash_block = main_qml[main_qml.index("id: splashPanel") : main_qml.index("id: toast")]
