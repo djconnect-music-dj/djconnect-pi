@@ -5497,8 +5497,10 @@ class DJConnectBackend(QObject):
             return False
         started = time.monotonic()
         _LOGGER.info("Sending media item command: %s", command)
+        if scope is not None:
+            payload = {**payload, "expected_session_id": scope.session_id}
         try:
-            data = self.client.command(command, expected_session_id=scope.session_id if scope else None, **payload)
+            data = self.client.command(command, **payload)
         except DJConnectError:
             if self._media_playback_current(scope):
                 raise
