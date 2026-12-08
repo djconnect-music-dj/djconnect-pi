@@ -105,12 +105,17 @@ try:
         QTest.qWait(550)
     assert backend.capture_attempts == 6 and not target.exists()
 
+    window.setProperty("activeScreen", "settings")
+    window.setProperty("forceScreenAwake", False)
+    wait_for(lambda: window.property("screenBlanked"), 3500)
     for screen in ("settings", "session"):
         command_event.write_text(json.dumps({
             "command": "debug_show_screen", "payload": {"screen": screen},
         }), encoding="utf-8")
-        backend._poll_local_events()
+        with patch("djconnect_pi.app.subprocess.run"):
+            backend._poll_local_events()
         assert not command_event.exists() and window.property("activeScreen") == screen
+        assert not window.property("screenBlanked")
 
     backend.setScreenTimeoutSeconds(30)
     window.setProperty("activeScreen", "askdj")

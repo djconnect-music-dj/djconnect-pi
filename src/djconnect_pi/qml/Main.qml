@@ -1835,6 +1835,10 @@ BrandWindow {
             Qt.callLater(brightnessOverlay.captureWindow)
         }
         function onDebugScreenRequested(screen) {
+            if (root.screenBlanked) {
+                root.temporaryWake(10, false)
+                root.wakeDisplay()
+            }
             root.splashVisible = false
             root.aboutOpen = false
             root.resetPairingConfirmOpen = false
