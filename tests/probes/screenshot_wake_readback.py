@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QDeadlineTimer, QObject, QTimer
+from PySide6.QtCore import QDeadlineTimer, QObject, QTimer, Slot
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -15,6 +15,21 @@ from shiboken6 import delete
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 
+
+
+class ScreenshotBackend(DJConnectBackend):
+    def __init__(self, path):
+        super().__init__(path)
+        self.capture_attempts = 0
+        self.failures_remaining = 1
+
+    @Slot(QObject, result=bool)
+    def saveWindowScreenshot(self, window):
+        self.capture_attempts += 1
+        if self.failures_remaining:
+            self.failures_remaining -= 1
+            return False
+        return super().saveWindowScreenshot(window)
 
 def wait_for(predicate, milliseconds):
     deadline = QDeadlineTimer(milliseconds)
@@ -42,7 +57,7 @@ save_config(config_path, Config(
     command_event_file=str(command_event),
 ))
 with patch.object(QTimer, "singleShot"):
-    backend = DJConnectBackend(config_path)
+    backend = ScreenshotBackend(config_path)
 for timer in backend.findChildren(QTimer):
     timer.stop()
 for executor in (backend._executor, backend._session_executor, backend._question_executor):
@@ -72,6 +87,7 @@ try:
     with patch("djconnect_pi.app.subprocess.run"):
         backend._poll_screenshot_event()
         wait_for(target.is_file, 3500)
+    assert backend.capture_attempts == 2
     captured = QImage(str(target))
     assert not captured.isNull()
     QTest.qWait(550)
@@ -79,6 +95,15 @@ try:
     awake = screen_lightness(window.grabWindow())
     assert awake > 10
     assert screen_lightness(captured) > awake / 2
+
+    target.unlink()
+    backend.failures_remaining = 10
+    event.write_text(json.dumps({"target": str(target)}), encoding="utf-8")
+    with patch("djconnect_pi.app.subprocess.run"):
+        backend._poll_screenshot_event()
+        wait_for(lambda: backend.capture_attempts == 6, 3500)
+        QTest.qWait(550)
+    assert backend.capture_attempts == 6 and not target.exists()
 
     for screen in ("settings", "session"):
         command_event.write_text(json.dumps({

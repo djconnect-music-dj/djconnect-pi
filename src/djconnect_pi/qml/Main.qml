@@ -1831,6 +1831,7 @@ BrandWindow {
             root.temporaryWake(10, false)
             root.restartIdleTimer()
             root.wakeDisplay()
+            brightnessOverlay.beginCapture()
             Qt.callLater(brightnessOverlay.captureWindow)
         }
         function onDebugScreenRequested(screen) {
@@ -10872,14 +10873,33 @@ BrandWindow {
         visible: opacity > 0
         z: 200
         property bool capturePending: false
+        property int captureAttemptsRemaining: 0
+
+        function beginCapture() {
+            captureRetry.stop()
+            capturePending = false
+            captureAttemptsRemaining = 4
+        }
 
         function captureWindow() {
+            if (captureAttemptsRemaining <= 0) return
             if (brightnessFade.running) {
                 capturePending = true
                 return
             }
             capturePending = false
-            djconnect.saveWindowScreenshot(root)
+            captureAttemptsRemaining -= 1
+            if (djconnect.saveWindowScreenshot(root)) {
+                captureAttemptsRemaining = 0
+            } else if (captureAttemptsRemaining > 0) {
+                captureRetry.restart()
+            }
+        }
+
+        Timer {
+            id: captureRetry
+            interval: 400
+            onTriggered: brightnessOverlay.captureWindow()
         }
 
         Behavior on opacity {
