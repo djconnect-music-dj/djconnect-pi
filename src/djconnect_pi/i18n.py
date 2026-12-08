@@ -1465,6 +1465,38 @@ for _key, _values in _SESSION_TRANSLATIONS.items():
         TRANSLATIONS[_language][_key] = _value
 
 
+
+TRANSLATIONS['nl'].update({
+    'session_for_you_output': 'Kies een luidspreker',
+    'session_for_you_preparing': 'Voorstel voorbereiden…',
+    'session_for_you_unavailable': 'Er is nu geen voorstel beschikbaar.',
+})
+
+TRANSLATIONS['en'].update({
+    'session_for_you_output': 'Choose a speaker',
+    'session_for_you_preparing': 'Preparing a suggestion…',
+    'session_for_you_unavailable': 'No suggestion is available right now.',
+})
+
+TRANSLATIONS['de'].update({
+    'session_for_you_output': 'Lautsprecher auswählen',
+    'session_for_you_preparing': 'Vorschlag wird vorbereitet…',
+    'session_for_you_unavailable': 'Momentan ist kein Vorschlag verfügbar.',
+})
+
+TRANSLATIONS['fr'].update({
+    'session_for_you_output': 'Choisir une enceinte',
+    'session_for_you_preparing': 'Préparation d’une suggestion…',
+    'session_for_you_unavailable': 'Aucune suggestion disponible pour le moment.',
+})
+
+TRANSLATIONS['es'].update({
+    'session_for_you_output': 'Elige un altavoz',
+    'session_for_you_preparing': 'Preparando una sugerencia…',
+    'session_for_you_unavailable': 'No hay ninguna sugerencia disponible ahora.',
+})
+
+
 def normalize_language(language: str) -> str:
     if not language:
         return "en"

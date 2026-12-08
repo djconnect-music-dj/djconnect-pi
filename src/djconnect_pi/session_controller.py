@@ -47,6 +47,7 @@ from .session_current_reply import (
     reply_playback_offer,
     reply_valid,
 )
+from .session_for_you import ForYouCard, decode_for_you, for_you_supported
 from .session_forecast import ForecastReceiver, forecast_supported
 from .session_forecast import projection as forecast_projection
 from .session_forecast_image import ForecastImages
@@ -185,6 +186,8 @@ class SessionController(QObject):
     momentInsightChanged = Signal()
     personaReactionChanged = Signal()
     momentSpeakerChanged = Signal()
+    forYouChanged = Signal()
+    _forYouReady = Signal(object, object, object)
     _momentInsightReady = Signal(object, object, object)
     _ready = Signal(object)
     _pairedBroadcast = Signal(object, str)
@@ -199,6 +202,8 @@ class SessionController(QObject):
         self._broadcast_scope = None
         self._broadcast_stop = None
         self._clock = ExpiryClock()
+        self._for_you = ForYouCard()
+        self._for_you_presentation = {}
         self._foreground = True
         self._view_active = view_active
         self._contribution_wake_scope = None
@@ -343,6 +348,10 @@ class SessionController(QObject):
         self.changed.connect(self._notify_flow_rows)
         self.contextCleared.connect(self._content_delete.cancel)
         self._ready.connect(self._apply)
+        self._forYouReady.connect(self._finish_for_you)
+        self.changed.connect(self._update_for_you_presentation)
+        if hasattr(backend, "askDjChanged"):
+            backend.askDjChanged.connect(self._update_for_you_presentation)
         self._pairedBroadcast.connect(self._apply_paired_broadcast)
         self.changed.connect(self._sync_paired_broadcast)
         backend.settingsChanged.connect(self._sync_paired_broadcast)
@@ -1448,6 +1457,81 @@ class SessionController(QObject):
         )
         return {"state": "ready", "sections": sections, "demo": True}
 
+    def _for_you_scope(self):
+        if for_you_supported(self._caps) and not self.backend.cfg.private_session:
+            if owner := self._active_conversation_scope():
+                return (*owner, self._owner_epoch)
+
+    def _for_you_settings(self):
+        return tuple(self._session.get(field) for field in (
+            "selected_mood", "mood_revision", "dj_persona", "persona_revision",
+            "selected_presence", "presence_revision", "music_backend",
+        ))
+
+    def _for_you_available(self):
+        return not self._question_running and not getattr(self.backend, "askDjBusy", False)
+
+    @Property("QVariantMap", notify=forYouChanged)
+    def forYouOffer(self):
+        return self._for_you.state(self._for_you_scope(), self._clock.now(),
+                                   available=self._for_you_available())
+
+    def _update_for_you_presentation(self):
+        state = self.forYouOffer
+        if self._for_you_presentation != state:
+            self._for_you_presentation = state
+            self.forYouChanged.emit()
+
+    def _receive_for_you(self, scope, value, observed_at):
+        if scope is not None:
+            value = decode_for_you(value, scope[1], self._session.get("mood_revision"))
+            self._for_you.observe(scope, value, observed_at)
+        self._update_for_you_presentation()
+
+    @Slot(str, str, str)
+    def forYouAction(self, offer_id, operation, action_id):
+        scope = self._for_you_scope()
+        request = self._for_you.begin(scope, self._clock.now(), offer_id, operation, action_id,
+                                      available=self._for_you_available())
+        if request is None:
+            return
+        binding = scope[0]
+        action_scope = (scope, self._view_epoch, self._for_you_settings())
+        self._update_for_you_presentation()
+
+        def current():
+            return (action_scope == (self._for_you_scope(), self._view_epoch, self._for_you_settings())
+                    and self._for_you.current(scope, request, self._clock.now()))
+
+        def execute():
+            response = None
+            try:
+                if current():
+                    response = self.transport.for_you_action(
+                        binding, **request, message_id="pi-for-you-" + uuid4().hex, scope_current=current)
+            except SessionError:
+                pass  # The sent operation may have succeeded. Refresh the projection without replay.
+            self._forYouReady.emit(action_scope, request, (response, self._clock.now()))
+
+        executor = self.backend._session_executor if operation == "dismiss" else self.backend._question_executor
+        try:
+            executor.submit(execute)
+        except RuntimeError:
+            self._for_you.finish(request)
+            self._update_for_you_presentation()
+
+    @Slot(object, object, object)
+    def _finish_for_you(self, action_scope, request, observation):
+        if not self._for_you.finish(request):
+            return
+        scope = self._for_you_scope()
+        if action_scope == (scope, self._view_epoch, self._for_you_settings()):
+            response, observed_at = observation
+            if isinstance(response, dict) and response.get("success") is True and "for_you" in response:
+                self._receive_for_you(scope, response["for_you"], observed_at)
+            self.refresh()
+        self._update_for_you_presentation()
+
     def _forecast_owner_scope(self):
         if owner := self._active_conversation_scope():
             return (*owner, self._owner_epoch, self._view_epoch)
@@ -1527,6 +1611,7 @@ class SessionController(QObject):
 
     def _expire(self):
         now = self._clock.now()
+        self._update_for_you_presentation()
         self._reconcile_moment_insight()
         headers_expired = self._expire_history_headers(now) or self._history_dirty
         self._history_dirty = False
@@ -3236,6 +3321,7 @@ class SessionController(QObject):
                     observed_at = monotonic()
                     observed_utc = self._clock.now()
                     session = active_session(response)
+                    result["for_you_observation"] = (response.get("for_you"), observed_utc)
                     if output and output == self._playback_control.playback_output_ticket():
                         result["playback_timing"] = (output, observed_at, observed_utc)
                     return session
@@ -3527,6 +3613,7 @@ class SessionController(QObject):
                                 else:
                                     if started.get("runtime_state") == "active":
                                         result["session"] = started
+                                        result["for_you_observation"] = (start_reply.get("for_you"), self._clock.now())
                     elif action == "end":
                         end_reply = self.transport.end(binding, value)
                         ended = end_reply.get("session") if isinstance(end_reply, dict) else None
@@ -4057,6 +4144,8 @@ class SessionController(QObject):
                     self._playback_control.hide(reset=True)
                 self._moments = live_presentations(self._session, now=self._clock.now())
                 self._caps = result.get("capabilities", self._caps)
+                if same_view and "for_you_observation" in result:
+                    self._receive_for_you(self._for_you_scope(), *result["for_you_observation"])
                 owner_scope = self._forecast_owner_scope() if result["view_epoch"] == self._view_epoch else None
                 self._forecast.receive(self._session, self._caps, self._clock.now(), owner_scope=owner_scope,
                     preserve_transport=self._forecast_visible and result.get("forecast_transport_interrupted", False))

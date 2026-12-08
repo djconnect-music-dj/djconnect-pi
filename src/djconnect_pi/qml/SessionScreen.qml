@@ -2841,6 +2841,16 @@ Item {
                 starting: screen.owner.startingSession
                 onStartRequested: function(mood) { screen.owner.start(mood) }
             }
+            SessionForYouCard {
+                offer: screen.owner ? screen.owner.forYouOffer : ({})
+                visible: screen.liveViewOpen && !screen.historical && !screen.showForecast && !!offer.visible
+                compact: screen.compact
+                translate: screen.tr
+                Layout.fillWidth: true
+                onActionRequested: function(operation, actionId) {
+                    screen.owner.forYouAction(offer.offer_id, operation, actionId)
+                }
+            }
             // Current music context precedes admitted native Moments, as in the Apple header.
             GlassCard {
                 id: playbackMetadata

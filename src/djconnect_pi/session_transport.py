@@ -1038,6 +1038,29 @@ class SessionTransport:
             "conversation_context": context, "conversation_scope": "profile",
             "language": locale_for_language(binding.language), "audio_response": "never"}, timeout=(8, 120))
 
+    def for_you_action(self, binding, *, context, operation, result_id="", action_id="",
+                       text="", message_id="", scope_current):
+        if not private_binding_allowed(binding) or set(context) != {"session_id", "thread_id"}:
+            raise SessionError("denied")
+        context = {key: identifier(value) for key, value in context.items()}
+        if any(len(value) > 256 or value != value.strip() for value in context.values()):
+            raise SessionError("invalid")
+        payload = {"conversation_context": context, "conversation_scope": "profile",
+                   "language": locale_for_language(binding.language), "audio_response": "never"}
+        if operation in ("select", "dismiss"):
+            payload["choice_action"] = {
+                "operation": operation, "result_set_id": identifier(result_id),
+                "action_id": identifier(action_id) if operation == "select" else "",
+            }
+        elif operation != "refresh":
+            raise SessionError("invalid")
+        if operation != "dismiss":
+            if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 720:
+                raise SessionError("invalid")
+            payload.update(text=text, client_message_id=identifier(message_id))
+        return self._request(binding, "POST", "ask_dj/message", payload,
+                             timeout=(8, 120), scope_current=scope_current)
+
     def play_reply_choice(self, binding, session_id, message_id, result_id, action_id):
         context = {} if session_id is None else {"session_id": identifier(session_id)}
         return self._request(binding, "POST", "ask_dj/message", {
