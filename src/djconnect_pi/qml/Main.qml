@@ -350,6 +350,7 @@ BrandWindow {
                 || root.musicDnaDisableConfirmOpen || root.musicDnaClearConfirmOpen || (musicDiscoveryLoader.item && musicDiscoveryLoader.item.detailVisible))
             return ""
         if (djconnect.logsVisible) return "logs"
+        if (djconnect.versionMismatchVisible) return ""
         if (root.aboutOpen) return "about"
         if (root.activeScreen === "history" || root.activeScreen === "session-history") {
             if (sharedSessionScreen.historyNavigationBlocked) return ""
