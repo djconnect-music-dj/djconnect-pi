@@ -5798,7 +5798,7 @@ def test_output_name_metadata_keeps_confirmation_and_commands_bound_to_the_origi
     backend.playback.output_device_details = ()
     assert backend.pendingOutputChoiceNameFromId
     backend._run.call_args.args[1]()
-    backend.client.command.assert_called_once_with("set_output", value="speaker-without-name")
+    backend.client.command.assert_called_once_with("set_output", value="speaker-without-name", scope_current=ANY)
     assert backend.outputDevice == "Keuken" and backend.outputDeviceId == "speaker-current"
     backend._run.call_args.kwargs["done"]()
     assert backend.outputDeviceId == "speaker-without-name"
@@ -5901,7 +5901,7 @@ def test_backend_output_choice_confirms_the_exact_id_with_bounded_reads(tmp_path
         reads += 1
         assert binding == transport.binding()
         assert backend.pendingOutputChoiceName == "Speaker" and backend.outputDeviceId == "speaker-a"
-        backend.client.command.assert_called_once_with("set_output", value="speaker-b")
+        backend.client.command.assert_called_once_with("set_output", value="speaker-b", scope_current=ANY)
         if outcome == "offline":
             raise SessionError("offline")
         active = "speaker-a"
@@ -5926,7 +5926,7 @@ def test_backend_output_choice_confirms_the_exact_id_with_bounded_reads(tmp_path
     backend._run.assert_called_once()
     command = backend._run.call_args
     command.args[1]()
-    backend.client.command.assert_called_once_with("set_output", value="speaker-b")
+    backend.client.command.assert_called_once_with("set_output", value="speaker-b", scope_current=ANY)
     backend._refresh_worker.assert_not_called()
     assert backend.outputDeviceId == "speaker-a"
     assert reads == {"confirmed": 2, "stale": 3, "rejected": 0, "profile": 2, "output_changed": 2}.get(outcome, 1)
@@ -5962,7 +5962,7 @@ def test_compact_output_refresh_updates_inventory_without_changing_playback(tmp_
     assert backend.controlOutputsRefreshing
     backend._run.assert_called_once()
     backend._run.call_args.args[1]()
-    backend.client.command.assert_called_once_with("devices")
+    backend.client.command.assert_called_once_with("devices", scope_current=ANY)
     backend._run.call_args.kwargs["done"]()
     assert not backend.controlOutputsRefreshing and backend.outputDeviceId == "active"
     assert backend.controlOutputsStatus == ("unavailable" if outcome == "failed" else "ready")
@@ -6002,13 +6002,64 @@ def test_manual_control_output_refresh_rechecks_the_active_device_without_replac
     elif outcome == "profile":
         backend.cfg.active_profile_id = "another-profile"
     task.kwargs["done"]()
-    backend.client.command.assert_called_once_with("devices")
+    backend.client.command.assert_called_once_with("devices", scope_current=ANY)
     transport.playback_status.assert_called_once_with(binding)
     expected_output = {"confirmed": "after", "inventory_failed": "after", "stale": "newer"}.get(outcome, "before")
     assert backend.outputDeviceId == expected_output
     assert backend.playback.title == ("Newer track" if outcome == "stale" else "Original track")
     assert backend.playback.volume_output_id == ("before" if expected_output == "before" else "")
     assert not backend.controlOutputsRefreshing
+
+
+@pytest.mark.parametrize("operation", ["inventory", "select"])
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_control_outputs_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, operation, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_id="original", explicit_profile_id="original",
+        music_backend="spotify_direct", music_backend_available=True,
+    ))
+    backend = DJConnectBackend(path)
+    backend._set_backend_available(True)
+    backend._run = Mock()
+    backend._read_active_control_output = Mock()
+    backend.playback = Playback(title="Current track", uri="fixture:current",
+        output_device="Original", output_device_id="before", output_device_active=True,
+        output_devices=("Original", "Selected"), output_device_details=(
+            {"name": "Original", "value": "before"}, {"name": "Selected", "value": "after"},
+        ))
+
+    def change_profile():
+        backend.cfg.active_profile_id = backend.cfg.explicit_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original", "devices": []}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if operation == "inventory":
+        backend.refreshControlOutputs()
+    else:
+        backend.setOutputChoice("after")
+    task = backend._run.call_args
+    task.args[1]()
+    task.kwargs["done"]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.outputDeviceId == "before" and backend.outputDevices == ["Original", "Selected"]
+    assert not backend.controlOutputsRefreshing and not backend.pendingOutputChoiceName
+    backend._read_active_control_output.assert_not_called()
 
 
 def test_backend_manual_refresh_clears_pending_output_device(tmp_path: Path) -> None:

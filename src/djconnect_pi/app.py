@@ -3463,11 +3463,21 @@ class DJConnectBackend(QObject):
         self.outputDeviceChanged.emit()
         inventory = active = None
 
+        def scope_current() -> bool:
+            return self._control_outputs_request is context and context == self._private_read_context()
+
         def worker() -> None:
             nonlocal inventory, active
-            if self._control_outputs_request is not context or context != self._private_read_context():
+            if not scope_current():
                 return
-            result = self.client.command("devices")
+            try:
+                result = self.client.command("devices", scope_current=scope_current)
+            except (DJConnectError, requests.RequestException):
+                if scope_current():
+                    raise
+                return
+            if not scope_current():
+                return
             if result.get("success") is not False:
                 playback = result.get("playback")
                 containers = (result, playback) if isinstance(playback, dict) else (result,)
@@ -3476,7 +3486,7 @@ class DJConnectBackend(QObject):
                              if isinstance(container.get(key), (list, dict))), None)
                 if rows is not None:
                     inventory = self.client.playback_from_status({"output_devices": rows})
-            if manual and self._control_outputs_request is context and context == self._private_read_context():
+            if manual and scope_current():
                 active = self._read_active_control_output()
 
         self._run(self.tr_key("session_output_refresh"), worker,
@@ -3577,24 +3587,32 @@ class DJConnectBackend(QObject):
         self.cancelPlaybackSeek()
         self.outputDeviceChanged.emit()
 
+        def scope_current() -> bool:
+            return self._output_choice_current(request)
+
         def worker() -> None:
             nonlocal confirmed
-            if not self._output_choice_current(request):
+            if not scope_current():
                 return
             try:
                 binding = self._session_controller.transport.binding()
             except SessionError:
                 return
-            result = self.client.command("set_output", value=output_value)
-            if result.get("success") is False:
+            try:
+                result = self.client.command("set_output", value=output_value, scope_current=scope_current)
+            except (DJConnectError, requests.RequestException):
+                if scope_current():
+                    raise
+                return
+            if not scope_current() or result.get("success") is False:
                 return
             for delay in OUTPUT_CONFIRMATION_DELAYS:
                 if delay:
                     time.sleep(delay)
-                if not self._output_choice_current(request):
+                if not scope_current():
                     return
                 active = self._read_active_control_output(binding=binding, backend_scope=request.backend_scope)
-                if active is None or not self._output_choice_current(request):
+                if active is None or not scope_current():
                     return
                 if active.output_device_id == output_value:
                     confirmed = active
