@@ -3920,7 +3920,7 @@ class DJConnectBackend(QObject):
             if not current():
                 return
             try:
-                data = read()
+                data = read(scope_current=current) if music_dna else read()
                 if music_dna:
                     profile = data.get("profile")
                     if (data.get("success") is not True or data.get("format") != "djconnect.music_dna.export"
@@ -5879,10 +5879,14 @@ class DJConnectBackend(QObject):
             return
         ticket = current
         retryable = False
+
+        def scope_current() -> bool:
+            return (ticket == self._private_read_context()
+                    and (readback_scope is None or self._music_dna_readback_current(readback_scope)))
+
         try:
-            data = self.client.music_dna_profile()
-            if (ticket != self._private_read_context()
-                    or (readback_scope is not None and not self._music_dna_readback_current(readback_scope))):
+            data = self.client.music_dna_profile(scope_current=scope_current)
+            if not scope_current():
                 return
             if (readback_scope is not None and data.get("success") is not False
                     and (type(data.get("enabled")) is not bool or not isinstance(data.get("profile"), dict))):
@@ -5892,7 +5896,9 @@ class DJConnectBackend(QObject):
                 ticket = self._private_read_context()
                 self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch):
-            raise
+            if scope_current():
+                raise
+            return
         except ProfileContextError as exc:
             data = {"success": False, "error": exc.code}
         except (BackendUnavailable, requests.RequestException):
@@ -5900,12 +5906,16 @@ class DJConnectBackend(QObject):
             retryable = True
         except DJConnectError:
             data = {"success": False, "error": "music_dna_unavailable"}
+        if not scope_current():
+            return
         self._musicDnaReady.emit(_MusicDnaProfileResult(
             data, ticket, manual=manual, retryable=retryable, readback_scope=readback_scope,
         ))
 
     def _music_dna_settings_worker(self, *, scope=None, **settings: object) -> None:
-        self._music_dna_mutation_worker(lambda: self.client.music_dna_settings(**settings), scope)
+        self._music_dna_mutation_worker(
+            lambda scope_current: self.client.music_dna_settings(scope_current=scope_current, **settings), scope,
+        )
 
     def _music_dna_clear_worker(self, *, scope=None) -> None:
         self._music_dna_mutation_worker(self.client.music_dna_clear, scope)
@@ -5916,7 +5926,7 @@ class DJConnectBackend(QObject):
         data = None
         try:
             if self._music_dna_readback_current(scope):
-                data = send()
+                data = send(scope_current=lambda: self._music_dna_readback_current(scope))
         except (AuthenticationError, ProtocolVersionMismatch):
             if self._music_dna_readback_current(scope):
                 raise
@@ -6015,7 +6025,9 @@ class DJConnectBackend(QObject):
         profile = None
         try:
             if self._music_dna_readback_current(scope):
-                profile = self.client.music_dna_settings(enabled=True)
+                profile = self.client.music_dna_settings(
+                    enabled=True, scope_current=lambda: self._music_dna_readback_current(scope),
+                )
         except (AuthenticationError, ProtocolVersionMismatch):
             if self._music_dna_readback_current(scope):
                 raise

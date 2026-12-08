@@ -420,7 +420,7 @@ def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_pa
     assert backend.musicDiscoveryBusy
     backend._run.call_args.args[1]()
 
-    backend.client.music_dna_settings.assert_called_once_with(enabled=True)
+    backend.client.music_dna_settings.assert_called_once_with(enabled=True, scope_current=ANY)
     backend.client.music_discovery_feed.assert_not_called()
     compact = context_change is None and reply.get("success") is True and type(reply.get("enabled")) is bool and "profile" not in reply
     reads = backend._run.call_args_list[1:]
@@ -430,7 +430,7 @@ def test_music_discovery_consent_loads_feed_only_after_exact_confirmation(tmp_pa
         assert readback.args[0] == backend.t("music_dna")
         readback.args[1]()
         readback.kwargs["done"]()
-        backend.client.music_dna_profile.assert_called_once_with()
+        backend.client.music_dna_profile.assert_called_once_with(scope_current=ANY)
         assert backend.musicDnaLoaded
     if reads_feed:
         assert backend.musicDnaEnabled and backend.musicDiscoveryBusy
@@ -469,7 +469,8 @@ def test_music_dna_writes_read_back_one_current_profile(tmp_path, action, interr
     backend.client.music_dna_settings = Mock(return_value=acknowledgement)
     backend.client.music_dna_clear = Mock(return_value=acknowledgement)
 
-    def profile():
+    def profile(*, scope_current):
+        assert scope_current()
         if interruption == "offline":
             raise BackendUnavailable("fixture offline")
         if interruption == "malformed":
@@ -501,13 +502,13 @@ def test_music_dna_writes_read_back_one_current_profile(tmp_path, action, interr
     readback.args[1]()
     readback.kwargs["done"]()
 
-    backend.client.music_dna_profile.assert_called_once_with()
+    backend.client.music_dna_profile.assert_called_once_with(scope_current=ANY)
     assert not backend.musicDnaBusy and backend._run.call_count == 2
     if action == "clear":
-        backend.client.music_dna_clear.assert_called_once_with()
+        backend.client.music_dna_clear.assert_called_once_with(scope_current=ANY)
         backend.client.music_dna_settings.assert_not_called()
     else:
-        backend.client.music_dna_settings.assert_called_once_with(enabled=enabled)
+        backend.client.music_dna_settings.assert_called_once_with(enabled=enabled, scope_current=ANY)
         backend.client.music_dna_clear.assert_not_called()
     if interruption is None:
         assert backend.musicDnaLoaded and backend.musicDnaEnabled is enabled
@@ -8226,7 +8227,8 @@ def test_owner_scope_notification_clears_private_views_without_invalidating_curr
 def test_worker_drops_changed_owner_before_profile_metadata_adoption(tmp_path):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
-    def delayed():
+    def delayed(*, scope_current):
+        assert scope_current()
         backend._session_controller._owner_epoch += 1
         return {"success": True, "profile_id": "stale-private"}
     backend.client.music_dna_profile = Mock(side_effect=delayed)
@@ -8234,6 +8236,56 @@ def test_worker_drops_changed_owner_before_profile_metadata_adoption(tmp_path):
         backend._music_dna_profile_worker()
     adopt.assert_not_called()
     assert backend.cfg.active_profile_id != "stale-private"
+
+
+@pytest.mark.parametrize("operation", ["profile", "settings", "clear", "consent", "export"])
+def test_music_dna_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, operation):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture",
+        active_profile_type="personal", active_profile_id="original", music_dna_key="original-key",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend._set_backend_available(True)
+    destination = tmp_path / "profile-export.json"
+
+    def reply(*_args, **_kwargs):
+        backend.cfg.active_profile_id = "replacement"
+        backend.cfg.music_dna_key = "replacement-key"
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {
+            "success": True, "profile_id": "original", "music_dna_key": "original-key",
+            "enabled": True, "profile": {"summary": "Original profile"},
+        }
+        if operation == "export":
+            response.json.return_value.update(
+                format="djconnect.music_dna.export", schema_version=1,
+                profile={"music_dna_key": "original-key", "enabled": True, "profile": {"summary": "Original"}},
+            )
+        return response
+
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if operation == "profile":
+        backend._music_dna_profile_worker()
+    elif operation == "settings":
+        backend._music_dna_settings_worker(enabled=False)
+    elif operation == "clear":
+        backend._music_dna_clear_worker()
+    elif operation == "consent":
+        backend._music_discovery_accept_worker()
+    else:
+        backend._music_dna_loaded = backend._music_dna_enabled = True
+        backend.exportMusicDna(QUrl.fromLocalFile(str(destination)), backend.musicDnaContextRevision)
+        backend._executor.submit.call_args.args[0]()
+
+    post.assert_called_once()
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.cfg.music_dna_key == "replacement-key"
+    assert not backend.musicDnaSummary
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("action,method", [

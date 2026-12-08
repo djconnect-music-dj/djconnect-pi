@@ -441,28 +441,47 @@ class HAClient:
         self._validate_ha_version(data)
         return data
 
-    def music_dna_profile(self) -> dict[str, Any]:
+    def music_dna_profile(self, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         self._refresh_websocket_capabilities()
-        return self._music_dna_request("djconnect/music_dna/profile", "music_dna/profile", self._base_payload(request_source="music_dna"))
+        return self._music_dna_request(
+            "djconnect/music_dna/profile", "music_dna/profile", self._base_payload(request_source="music_dna"),
+            scope_current=scope_current,
+        )
 
-    def music_dna_settings(self, **settings: Any) -> dict[str, Any]:
+    def music_dna_settings(
+        self, *, scope_current: Callable[[], bool] | None = None, **settings: Any,
+    ) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         self._refresh_websocket_capabilities()
-        return self._music_dna_request("djconnect/music_dna/settings", "music_dna/settings", self._base_payload(request_source="music_dna", **settings))
+        return self._music_dna_request(
+            "djconnect/music_dna/settings", "music_dna/settings", self._base_payload(request_source="music_dna", **settings),
+            scope_current=scope_current,
+        )
 
-    def music_dna_clear(self) -> dict[str, Any]:
+    def music_dna_clear(self, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         self._refresh_websocket_capabilities()
-        return self._music_dna_request("djconnect/music_dna/clear", "music_dna/clear", self._base_payload(request_source="music_dna"))
+        return self._music_dna_request(
+            "djconnect/music_dna/clear", "music_dna/clear", self._base_payload(request_source="music_dna"),
+            scope_current=scope_current,
+        )
 
-    def music_dna_export(self) -> dict[str, Any]:
+    def music_dna_export(self, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        self._require_command_scope(None, scope_current)
         body = self._base_payload(request_source="music_dna")
         if self.cfg.music_dna_key:
             body["music_dna_key"] = self.cfg.music_dna_key
         url = self._djconnect_url("music_dna/export")
         _LOGGER.debug("POST %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
         started = time.monotonic()
-        response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
+        headers = self._headers()
+        self._require_command_scope(None, scope_current)
+        response = requests.post(url, json=body, headers=headers, timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+        self._require_command_scope(None, scope_current)
         data = self._json(response)
+        self._require_command_scope(None, scope_current)
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
@@ -484,10 +503,16 @@ class HAClient:
         self._validate_ha_version(data)
         return data
 
-    def _music_dna_request(self, message_type: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    def _music_dna_request(
+        self, message_type: str, path: str, body: dict[str, Any], *,
+        scope_current: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
         if self.cfg.music_dna_key:
             body["music_dna_key"] = self.cfg.music_dna_key
-        data = self._try_websocket(message_type, body, command=message_type, timeout=max(self.timeout, 10.0))
+        data = self._try_websocket(
+            message_type, body, command=message_type, timeout=max(self.timeout, 10.0), scope_current=scope_current,
+        )
+        self._require_command_scope(None, scope_current)
         if data is not None:
             _require_music_dna_success(data)
             self.update_backend_summary(data)
@@ -498,9 +523,13 @@ class HAClient:
         url = self._music_dna_fallback_url(message_type, path)
         _LOGGER.debug("POST %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
         started = time.monotonic()
-        response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
+        headers = self._headers()
+        self._require_command_scope(None, scope_current)
+        response = requests.post(url, json=body, headers=headers, timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+        self._require_command_scope(None, scope_current)
         data = self._json(response)
+        self._require_command_scope(None, scope_current)
         _require_music_dna_success(data)
         self.apply_profile_context(data)
         self.update_backend_summary(data)
