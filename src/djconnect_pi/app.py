@@ -5385,9 +5385,21 @@ class DJConnectBackend(QObject):
         about_started = elapsed_time()
         about_binding = self._private_read_context() if self.paired else None
         artwork_ticket = self._session_controller.artwork_status_ticket() if about_binding is not None else None
+        def scope_current() -> bool:
+            return about_binding is None or about_binding == self._private_read_context()
+
         _LOGGER.debug("Refreshing playback status")
-        data = self.client.command("status") if self.paired else self.client.status()
+        try:
+            data = self.client.command("status", scope_current=scope_current) if self.paired else self.client.status()
+        except StaleBackendAction:
+            if scope_current():
+                raise
+            return
         observed_at = time.monotonic()
+        if not scope_current():
+            # A current reply may resolve the paired Profile for the first time.
+            self._persist_backend_summary()
+            return
         if ticket is not None and ticket != self._private_read_context():
             return
         about_scope = self._about_music_scope()
@@ -5409,8 +5421,10 @@ class DJConnectBackend(QObject):
             playback.output_device_identifier_label = self.playback.output_device_identifier_label
         if self.paired and (not playback.output_devices or not playback.output_device):
             try:
-                devices_data = self.client.command("devices")
+                devices_data = self.client.command("devices", scope_current=scope_current)
                 self._persist_backend_summary()
+                if not scope_current():
+                    return
                 devices_playback = self.client.playback_from_status(devices_data)
                 if devices_playback.output_devices:
                     playback.output_devices = devices_playback.output_devices
@@ -5421,17 +5435,26 @@ class DJConnectBackend(QObject):
                     playback.output_device_identifier_label = devices_playback.output_device_identifier_label
                     _LOGGER.debug("Loaded active output device from Home Assistant devices command: %s", playback.output_device)
             except DJConnectError as exc:
+                if not scope_current():
+                    return
                 _LOGGER.warning("Output devices refresh failed: %s", exc)
         if self.paired:
-            if ticket is not None and ticket != self._private_read_context():
+            if not scope_current() or (ticket is not None and ticket != self._private_read_context()):
                 return
             try:
-                status = self.client.status(playback, queue_items=self._queue_items)
+                status = self.client.status(playback, queue_items=self._queue_items, scope_current=scope_current)
+            except StaleBackendAction:
+                if scope_current():
+                    raise
+                return
             except (requests.ConnectionError, requests.Timeout):
                 if not (status_via_websocket and active_origin and data.get("success") is True):
                     raise
                 _LOGGER.debug("Supplementary device status unavailable after authenticated WebSocket status")
                 status = {}
+            self._persist_backend_summary()
+            if not scope_current():
+                return
             compatible_status = compatible_status or confirms_ha_version(self.cfg.version, status)
             if isinstance(status, StatusObservation):
                 if not status_via_websocket:
@@ -5439,10 +5462,9 @@ class DJConnectBackend(QObject):
                 if (status.authenticated_origin and status.get("success") is True
                         and isinstance(status.get("llm_backend_status"), str)):
                     ai_backend_status = status["llm_backend_status"]
-            self._persist_backend_summary()
         if playback.image_url:
             playback.image_url = cached_image_url(playback.image_url, timeout_seconds=3)
-        if ticket is not None and ticket != self._private_read_context():
+        if not scope_current() or (ticket is not None and ticket != self._private_read_context()):
             return
         if compatible_status:
             self._compatibleStatusReady.emit(version_context)

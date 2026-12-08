@@ -7018,6 +7018,54 @@ def test_backend_refresh_deduplicates_without_global_busy_or_unchanged_config_si
     signals.busy.assert_not_called()
 
 
+@pytest.mark.parametrize("stage", ["status", "devices", "supplementary"])
+def test_playback_refresh_ignores_actual_https_reply_from_old_profile(tmp_path: Path, monkeypatch, stage):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend.playback = Playback(title="Current track")
+    calls = []
+
+    def reply(_url, *, json, **_kwargs):
+        route = json.get("command") or "supplementary"
+        calls.append(route)
+        if route == stage:
+            backend.cfg.active_profile_id = "replacement"
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original",
+                                      "playback": {"title": "Original profile track"}}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", reply)
+    backend._refresh_worker()
+
+    assert calls[-1] == stage
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.title == "Current track"
+
+
+def test_playback_refresh_keeps_a_new_authoritative_profile_resolution(tmp_path: Path, monkeypatch):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="fixture"))
+    backend = DJConnectBackend(path)
+    response = Mock(status_code=200, content=b"reply", history=[])
+    response.json.return_value = {"success": True, "profile_id": "resolved",
+                                  "playback": {"title": "Track from a newly resolved profile"}}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(backend.client, "_try_websocket", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+
+    backend._refresh_worker()
+
+    post.assert_called_once()
+    assert backend.cfg.active_profile_id == load_config(path).active_profile_id == "resolved"
+
+
 def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
@@ -7028,7 +7076,8 @@ def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: P
     statuses: list[object] = []
 
     class FakeClient:
-        def command(self, command: str, **payload: object) -> dict[str, object]:
+        def command(self, command: str, *, scope_current, **payload: object) -> dict[str, object]:
+            assert scope_current()
             calls.append((command, payload))
             if command == "status":
                 return {"playback": {"title": "Song", "artist": "Artist"}}
@@ -7039,7 +7088,8 @@ def test_backend_refresh_loads_output_devices_when_status_omits_them(tmp_path: P
         def playback_from_status(self, data: dict[str, object]) -> object:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             statuses.append((playback, queue_items))
             return {"success": True}
 
@@ -7109,7 +7159,8 @@ def test_backend_refresh_replaces_local_output_list_with_latest_ha_list(tmp_path
         def playback_from_status(self, data: dict[str, object]) -> Playback:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             return {"success": True}
 
     backend.client = FakeClient()  # type: ignore[assignment]
@@ -7136,7 +7187,8 @@ def test_backend_refresh_caches_now_playing_artwork_before_render(tmp_path: Path
         def playback_from_status(self, data: dict[str, object]) -> Playback:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             return {"success": True}
 
     monkeypatch.setattr("djconnect_pi.app.cached_image_url", lambda url, **kwargs: "file:///cache/art.jpg")
@@ -7197,7 +7249,8 @@ def test_backend_refresh_loads_active_output_device_when_status_omits_it(tmp_pat
         def playback_from_status(self, data: dict[str, object]) -> object:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             statuses.append(playback)
             return {"success": True}
 
@@ -7229,7 +7282,8 @@ def test_backend_refresh_preserves_selected_output_device_when_status_omits_it(t
         def playback_from_status(self, data: dict[str, object]) -> object:
             return parser.playback_from_status(data)
 
-        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None) -> dict[str, object]:
+        def status(self, playback: object, queue_items: list[dict[str, object]] | None = None, *, scope_current) -> dict[str, object]:
+            assert scope_current()
             statuses.append(playback)
             return {"success": True}
 
@@ -8540,7 +8594,7 @@ def test_only_independent_typed_status_reanchors_compact_progress(tmp_path, monk
     now[0] += 2
     assert backend.compactPlaybackPositionMilliseconds == (14_750 if playing is True else 12_750)
     assert backend.positionMilliseconds == 12_750
-    assert backend.client.command.call_args_list == [call("status"), call("status")]
+    assert backend.client.command.call_args_list == [call("status", scope_current=ANY), call("status", scope_current=ANY)]
     backend.shutdown()
 
 

@@ -196,7 +196,10 @@ class HAClient:
             self.cfg.paired = True
         return data
 
-    def status(self, playback: Playback | None = None, queue_items: list[dict[str, object]] | None = None) -> dict[str, Any]:
+    def status(
+        self, playback: Playback | None = None, queue_items: list[dict[str, object]] | None = None,
+        *, scope_current: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
         payload = self._base_payload(ha_pairing_status="paired" if self.cfg.paired else "pending", request_source="status")
         if playback is not None:
             output_devices = list(playback.output_devices)
@@ -242,6 +245,7 @@ class HAClient:
         _LOGGER.debug("POST %s paired=%s playback_included=%s", url, self.cfg.paired, playback is not None)
         started = time.monotonic()
         headers = self._headers()
+        self._require_command_scope(None, scope_current)
         response = requests.post(
             url,
             json=payload,
@@ -249,7 +253,9 @@ class HAClient:
             timeout=self.timeout,
         )
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+        self._require_command_scope(None, scope_current)
         data = self._json(response)
+        self._require_command_scope(None, scope_current)
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
