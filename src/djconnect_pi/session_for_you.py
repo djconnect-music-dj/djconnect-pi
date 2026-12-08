@@ -149,6 +149,9 @@ def decode_for_you(value, session_id, mood_revision):
                  and policy.get("retry_automatically") is False)
     refresh = value.get("refresh_request")
     prompt = _text(refresh.get("prompt"), 720) if isinstance(refresh, dict) and refresh.get("automatic") is False else ""
+    source_withdrawn = (state == "unavailable"
+                        and value.get("reason") in ("session_or_source_unavailable", "music_dna_unavailable"))
+    settings_withdrawn = value.get("reason") == "session_settings_changed" and value.get("actions_available") is False
     speaker_expired = (state == "unavailable" and value.get("reason") == "choice_expired_or_changed"
                        and type(value.get("expires_in")) in (float, int) and value["expires_in"] == 0
                        and value.get("actions_available") is False and value.get("continuation") is None)
@@ -157,7 +160,8 @@ def decode_for_you(value, session_id, mood_revision):
             "can_choose": can_choose, "remaining": min(remaining, result_remaining) if can_choose else remaining,
             "refresh_prompt": prompt if context else "", "output_result_id": output_id,
             "outputs": outputs, "output_remaining": min(remaining, output_remaining),
-            "preparing": preparing, "speaker_expired": speaker_expired}
+            "preparing": preparing, "speaker_expired": speaker_expired,
+            "source_withdrawn": source_withdrawn, "settings_withdrawn": settings_withdrawn}
 
 
 class ForYouCard:
@@ -170,8 +174,8 @@ class ForYouCard:
         self._deadlines = {}
         self._submitted = set()
         self._selected_offers = set()
-        self._dismissed = False
         self._terminal_offers = set()
+        self._withdrawn_offers = set()
         self._speaker_continuation = None
         self._observed_at = 0
 
@@ -185,14 +189,19 @@ class ForYouCard:
             self.scope = scope
         if observed_at < self._observed_at:
             return
-        self._observed_at = observed_at
         offer_id = offer.get("offer_id")
+        if offer_id in self._terminal_offers:
+            return
+        source_withdrawn = offer.get("source_withdrawn")
+        if offer_id in self._withdrawn_offers and not (self.offer.get("offer_id") == offer_id and source_withdrawn):
+            if offer.get("visible"):
+                return
+        self._observed_at = observed_at
         if offer.get("state") in ("confirmed", "closed", "dismissed"):
             self._terminal_offers.add(offer_id)
-        if offer.get("state") == "dismissed":
-            self._dismissed = True
-        if offer.get("visible") and offer_id in self._terminal_offers:
-            return
+        if source_withdrawn or offer.get("settings_withdrawn"):
+            self._withdrawn_offers.add(offer_id)
+            offer = {**offer, "can_choose": False, "outputs": []}
         if self.offer.get("offer_id") != offer_id:
             self.pending = None
             self._speaker_continuation = None
@@ -212,7 +221,7 @@ class ForYouCard:
 
     def state(self, scope, now, *, available):
         offer = self.offer
-        if scope is None or scope != self.scope or self._dismissed or not offer.get("visible"):
+        if scope is None or scope != self.scope or offer.get("offer_id") in self._terminal_offers or not offer.get("visible"):
             return {}
         offer_id = offer["offer_id"]
         available = available and self.pending is None
@@ -258,7 +267,7 @@ class ForYouCard:
         elif operation == "refresh" and state["can_refresh"]:
             text = offer["refresh_prompt"]
         elif operation == "dismiss" and state["can_dismiss"]:
-            self._dismissed = True
+            self._terminal_offers.add(offer_id)
         else:
             return
         key = (operation, result_id, action_id)

@@ -222,3 +222,26 @@ def test_confirmation_message_expires_without_allowing_a_replay(offer, submitted
     assert expired["expired"] and expired["awaiting_confirmation"] and not expired["waiting_for_confirmation"]
     assert not card.begin("scope", 121, "genre-offer", "select", "mix-0", available=True)
     assert not card.begin("scope", 121, "genre-offer", "refresh", available=True)
+
+
+
+@pytest.mark.parametrize("reason", ["dismissed", "music_dna_unavailable", "session_or_source_unavailable", "session_settings_changed"])
+def test_only_a_distinct_offer_can_replace_a_closed_or_withdrawn_offer(offer, reason):
+    card = ForYouCard()
+    original = decode_for_you(offer, "session", 5)
+    card.observe("scope", original, 100)
+    if reason == "dismissed":
+        update = {**offer, "state": "dismissed", "visible": False, "options": [], "actions_available": False}
+    else:
+        update = {**offer, "state": "available" if reason == "session_settings_changed" else "unavailable",
+                  "reason": reason, "actions_available": False}
+    card.observe("scope", decode_for_you(update, "session", 5), 102)
+    card.observe("scope", original, 103)
+    assert not card.state("scope", 104, available=True).get("can_choose")
+
+    new_result = {**offer["result_set"], "result_set_id": "successor",
+                  "items": [{**item, "result_set_id": "successor"} for item in offer["result_set"]["items"]]}
+    successor = {**offer, "offer_id": "successor", "result_set": new_result}
+    card.observe("scope", decode_for_you(successor, "session", 5), 105)
+    assert card.state("scope", 106, available=True)["can_choose"]
+    assert card.begin("scope", 107, "successor", "select", "mix-0", available=True)["result_id"] == "successor"
