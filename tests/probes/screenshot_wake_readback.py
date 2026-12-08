@@ -1,0 +1,84 @@
+"""Request an actual PNG while the installed window is in its sleep state."""
+
+import json
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QDeadlineTimer, QObject, QTimer
+from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+
+def wait_for(predicate, milliseconds):
+    deadline = QDeadlineTimer(milliseconds)
+    while not predicate() and not deadline.hasExpired():
+        QTest.qWait(25)
+    assert predicate()
+
+
+def screen_lightness(image):
+    return sum(image.pixelColor(x, y).value() for x, y in (
+        (40, 40), (width // 3, 135), (width // 2, window.height() - 70),
+    ))
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+config_path = Path(sys.argv[1])
+width = int(sys.argv[2]) if len(sys.argv) > 2 else 1200
+event = config_path.with_name("screenshot-request.json")
+target = config_path.with_name("screenshot.png")
+save_config(config_path, Config(
+    language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+    log_file=str(config_path.with_suffix(".log")), screenshot_event_file=str(event), screenshot_file=str(target),
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for executor in (backend._executor, backend._session_executor, backend._question_executor):
+    executor.submit = Mock()
+backend.enterDemoMode()
+
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "session")
+window.requestActivate()
+
+try:
+    splash = window.findChild(QObject, "launchSplash")
+    wait_for(lambda: not splash.property("visible"), 7000)
+    backend.setScreenTimeoutSeconds(1)
+    wait_for(lambda: window.property("screenBlanked"), 3500)
+    QTest.qWait(550)
+    dark = window.grabWindow()
+    assert not dark.isNull() and screen_lightness(dark) == 0
+
+    event.write_text(json.dumps({"target": str(target)}), encoding="utf-8")
+    with patch("djconnect_pi.app.subprocess.run"):
+        backend._poll_screenshot_event()
+        wait_for(target.is_file, 3500)
+    captured = QImage(str(target))
+    assert not captured.isNull()
+    QTest.qWait(550)
+    assert not window.property("screenBlanked")
+    awake = screen_lightness(window.grabWindow())
+    assert awake > 10
+    assert screen_lightness(captured) > awake / 2
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()
+    delete(backend)

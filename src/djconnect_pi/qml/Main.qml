@@ -1820,9 +1820,7 @@ BrandWindow {
             root.temporaryWake(10, false)
             root.restartIdleTimer()
             root.wakeDisplay()
-            Qt.callLater(function() {
-                djconnect.saveWindowScreenshot(root)
-            })
+            Qt.callLater(brightnessOverlay.captureWindow)
         }
         function onDebugScreenRequested(screen) {
             root.splashVisible = false
@@ -10851,13 +10849,31 @@ BrandWindow {
     }
 
     Rectangle {
+        id: brightnessOverlay
         anchors.fill: parent
         color: "#000000"
         opacity: root.screenBlanked ? 1 : root.brightnessOverlayOpacity
         visible: opacity > 0
         z: 200
+        property bool capturePending: false
 
-        Behavior on opacity { NumberAnimation { duration: 450 } }
+        function captureWindow() {
+            if (brightnessFade.running) {
+                capturePending = true
+                return
+            }
+            capturePending = false
+            djconnect.saveWindowScreenshot(root)
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                id: brightnessFade
+                duration: 450
+                onRunningChanged: if (!running && brightnessOverlay.capturePending)
+                    Qt.callLater(brightnessOverlay.captureWindow)
+            }
+        }
     }
 
     Popup {

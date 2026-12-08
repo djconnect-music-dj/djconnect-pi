@@ -720,11 +720,11 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     assert "splashTimer.restart()" not in record_activity
     screenshot_handler = main_qml[main_qml.index("function onScreenshotRequested()") : main_qml.index("function onDebugScreenRequested(screen)")]
     assert "root.wakeDisplay()" in screenshot_handler
-    assert "Qt.callLater(function()" in screenshot_handler
-    assert "djconnect.saveWindowScreenshot(root)" in screenshot_handler
+    assert "Qt.callLater(brightnessOverlay.captureWindow)" in screenshot_handler
     assert "grabToImage" not in screenshot_handler
     assert "z: -1000" in main_qml
-    blackout = main_qml.index("Rectangle {\n        anchors.fill: parent\n        color: \"#000000\"")
+    blackout = main_qml.index("id: brightnessOverlay")
+    assert "djconnect.saveWindowScreenshot(root)" in main_qml[blackout : main_qml.index("id: screenWakeOverlay")]
     activity_catcher = main_qml[main_qml.rindex("MouseArea {", 0, blackout) : blackout]
     assert "z: 199" in activity_catcher
     assert "enabled: !root.screenBlanked" in activity_catcher
@@ -775,6 +775,19 @@ def test_required_update_keeps_keyboard_out_of_underlying_search(tmp_path: Path,
     probe = Path(__file__).parent / "probes/required_update_readback.py"
     result = subprocess.run(
         [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=25,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_screenshot_requested_during_sleep_captures_the_awake_screen(tmp_path: Path) -> None:
+    probe = Path(__file__).parent / "probes/screenshot_wake_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(tmp_path / "config.json")],
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
