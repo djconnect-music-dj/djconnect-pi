@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 
-// Renderer-local visit. No microphone, media, analysis, server command or storage.
+// Rendering stays local. The host can forward an explicit dynamics edit for a confirmed TV share.
 Rectangle {
     id: scene
     objectName: "vibeScapeVisit"
@@ -13,21 +13,48 @@ Rectangle {
     required property string playbackItemId
     required property real pickerTop
     required property string mood
+    property var personaObservation: ({persona: "", revision: -1})
+    property string persona: ""
+    property double personaRevision: -1
+    property bool personaConflict: false
     property bool reduceMotion: GlassStyle.reduceMotion
     property bool shaderFailed: false
     readonly property bool renderable: GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
     property real phase: 0
     property real dynamics: 0.5
+    property bool manualDynamics: false
+    property real sharedDynamics: -1
+    onSharedDynamicsChanged: {
+        if (dynamicsSlider && !dynamicsSlider.pressed && sharedDynamics >= 0 && sharedDynamics <= 1) {
+            dynamics = sharedDynamics
+            manualDynamics = true
+        }
+    }
+    readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
+    // The Pi shader uses the same relative speed and excursion endpoints as Apple.
+    readonly property var motionProfile: ({
+        home_dj: {baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
+        radio_dj: {baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
+        club_dj: {baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
+        festival_dj: {baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
+    })[persona] || null
+    readonly property real baselineMotion: motionProfile ? motionProfile.baseline * atmosphere : 0.12
+    readonly property real motionSpeed: motionProfile ? dynamicsMultiplier(motionProfile.speed) : 1
+    readonly property real motionExcursion: motionProfile ? dynamicsMultiplier(motionProfile.excursion) : 1
     property real touchClock: 0
     property var touches: []
     property bool controlsVisible: true
-    readonly property bool controlsHovered: modeHover.hovered || dynamicsHover.hovered
+    readonly property bool controlsHovered: sceneHover.hovered
+        && inControlArea(sceneHover.point.position.x, sceneHover.point.position.y)
     readonly property bool controlsEngaged: controlsHovered || modeStrip.keyboardFocus || dynamicsSlider.visualFocus
+        || resetDynamics.visualFocus || helpButton.visualFocus || helpPanel.visible
     readonly property var scenePalette: mood === "chill" ? ["#4DA3FF", "#7B61FF", "#D184FF"] : mood === "groove" ? ["#06C7AD", "#169BC8", "#10B981"] : mood === "energy" ? ["#DDFF00", "#00B8FF", "#39FF78"] : mood === "party" ? ["#FF287F", "#AA38F5", "#F43DCE"] : ["#3285FF", "#843DF5", "#CB27F5"]
-    property vector4d composition: Qt.vector4d(Math.random(), Math.random(), Math.random(), Math.random())
+    property string compositionItemId: ""
+    property vector4d composition: newComposition()
     signal closeRequested()
     signal flowRequested()
     signal forecastRequested()
+    signal dynamicsCommitted(real value)
     color: "black"
     focus: true
     Keys.onEscapePressed: closeRequested()
@@ -36,7 +63,7 @@ Rectangle {
     function moveControlFocus(backward) {
         showControls()
         if (backward) {
-            var lastControl = dynamicsSlider.visible ? dynamicsSlider : modeStrip.lastModeControl
+            var lastControl = helpButton.visible ? helpButton : modeStrip.lastModeControl
             lastControl.forceActiveFocus(Qt.BacktabFocusReason)
         } else {
             modeStrip.firstTabControl.forceActiveFocus(Qt.TabFocusReason)
@@ -44,9 +71,31 @@ Rectangle {
     }
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function colorVector(value, w) { var c = Qt.color(value); return Qt.vector4d(c.r,c.g,c.b,w) }
+    function newComposition() {
+        return Qt.vector4d(Math.random(), Math.random(), Math.random(), Math.random())
+    }
+    function syncPersona() {
+        const observation = personaObservation
+        if (observation.revision < personaRevision) return
+        if (observation.revision < 0 || observation.revision > personaRevision) {
+            personaRevision = observation.revision
+            personaConflict = observation.revision >= 0 && !observation.persona
+            persona = observation.persona
+        } else if (!personaConflict && persona !== observation.persona) {
+            personaConflict = true
+            persona = ""
+        }
+    }
+    function dynamicsMultiplier(range) {
+        const value = Number.isFinite(dynamics) && dynamics >= 0 && dynamics <= 1 ? dynamics : 0.5
+        const lowerHalf = value <= 0.5
+        const fraction = lowerHalf ? value * 2 : value * 2 - 1
+        const eased = fraction * fraction * (3 - 2 * fraction)
+        return lowerHalf ? range[0] + (1 - range[0]) * eased : 1 + (range[1] - 1) * eased
+    }
     function touchVector(i) {
         var t = touches[i]
-        return t ? Qt.vector4d(t.x,t.y,touchClock-t.at,1) : Qt.vector4d(0,0,0,0)
+        return t ? Qt.vector4d(t.x, t.y, touchClock - t.at, t.strength) : Qt.vector4d(0,0,0,0)
     }
     function showControls() {
         controlsVisible = true
@@ -58,32 +107,60 @@ Rectangle {
         forceActiveFocus()
     }
     function inControlArea(x, y) {
-        return modeStrip.contains(modeStrip.mapFromItem(scene, x, y))
-            || (renderable && dynamicsCard.contains(dynamicsCard.mapFromItem(scene, x, y)))
+        return nearControl(modeStrip, x, y) || (renderable && nearControl(dynamicsCard, x, y))
     }
-    function impulse(x,y) {
-        if (!admitted || reduceMotion) return
+    function nearControl(control, x, y) {
+        const point = control.mapFromItem(scene, x, y)
+        const margin = 12
+        return point.x >= -margin && point.x <= control.width + margin
+            && point.y >= -margin && point.y <= control.height + margin
+    }
+    function impulse(x, y, strength) {
+        if (!admitted || reduceMotion || !motionProfile) return
         var fresh = touches.filter(function(t) { return touchClock-t.at < 2.6 })
-        if (fresh.length && touchClock-fresh[fresh.length-1].at < 0.08) return
-        fresh.push({x:(x/width*2-1)*width/height, y:1-y/height*2, at:touchClock})
+        // Accept at most one impulse in each 33 ms animation tick.
+        if (fresh.length && fresh[fresh.length-1].at === touchClock) return
+        fresh.push({x: (x / width * 2 - 1) * width / height, y: 1 - y / height * 2,
+                    at: touchClock, strength: strength})
         touches = fresh.slice(-4)
     }
     onAdmittedChanged: if (!admitted) { touches = []; closeRequested() }
     onMoodChanged: touches = []
-    onPlaybackItemIdChanged: touches = []
+    onPersonaChanged: touches = []
+    onPersonaObservationChanged: syncPersona()
+    onPlaybackItemIdChanged: {
+        touches = []
+        if (playbackItemId && playbackItemId !== compositionItemId) {
+            compositionItemId = playbackItemId
+            composition = newComposition()
+        }
+    }
     onReduceMotionChanged: if (reduceMotion) touches = []
     onControlsEngagedChanged: {
         if (controlsEngaged) controlsTimeout.stop()
         else if (controlsVisible) controlsTimeout.restart()
     }
-    Component.onCompleted: showControls()
+    onControlsHoveredChanged: if (controlsHovered) hoverReveal.restart()
+    HoverHandler {
+        id: sceneHover
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    }
+    Timer {
+        id: hoverReveal
+        interval: 0
+        onTriggered: if (scene.controlsHovered && !canvasInput.pressed) scene.showControls()
+    }
+    Component.onCompleted: {
+        syncPersona()
+        showControls()
+    }
     Timer {
         interval: 33; repeat: true
         running: scene.visible && scene.admitted && scene.renderable && !scene.reduceMotion
         onTriggered: {
             // Bounded local animation clock, independent of track progress/beat.
             scene.touchClock += 0.033
-            scene.phase += 0.033 * (scene.mood === "chill" ? 0.18 : 0.30) * (0.04 + 3.84*scene.dynamics*scene.dynamics)
+            scene.phase += 0.033 * scene.baselineMotion * scene.motionSpeed
             if (scene.touches.length && scene.touchClock-scene.touches[scene.touches.length-1].at > 2.6) scene.touches = []
         }
     }
@@ -107,7 +184,8 @@ Rectangle {
                 property vector4d paletteMotion: scene.colorVector(scene.scenePalette[0],scene.dynamics)
                 property vector4d secondary: scene.colorVector(scene.scenePalette[1],0)
                 property vector4d accent: scene.colorVector(scene.scenePalette[2],0)
-                property vector4d shape: Qt.vector4d(0.6,0.08,(0.25+0.45*scene.composition.z)*(0.15+1.7*scene.dynamics),scene.composition.w)
+                property vector4d shape: Qt.vector4d(0.6, 0.08,
+                    (0.25 + 0.45 * scene.composition.z) * scene.motionExcursion, scene.composition.w)
                 property vector4d touch0: scene.touchVector(0)
                 property vector4d touch1: scene.touchVector(1)
                 property vector4d touch2: scene.touchVector(2)
@@ -118,18 +196,37 @@ Rectangle {
         }
     }
     MouseArea {
+        id: canvasInput
         anchors.fill: parent
         property bool pressOnControlArea: false
+        property bool trackingStroke: false
+        property point lastStrokePoint
+        readonly property real strokeSpacing: 8
+
+        function tryStroke(x, y) {
+            if (Math.hypot(x - lastStrokePoint.x, y - lastStrokePoint.y) < strokeSpacing) return
+            trackingStroke = true
+            if (pressOnControlArea || scene.inControlArea(x, y)) return
+            lastStrokePoint = Qt.point(x, y)
+            scene.impulse(x, y, 0.8)
+        }
+
         onPressed: mouse => {
             pressOnControlArea = scene.inControlArea(mouse.x, mouse.y)
-            if (!pressOnControlArea) scene.impulse(mouse.x, mouse.y)
+            trackingStroke = false
+            lastStrokePoint = Qt.point(mouse.x, mouse.y)
         }
         onPositionChanged: mouse => {
-            if (pressed && !pressOnControlArea && !scene.inControlArea(mouse.x, mouse.y))
-                scene.impulse(mouse.x, mouse.y)
+            if (pressed) tryStroke(mouse.x, mouse.y)
         }
-        onClicked: mouse => {
-            if (pressOnControlArea && scene.inControlArea(mouse.x, mouse.y)) scene.showControls()
+        onReleased: mouse => {
+            tryStroke(mouse.x, mouse.y)
+            if (trackingStroke) return
+            if (pressOnControlArea) {
+                if (scene.inControlArea(mouse.x, mouse.y)) scene.showControls()
+            } else if (!scene.inControlArea(mouse.x, mouse.y)) {
+                scene.impulse(mouse.x, mouse.y, 2.4)
+            }
         }
     }
     Text {
@@ -150,42 +247,181 @@ Rectangle {
         nextAfterModes: dynamicsSlider.visible ? dynamicsSlider : null
         anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Math.min(Math.max(4, scene.pickerTop), Math.max(4, scene.height - height - 12))
-        visible: scene.controlsVisible
-        HoverHandler { id: modeHover }
+        visible: scene.controlsVisible || opacity > 0
+        enabled: scene.controlsVisible
+        opacity: scene.controlsVisible ? 1 : 0
+        Behavior on opacity {
+            enabled: !scene.reduceMotion
+            NumberAnimation { duration: 240; easing.type: Easing.InOutQuad }
+        }
         onFlowRequested: scene.flowRequested()
         onForecastRequested: scene.forecastRequested()
         onVibeScapeRequested: scene.hideControls()
     }
+    Text {
+        objectName: "vibeScapePersonaStatus"
+        anchors.bottom: dynamicsCard.top
+        anchors.bottomMargin: 8
+        anchors.horizontalCenter: dynamicsCard.horizontalCenter
+        width: dynamicsCard.width
+        text: scene.tr("vibescape_persona_unavailable")
+        textFormat: Text.PlainText
+        color: "white"
+        font.pixelSize: 16
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        visible: dynamicsCard.visible && !scene.motionProfile
+        opacity: dynamicsCard.opacity
+        Accessible.role: Accessible.StaticText
+    }
     GlassSurface {
         id: dynamicsCard
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 72
-        visible: scene.controlsVisible && scene.renderable; elevated: true
-        HoverHandler { id: dynamicsHover }
+        anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 90
+        visible: scene.renderable && (scene.controlsVisible || opacity > 0)
+        enabled: scene.controlsVisible
+        opacity: scene.controlsVisible ? 1 : 0
+        elevated: true
+        Behavior on opacity {
+            enabled: !scene.reduceMotion
+            NumberAnimation { duration: 240; easing.type: Easing.InOutQuad }
+        }
         RowLayout {
             anchors.fill: parent; anchors.margins: 12; spacing: 12
             FeatureIcon {
                 iconName: "mood_energy"; iconColor: "white"
                 Layout.preferredWidth: 24; Layout.preferredHeight: 24
             }
-            Text {
-                id: dynamicsPercent
-                objectName: "vibeScapeDynamicsPercent"
-                text: scene.tr("vibescape_dynamics_percent").replace("%1", Math.round(scene.dynamics * 100))
-                color: "white"; font.pixelSize: 20; textFormat: Text.PlainText
-                Layout.preferredWidth: 68
+            ColumnLayout {
+                spacing: 2
+                Text {
+                    id: dynamicsPercent
+                    objectName: "vibeScapeDynamicsPercent"
+                    text: scene.tr("vibescape_dynamics_percent").replace("%1", Math.round(scene.dynamics * 100))
+                    color: "white"; font.pixelSize: 20; textFormat: Text.PlainText
+                }
+                Text {
+                    id: dynamicsMode
+                    objectName: "vibeScapeDynamicsMode"
+                    text: scene.tr(scene.manualDynamics ? "vibescape_dynamics_manual" : "vibescape_dynamics_default")
+                    color: BrandTheme.colors.muted; font.pixelSize: 14; textFormat: Text.PlainText
+                }
             }
-            Slider {
-                id: dynamicsSlider; objectName: "vibeScapeDynamics"
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 2
+                Slider {
+                    id: dynamicsSlider; objectName: "vibeScapeDynamics"
+                    property bool changedDuringPress: false
+                    KeyNavigation.priority: KeyNavigation.BeforeItem
+                    KeyNavigation.tab: resetDynamics
+                    KeyNavigation.backtab: modeStrip.lastModeControl
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.minimumHeight: 44
+                    from: 0; to: 1; value: scene.dynamics
+                    Accessible.name: scene.tr("vibescape_dynamics")
+                    Accessible.description: dynamicsPercent.text + " · " + dynamicsMode.text
+                    onMoved: {
+                        scene.dynamics = value
+                        scene.manualDynamics = true
+                        scene.showControls()
+                        if (pressed) changedDuringPress = true
+                        else scene.dynamicsCommitted(scene.dynamics)
+                    }
+                    onPressedChanged: {
+                        scene.showControls()
+                        if (!pressed && changedDuringPress) {
+                            changedDuringPress = false
+                            scene.dynamicsCommitted(scene.dynamics)
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        objectName: "vibeScapeDynamicsCalm"
+                        text: scene.tr("vibescape_dynamics_calm")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        objectName: "vibeScapeDynamicsIntense"
+                        text: scene.tr("vibescape_dynamics_intense")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                    }
+                }
+            }
+            GlassButton {
+                id: resetDynamics
+                objectName: "vibeScapeResetDynamics"
+                iconName: "refresh"
+                tertiary: true
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Accessible.name: scene.tr("vibescape_dynamics_reset")
+                KeyNavigation.priority: KeyNavigation.BeforeItem
+                KeyNavigation.tab: helpButton
+                KeyNavigation.backtab: dynamicsSlider
+                onClicked: {
+                    scene.dynamics = 0.5
+                    scene.manualDynamics = false
+                    scene.showControls()
+                    scene.dynamicsCommitted(scene.dynamics)
+                }
+            }
+            GlassButton {
+                id: helpButton
+                objectName: "vibeScapeHelpButton"
+                iconName: "info"
+                tertiary: true
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Accessible.name: scene.tr("vibescape_help")
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: modeStrip.firstTabControl
-                KeyNavigation.backtab: modeStrip.lastModeControl
-                Layout.fillWidth: true; Layout.fillHeight: true
-                from: 0; to: 1; value: scene.dynamics
-                Accessible.name: scene.tr("vibescape_dynamics")
-                Accessible.description: dynamicsPercent.text
-                onMoved: { scene.dynamics = value; scene.showControls() }
-                onPressedChanged: scene.showControls()
+                KeyNavigation.backtab: resetDynamics
+                onClicked: helpPanel.open()
+            }
+        }
+    }
+    GlassPopup {
+        id: helpPanel
+        objectName: "vibeScapeHelpPanel"
+        anchors.centerIn: parent
+        width: Math.min(scene.width - 32, 500)
+        padding: 20
+        modal: true
+        focus: true
+        background: GlassSurface { elevated: true }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                text: scene.tr("vibescape_help")
+                color: BrandTheme.colors.text
+                font.bold: true
+                font.pixelSize: 24
+            }
+            Repeater {
+                model: ["vibescape_help_touch", "vibescape_help_dynamics", "vibescape_help_controls"]
+                Text {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    text: scene.tr(modelData)
+                    color: BrandTheme.colors.text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 18
+                }
+            }
+            GlassButton {
+                objectName: "vibeScapeCloseHelp"
+                Layout.fillWidth: true
+                text: scene.tr("close")
+                onClicked: helpPanel.close()
             }
         }
     }

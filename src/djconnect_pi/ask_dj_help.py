@@ -55,22 +55,27 @@ def compatible_catalogue(data):
             and descriptor.get("sha256") == CATALOGUE_SHA256 and descriptor.get("qualified") is True)
 
 
-def _eligible_entries(language, surface, eligible_ids, music_backend, supported_features, session_features, contracts):
+def _published_entries(language, surface):
+    return [entry for entry in _catalogue()["entries"]
+            if entry["publication"] == "qualified_v1" and surface in entry["surfaces"]
+            and entry["qualification"][language]["state"] == "qualified_owner_route"]
+
+
+def _eligible_entries(entries, eligible_ids, music_backend, supported_features, session_features, contracts):
     flags = {"paired", "online", "backend_available"}
     flags.update(key for key in supported_features if key.startswith("supports_"))
     flags.update(session_features)
     if music_backend == "spotify_direct":
         flags.add("spotify")
-    for entry in _catalogue()["entries"]:
-        if (entry["id"] not in eligible_ids or surface not in entry["surfaces"]
+    for entry in entries:
+        if (entry["id"] not in eligible_ids
                 or any(not _exact_int(contracts.get(key), value) for key, value in entry["contracts"].items())
-                or entry["publication"] != "qualified_v1" or not (set(entry["requires"]) - {"agent_available"}) <= flags
-                or entry["qualification"][language]["state"] != "qualified_owner_route"):
+                or not (set(entry["requires"]) - {"agent_available"}) <= flags):
             continue
         yield entry
 
 
-def _help_sections(language, entries):
+def _help_sections(language, entries, available_ids):
     catalogue = _catalogue()
     prompts = {}
     for entry in sorted(entries, key=lambda entry: (entry["help_rank"], entry["id"])):
@@ -81,7 +86,8 @@ def _help_sections(language, entries):
             text = text.replace("{" + slot + "}", label)
             if not placeholder or text.index(label) < text.index(placeholder):
                 placeholder = label
-        prompts.setdefault(entry["group"], []).append({"id": entry["id"], "text": text, "placeholder": placeholder})
+        prompts.setdefault(entry["group"], []).append({"id": entry["id"], "text": text, "placeholder": placeholder,
+                                                      "available": entry["id"] in available_ids})
     return [{"title": group["labels"][language], "examples": prompts[group["id"]]}
             for group in catalogue["groups"] if group["id"] in prompts]
 
@@ -107,8 +113,10 @@ def _suggestion_candidates(language, entries, artist):
 
 
 def project_help(language, surface, eligible_ids, music_backend, supported_features, session_features, contracts, artist):
-    entries = list(_eligible_entries(language, surface, eligible_ids, music_backend, supported_features, session_features, contracts))
-    return _help_sections(language, entries), _suggestion_candidates(language, entries, artist)
+    entries = _published_entries(language, surface)
+    eligible = list(_eligible_entries(entries, eligible_ids, music_backend, supported_features, session_features, contracts))
+    available_ids = {entry["id"] for entry in eligible}
+    return _help_sections(language, entries, available_ids), _suggestion_candidates(language, eligible, artist)
 
 
 def demo_help(language, surface):
@@ -124,7 +132,8 @@ def demo_help(language, surface):
     for entry_id in reference_ids:
         if entry_id in examples:
             item = examples[entry_id]
-            grouped.setdefault(item["group"], []).append({"id": entry_id, "text": item["text"], "placeholder": ""})
+            grouped.setdefault(item["group"], []).append({"id": entry_id, "text": item["text"], "placeholder": "",
+                                                         "available": True})
     sections = [{"title": group["labels"][language], "examples": grouped[group["id"]]}
                 for group in catalogue["groups"] if group["id"] in grouped]
     suggestions = [examples[entry_id] for entry_id in suggestion_ids if entry_id in examples]

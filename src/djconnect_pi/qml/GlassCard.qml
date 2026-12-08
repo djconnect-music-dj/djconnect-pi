@@ -8,6 +8,7 @@ Control {
     property bool hero: false
     property string artworkTint: ""
     property bool currentMoment: false
+    property bool selected: false
     property real trailingRevealWidth: 0
     clip: trailingRevealWidth > 0
     spacing: 16
@@ -15,7 +16,7 @@ Control {
     implicitHeight: body.implicitHeight + topPadding + bottomPadding
     implicitWidth: body.implicitWidth + leftPadding + rightPadding
     background: GlassSurface {
-        hero: card.hero; artworkTint: card.artworkTint; currentMoment: card.currentMoment
+        hero: card.hero; artworkTint: card.artworkTint; currentMoment: card.currentMoment; selected: card.selected
         transform: Translate { x: -card.trailingRevealWidth }
     }
     contentItem: ColumnLayout {

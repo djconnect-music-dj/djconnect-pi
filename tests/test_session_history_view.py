@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from djconnect_pi.music_origin import music_origin
 from djconnect_pi.requested_moments import admitted_card
 from djconnect_pi.session_history_view import (
     conversation_entries,
@@ -99,6 +100,20 @@ def music_origin_payload():
     }
 
 
+@pytest.mark.parametrize("direction", ["current_to_related", "related_to_current"])
+def test_music_origin_labels_same_title_covers_without_claiming_direction(music_origin_payload, direction):
+    relation = music_origin_payload["relation"]
+    relation.update(kind="cover", direction=direction)
+    relation["target"]["title"] = music_origin_payload["subject"]["title"].upper()
+    result = music_origin(music_origin_payload)
+    assert result["relation_key"] == "music_origin_cover_related_version"
+    assert result["uncertainty"] == "possible"
+    assert result["can_discover_original"] is True
+
+    relation["target"]["title"] = "Different recording title"
+    assert music_origin(music_origin_payload)["relation_key"] == f"music_origin_cover_{direction}"
+
+
 def test_music_origin_requested_card_and_history_share_the_typed_projection(music_origin_payload):
     page = timeline_fixture()
     session_id = page["session"]["session_id"]
@@ -122,7 +137,7 @@ def test_music_origin_requested_card_and_history_share_the_typed_projection(musi
     assert retained["music_origin_display"] == card["music_origin_display"]
     assert card["music_origin_display"]["relation_key"] == "music_origin_sample_related_to_current"
     assert card["music_origin_display"]["uncertainty"] == "possible"
-    assert card["music_origin_display"]["has_original"] is False
+    assert card["music_origin_display"]["can_discover_original"] is True
     assert history_page(page, session_id=session_id, now=now)["entries"][0]["current_display_allowed"] is False
 
     music_origin_payload["relation"].update(kind="media_use", target={"kind": "media", "title": "Film", "artist": ""})
@@ -134,7 +149,7 @@ def test_music_origin_requested_card_and_history_share_the_typed_projection(musi
     music_origin_payload["relation"]["direction"] = "current_to_related"
     card, _ = admitted_card(response, session_id, "music_origin", now)
     assert card["music_origin_display"]["relation_key"] == "music_origin_media_use_current_to_related"
-    assert card["music_origin_display"]["has_original"] is False
+    assert card["music_origin_display"]["can_discover_original"] is False
 
 
 def test_live_impression_history_keeps_original_narrative_when_event_cannot_be_displayed():
@@ -213,10 +228,25 @@ def test_attribution_keeps_primary_previous_and_revision_urls_without_changing_p
     researched = next(row for row in rendered['entries'] if row.get('archive_basis') == 'public_artist_narration_v1')
     links = [link for source in researched['display_sources'] for link in source['links']]
     assert 'https://en.wikipedia.org/w/index.php?oldid=1' in links
-    assert 'https://en.wikipedia.org/wiki/Example' in links
+    assert 'https://en.wikipedia.org/wiki/Example' not in links
     assert any(urlsplit(link).hostname == 'musicbrainz.org' for link in links)
     assert sources({'source_attribution': {'provider':'MusicBrainz','license':'CC0-1.0',
         'url':'https://example.org/current','url_previous':'https://example.org/previous'}})[0]['links'] == ['https://example.org/current','https://example.org/previous']
+
+
+def test_sources_group_the_same_credit_without_losing_distinct_destinations():
+    credit = {"provider": "MusicBrainz", "license": "CC0-1.0"}
+    primary = "https://musicbrainz.org/recording/first"
+    previous = "https://musicbrainz.org/recording/previous"
+    display = sources({"source_attribution": {**credit, "url": primary}, "sources": [
+        {**credit, "url": previous},
+        {**credit, "url": primary},
+        {**credit, "license": "CC-BY-SA-4.0", "url": primary},
+    ]})
+    assert display == [
+        {**credit, "links": [primary, previous]},
+        {**credit, "license": "CC-BY-SA-4.0", "links": [primary]},
+    ]
 
 
 def test_search_decodes_exact_session_query_and_retained_entry_not_live_permission():
@@ -317,6 +347,22 @@ def test_emphasis_follows_server_range_without_local_query_matching():
     data['matches'][0]['highlights'] = [{'start_utf16': 7, 'length_utf16': 2}]
     parsed = search_page(data, data['session_id'], data['query'])
     assert parsed['matches'][0]['highlighted_text'] == 'before <b><u>😀</u></b> after'
+
+
+def test_playback_search_preserves_server_emphasis_across_metadata_fields():
+    data = search_fixture()
+    row = data["matches"][0]
+    row.pop("archive_basis", None)
+    row.update(kind="playback_observed", text="🎧 <Live> · Café & Ray · On Air",
+               playback={"coverage": "observed_playing_not_full_listen", "title": "🎧 <Live>",
+                         "artist": "Café & Ray", "album": "On Air"},
+               highlights=[{"start_utf16": 7, "length_utf16": 8}])
+    parsed, = search_page(data, data["session_id"], data["query"])["matches"]
+    assert parsed["highlighted_playback"] == {
+        "title": "🎧 &lt;Liv<b><u>e&gt;</u></b>",
+        "artist": "<b><u>Caf</u></b>é &amp; Ray",
+        "album": "On Air",
+    }
 
 
 def test_historical_playback_fields_preserve_observation_without_promoting_it():

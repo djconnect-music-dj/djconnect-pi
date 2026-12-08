@@ -5,15 +5,16 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QImage
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_playback_control import reference
 
 
 def visible_item(parent, name):
@@ -135,6 +136,13 @@ def observe_control_timeout():
     assert overlay()
 
 
+def assert_transport_help(name, label):
+    button = wait_until(lambda: item(name))
+    QTest.mouseMove(window, button.mapToScene(button.boundingRect().center()).toPoint())
+    tooltip = QQmlExpression(QQmlEngine.contextForObject(button), button, "ToolTip.visible ? ToolTip.text : ''")
+    wait_until(lambda: tooltip.evaluate() == (label, False), 1_000)
+
+
 try:
     wait_until(lambda: window.isActive() and not item("launchSplash"))
     cover = wait_until(lambda: item("sessionArtworkPlayback"))
@@ -142,12 +150,56 @@ try:
     metadata = wait_until(lambda: item("sessionPlaybackMetadata"))
     assert 0 < cover.width() <= metadata.property("availableWidth") / 2
 
+    vinyl = wait_until(lambda: item("sessionPlaybackVinyl"))
+    record = visible_item(vinyl, "vinylRecord")
+    assert record is not None and record.property("rotation") == 0
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    wait_until(lambda: record.property("rotation") > 0, 1000)
+    backend.playback.is_playing = False
+    backend.playingChanged.emit()
+    paused_rotation = record.property("rotation")
+    QTest.qWait(150)
+    assert record.property("rotation") == paused_rotation
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    wait_until(lambda: record.property("rotation") > paused_rotation, 1000)
+    motion = QQmlExpression(QQmlEngine.contextForObject(record), record, "GlassStyle.reduceMotion = true")
+    assert motion.evaluate() == (True, False)
+    reduced_rotation = record.property("rotation")
+    QTest.qWait(150)
+    assert record.property("rotation") == reduced_rotation
+    backend.playback.is_playing = False
+    backend.playingChanged.emit()
+    motion.setExpression("GlassStyle.reduceMotion = false")
+    assert motion.evaluate() == (False, False)
+
     click(window, expand)
     assert window.property("trackArtworkOpen"), (
         expand.mapToScene(expand.boundingRect().center()), window.property("trackArtworkViewOpen"),
     )
     wait_until(overlay)
     assert not controls()
+    backend.cfg.music_backend_capabilities.update(supports_repeat=True, supports_shuffle=True, supports_seek=True)
+    backend.playback.output_device_id = "fixture-speaker"
+    owner._session["broadcast"]["playback"]["target_name"] = "Fixture speaker"
+    owner._playback_control.overlay_state = {
+        "context": (reference(owner), owner.transport.binding()),
+        "output_id": backend.outputDeviceId,
+        "repeat": "off",
+        "shuffle": False,
+    }
+    owner.changed.emit()
+    reveal_controls()
+    assert_transport_help("sessionPlaybackRepeat", "Herhaal uit. Tik voor Herhaal 1.")
+    assert_transport_help("sessionPlaybackShuffle", "Shuffle uit")
+    assert_transport_help("sessionPlaybackNext", "Volgend nummer")
+    assert_transport_help("sessionPlaybackSeekBack", "15 seconden terug")
+    toggle = item("trackArtworkControlsToggle")
+    edge = toggle.mapToScene(QPointF(4, toggle.height() / 2)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, edge)
+    assert not window.property("trackArtworkControlsOpen")
+    assert overlay()
     reveal_controls()
     observe_control_timeout()
     reveal_controls()
@@ -162,7 +214,10 @@ try:
     backend.playbackTrackChanged.emit()
     wait_until(overlay)
     assert not controls()
+    QTest.qWait(3_500)
+    assert overlay() and not controls()
     reveal_controls()
+    observe_control_timeout()
     click(window, item("closeTrackArtwork"))
     wait_until(lambda: not overlay())
 
@@ -170,6 +225,26 @@ try:
     backend.playbackTrackChanged.emit()
     wait_until(overlay)
     assert not controls() and not item("trackArtworkControlsToggle").isEnabled()
+    placeholder = item("expandedTrackArtworkPlaceholder")
+    assert placeholder is not None
+    ready_when_placeholder_hides = []
+
+    def observe_placeholder():
+        if not placeholder.isVisible():
+            canvas = item("expandedTrackArtworkCanvas")
+            ready_when_placeholder_hides.append(bool(canvas and canvas.property("contentPainted")))
+
+    placeholder.visibleChanged.connect(observe_placeholder)
+    for index, color in enumerate(("#247af9", "#bb1979")):
+        image = QImage(32, 32, QImage.Format_RGB32)
+        image.fill(QColor(color))
+        path = config_path.with_name(f"overlay-cover-{index}.png")
+        assert image.save(str(path))
+        backend.playback.image_url = QUrl.fromLocalFile(str(path)).toString()
+        backend.imageUrlChanged.emit()
+        assert placeholder.isVisible()
+        wait_until(lambda: not placeholder.isVisible())
+    assert ready_when_placeholder_hides == [True, True]
     point = item("trackArtworkControlsToggle").mapToScene(
         item("trackArtworkControlsToggle").boundingRect().center(),
     ).toPoint()

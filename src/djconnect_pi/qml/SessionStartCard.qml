@@ -10,18 +10,26 @@ GlassCard {
     // A fill-width card must not infer its width from wrapped child content.
     implicitWidth: 640
     property var backend
+    property bool ownerConfirmed: false
     property bool busy: false
     property bool starting: false
     property bool advancedSettingsOpen: false
+    property string startMood: "chill"
+    readonly property var startMoodChoices: ["chill", "groove", "energy", "party"]
     readonly property bool compact: width < 850
     readonly property real ipadScale: compact ? 1 : Math.min(1.45, width / 800)
-    readonly property string mood: MoodTheme.key(selected("mood")) === "default" ? "chill" : selected("mood")
+    readonly property string mood: startMood
     readonly property var selection: MoodTheme.sessionSelection(mood)
     readonly property var colors: MoodTheme.sessionWelcome(mood)
     readonly property var settings: backend.sharedSettings
     readonly property bool ready: backend.demoMode || (!!settings.available && !settings.active && !settings.selection_required &&
         !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy &&
         typeof settings.edit_token === "string" && settings.edit_token.length > 0)
+    readonly property bool playbackConnected: backend.paired && backend.backendAvailable && backend.musicBackendAvailable
+    readonly property bool canStart: backend.demoMode || (ownerConfirmed && playbackConnected
+        && !backend.versionMismatchVisible && !settings.active && !settings.selection_required
+        && !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy
+        && (!settings.error || settings.error === "offline"))
     signal startRequested(string mood)
     padding: compact ? 24 : 32 * ipadScale
     spacing: compact ? 18 : 29 * ipadScale
@@ -36,16 +44,23 @@ GlassCard {
     }
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function choices(field) {
+        if (field === "mood") return startMoodChoices
         return ((backend.demoMode ? backend.djSession.demoOptions : settings.options) || {})[field] || []
     }
     function selected(field) {
+        if (field === "mood") return startMood
         return ((backend.demoMode ? backend.djSession.demoPreferences : settings.values) || {})[field] || ""
     }
     function canChoose(field) {
+        if (field === "mood") return !busy
         return ready && !busy && (backend.demoMode || (settings.writable || []).indexOf(field) >= 0)
     }
     function choose(field, value) {
         if (!canChoose(field) || choices(field).indexOf(value) < 0 || selected(field) === value) return
+        if (field === "mood") {
+            startMood = value
+            return
+        }
         if (backend.demoMode) {
             backend.djSession.setDemoPreference(field, value)
             return
@@ -56,7 +71,10 @@ GlassCard {
     }
     onVisibleChanged: {
         if (visible && !backend.demoMode) backend.pollSharedSettings()
-        if (!visible) advancedSettingsOpen = false
+        if (!visible) {
+            advancedSettingsOpen = false
+            startMood = "chill"
+        }
     }
     Component.onCompleted: { if (visible && !backend.demoMode) backend.pollSharedSettings() }
 
@@ -142,7 +160,8 @@ GlassCard {
         iconName: "session"
         primary: true
         busy: card.starting
-        enabled: card.ready && !card.busy && ["chill", "groove", "energy", "party"].indexOf(card.selected("mood")) >= 0
+        enabled: card.canStart && !card.busy && card.startMoodChoices.indexOf(card.startMood) >= 0
+        opacity: enabled || busy ? 1 : 0.4
         background: Rectangle {
             radius: height / 2
             border.color: "#A6FFFFFF"
@@ -153,7 +172,17 @@ GlassCard {
                 GradientStop { position: 1; color: card.colors.actionEnd }
             }
         }
-        onClicked: card.startRequested(card.selected("mood"))
+        onClicked: card.startRequested(card.startMood)
+    }
+    Text {
+        objectName: "sessionStartConnectionRequired"
+        visible: !card.backend.demoMode && !card.playbackConnected
+        text: card.tr("session_start_connection_required")
+        textFormat: Text.PlainText
+        color: BrandTheme.colors.muted
+        font.pixelSize: card.compact ? 17 : 16 * card.ipadScale
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
     }
     GlassCard {
         Layout.fillWidth: true

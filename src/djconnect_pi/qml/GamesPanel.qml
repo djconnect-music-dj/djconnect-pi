@@ -11,6 +11,8 @@ Rectangle {
     property bool routeOpen: false
     property bool foreground: false
     readonly property bool gameplayActive: routeOpen && visible && foreground
+    property bool reduceMotion: GlassStyle.reduceMotion
+    onReduceMotionChanged: if (gameCanvas) gameCanvas.requestPaint()
     visible: routeOpen
     color: BrandTheme.colors.background
     SessionMoodCanvas { anchors.fill: parent; mood: root.gameMood; activeSession: true }
@@ -46,6 +48,7 @@ Rectangle {
     property int gameIndex: 0
     property string gameId: games[gameIndex].id
     property string gameTitle: root.tr(games[gameIndex].titleKey)
+    readonly property int boardHeight: gameId === "asteroids" ? 340 : 170
     readonly property string gameMood: games[gameIndex].mood
     readonly property color gameTint: MoodTheme.moodColor(gameMood, "gradientStart")
     readonly property bool horizontalControls: gameId === "asteroids" || gameId === "pacman"
@@ -87,7 +90,7 @@ Rectangle {
     property bool playing: false
     property int score: 0
     property bool flash: false
-    property int pauseTicks: 0
+    property int paddleMissTicks: 0
     property int hitPulseTicks: 0
     property int wallPulseTicks: 0
     property int deathTicks: 0
@@ -101,13 +104,14 @@ Rectangle {
     property real ballVY: 2
     property real shipX: 160
     property real asteroidX: 80
-    property real asteroidY: 48
-    property real asteroidVX: 2
+    property real asteroidY: 42
     property real asteroidSpeed: 1.2
     property real asteroidSize: 9
     property int asteroidShape: 0
-    property real asteroidBulletY: 120
+    property real asteroidBulletY: boardHeight - 50
     property bool asteroidBulletActive: false
+    readonly property int cannonRecoilDuration: 6
+    property int cannonRecoilTicks: 0
     property real planeY: 86
     property real obstacleX: 300
     property real obstacleY: 90
@@ -115,10 +119,14 @@ Rectangle {
     property color obstacleColor: "#9a6b3f"
     property real flyShotX: 58
     property bool flyShotActive: false
+    readonly property int skyCrashDuration: 26
+    property int skyCrashTicks: 0
     property real pacmanX: 46
     property real pacmanY: 86
     property real pacmanDX: 1
     property real pacmanDY: 0
+    property int pacmanTurnDX: 1
+    property int pacmanTurnDY: 0
     property real ghostX: 250
     property real ghostY: 86
     readonly property int pacmanPelletColumns: compact ? 10 : 11
@@ -129,8 +137,16 @@ Rectangle {
     readonly property real pacmanPelletSpacingY: (compact ? 140 : 128) / (pacmanPelletRows - 1)
     readonly property int pelletCount: pacmanPelletColumns * pacmanPelletRows
     readonly property var powerPellets: [0, pacmanPelletColumns - 1, pelletCount - pacmanPelletColumns, pelletCount - 1]
-    onCompactChanged: if (gameCanvas && gameId === "pacman") resetGame()
+    readonly property int pacmanPowerTicks: 300
+    onCompactChanged: if (gameCanvas && gameId === "pacman") {
+        pauseRound()
+        Qt.callLater(function() {
+            if (root.gameId === "pacman") root.resetGame()
+        })
+    }
     property int ghostVulnerableTicks: 0
+    readonly property bool ghostBlinking: ghostVulnerableTicks > 0 && ghostVulnerableTicks < 55
+        && Math.floor(ghostVulnerableTicks / 6) % 2 === 0
     property var pellets: []
 
     function highScore() {
@@ -163,9 +179,11 @@ Rectangle {
         ballVY = 2
         shipX = 160
         asteroidBulletActive = false
+        cannonRecoilTicks = 0
         planeY = 86
         flyShotActive = false
-        pauseTicks = 0
+        skyCrashTicks = 0
+        paddleMissTicks = 0
         hitPulseTicks = 0
         wallPulseTicks = 0
         deathTicks = 0
@@ -179,32 +197,37 @@ Rectangle {
 
     function resetAsteroid() {
         asteroidX = 40 + Math.random() * 240
-        asteroidY = 34
-        asteroidVX = 0
-        asteroidSpeed = 0.95 + Math.random() * 1.25 + Math.min(score / 30, 1.4)
-        asteroidSize = 6 + Math.random() * 7
-        asteroidShape = Math.floor(Math.random() * 3)
+        asteroidY = 42
+        asteroidSpeed = 1.05 + Math.random() * 0.8
+        asteroidSize = 10 + Math.random() * 8
+        asteroidShape = Math.floor(Math.random() * 4)
     }
 
     function resetObstacle() {
         obstacleX = 310
-        obstacleY = 52 + Math.random() * 86
-        obstacleShape = Math.floor(Math.random() * 4)
-        var colors = ["#9a6b3f", "#e879f9", "#38bdf8", "#facc15"]
+        obstacleY = 24 + Math.random() * (boardHeight - 48)
+        const colors = ["#9a6b3f", "#e879f9", "#38bdf8", "#facc15", "#fb923c"]
+        obstacleShape = Math.floor(Math.random() * colors.length)
         obstacleColor = colors[obstacleShape]
     }
 
     function resetPacman() {
-        pacmanX = 46
-        pacmanY = 86
+        pacmanX = pacmanPelletX(pacmanPelletColumns)
+        pacmanY = pacmanPelletY(pacmanPelletColumns)
         pacmanDX = 1
         pacmanDY = 0
-        ghostX = 250
-        ghostY = 86
-        ghostVulnerableTicks = 0
+        setPacmanTurn(1, 0)
         deathTicks = 0
+        refillPacmanBoard()
+    }
+
+    function refillPacmanBoard() {
+        const ghostStart = pacmanPelletColumns * 2 - 2
+        ghostX = pacmanPelletX(ghostStart)
+        ghostY = pacmanPelletY(ghostStart)
+        ghostVulnerableTicks = 0
         pellets = []
-        for (var i = 0; i < pacmanPelletColumns * pacmanPelletRows; i++) pellets.push(i)
+        for (var i = 0; i < pelletCount; i++) pellets.push(i)
     }
 
     function pacmanPelletX(pellet) {
@@ -231,10 +254,63 @@ Rectangle {
         return pacmanPelletOriginY + (pacmanPelletRows - 1) * pacmanPelletSpacingY
     }
 
+    function setPacmanTurn(dx, dy) {
+        pacmanTurnDX = dx
+        pacmanTurnDY = dy
+    }
+
+    function stopAtNextIntersection(position, delta, origin, spacing) {
+        if (!delta) return position
+        const index = (position - origin) / spacing
+        const crossing = origin + (delta > 0 ? Math.ceil(index) : Math.floor(index)) * spacing
+        return delta > 0 ? Math.min(position + delta, crossing) : Math.max(position + delta, crossing)
+    }
+
+    function advancePacman() {
+        const column = (pacmanX - pacmanPelletOriginX) / pacmanPelletSpacingX
+        const row = (pacmanY - pacmanPelletOriginY) / pacmanPelletSpacingY
+        const intersection = Math.abs(column - Math.round(column)) < 0.001
+            && Math.abs(row - Math.round(row)) < 0.001
+        const reverse = pacmanDX === -pacmanTurnDX && pacmanDY === -pacmanTurnDY
+        if (intersection || reverse) {
+            pacmanDX = pacmanTurnDX
+            pacmanDY = pacmanTurnDY
+        }
+        const pending = pacmanDX !== pacmanTurnDX || pacmanDY !== pacmanTurnDY
+        // A four-unit step can cross a junction on the Pi's unevenly spaced board.
+        // Stop on that junction so the requested turn starts there on the next tick.
+        const nextX = pending ? stopAtNextIntersection(pacmanX, pacmanDX * 4,
+            pacmanPelletOriginX, pacmanPelletSpacingX) : pacmanX + pacmanDX * 4
+        const nextY = pending ? stopAtNextIntersection(pacmanY, pacmanDY * 4,
+            pacmanPelletOriginY, pacmanPelletSpacingY) : pacmanY + pacmanDY * 4
+        pacmanX = Math.max(pacmanMinX(), Math.min(pacmanMaxX(), nextX))
+        pacmanY = Math.max(pacmanMinY(), Math.min(pacmanMaxY(), nextY))
+    }
+
     function resetStars() {
         stars = []
+        if (gameId === "asteroids") {
+            for (let index = 0; index < 36; index++) {
+                const layer = index % 3
+                stars.push({
+                    x: 10 + (index * 73) % 300, y: (index * 97 + 31) % boardHeight,
+                    speed: [5, 11, 20][layer] / 30, phase: index * 1.71,
+                    radius: [0.5, 0.8, 1.15][layer], opacity: [0.32, 0.5, 0.76][layer],
+                    trail: [0, 0, 5.5][layer]
+                })
+            }
+            return
+        }
         for (var i = 0; i < 32; i++) {
-            stars.push({ x: Math.random() * 320, y: 30 + Math.random() * 130, speed: 0.35 + Math.random() * 1.8, phase: Math.random() * 6.28 })
+            stars.push({ x: Math.random() * 320, y: 30 + Math.random() * (boardHeight - 40),
+                speed: 0.35 + Math.random() * 1.8, phase: Math.random() * 6.28 })
+        }
+    }
+
+    function moveMeteorStars(step) {
+        for (const star of stars) {
+            star.y = (star.y + star.speed * step) % boardHeight
+            star.phase += 0.03 * step
         }
     }
 
@@ -244,7 +320,7 @@ Rectangle {
     }
 
     function playSfx(kind) {
-        djconnect.playGameSound(kind)
+        djconnect.playGameSound(kind, root.gameId)
         haptic()
     }
 
@@ -252,8 +328,8 @@ Rectangle {
         if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10)
     }
 
-    function addExplosion(x, y, tint) {
-        explosions.push({ x: x, y: y, age: 0, tint: tint })
+    function addExplosion(x, y, tint, duration = 18) {
+        explosions.push({ x: x, y: y, age: 0, tint: tint, duration: duration })
     }
 
     function selectGame(index) {
@@ -276,8 +352,7 @@ Rectangle {
         } else if (gameId === "fly") {
             planeY = clampedVerticalPosition(planeY + direction * 12, 14)
         } else {
-            pacmanDY = direction
-            pacmanDX = 0
+            setPacmanTurn(0, direction)
         }
         gameCanvas.requestPaint()
     }
@@ -286,8 +361,7 @@ Rectangle {
         if (!startGame()) return
         playSfx("move")
         if (gameId === "pacman") {
-            pacmanDX = direction
-            pacmanDY = 0
+            setPacmanTurn(direction, 0)
         } else if (gameId === "asteroids") {
             shipX = Math.max(24, Math.min(296, shipX + direction * 14))
         }
@@ -295,10 +369,16 @@ Rectangle {
     }
 
     function fire() {
+        if (!playing) {
+            startGame()
+            return
+        }
         if (!fireControl || !startGame()) return
         if (gameId === "asteroids" && !asteroidBulletActive) {
             asteroidBulletActive = true
-            asteroidBulletY = 120
+            asteroidBulletY = boardHeight - 50
+            cannonRecoilTicks = cannonRecoilDuration
+            gameCanvas.requestPaint()
             playSfx("fire")
         } else if (gameId === "fly" && !flyShotActive) {
             flyShotActive = true
@@ -310,7 +390,7 @@ Rectangle {
     function handleTouch(x, y) {
         if (!startGame()) return
         var gx = x / gameCanvas.width * 320
-        var gy = y / gameCanvas.height * 170
+        var gy = y / gameCanvas.height * boardHeight
         if (gameId === "pong") {
             paddleY = clampedVerticalPosition(gy, 19)
         } else if (gameId === "asteroids") {
@@ -321,11 +401,9 @@ Rectangle {
             var dx = gx - pacmanX
             var dy = gy - pacmanY
             if (Math.abs(dx) > Math.abs(dy)) {
-                pacmanDX = dx < 0 ? -1 : 1
-                pacmanDY = 0
+                setPacmanTurn(dx < 0 ? -1 : 1, 0)
             } else {
-                pacmanDX = 0
-                pacmanDY = dy < 0 ? -1 : 1
+                setPacmanTurn(0, dy < 0 ? -1 : 1)
             }
         }
         gameCanvas.requestPaint()
@@ -335,27 +413,45 @@ Rectangle {
         if (!playing) return
         for (var e = explosions.length - 1; e >= 0; e--) {
             explosions[e].age += 1
-            if (explosions[e].age > 18) explosions.splice(e, 1)
+            if (explosions[e].age >= explosions[e].duration) explosions.splice(e, 1)
         }
-        if (pauseTicks > 0) {
-            pauseTicks -= 1
+        if (paddleMissTicks > 0) {
+            paddleMissTicks -= 1
+            if (paddleMissTicks === 0) {
+                ballX = 160
+                ballY = 86
+                ballVX = 3
+                ballVY = Math.random() > 0.5 ? 2 : -2
+                wallPulseTicks = 0
+            }
+            gameCanvas.requestPaint()
+            return
+        }
+        if (skyCrashTicks > 0) {
+            skyCrashTicks -= 1
+            if (skyCrashTicks === 0) resetObstacle()
             gameCanvas.requestPaint()
             return
         }
         if (hitPulseTicks > 0) hitPulseTicks -= 1
         if (wallPulseTicks > 0) wallPulseTicks -= 1
-        for (var s = 0; s < stars.length; s++) {
-            stars[s].x -= stars[s].speed * (gameId === "fly" ? 1.8 : 0.45)
-            stars[s].phase += 0.08
-            if (stars[s].x < 0) {
-                stars[s].x = 320
-                stars[s].y = 30 + Math.random() * 130
+        if (!reduceMotion && gameId === "asteroids") {
+            moveMeteorStars(1)
+        } else if (!reduceMotion && gameId === "fly") {
+            const scenerySpeed = 4 + Math.min(Math.floor(score / 8), 4)
+            for (const star of stars) {
+                star.x -= star.speed * 1.8 * scenerySpeed / 4
+                if (star.x < 0) {
+                    star.x = 320
+                    star.y = 30 + Math.random() * (boardHeight - 40)
+                }
             }
         }
         if (gameId === "pong") {
             ballX += ballVX
             ballY += ballVY
-            if (ballY <= 42 || ballY >= 156) {
+            if (ballY < 6 || ballY > 164) {
+                ballY = clampedVerticalPosition(ballY, 6)
                 ballVY *= -1
                 wallPulseTicks = 8
                 playSfx("wall")
@@ -375,28 +471,27 @@ Rectangle {
                     showFlash()
                     playSfx("gameover")
                     setScore(0)
-                    ballX = 160
-                    ballY = 86
-                    ballVX = 3
-                    ballVY = Math.random() > 0.5 ? 2 : -2
-                    pauseTicks = 26
+                    ballVX = 0
+                    ballVY = 0
+                    paddleMissTicks = 24
                 }
             }
         } else if (gameId === "asteroids") {
-            asteroidY += asteroidSpeed
+            if (cannonRecoilTicks > 0) cannonRecoilTicks -= 1
+            asteroidY += asteroidSpeed + Math.min(Math.floor(score / 8), 3) * 0.18
             if (asteroidBulletActive) {
                 const hitRadius = Math.max(14, asteroidSize)
                 asteroidBulletY -= 8
                 if (asteroidBulletY < 36) asteroidBulletActive = false
                 else if (Math.abs(asteroidX - shipX) < hitRadius && Math.abs(asteroidY - asteroidBulletY) < hitRadius) {
                     asteroidBulletActive = false
-                    addExplosion(asteroidX, asteroidY, "#ff6fb3")
+                    addExplosion(asteroidX, asteroidY, MoodTheme.moodColor(gameMood, "gradientMid"))
                     playSfx("explode")
                     setScore(score + 1)
                     resetAsteroid()
                 }
             }
-            if (asteroidY > 150) {
+            if (asteroidY > boardHeight - 20) {
                 showFlash()
                 playSfx("gameover")
                 setScore(0)
@@ -409,69 +504,65 @@ Rectangle {
                 if (flyShotX > 310) flyShotActive = false
                 else if (Math.abs(flyShotX - obstacleX) < 22 && Math.abs(planeY - obstacleY) < 26) {
                     flyShotActive = false
-                    addExplosion(obstacleX, obstacleY, "#facc15")
+                    addExplosion(obstacleX, obstacleY, obstacleColor.toString())
                     playSfx("explode")
                     setScore(score + 1)
                     resetObstacle()
                 }
             }
             if (obstacleX < 24) {
+                playSfx("collect")
                 setScore(score + 1)
                 resetObstacle()
             }
             if (obstacleX < 70 && obstacleX > 28 && Math.abs(planeY - obstacleY) < 30) {
                 showFlash()
-                addExplosion(48, planeY, "#ff5b5b")
+                addExplosion(54, planeY, "#ff5b5b", skyCrashDuration)
                 playSfx("crash")
+                flyShotActive = false
                 setScore(0)
-                resetObstacle()
+                skyCrashTicks = skyCrashDuration
             }
         } else {
             if (deathTicks > 0) {
                 deathTicks -= 1
-                if (deathTicks === 0) {
-                    setScore(0)
-                    resetPacman()
-                }
+                if (deathTicks === 0) resetPacman()
                 gameCanvas.requestPaint()
                 return
             }
-            pacmanX = Math.max(pacmanMinX(), Math.min(pacmanMaxX(), pacmanX + pacmanDX * 4))
-            pacmanY = Math.max(pacmanMinY(), Math.min(pacmanMaxY(), pacmanY + pacmanDY * 4))
+            advancePacman()
             if (ghostVulnerableTicks > 0) ghostVulnerableTicks -= 1
-            var step = ghostVulnerableTicks > 0 ? 1 : 1.35 + Math.min(Math.floor(score / 14) * 0.45, 1.8)
+            const step = (ghostVulnerableTicks > 0 ? 0.62 : 0.88) + Math.min(Math.floor(score / 12), 3) * 0.20
             if (Math.abs(ghostX - pacmanX) > 2) ghostX += ghostX < pacmanX ? step : -step
             if (Math.abs(ghostY - pacmanY) > 2) ghostY += ghostY < pacmanY ? step : -step
             for (var p = 0; p < pellets.length; p++) {
                 var pellet = pellets[p]
                 var px = pacmanPelletX(pellet)
                 var py = pacmanPelletY(pellet)
-                if (Math.abs(px - pacmanX) < 10 && Math.abs(py - pacmanY) < Math.min(10, pacmanPelletSpacingY / 2)) {
+                if (Math.hypot(px - pacmanX, py - pacmanY) <= 4) {
                     pellets.splice(p, 1)
+                    setScore(score + 1)
                     if (powerPellets.indexOf(pellet) >= 0) {
-                        ghostVulnerableTicks = 210
+                        ghostVulnerableTicks = pacmanPowerTicks
                         playSfx("power")
-                        setScore(score + 3)
                     } else {
                         playSfx("pellet")
-                        setScore(score + 1)
                     }
                     break
                 }
             }
-            if (pellets.length === 0) resetPacman()
+            if (pellets.length === 0) refillPacmanBoard()
             if (Math.abs(ghostX - pacmanX) < 14 && Math.abs(ghostY - pacmanY) < 14) {
+                showFlash()
                 if (ghostVulnerableTicks > 0) {
                     setScore(score + 5)
                     playSfx("ghost")
                     ghostX = 250
                     ghostY = 86
-                    ghostVulnerableTicks = 0
                 } else {
-                    showFlash()
+                    setScore(0)
                     playSfx("death")
                     deathTicks = 34
-                    pauseTicks = 0
                 }
             }
         }
@@ -479,10 +570,17 @@ Rectangle {
     }
 
     Timer {
-        interval: 33
-        running: root.gameplayActive && playing
+        interval: root.playing ? 33 : 66
+        running: root.gameplayActive && (root.playing || (root.gameId === "asteroids" && !root.reduceMotion))
         repeat: true
-        onTriggered: tickGame()
+        onTriggered: {
+            if (root.playing) {
+                root.tickGame()
+            } else {
+                root.moveMeteorStars(2)
+                gameCanvas.requestPaint()
+            }
+        }
     }
 
     Timer {
@@ -535,7 +633,10 @@ Rectangle {
                             implicitHeight: root.compact ? 46 : 58
                             padding: 9
                             background: Item {}
-                            onClicked: root.selectGame(index)
+                            onClicked: {
+                                root.selectGame(index)
+                                root.forceActiveFocus(Qt.OtherFocusReason)
+                            }
                         }
                     }
                     GlassButton {
@@ -544,7 +645,10 @@ Rectangle {
                         implicitWidth: root.compact ? 48 : 64
                         implicitHeight: root.compact ? 46 : 58
                         padding: 9; background: Item {}
-                        onClicked: root.resetGame()
+                        onClicked: {
+                            root.resetGame()
+                            root.forceActiveFocus(Qt.OtherFocusReason)
+                        }
                     }
                 }
             }
@@ -554,6 +658,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
+            Layout.maximumHeight: implicitHeight
             padding: root.compact ? 12 : 20
             spacing: root.compact ? 8 : 18
 
@@ -582,38 +687,51 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            Item {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 120
-                radius: 12
-                color: "#0E000000"
-                border.color: "#27FFFFFF"
-                clip: true
+                Layout.preferredHeight: Math.max(Layout.minimumHeight, (parent.width - 8) * root.boardHeight / 320 + 8)
+                Layout.maximumHeight: Layout.preferredHeight
+                Rectangle {
+                    anchors.fill: gameCanvas
+                    anchors.margins: -4
+                    radius: 12
+                    color: "#0E000000"
+                    border.color: "#27FFFFFF"
+                }
                 Canvas {
                     id: gameCanvas
                     objectName: "gameCanvas"
-                    anchors.fill: parent
-                    anchors.margins: 4
+                    readonly property real boardScale: Math.max(0, Math.min(
+                        (parent.width - 8) / 320, (parent.height - 8) / root.boardHeight))
+                    anchors.centerIn: parent
+                    width: 320 * boardScale
+                    height: root.boardHeight * boardScale
                     antialiasing: true
+                    clip: true
 
                     onPaint: {
                         var ctx = getContext("2d")
-                        var sx = width / 320
-                        var sy = height / 170
-                        function rx(v) { return v * sx }
-                        function ry(v) { return v * sy }
-                        function size(v) { return v * Math.min(sx, sy) }
+                        function rx(v) { return v * boardScale }
+                        function ry(v) { return v * boardScale }
+                        function size(v) { return v * boardScale }
                         ctx.reset()
                         ctx.clearRect(0, 0, width, height)
                         ctx.setLineDash([])
                         if (root.gameId === "asteroids" || root.gameId === "fly") {
                             for (var st = 0; st < root.stars.length; st++) {
                                 var star = root.stars[st]
-                                var alpha = root.gameId === "asteroids" ? 0.32 + Math.sin(star.phase) * 0.18 : 0.28
-                                ctx.fillStyle = "rgba(255,255,255," + alpha + ")"
                                 if (root.gameId === "fly") {
+                                    ctx.fillStyle = "rgba(255,255,255,0.28)"
                                     ctx.fillRect(rx(star.x), ry(star.y), rx(8 + star.speed * 4), Math.max(1, ry(1)))
                                 } else {
-                                    ctx.fillRect(rx(star.x), ry(star.y), Math.max(1, rx(1.2)), Math.max(1, ry(1.2)))
+                                    const alpha = star.opacity * (root.reduceMotion ? 0.85 : 0.85 + 0.15 * Math.sin(star.phase))
+                                    const diameter = Math.max(1, size(star.radius * 2))
+                                    if (!root.reduceMotion && star.trail) {
+                                        ctx.fillStyle = "rgba(255,255,255," + alpha * 0.26 + ")"
+                                        ctx.fillRect(rx(star.x), ry(star.y - star.trail), 1, ry(star.trail))
+                                    }
+                                    ctx.fillStyle = "rgba(255,255,255," + alpha + ")"
+                                    ctx.fillRect(rx(star.x), ry(star.y), diameter, diameter)
                                 }
                             }
                         }
@@ -627,40 +745,72 @@ Rectangle {
                             ctx.setLineDash([])
                             ctx.fillStyle = MoodTheme.moodColor(root.gameMood, "gradientEnd")
                             ctx.fillRect(rx(18 - (root.hitPulseTicks > 0 ? 2 : 0)), ry(root.paddleY - 17), rx(root.hitPulseTicks > 0 ? 12 : 8), ry(34))
-                            if (root.wallPulseTicks > 0) {
-                                ctx.strokeStyle = "rgba(255,255,255,0.28)"
-                                ctx.lineWidth = 3
-                                ctx.strokeRect(rx(4), ry(32), rx(312), ry(130))
-                            }
                             if (root.playing) {
-                                ctx.fillStyle = MoodTheme.moodColor(root.gameMood, "gradientMid")
+                                const ballColor = MoodTheme.moodColor(root.gameMood, "gradientMid")
+                                if (root.wallPulseTicks > 0) {
+                                    const progress = 1 - root.wallPulseTicks / 8
+                                    ctx.strokeStyle = ballColor
+                                    ctx.lineWidth = size(1.5)
+                                    ctx.globalAlpha = 0.55 * (1 - progress)
+                                    ctx.beginPath()
+                                    ctx.arc(rx(root.ballX), ry(root.ballY), size(5 + progress * 6), 0, Math.PI * 2)
+                                    ctx.stroke()
+                                    ctx.globalAlpha = 1
+                                }
+                                ctx.fillStyle = ballColor
                                 ctx.beginPath()
                                 ctx.arc(rx(root.ballX), ry(root.ballY), size(4), 0, Math.PI * 2)
                                 ctx.fill()
                             }
                         } else if (root.gameId === "asteroids") {
+                            const deckY = root.boardHeight - 26
                             ctx.fillStyle = root.gameTint
                             ctx.strokeStyle = MoodTheme.moodColor(root.gameMood, "gradientMid")
                             ctx.lineWidth = 2
                             ctx.beginPath()
-                            ctx.moveTo(rx(root.shipX), ry(128))
-                            ctx.lineTo(rx(root.shipX - 9), ry(141))
-                            ctx.lineTo(rx(root.shipX - 7), ry(148))
-                            ctx.lineTo(rx(root.shipX + 7), ry(148))
-                            ctx.lineTo(rx(root.shipX + 9), ry(141))
+                            ctx.moveTo(rx(root.shipX), ry(deckY - 20))
+                            ctx.lineTo(rx(root.shipX - 9), ry(deckY - 7))
+                            ctx.lineTo(rx(root.shipX - 7), ry(deckY + 10))
+                            ctx.lineTo(rx(root.shipX + 7), ry(deckY + 10))
+                            ctx.lineTo(rx(root.shipX + 9), ry(deckY - 7))
                             ctx.closePath()
                             ctx.fill(); ctx.stroke()
-                            ctx.strokeStyle = ["#ff6fb3", "#facc15", "#a78bfa"][root.asteroidShape]
+                            const recoil = root.reduceMotion ? 0 : 3 * root.cannonRecoilTicks / root.cannonRecoilDuration
+                            ctx.fillStyle = root.gameTint
+                            ctx.fillRect(rx(root.shipX - 1.5), ry(deckY - 24 + recoil), rx(3), ry(8))
+                            if (!root.reduceMotion && root.cannonRecoilTicks >= root.cannonRecoilDuration - 1) {
+                                ctx.fillStyle = "#fff"
+                                ctx.beginPath()
+                                ctx.moveTo(rx(root.shipX), ry(deckY - 34))
+                                ctx.lineTo(rx(root.shipX + 5), ry(deckY - 29))
+                                ctx.lineTo(rx(root.shipX), ry(deckY - 25))
+                                ctx.lineTo(rx(root.shipX - 5), ry(deckY - 29))
+                                ctx.closePath()
+                                ctx.fill()
+                            }
+                            const meteorX = root.asteroidX
+                            const meteorY = root.asteroidY
+                            const half = root.asteroidSize / 2
+                            ctx.strokeStyle = ["#ff6fb3", "#facc15", "#a78bfa", "#67e8f9"][root.asteroidShape]
                             ctx.beginPath()
                             if (root.asteroidShape === 0) {
-                                ctx.arc(rx(root.asteroidX), ry(root.asteroidY), size(root.asteroidSize), 0, Math.PI * 2)
+                                ctx.arc(rx(meteorX), ry(meteorY), size(half), 0, Math.PI * 2)
                             } else if (root.asteroidShape === 1) {
-                                ctx.rect(rx(root.asteroidX - root.asteroidSize), ry(root.asteroidY - root.asteroidSize), rx(root.asteroidSize * 2), ry(root.asteroidSize * 2))
-                            } else {
-                                ctx.moveTo(rx(root.asteroidX), ry(root.asteroidY - root.asteroidSize))
-                                ctx.lineTo(rx(root.asteroidX + root.asteroidSize), ry(root.asteroidY + root.asteroidSize))
-                                ctx.lineTo(rx(root.asteroidX - root.asteroidSize), ry(root.asteroidY + root.asteroidSize * 0.8))
+                                ctx.moveTo(rx(meteorX - half * 0.7), ry(meteorY - half))
+                                ctx.lineTo(rx(meteorX + half * 0.8), ry(meteorY - half * 0.6))
+                                ctx.lineTo(rx(meteorX + half), ry(meteorY + half * 0.35))
+                                ctx.lineTo(rx(meteorX + half * 0.2), ry(meteorY + half))
+                                ctx.lineTo(rx(meteorX - half), ry(meteorY + half * 0.45))
                                 ctx.closePath()
+                            } else if (root.asteroidShape === 2) {
+                                ctx.moveTo(rx(meteorX), ry(meteorY - half))
+                                ctx.lineTo(rx(meteorX + half), ry(meteorY))
+                                ctx.lineTo(rx(meteorX), ry(meteorY + half))
+                                ctx.lineTo(rx(meteorX - half), ry(meteorY))
+                                ctx.closePath()
+                            } else {
+                                ctx.roundedRect(rx(meteorX - half), ry(meteorY - half * 0.75),
+                                    rx(root.asteroidSize), ry(root.asteroidSize * 1.5), size(4), size(4))
                             }
                             ctx.stroke()
                             if (root.asteroidBulletActive) {
@@ -699,8 +849,14 @@ Rectangle {
                                 ctx.lineTo(rx(root.obstacleX - 16), ry(root.obstacleY))
                                 ctx.closePath()
                                 ctx.fill()
-                            } else {
+                            } else if (root.obstacleShape === 3) {
                                 ctx.fillRect(rx(root.obstacleX - 14), ry(root.obstacleY - 8), rx(28), ry(16))
+                            } else {
+                                ctx.fillRect(rx(root.obstacleX - 15), ry(root.obstacleY - 20), rx(13), ry(18))
+                                ctx.fillRect(rx(root.obstacleX + 2), ry(root.obstacleY + 2), rx(13), ry(18))
+                                ctx.strokeStyle = "#55ffffff"
+                                ctx.lineWidth = 1
+                                ctx.strokeRect(rx(root.obstacleX - 16), ry(root.obstacleY - 21), rx(32), ry(42))
                             }
                             if (root.flyShotActive) {
                                 ctx.fillStyle = "#d9fbff"
@@ -753,8 +909,7 @@ Rectangle {
                                 ctx.arc(rx(root.pacmanX), ry(root.pacmanY), Math.max(rx(16 + (34 - root.deathTicks) * 0.7), ry(16)), 0, Math.PI * 2)
                                 ctx.stroke()
                             }
-                            var ghostBlink = root.ghostVulnerableTicks > 0 && Math.floor(root.ghostVulnerableTicks / 12) % 2 === 0
-                            ctx.fillStyle = root.ghostVulnerableTicks > 0 ? (ghostBlink ? "#e0f2fe" : "#3b82f6") : "#ff6fb3"
+                            ctx.fillStyle = root.ghostVulnerableTicks > 0 ? (root.ghostBlinking ? "#e0f2fe" : "#3b82f6") : "#ff6fb3"
                             ctx.beginPath()
                             ctx.arc(rx(root.ghostX), ry(root.ghostY) - size(2), size(9), Math.PI, 0)
                             ctx.lineTo(rx(root.ghostX + 9), ry(root.ghostY) + size(9))
@@ -783,13 +938,26 @@ Rectangle {
                         }
                         for (var ex = 0; ex < root.explosions.length; ex++) {
                             var boom = root.explosions[ex]
-                            var radius = 4 + boom.age * 1.5
+                            const progress = boom.age / boom.duration
+                            const meteor = root.gameId === "asteroids"
+                            const radius = meteor ? 4 + progress * 9 : 4 + progress * 27
                             ctx.strokeStyle = boom.tint
-                            ctx.globalAlpha = Math.max(0, 1 - boom.age / 18)
-                            ctx.lineWidth = 3
+                            ctx.globalAlpha = 1 - progress
+                            ctx.lineWidth = meteor ? 2 : 3
                             ctx.beginPath()
                             ctx.arc(rx(boom.x), ry(boom.y), size(radius), 0, Math.PI * 2)
                             ctx.stroke()
+                            if (meteor) {
+                                const distance = 6 + progress * 18
+                                ctx.fillStyle = root.gameTint
+                                for (let spark = 0; spark < 8; spark++) {
+                                    const angle = spark * Math.PI / 4
+                                    ctx.beginPath()
+                                    ctx.arc(rx(boom.x + Math.cos(angle) * distance),
+                                        ry(boom.y + Math.sin(angle) * distance), size(2), 0, Math.PI * 2)
+                                    ctx.fill()
+                                }
+                            }
                             ctx.globalAlpha = 1
                         }
                     }
@@ -840,6 +1008,7 @@ Rectangle {
                 Layout.fillWidth: true
             }
         }
+        Item { visible: !root.compact; Layout.fillHeight: true }
     }
 
     Component.onCompleted: resetGame()

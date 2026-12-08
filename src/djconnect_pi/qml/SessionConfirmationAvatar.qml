@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import "MoodTheme.js" as MoodTheme
 
@@ -8,27 +9,116 @@ Item {
     required property string mood
     property bool momentsAvailable: false
     property string momentsLabel: ""
+    property bool reactionAvailable: false
+    property string playfulLabel: ""
+    property string easterEggLabel: ""
+    property string reactionHint: ""
+    property int reactionScopeGeneration: 0
+    property int pressedReactionGeneration: 0
+    property int tapCount: 0
     signal momentsRequested()
+    signal reactionRequested(string kind)
     implicitWidth: 52
     implicitHeight: implicitWidth
     Layout.alignment: Qt.AlignTop
-    activeFocusOnTab: momentsAvailable
-    Accessible.ignored: !momentsAvailable
+    activeFocusOnTab: momentsAvailable || reactionAvailable
+    Accessible.ignored: !activeFocusOnTab
     Accessible.role: Accessible.Button
     Accessible.name: momentsLabel
+    Accessible.description: reactionAvailable ? reactionHint : ""
     Accessible.onPressAction: if (momentsAvailable) momentsRequested()
     Keys.onReturnPressed: if (momentsAvailable) momentsRequested()
     Keys.onSpacePressed: if (momentsAvailable) momentsRequested()
+    Keys.onPressed: function(event) {
+        if (reactionAvailable && (event.key === Qt.Key_Menu
+                || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))) {
+            openReactionMenu()
+            event.accepted = true
+        }
+    }
+    function openReactionMenu() {
+        tapSequence.stop()
+        tapCount = 0
+        reactionMenu.popup(avatar, 0, avatar.height)
+    }
+    onReactionAvailableChanged: {
+        tapSequence.stop()
+        tapCount = 0
+        if (!reactionAvailable) reactionMenu.close()
+    }
+    onReactionScopeGenerationChanged: {
+        tapSequence.stop()
+        tapCount = 0
+        reactionMenu.close()
+    }
+    onVisibleChanged: if (!visible) {
+        tapSequence.stop()
+        tapCount = 0
+        reactionMenu.close()
+    }
     TapHandler {
-        enabled: avatar.momentsAvailable
-        onTapped: avatar.momentsRequested()
+        enabled: avatar.momentsAvailable || avatar.reactionAvailable
+        onPressedChanged: if (pressed) avatar.pressedReactionGeneration = avatar.reactionScopeGeneration
+        onTapped: {
+            if (avatar.pressedReactionGeneration !== avatar.reactionScopeGeneration) return
+            if (!avatar.reactionAvailable) {
+                if (avatar.momentsAvailable) avatar.momentsRequested()
+                return
+            }
+            avatar.tapCount += 1
+            if (avatar.tapCount === 3) {
+                tapSequence.stop()
+                avatar.tapCount = 0
+                avatar.reactionRequested("easter_egg")
+            } else {
+                tapSequence.restart()
+            }
+        }
+        onLongPressed: if (avatar.reactionAvailable
+                && avatar.pressedReactionGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
+    }
+    TapHandler {
+        id: contextTap
+        property int pressedGeneration: 0
+        enabled: avatar.reactionAvailable
+        acceptedButtons: Qt.RightButton
+        onPressedChanged: if (pressed) pressedGeneration = avatar.reactionScopeGeneration
+        onTapped: if (pressedGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
+    }
+    Timer {
+        id: tapSequence
+        interval: 300
+        onTriggered: {
+            const count = avatar.tapCount
+            avatar.tapCount = 0
+            if (count === 1 && avatar.momentsAvailable) avatar.momentsRequested()
+            else if (count === 2 && avatar.reactionAvailable) avatar.reactionRequested("playful")
+        }
+    }
+    Menu {
+        id: reactionMenu
+        objectName: "sessionAvatarReactionMenu"
+        MenuItem {
+            text: avatar.momentsLabel
+            enabled: avatar.momentsAvailable
+            onTriggered: avatar.momentsRequested()
+        }
+        MenuItem {
+            objectName: "sessionAvatarPlayfulReaction"
+            text: avatar.playfulLabel
+            onTriggered: avatar.reactionRequested("playful")
+        }
+        MenuItem {
+            text: avatar.easterEggLabel
+            onTriggered: avatar.reactionRequested("easter_egg")
+        }
     }
 
     Rectangle {
         anchors.fill: parent
         radius: width / 2
         color: "#99000000"
-        border.width: avatar.activeFocus && avatar.momentsAvailable ? 2 : 0
+        border.width: avatar.activeFocus ? 2 : 0
         border.color: "white"
     }
     DJSessionMenuSymbol {
@@ -38,5 +128,24 @@ Item {
             MoodTheme.moodColor(avatar.mood, "gradientMid"),
             MoodTheme.moodColor(avatar.mood, "gradientEnd")
         ]
+    }
+    Rectangle {
+        objectName: "sessionAvatarActionBadge"
+        visible: avatar.momentsAvailable || avatar.reactionAvailable
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: 22
+        height: width
+        radius: width / 2
+        color: "#222740"
+        border.color: "#557EA1CD"
+        Accessible.ignored: true
+        FeatureIcon {
+            objectName: "sessionAvatarActionBadgeIcon"
+            anchors.centerIn: parent
+            width: 16
+            height: width
+            iconName: avatar.reactionAvailable ? "more" : "chat"
+        }
     }
 }

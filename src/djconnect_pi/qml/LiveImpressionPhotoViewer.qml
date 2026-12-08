@@ -15,6 +15,15 @@ GlassPopup {
         ? JSON.stringify([photo.session_id, photo.target_id, photo.photo_id, photo.revision]) : ""
     readonly property bool holdsRequestedResult: opened && !!opener && opener.namePrefix === "requestedLiveImpression"
     readonly property bool entitled: identity.length > 0 && identity === openedIdentity
+    readonly property real nativeWidth: {
+        const width = photo.width || 0
+        return lowMemory ? width * Math.min(1, 720 / Math.max(1, width, photo.height || 0)) : width
+    }
+    readonly property real baseWidth: Math.max(0, Math.min(800, photoScroll.availableWidth, nativeWidth))
+    readonly property real maximumZoom: baseWidth > 0 ? Math.min(4, nativeWidth / baseWidth) : 1
+    property real zoom: 1
+    readonly property real imageWidth: baseWidth * zoom
+    onMaximumZoomChanged: if (zoom > maximumZoom) zoom = maximumZoom
 
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
@@ -28,6 +37,7 @@ GlassPopup {
 
     function openFrom(item) {
         if (!item || !item.visible || !item.photo.source) return
+        zoom = 1
         opener = item
         openedIdentity = identity
         if (entitled) open()
@@ -59,6 +69,24 @@ GlassPopup {
                 Accessible.role: Accessible.Heading
             }
             GlassButton {
+                objectName: "liveImpressionPhotoZoomOut"
+                visible: viewer.entitled && viewer.maximumZoom > 1
+                enabled: viewer.zoom > 1
+                Layout.preferredWidth: 48
+                text: "−"
+                Accessible.name: viewer.translate("live_impression_photo_zoom_out")
+                onClicked: viewer.zoom = Math.max(1, viewer.zoom - 0.5)
+            }
+            GlassButton {
+                objectName: "liveImpressionPhotoZoomIn"
+                visible: viewer.entitled && viewer.maximumZoom > 1
+                enabled: viewer.zoom < viewer.maximumZoom
+                Layout.preferredWidth: 48
+                text: "+"
+                Accessible.name: viewer.translate("live_impression_photo_zoom_in")
+                onClicked: viewer.zoom = Math.min(viewer.maximumZoom, viewer.zoom + 0.5)
+            }
+            GlassButton {
                 id: closeButton
                 objectName: "closeLiveImpressionPhotoViewer"
                 iconName: "close"
@@ -71,10 +99,10 @@ GlassPopup {
             Layout.fillWidth: true
             Layout.preferredHeight: contentHeight
             Layout.fillHeight: true
-            contentWidth: availableWidth
+            contentWidth: Math.max(availableWidth, viewer.imageWidth)
             clip: true
             ColumnLayout {
-                width: photoScroll.availableWidth
+                width: photoScroll.contentWidth
                 spacing: 10
                 Image {
                     objectName: "liveImpressionDetailPhoto"
@@ -83,7 +111,7 @@ GlassPopup {
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize: viewer.lowMemory ? Qt.size(720, 720) : Qt.size(0, 0)
-                    Layout.preferredWidth: Math.min(parent.width, viewer.photo.width || 0)
+                    Layout.preferredWidth: viewer.imageWidth
                     Layout.preferredHeight: width * (viewer.photo.height || 1) / (viewer.photo.width || 1)
                     Layout.alignment: Qt.AlignHCenter
                     Accessible.name: viewer.photo.alt || ""
@@ -98,20 +126,10 @@ GlassPopup {
                     color: BrandTheme.colors.text
                     Layout.fillWidth: true
                 }
-                Text {
-                    objectName: "liveImpressionPhotoMaker"
-                    text: viewer.entitled ? (viewer.photo.credit || "") : ""
-                    visible: !!text
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 16
-                    color: BrandTheme.colors.muted
-                    Layout.fillWidth: true
-                }
                 GlassButton {
                     objectName: "liveImpressionPhotoSource"
                     visible: viewer.entitled && !!viewer.photo.source_url
-                    text: viewer.translate("live_impression_photo_source")
+                    text: viewer.photo.credit || viewer.translate("live_impression_photo_source")
                     wrapText: true
                     tertiary: true
                     Layout.fillWidth: true

@@ -7,6 +7,7 @@ Canvas {
         property color iconColor: BrandTheme.colors.text
         property real strokeWidth: 2.4
         property bool heroGradient: false
+        property var gradientColors: []
         property real whiteSweep: -1
         property string outputType: ""
         readonly property string outputGlyph: {
@@ -36,6 +37,7 @@ Canvas {
         onIconColorChanged: requestPaint()
         onStrokeWidthChanged: requestPaint()
         onHeroGradientChanged: requestPaint()
+        onGradientColorsChanged: requestPaint()
         onWhiteSweepChanged: requestPaint()
         onPaint: {
             const iconName = menuIcon.iconName === "output_device" ? outputGlyph : menuIcon.iconName
@@ -90,10 +92,11 @@ Canvas {
             ctx.clearRect(0, 0, w, h)
             ctx.strokeStyle = menuIcon.iconColor
             ctx.fillStyle = menuIcon.iconColor
-            if (heroGradient) {
+            const stops = gradientColors.length > 1 ? gradientColors : heroGradient ? ["#1F73FF", "#D638F5"] : []
+            if (stops.length) {
                 var colors = ctx.createLinearGradient(0, 0, w, h)
-                colors.addColorStop(0, "#1F73FF")
-                colors.addColorStop(1, "#D638F5")
+                for (let index = 0; index < stops.length; index++)
+                    colors.addColorStop(index / (stops.length - 1), stops[index])
                 ctx.strokeStyle = colors
                 ctx.fillStyle = colors
             }
@@ -121,6 +124,11 @@ Canvas {
                 ctx.closePath(); ctx.fill()
             }
             if (iconName === "play") {
+                transportTriangle(1, 0)
+            } else if (iconName === "play_circle") {
+                ctx.beginPath()
+                ctx.arc(px(16), py(16), s * 0.39, 0, Math.PI * 2)
+                ctx.stroke()
                 transportTriangle(1, 0)
             } else if (iconName === "pause") {
                 ctx.fillRect(px(16) - s * 0.18, py(16) - s * 0.22, s * 0.11, s * 0.44)
@@ -273,6 +281,12 @@ Canvas {
                 line(22, 7, 22, 19)
                 circle(10, 23, 3.2, true)
                 circle(19, 19, 3.2, true)
+            } else if (iconName === "disc") {
+                circle(16, 16, 11, false)
+                circle(16, 16, 2.5, false)
+                ctx.beginPath()
+                ctx.arc(px(16), py(16), 7 * s / 32, -Math.PI * 0.9, -Math.PI * 0.55)
+                ctx.stroke()
             } else if (iconName === "control") {
                 line(8, 10, 24, 10); circle(13, 10, 3, false)
                 line(8, 16, 24, 16); circle(20, 16, 3, false)

@@ -260,12 +260,18 @@ def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controlle
     playback = Playback(uri=URI, output_device_id="speaker-id", output_device="Speaker", output_device_active=True)
     backend.playback = playback
     owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    backend.cfg.music_backend_capabilities["supports_volume"] = True
     owner.changed.emit()
     original = owner.artwork_status_ticket()
     status = owner.transport.playback_status.return_value
-    status["playback"].update(is_playing=False, device={"id": "speaker-id", "active": True, "name": "Speaker"})
+    status["music_backend_capabilities"]["supports_volume"] = True
+    status["playback"].update(is_playing=False, volume_percent=0,
+                              device={"id": "speaker-id", "active": True, "name": "Speaker",
+                                      "supports_volume": True, "is_restricted": False})
     owner.record_artwork_status(original, 101, 102, status)
     assert owner.artworkToggleCommand == "play"
+    assert owner.observedSessionVolume == 0
+    assert not owner.state["playback_control"]["volume"]
     older = deepcopy(status)
     older["playback"]["is_playing"] = True
     owner.record_artwork_status(original, 100, 103, older)
@@ -283,6 +289,7 @@ def test_artwork_status_rejects_late_old_and_out_of_scope_observations(controlle
         owner._playback_control._artwork_status_timer.timeout.emit()
     owner.changed.emit()
     assert not owner.artworkToggleCommand
+    assert owner.observedSessionVolume == -1
     owner.record_artwork_status(original, 101.5, 102, status)
     assert not owner.artworkToggleCommand
 
@@ -608,6 +615,26 @@ def test_favorite_overlay_read_checks_exact_output_and_consistent_favorite_field
     assert not backend.jobs
 
 
+def test_favorite_toggle_does_not_reverse_an_externally_changed_favorite(controller):
+    owner, backend = setup(controller)
+    owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
+    backend.outputDeviceId = "speaker-id"
+    playback = owner.transport.playback_status.return_value["playback"]
+    playback.update(favorite_status=False,
+                    device={"id": "speaker-id", "name": "Speaker", "active": True, "is_restricted": False})
+    owner.transport.playback_favorite = Mock()
+    epoch = owner.state["playback_control"]["transport_epoch"]
+    assert owner.readPlaybackOverlay("synthetic-session", ITEM_ID, epoch, backend.outputDeviceId)
+    backend.jobs.pop()()
+    assert owner.state["playback_control"]["overlay_state"] == {"toggle_favorite": False}
+
+    playback["favorite_status"] = True
+    assert owner.playbackCommand("synthetic-session", ITEM_ID, "toggle_favorite", epoch)
+    backend.jobs.pop()()
+    owner.transport.playback_favorite.assert_not_called()
+    assert not owner.state["playback_control"]["overlay_state"]
+
+
 def test_same_playback_change_fences_an_older_overlay_observation(controller):
     owner, backend = setup(controller)
     owner._session["broadcast"]["playback"]["target_name"] = "Speaker"
@@ -655,12 +682,14 @@ def test_overlay_mode_preview_preserves_other_confirmed_modes(controller, monkey
     before = {"repeat": "track", "shuffle": True}
     target = "context" if command == "repeat" else False
     assert owner.state["playback_control"]["overlay_state"] == before
+    assert owner.state["playback_control"]["next_repeat_mode"] == "context"
 
     assert owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
     playback = owner.state["playback_control"]
     assert playback["overlay_preview"] == {command: target}
     assert playback["overlay_preview_output"] == backend.outputDeviceId
     assert playback["overlay_state"] == before
+    assert playback["next_repeat_mode"] == ("off" if command == "repeat" else "context")
     assert not owner.playbackCommand("synthetic-session", ITEM_ID, command, epoch)
     if outcome == "stale_mode":
         status["playback"].update(repeat_state="off", shuffle=False)

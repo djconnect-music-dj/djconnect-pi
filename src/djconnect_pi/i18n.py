@@ -47,8 +47,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "activate": "Activeer",
         "sources": "Bronnen",
         "track_insight": "Track Insight",
-        "track_insight_no_track": "Er speelt nu geen track.",
-        "track_insight_rate_limited": "Track Insight is even beperkt. Probeer het zo opnieuw.",
         "track_insight_retry": "Track Insight is tijdelijk niet beschikbaar. Probeer opnieuw.",
         "track_insight_retry_action": "Opnieuw proberen",
         "track_insight_summary": "Samenvatting",
@@ -90,7 +88,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_dna_settings_status": "Werking",
         "music_dna_settings_profile": "Luisterprofiel",
         "music_dna_settings_enabled_description": "Music DNA staat aan. Met Music DNA kan DJConnect leren van je smaak en luistergedrag om aanbevelingen te kunnen geven afgestemd op jouw luisterprofiel.",
-        "music_dna_settings_disabled_description": "Music DNA staat uit. Schakel Music DNA in om DJConnect te laten leren van je smaak en luistergedrag.",
+        "music_dna_settings_disabled_description": "Music DNA staat uit. Er wordt geen luisterprofiel opgebouwd. Uitschakelen wist het opgebouwde profiel.",
         "music_dna_disable": "Uitschakelen",
         "music_dna_disable_confirm_title": "Music DNA uitschakelen?",
         "music_dna_disable_confirm_message": "Music DNA stopt met leren van je luistergedrag en wist het bestaande profiel meteen in Home Assistant.",
@@ -150,6 +148,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "language": "Taal",
         "log": "Log",
         "log_level": "Logniveau",
+        "log_level_off": "Uit", "log_level_debug": "Debug", "log_level_info": "Info",
+        "log_level_warning": "Waarschuwing", "log_level_error": "Fout",
         "client_api_url": "Client adres",
         "view_logs": "Logs",
         "logs": "Logs",
@@ -341,8 +341,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "activate": "Activate",
         "sources": "Sources",
         "track_insight": "Track Insight",
-        "track_insight_no_track": "No track is playing right now.",
-        "track_insight_rate_limited": "Track Insight is temporarily rate limited. Try again shortly.",
         "track_insight_retry": "Track Insight is temporarily unavailable. Try again.",
         "track_insight_retry_action": "Try again",
         "track_insight_summary": "Summary",
@@ -384,7 +382,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_dna_settings_status": "Status",
         "music_dna_settings_profile": "Listening profile",
         "music_dna_settings_enabled_description": "Music DNA is on. With Music DNA, DJConnect can learn from your taste and listening behavior to give recommendations tuned to your listening profile.",
-        "music_dna_settings_disabled_description": "Music DNA is off. Turn on Music DNA to let DJConnect learn from your taste and listening behavior.",
+        "music_dna_settings_disabled_description": "Music DNA is off. No listening profile is being built. Turning it off clears the learned profile.",
         "music_dna_disable": "Turn off",
         "music_dna_disable_confirm_title": "Turn off Music DNA?",
         "music_dna_disable_confirm_message": "Music DNA will stop learning from your listening behavior and immediately clears the existing profile in Home Assistant.",
@@ -444,6 +442,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "language": "Language",
         "log": "Log",
         "log_level": "Log level",
+        "log_level_off": "Off", "log_level_debug": "Debug", "log_level_info": "Info",
+        "log_level_warning": "Warning", "log_level_error": "Error",
         "client_api_url": "Client adres",
         "view_logs": "Logs",
         "logs": "Logs",
@@ -632,7 +632,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_dna_settings_status": "Status",
         "music_dna_settings_profile": "Hörprofil",
         "music_dna_settings_enabled_description": "Music DNA ist eingeschaltet. Mit Music DNA kann DJConnect von deinem Geschmack und Hörverhalten lernen, um Empfehlungen passend zu deinem Hörprofil zu geben.",
-        "music_dna_settings_disabled_description": "Music DNA ist ausgeschaltet. Schalte Music DNA ein, damit DJConnect von deinem Geschmack und Hörverhalten lernen kann.",
+        "music_dna_settings_disabled_description": "Music DNA ist ausgeschaltet. Es wird kein Hörprofil erstellt. Beim Ausschalten wird das bisherige Profil gelöscht.",
         "music_dna_disable": "Ausschalten", "music_dna_disable_confirm_title": "Music DNA ausschalten?",
         "music_dna_disable_confirm_message": "Music DNA lernt dann nicht mehr aus deinem Hörverhalten und löscht das vorhandene Profil sofort in Home Assistant.",
         "music_dna_opt_in_title": "Music DNA aktivieren?",
@@ -673,6 +673,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "screen_off": "Bildschirm aus", "return_to_now": "Zurück zu Läuft gerade", "return_to_now_off": "Aus",
         "brightness": "Helligkeit", "updates": "Updates", "language": "Sprache",
         "log_level": "Loglevel", "client_api_url": "Client-Adresse", "clear_logs": "Logs löschen",
+        "log_level_off": "Aus", "log_level_debug": "Debug", "log_level_info": "Info",
+        "log_level_warning": "Warnung", "log_level_error": "Fehler", "log_level_saved": "Loglevel: {level}",
         "clear_logs_confirm_title": "Logs löschen?", "about": "Über", "tagline": "Deine Musik. Dein DJ.",
         "connection_section": "VERBINDUNG", "notices_section": "HINWEISE", "protocol_version": "Protokoll",
         "device_name": "Gerätename", "client_type": "Client-Typ", "web_address": "Webadresse",
@@ -754,7 +756,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_dna_settings_status": "Fonctionnement",
         "music_dna_settings_profile": "Profil d'écoute",
         "music_dna_settings_enabled_description": "Music DNA est activé. Avec Music DNA, DJConnect peut apprendre vos goûts et votre comportement d'écoute afin de proposer des recommandations adaptées à votre profil d'écoute.",
-        "music_dna_settings_disabled_description": "Music DNA est désactivé. Activez Music DNA pour permettre à DJConnect d'apprendre vos goûts et votre comportement d'écoute.",
+        "music_dna_settings_disabled_description": "Music DNA est désactivé. Aucun profil d’écoute n’est créé. La désactivation efface le profil existant.",
         "music_dna_disable": "Désactiver", "music_dna_disable_confirm_title": "Désactiver Music DNA ?",
         "music_dna_disable_confirm_message": "Music DNA cessera d'apprendre de votre écoute et effacera immédiatement le profil existant dans Home Assistant.",
         "music_dna_opt_in_title": "Activer Music DNA ?",
@@ -795,6 +797,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "screen_off": "Écran éteint", "return_to_now": "Retour à Lecture", "return_to_now_off": "Désactivé",
         "brightness": "Luminosité", "updates": "Mises à jour",
         "language": "Langue", "log_level": "Niveau de log", "client_api_url": "Adresse client",
+        "log_level_off": "Désactivé", "log_level_debug": "Debug", "log_level_info": "Info",
+        "log_level_warning": "Avertissement", "log_level_error": "Erreur", "log_level_saved": "Niveau de log : {level}",
         "clear_logs": "Effacer les logs", "clear_logs_confirm_title": "Effacer les logs ?", "about": "À propos",
         "tagline": "Votre musique. Votre DJ.", "connection_section": "CONNEXION",
         "version": "Version", "protocol_version": "Protocole", "device_name": "Nom de l'appareil",
@@ -872,7 +876,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_dna_settings_status": "Funcionamiento",
         "music_dna_settings_profile": "Perfil de escucha",
         "music_dna_settings_enabled_description": "Music DNA está activado. Con Music DNA, DJConnect puede aprender de tus gustos y hábitos de escucha para ofrecer recomendaciones adaptadas a tu perfil.",
-        "music_dna_settings_disabled_description": "Music DNA está desactivado. Activa Music DNA para que DJConnect aprenda de tus gustos y hábitos de escucha.",
+        "music_dna_settings_disabled_description": "Music DNA está desactivado. No se crea ningún perfil de escucha. Al desactivarlo, se borra el perfil anterior.",
         "music_dna_disable": "Desactivar", "music_dna_disable_confirm_title": "¿Desactivar Music DNA?",
         "music_dna_disable_confirm_message": "Music DNA dejará de aprender de tus hábitos de escucha y borrará inmediatamente el perfil existente en Home Assistant.",
         "music_dna_opt_in_title": "¿Activar Music DNA?",
@@ -913,6 +917,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "screen_off": "Pantalla apagada", "return_to_now": "Volver a Reproduciendo", "return_to_now_off": "Desactivado",
         "brightness": "Brillo", "updates": "Actualizaciones",
         "language": "Idioma", "log_level": "Nivel de log", "client_api_url": "Dirección del cliente",
+        "log_level_off": "Desactivado", "log_level_debug": "Debug", "log_level_info": "Info",
+        "log_level_warning": "Advertencia", "log_level_error": "Error", "log_level_saved": "Nivel de log: {level}",
         "clear_logs": "Borrar logs", "clear_logs_confirm_title": "¿Borrar logs?", "about": "Acerca de",
         "tagline": "Tu música. Tu DJ.", "connection_section": "CONEXIÓN", "protocol_version": "Protocolo",
         "device_name": "Nombre del dispositivo", "client_type": "Tipo de cliente", "web_address": "Dirección web",
@@ -1193,12 +1199,12 @@ _SHARED_SETTINGS_TRANSLATIONS = {
         'Texte uniquement (sans voix)',
         'Solo texto (sin voz)',
     ),
-    'shared_pi_no_audio': (
-        'This Pi does not play DJ speech. Your choices also apply to your other linked devices.',
-        'Deze Pi speelt geen DJ-spraak af. Je keuzes gelden ook voor je andere gekoppelde apparaten.',
-        'Dieser Pi spielt keine DJ-Sprache ab. Deine Auswahl gilt auch für deine anderen verknüpften Geräte.',
-        'Ce Pi ne diffuse pas la voix du DJ. Vos choix s’appliquent aussi à vos autres appareils liés.',
-        'Este Pi no reproduce la voz del DJ. Tus opciones también se aplican a tus otros dispositivos vinculados.',
+    'shared_pi_speech_outputs': (
+        'Read DJ contributions on the Pi. Choose Home Assistant as an output to play DJ Moments on the configured speaker. Your choices also apply to other linked devices.',
+        'Lees DJ-bijdragen op de Pi. Kies Home Assistant als uitvoer om DJ Moments via de ingestelde speaker af te spelen. Je keuzes gelden ook voor andere gekoppelde apparaten.',
+        'Lies DJ-Beiträge auf dem Pi. Wähle Home Assistant als Ausgabe, um DJ Moments über den eingerichteten Lautsprecher abzuspielen. Deine Auswahl gilt auch für andere verknüpfte Geräte.',
+        'Lisez les interventions du DJ sur le Pi. Choisissez Home Assistant comme sortie pour écouter les DJ Moments sur l’enceinte configurée. Vos choix s’appliquent aussi aux autres appareils associés.',
+        'Lee las intervenciones del DJ en el Pi. Elige Home Assistant como salida para escuchar DJ Moments en el altavoz configurado. Tus opciones también se aplican a otros dispositivos vinculados.',
     ),
     'shared_unavailable_selection': (
         'Saved selection unavailable',
@@ -1432,6 +1438,13 @@ for _language, _label in zip(SUPPORTED_LANGUAGES, (
 
 # Shared native Session experience for both Pi deployment profiles.
 _SESSION_TRANSLATIONS = {'session_title': ('DJ Session', 'DJ-sessie', 'DJ-Session', 'Session DJ', 'Sesión DJ'), 'session_history': ('Previous sessions', 'Eerdere sessies', 'Frühere Sessions', 'Sessions précédentes', 'Sesiones anteriores'), 'session_start': ('Start DJ Session', 'Start DJ-sessie', 'DJ-Session starten', 'Démarrer la session DJ', 'Iniciar sesión DJ'), 'session_end': ('End session', 'Sessie beëindigen', 'Session beenden', 'Terminer la session', 'Finalizar sesión'), 'session_end_confirm': ('End this DJ Session?', 'Deze DJ-sessie beëindigen?', 'Diese DJ-Session beenden?', 'Terminer cette session DJ ?', '¿Finalizar esta sesión DJ?'), 'session_empty': ('Choose your mood and start a session.', 'Kies je stemming en start een sessie.', 'Wähle deine Stimmung und starte eine Session.', 'Choisissez votre ambiance et démarrez une session.', 'Elige tu ambiente e inicia una sesión.'), 'session_listening': ('Your DJ is listening with you.', 'De DJ luistert met je mee.', 'Dein DJ hört mit dir zu.', 'Votre DJ écoute avec vous.', 'Tu DJ escucha contigo.'), 'session_profile_choose': ('Choose your profile', 'Kies je profiel', 'Profil wählen', 'Choisir votre profil', 'Elige tu perfil'), 'session_profile_use': ('Use this profile', 'Gebruik dit profiel', 'Dieses Profil verwenden', 'Utiliser ce profil', 'Usar este perfil'), 'session_profile_missing': ('Choose a profile for this device in Home Assistant, then refresh.', 'Kies in Home Assistant een profiel voor dit apparaat en vernieuw daarna.', 'Wähle in Home Assistant ein Profil für dieses Gerät und aktualisiere dann.', 'Choisissez un profil pour cet appareil dans Home Assistant, puis actualisez.', 'Elige un perfil para este dispositivo en Home Assistant y actualiza.'), 'session_error': ('The session is temporarily unavailable. Refresh to try again.', 'De sessie is tijdelijk niet beschikbaar. Vernieuw om het opnieuw te proberen.', 'Die Session ist vorübergehend nicht verfügbar. Bitte aktualisieren.', 'La session est temporairement indisponible. Actualisez pour réessayer.', 'La sesión no está disponible temporalmente. Actualiza para reintentar.'), 'session_uncertain': ('The result is not yet confirmed. Refresh before trying another action.', 'Het resultaat is nog niet bevestigd. Vernieuw voordat je opnieuw iets uitvoert.', 'Das Ergebnis ist noch nicht bestätigt. Aktualisiere vor einer weiteren Aktion.', 'Le résultat n’est pas encore confirmé. Actualisez avant une autre action.', 'El resultado aún no está confirmado. Actualiza antes de otra acción.'), 'session_history_empty': ('No saved sessions.', 'Geen opgeslagen sessies.', 'Keine gespeicherten Sessions.', 'Aucune session enregistrée.', 'No hay sesiones guardadas.'), 'session_more': ('Load more', 'Meer laden', 'Mehr laden', 'Charger plus', 'Cargar más'), 'session_back': ('Back to DJ Session', 'Terug naar DJ-sessie', 'Zurück zur DJ-Session', 'Retour à la session DJ', 'Volver a la sesión DJ'), 'session_history_readonly': ('Saved session · read only', 'Opgeslagen sessie · alleen-lezen', 'Gespeicherte Session · schreibgeschützt', 'Session enregistrée · lecture seule', 'Sesión guardada · solo lectura'), 'session_unavailable_contribution': ('Contribution unavailable', 'Bijdrage niet beschikbaar', 'Beitrag nicht verfügbar', 'Contribution indisponible', 'Contribución no disponible'), 'session_silence': ('The DJ stayed quiet.', 'De DJ bleef stil.', 'Der DJ blieb still.', 'Le DJ est resté silencieux.', 'El DJ permaneció en silencio.'), 'session_demo_body': ('Example session. No music or DJ audio is started.', 'Voorbeeldsessie. Er wordt geen muziek of DJ-audio gestart.', 'Beispielsession. Es wird keine Musik oder DJ-Audio gestartet.', 'Session exemple. Aucune musique ni voix DJ ne démarre.', 'Sesión de ejemplo. No se inicia música ni audio DJ.')}
+_SESSION_TRANSLATIONS["session_projection_too_large"] = (
+    "This DJ Session is too large to load over WebSocket.",
+    "Deze DJ-sessie is te groot om via WebSocket te laden.",
+    "Diese DJ-Session ist zu groß, um sie über WebSocket zu laden.",
+    "Cette session DJ est trop volumineuse pour être chargée via WebSocket.",
+    "Esta sesión DJ es demasiado grande para cargarla mediante WebSocket.",
+)
 for _key, _values in _SESSION_TRANSLATIONS.items():
     for _language, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
         TRANSLATIONS[_language][_key] = _value
@@ -1463,6 +1476,17 @@ def translate(language: str, key: str, **values: object) -> str:
     return text.format(**values)
 
 
+def format_duration_minutes(language: str, total_minutes: int) -> str:
+    hours, minutes = divmod(total_minutes, 60)
+    if hours and minutes:
+        return translate(language, "session_duration_hours_minutes").replace("%1", str(hours)).replace("%2", str(minutes))
+    if hours:
+        return translate(language, "session_duration_hours").replace("%1", str(hours))
+    if minutes:
+        return translate(language, "session_duration_minutes").replace("%1", str(minutes))
+    return translate(language, "session_duration_subminute")
+
+
 _HISTORY_SEARCH_TRANSLATIONS = {
     "session_history_title": ("Session history", "Sessiegeschiedenis", "Session-Verlauf", "Historique de session", "Historial de sesión"),
     "session_history_view_readonly": ("Session history · read only", "Sessiegeschiedenis · alleen-lezen", "Session-Verlauf · schreibgeschützt", "Historique de session · lecture seule", "Historial de sesión · solo lectura"),
@@ -1481,7 +1505,6 @@ _HISTORY_SEARCH_TRANSLATIONS = {
     ),
     "session_archive_start_label": ("Start: %1", "Begin: %1", "Beginn: %1", "Début : %1", "Inicio: %1"),
     "session_archive_end_label": ("End: %1", "Einde: %1", "Ende: %1", "Fin : %1", "Fin: %1"),
-    "session_end_metadata": ("Session ended %1", "Sessie geëindigd op %1", "Session beendet am %1", "Session terminée le %1", "Sesión finalizada el %1"),
     "session_start_metadata": ("Session started %1", "Sessie gestart op %1", "Session gestartet am %1", "Session démarrée le %1", "Sesión iniciada el %1"),
     "session_history_first": ("Read from the beginning", "Lees vanaf het begin", "Von Anfang an lesen", "Lire depuis le début", "Leer desde el principio"),
     "session_history_previous": ("Previous contributions", "Vorige bijdragen", "Vorherige Beiträge", "Contributions précédentes", "Contribuciones anteriores"),
@@ -1495,14 +1518,46 @@ _HISTORY_SEARCH_TRANSLATIONS = {
         "Flow muestra parte de esta sesión. Abre el historial para leer desde el principio.",
     ),
     "session_search": ("Search this session", "Zoek in deze sessie", "Diese Session durchsuchen", "Rechercher dans cette session", "Buscar en esta sesión"),
+    "session_speaker_replay": ("Play on Home Assistant speaker", "Afspelen via Home Assistant-speaker", "Über Home Assistant-Lautsprecher abspielen", "Lire sur l’enceinte Home Assistant", "Reproducir en el altavoz de Home Assistant"),
+    "session_speaker_replay_queued": ("Sent to the Home Assistant speaker", "Verstuurd naar de Home Assistant-speaker", "An den Home Assistant-Lautsprecher gesendet", "Envoyé à l’enceinte Home Assistant", "Enviado al altavoz de Home Assistant"),
+    "session_speaker_replay_uncertain": ("Speaker playback could not be confirmed", "Afspelen via de speaker kon niet worden bevestigd", "Wiedergabe über den Lautsprecher konnte nicht bestätigt werden", "La lecture sur l’enceinte n’a pas pu être confirmée", "No se pudo confirmar la reproducción en el altavoz"),
+    "session_speaker_replay_unavailable": ("Speaker playback is unavailable", "Afspelen via de speaker is niet beschikbaar", "Wiedergabe über den Lautsprecher ist nicht verfügbar", "La lecture sur l’enceinte est indisponible", "La reproducción en el altavoz no está disponible"),
+    "session_moment_track_story": ("Track story", "Trackverhaal", "Track-Geschichte", "Histoire du morceau", "Historia de la canción"),
+    "session_moment_artist_story": ("Artist story", "Artiestenverhaal", "Künstlergeschichte", "Histoire de l’artiste", "Historia del artista"),
+    "session_moment_album_story": ("Album story", "Albumverhaal", "Albumgeschichte", "Histoire de l’album", "Historia del álbum"),
+    "session_moment_genre_story": ("Genre story", "Genreverhaal", "Genregeschichte", "Histoire du genre", "Historia del género"),
+    "session_moment_direction": ("Session direction", "Sessierichting", "Session-Richtung", "Direction de la session", "Dirección de la sesión"),
+    "session_moment_transition": ("Transition", "Overgang", "Übergang", "Transition", "Transición"),
+    "session_moment_music_announcement": ("Music announcement", "Muziekaankondiging", "Musikankündigung", "Annonce musicale", "Anuncio musical"),
     "session_search_previous_match": ("Previous match", "Vorig resultaat", "Vorheriger Treffer", "Résultat précédent", "Coincidencia anterior"),
     "session_search_next_match": ("Next match", "Volgend resultaat", "Nächster Treffer", "Résultat suivant", "Coincidencia siguiente"),
+    "session_flow_retry_earlier": (
+        "Retry loading earlier contributions",
+        "Eerdere bijdragen opnieuw proberen te laden",
+        "Frühere Beiträge erneut laden",
+        "Réessayer de charger les contributions précédentes",
+        "Volver a intentar cargar las contribuciones anteriores",
+    ),
+    "session_flow_empty": (
+        "There are no contributions in this session yet.",
+        "Er zijn nog geen bijdragen in deze sessie.",
+        "In dieser Session gibt es noch keine Beiträge.",
+        "Cette session ne contient pas encore de contributions.",
+        "Todavía no hay aportaciones en esta sesión.",
+    ),
     "session_timeline_empty": (
         "No contributions in this view.",
         "Geen bijdragen in deze weergave.",
         "Keine Beiträge in dieser Ansicht.",
         "Aucune contribution dans cette vue.",
         "No hay contribuciones en esta vista.",
+    ),
+    "session_timeline_empty_saved": (
+        "This session has no saved contributions.",
+        "Deze sessie bevat geen bewaarde bijdragen.",
+        "Diese Sitzung enthält keine gespeicherten Beiträge.",
+        "Cette session ne contient aucune contribution enregistrée.",
+        "Esta sesión no contiene aportaciones guardadas.",
     ),
     "session_search_complete": ("All saved entries searched.", "Alle opgeslagen bijdragen doorzocht.", "Alle gespeicherten Beiträge durchsucht.", "Toutes les contributions enregistrées ont été recherchées.", "Se han buscado todas las entradas guardadas."),
     "session_search_limit": ("Refine your search to see more results.", "Verfijn je zoekopdracht om meer resultaten te zien.", "Verfeinere deine Suche, um weitere Ergebnisse zu sehen.", "Affinez votre recherche pour voir plus de résultats.", "Refina tu búsqueda para ver más resultados."),
@@ -1619,6 +1674,10 @@ _KEYBOARD_TRANSLATIONS = {
         "Aucun exemple de question n’est disponible pour le moment.",
         "Por ahora no hay preguntas de ejemplo disponibles.",
     ),
+    "ask_dj_example_unavailable": (
+        "Currently unavailable", "Momenteel niet beschikbaar", "Derzeit nicht verfügbar",
+        "Indisponible pour le moment", "No disponible por ahora",
+    ),
     "ask_dj_history_updated": ("Ask DJ history updated", "Ask DJ-geschiedenis vernieuwd", "Ask-DJ-Verlauf aktualisiert", "Historique Ask DJ actualisé", "Historial de Ask DJ actualizado"),
     "ask_dj_history_refresh_failed": ("Could not refresh Ask DJ history", "Ask DJ-geschiedenis kon niet worden vernieuwd", "Ask-DJ-Verlauf konnte nicht aktualisiert werden", "Impossible d’actualiser l’historique Ask DJ", "No se pudo actualizar el historial de Ask DJ"),
     "ask_dj_history_access_denied": (
@@ -1660,6 +1719,17 @@ _KEYBOARD_TRANSLATIONS = {
     "refresh_music_dna": ("Refresh Music DNA", "Music DNA vernieuwen", "Music DNA aktualisieren", "Actualiser Music DNA", "Actualizar Music DNA"),
     "refresh_track_insight": ("Refresh Track Insight", "Track Insight vernieuwen", "Track Insight aktualisieren", "Actualiser Track Insight", "Actualizar Track Insight"),
     "track_insight_empty": ("Play music to analyze a track.", "Start muziek om een nummer te analyseren.", "Starte Musik, um einen Titel zu analysieren.", "Lancez de la musique pour analyser un morceau.", "Reproduce música para analizar una canción."),
+    "track_insight_no_track": (
+        "No track is playing right now.", "Er speelt nu geen track.", "Es wird gerade kein Titel abgespielt.",
+        "Aucun morceau n’est en cours de lecture.", "No se está reproduciendo ninguna canción.",
+    ),
+    "track_insight_rate_limited": (
+        "Track Insight is temporarily rate limited. Try again shortly.",
+        "Track Insight is even beperkt. Probeer het zo opnieuw.",
+        "Track Insight ist vorübergehend eingeschränkt. Versuche es gleich erneut.",
+        "Track Insight est temporairement limité. Réessayez dans un instant.",
+        "Track Insight está limitado temporalmente. Vuelve a intentarlo en breve.",
+    ),
     "session_moment_insight_open": (
         "View Track Insight", "Bekijk Track Insight", "Track Insight ansehen", "Voir Track Insight", "Ver Track Insight",
     ),
@@ -1785,6 +1855,11 @@ for _key, _values in _KEYBOARD_TRANSLATIONS.items():
 
 
 _MEDIA_PLAYBACK_TRANSLATIONS = {
+    "media_choice_changed": (
+        "This choice has changed. Select it again.", "Deze keuze is gewijzigd. Maak je keuze opnieuw.",
+        "Diese Auswahl hat sich geändert. Wähle erneut.", "Ce choix a changé. Sélectionnez-le à nouveau.",
+        "Esta opción ha cambiado. Selecciónala de nuevo.",
+    ),
     "media_track_starting": (
         "Track is starting", "Nummer wordt gestart", "Titel wird gestartet",
         "Démarrage du titre", "Iniciando la canción",
@@ -1830,6 +1905,39 @@ _SESSION_LIFECYCLE_TRANSLATIONS = {
         "Votre musique est en pause. Votre session DJ reste active.",
         "Tu música está en pausa. Tu sesión de DJ sigue activa.",
     ),
+    "session_intro_skip": ("Skip", "Overslaan", "Überspringen", "Passer", "Saltar"),
+    "session_intro_toolbar_title": ("Session controls", "Sessiebediening", "Session-Steuerung", "Commandes de session", "Controles de sesión"),
+    "session_intro_toolbar_body": (
+        "Use the top menu to change the mood, DJ presence and DJ character. The globe shows your connection status.",
+        "Kies bovenaan je stemming, DJ-aanwezigheid en DJ-karakter. Het wereldbolletje toont je verbindingsstatus.",
+        "Stelle oben Stimmung, DJ-Präsenz und DJ-Charakter ein. Der Globus zeigt den Verbindungsstatus.",
+        "Choisissez en haut l’ambiance, la présence et le caractère du DJ. Le globe indique l’état de la connexion.",
+        "Elige arriba el ambiente, la presencia y el carácter del DJ. El globo muestra el estado de la conexión.",
+    ),
+    "session_intro_chat_title": ("Ask your DJ", "Vraag het je DJ", "Frag deinen DJ", "Interrogez votre DJ", "Pregunta a tu DJ"),
+    "session_intro_chat_body": (
+        "Choose a suggestion or type a question. Tap the DJ avatar for a DJ Moment when this option is available.",
+        "Kies een suggestie of typ je vraag. Tik op de DJ-avatar voor een DJ Moment als die optie beschikbaar is.",
+        "Wähle einen Vorschlag oder tippe eine Frage. Tippe auf den DJ-Avatar, wenn DJ-Momente verfügbar sind.",
+        "Choisissez une suggestion ou saisissez une question. Touchez l’avatar du DJ si les Moments DJ sont disponibles.",
+        "Elige una sugerencia o escribe una pregunta. Toca el avatar del DJ si están disponibles los Momentos DJ.",
+    ),
+    "session_intro_artwork_title": ("Control music from the cover", "Bedien muziek via de hoes", "Musik über das Cover steuern", "Contrôlez la musique depuis la pochette", "Controla la música desde la portada"),
+    "session_intro_artwork_body": (
+        "Tap the cover once to pause or play, twice for the next track, or three times for the previous one.",
+        "Tik één keer op de hoes om te pauzeren of af te spelen, twee keer voor het volgende nummer of drie keer voor het vorige.",
+        "Tippe einmal aufs Cover zum Pausieren oder Abspielen, zweimal für den nächsten Titel oder dreimal für den vorherigen.",
+        "Touchez la pochette une fois pour mettre en pause ou reprendre, deux fois pour le titre suivant et trois fois pour le précédent.",
+        "Toca la portada una vez para pausar o reanudar, dos veces para ir a la canción siguiente y tres para volver a la anterior.",
+    ),
+    "session_intro_navigation_title": ("Navigate from the bottom bar", "Navigeer via de onderste balk", "Navigation über die untere Leiste", "Naviguez avec la barre du bas", "Navega desde la barra inferior"),
+    "session_intro_navigation_body": (
+        "Switch between DJ Session, Queue, Track Insight, Discover and More. Find settings under More.",
+        "Wissel tussen DJ-sessie, Wachtrij, Track Insight, Ontdek en Meer. Je instellingen staan onder Meer.",
+        "Wechsle zwischen DJ-Session, Warteschlange, Track Insight, Entdecken und Mehr. Unter Mehr findest du die Einstellungen.",
+        "Passez de Session DJ à File d’attente, Track Insight, Découvrir ou Plus. Les réglages sont dans Plus.",
+        "Cambia entre Sesión DJ, Cola, Track Insight, Descubrir y Más. Encontrarás los ajustes en Más.",
+    ),
     "session_start_here": (
         "Your session starts here", "Je sessie begint hier", "Deine Session beginnt hier",
         "Votre session commence ici", "Tu sesión empieza aquí",
@@ -1859,6 +1967,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "The action couldn’t be completed.", "De actie kon niet worden uitgevoerd.",
         "Die Aktion konnte nicht ausgeführt werden.", "L’action n’a pas pu être effectuée.",
         "No se pudo completar la acción.",
+    ),
+    "ask_dj_playback_choice_unavailable": (
+        "This playback choice is no longer available. Ask the DJ for a new recommendation.",
+        "Deze afspeelkeuze is niet meer beschikbaar. Vraag de DJ om een nieuwe aanbeveling.",
+        "Diese Wiedergabeoption ist nicht mehr verfügbar. Bitte den DJ um eine neue Empfehlung.",
+        "Ce choix de lecture n’est plus disponible. Demandez une nouvelle recommandation au DJ.",
+        "Esta opción de reproducción ya no está disponible. Pide otra recomendación al DJ.",
     ),
     "ask_dj_profile_check_failed": (
         "Couldn’t verify your profile. Refresh and try again.",
@@ -1921,6 +2036,8 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "copy_connection_transport": ("Copy connection transport", "Kopieer verbindingstransport", "Verbindungstransport kopieren", "Copier le transport de connexion", "Copiar el transporte de conexión"),
     "ha_address_inactive": ("Inactive", "Niet actief", "Nicht aktiv", "Inactive", "Inactiva"),
     "ha_address_unconfirmed": ("Address unconfirmed", "Adres niet bevestigd", "Adresse unbestätigt", "Adresse non confirmée", "Dirección sin confirmar"),
+    "ha_local_address": ("Local Home Assistant address", "Lokaal Home Assistant-adres", "Lokale Home-Assistant-Adresse", "Adresse Home Assistant locale", "Dirección local de Home Assistant"),
+    "ha_remote_address": ("Remote Home Assistant address", "Extern Home Assistant-adres", "Externe Home-Assistant-Adresse", "Adresse Home Assistant distante", "Dirección remota de Home Assistant"),
     "ha_connection_unconfirmed": ("Unconfirmed", "Niet bevestigd", "Unbestätigt", "Non confirmée", "Sin confirmar"),
     "ha_connection_status": ("Connection status", "Verbindingsstatus", "Verbindungsstatus", "État de la connexion", "Estado de la conexión"),
     "ha_connection_unavailable": ("Connection unavailable", "Verbinding niet beschikbaar", "Verbindung nicht verfügbar", "Connexion indisponible", "Conexión no disponible"),
@@ -1945,6 +2062,7 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "privacy_open_failed": ("Could not open the privacy statement.", "De privacyverklaring kon niet worden geopend.", "Die Datenschutzerklärung konnte nicht geöffnet werden.", "Impossible d’ouvrir la déclaration de confidentialité.", "No se pudo abrir la declaración de privacidad."),
     "ask_dj_feedback_title": ("Ask DJ answer feedback", "Feedback op Ask DJ-antwoord", "Feedback zur Ask-DJ-Antwort", "Avis sur la réponse Ask DJ", "Comentarios sobre la respuesta de Ask DJ"),
     "ask_dj_feedback_copy": ("Copy answer", "Antwoord kopiëren", "Antwort kopieren", "Copier la réponse", "Copiar respuesta"),
+    "ask_dj_generated_text": ("Generated answer", "Gegenereerd antwoord", "Generierte Antwort", "Réponse générée", "Respuesta generada"),
     "ask_dj_feedback_edit_answer": ("Answer to share", "Antwoord om te delen", "Antwort zum Teilen", "Réponse à partager", "Respuesta para compartir"),
     "ask_dj_feedback_restore_answer": ("Restore original answer", "Oorspronkelijk antwoord terugzetten", "Ursprüngliche Antwort wiederherstellen", "Rétablir la réponse d’origine", "Restaurar la respuesta original"),
     "track_insight_share": ("Share Track Insight", "Track Insight delen", "Track Insight teilen", "Partager Track Insight", "Compartir Track Insight"),
@@ -2032,6 +2150,10 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "shuffle_on": ("Shuffle on", "Shuffle aan", "Zufallswiedergabe ein", "Lecture aléatoire activée", "Modo aleatorio activado"),
     "shuffle_off": ("Shuffle off", "Shuffle uit", "Zufallswiedergabe aus", "Lecture aléatoire désactivée", "Modo aleatorio desactivado"),
     "repeat_context": ("Repeat all", "Herhaal alles", "Alles wiederholen", "Tout répéter", "Repetir todo"),
+    "session_repeat_help": (
+        "%1. Tap for %2.", "%1. Tik voor %2.", "%1. Für %2 antippen.",
+        "%1. Touchez pour %2.", "%1. Toca para %2.",
+    ),
     "music_backend_retry_notice": ("DJConnect checks again automatically.", "DJConnect controleert dit automatisch opnieuw.", "DJConnect prüft dies automatisch erneut.", "DJConnect vérifie à nouveau automatiquement.", "DJConnect vuelve a comprobarlo automáticamente."),
     "session_archive_refresh_search": ("Refresh search results", "Zoekresultaten verversen", "Suchergebnisse aktualisieren", "Actualiser les résultats de recherche", "Actualizar los resultados de búsqueda"),
     "music_discovery_load_failed": (
@@ -2129,7 +2251,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "Ask DJ est indisponible, car Home Assistant ne dispose pas d’un agent conversationnel compatible.",
         "Ask DJ no está disponible porque Home Assistant no tiene un agente de conversación compatible.",
     ),
-    "session_question_accepted_unavailable": ("Question accepted. The saved answer is not available yet.", "Vraag ontvangen. Het opgeslagen antwoord is nog niet beschikbaar.", "Frage angenommen. Die gespeicherte Antwort ist noch nicht verfügbar.", "Question reçue. La réponse enregistrée n’est pas encore disponible.", "Pregunta recibida. La respuesta guardada aún no está disponible."),
+    "session_question_accepted_unavailable": (
+        "Question accepted. The answer is currently unavailable.",
+        "Vraag ontvangen. Het antwoord is momenteel niet beschikbaar.",
+        "Frage angenommen. Die Antwort ist derzeit nicht verfügbar.",
+        "Question reçue. La réponse est actuellement indisponible.",
+        "Pregunta recibida. La respuesta no está disponible en este momento.",
+    ),
     "session_question_uncertain": ("Delivery is not confirmed. Refresh before sending another question.", "Verzending is niet bevestigd. Vernieuw voordat je opnieuw een vraag verstuurt.", "Zustellung nicht bestätigt. Vor einer weiteren Frage aktualisieren.", "Envoi non confirmé. Actualisez avant d’envoyer une autre question.", "Envío sin confirmar. Actualiza antes de enviar otra pregunta."),
     "session_question_failed": ("The question could not be confirmed. Refresh and check the session.", "De vraag kon niet worden bevestigd. Vernieuw en controleer de sessie.", "Die Frage konnte nicht bestätigt werden. Aktualisiere die Session.", "La question n’a pas pu être confirmée. Actualisez la session.", "No se pudo confirmar la pregunta. Actualiza la sesión."),
     "session_you": ("You", "Jij", "Du", "Vous", "Tú"),
@@ -2159,12 +2287,42 @@ _SESSION_FORECAST_TRANSLATIONS = {
     "session_forecast_up_next": ("Up next", "Hierna", "Als Nächstes", "Ensuite", "A continuación"),
     "session_forecast_intention": ("Intention", "Voornemen", "Absicht", "Intention", "Intención"),
     "session_forecast_conditional_target": ("Possible direction", "Mogelijke richting", "Mögliche Richtung", "Direction possible", "Dirección posible"),
-    "session_forecast_empty": ("Horizon is currently unavailable.", "Horizon is nu niet beschikbaar.", "Horizon ist derzeit nicht verfügbar.", "Horizon est actuellement indisponible.", "Horizon no está disponible actualmente."),
+    "session_forecast_empty": ("No Horizon", "Geen horizon", "Kein Horizont", "Pas d’horizon", "Sin horizonte"),
+    "session_forecast_reply_unavailable": (
+        "There is no current Horizon for this session.", "Er is geen actuele Horizon voor deze sessie.",
+        "Für diese Session ist derzeit kein Horizont verfügbar.", "Aucun horizon n’est disponible pour cette session.",
+        "No hay un horizonte actual para esta sesión.",
+    ),
+    "session_forecast_reply_no_session": (
+        "There is no active DJ session with a Horizon.", "Er is geen actieve DJ-sessie met een Horizon.",
+        "Es gibt keine aktive DJ-Session mit einem Horizont.", "Aucune session DJ active n’a d’horizon.",
+        "No hay una sesión DJ activa con horizonte.",
+    ),
+    "session_forecast_reply_queue": (
+        "Reported queue", "Gemelde wachtrij", "Gemeldete Warteschlange", "File d’attente signalée", "Cola comunicada",
+    ),
+    "session_forecast_queue_empty": (
+        "No upcoming tracks were reported.", "Er zijn geen volgende nummers gemeld.",
+        "Es wurden keine weiteren Titel gemeldet.", "Aucun morceau à venir n’a été signalé.",
+        "No se ha comunicado ninguna pista próxima.",
+    ),
+    "session_forecast_queue_unavailable": (
+        "The queue could not be read.", "De wachtrij kon niet worden gelezen.",
+        "Die Warteschlange konnte nicht gelesen werden.", "La file d’attente n’a pas pu être lue.",
+        "No se pudo leer la cola.",
+    ),
+    "session_forecast_queue_unsupported": (
+        "This music service does not provide a queue.", "Deze muziekdienst stelt geen wachtrij beschikbaar.",
+        "Dieser Musikdienst stellt keine Warteschlange bereit.", "Ce service musical ne fournit pas de file d’attente.",
+        "Este servicio musical no facilita una cola.",
+    ),
     "session_forecast_loading": (
         "Loading Horizon…", "Horizon laden…", "Horizon wird geladen…", "Chargement de Horizon…", "Cargando Horizon…",
     ),
-    "session_forecast_refresh": (
-        "Refresh Horizon", "Horizon vernieuwen", "Horizon aktualisieren", "Actualiser Horizon", "Actualizar Horizon",
+    "demo_media_refresh": (
+        "Demo mode uses sample data.", "Demomodus gebruikt voorbeeldgegevens.",
+        "Der Demomodus verwendet Beispieldaten.", "Le mode démo utilise des données d’exemple.",
+        "El modo demo usa datos de ejemplo.",
     ),
     "demo_horizon_notice": (
         "Demo · Sample Horizon", "Demo · Voorbeeld van Horizon", "Demo · Horizon-Beispiel",
@@ -2347,6 +2505,15 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "playback_outputs_none_found": ("No output devices found.", "Geen uitvoerapparaten gevonden.", "Keine Ausgabegeräte gefunden.", "Aucune sortie audio trouvée.", "No se encontraron dispositivos de salida."),
     "playback_output_name_unavailable": ("Name unavailable", "Naam niet beschikbaar", "Name nicht verfügbar", "Nom indisponible", "Nombre no disponible"),
     "ask_dj_output_speaker": ("Speaker", "Luidspreker", "Lautsprecher", "Enceinte", "Altavoz"),
+    "ask_dj_source_current_playback": (
+        "Current playback information",
+        "Huidige afspeelinformatie",
+        "Aktuelle Wiedergabeinformationen",
+        "Informations sur la lecture en cours",
+        "Información de la reproducción actual",
+    ),
+    "ask_dj_response_images": ("Images in answer", "Afbeeldingen in antwoord", "Bilder in der Antwort",
+                               "Images dans la réponse", "Imágenes de la respuesta"),
     "ask_dj_output_active": ("Active", "Actief", "Aktiv", "Actif", "Activo"),
     "ask_dj_media_podcast": ("Podcast", "Podcast", "Podcast", "Podcast", "Pódcast"),
     "seek_back_15": ("Back 15 seconds", "15 seconden terug", "15 Sekunden zurück", "Reculer de 15 secondes", "Retroceder 15 segundos"),
@@ -2371,10 +2538,20 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "session_playback_speaker_question": ("Show available speakers.", "Toon beschikbare speakers.",
         "Verfügbare Lautsprecher anzeigen.", "Afficher les enceintes disponibles.", "Mostrar altavoces disponibles."),
     "ask_dj_accuracy_notice": ("Your DJ can make mistakes.", "Je DJ kan zich vergissen.", "Dein DJ kann sich irren.", "Votre DJ peut se tromper.", "Tu DJ puede equivocarse."),
+    "ask_dj_example_instructions": (
+        "Tap a complete example to send it. Fill in the selected text before sending an example with a blank.",
+        "Tik op een volledig voorbeeld om het te versturen. Vul bij een voorbeeld met een invulveld eerst de geselecteerde tekst aan.",
+        "Tippe auf ein vollständiges Beispiel, um es zu senden. Ergänze bei einem Beispiel mit Platzhalter zuerst den markierten Text.",
+        "Touchez un exemple complet pour l’envoyer. Si l’exemple contient un champ à remplir, complétez d’abord le texte sélectionné.",
+        "Toca un ejemplo completo para enviarlo. Si tiene un campo por rellenar, completa primero el texto seleccionado.",
+    ),
     "live_impression_title": ("Live impression", "Live-impressie", "Live-Impression", "Impression live", "Impresión en directo"),
     "live_impression_read_more": ("Read more", "Lees verder", "Weiterlesen", "Lire la suite", "Leer más"),
     "live_impression_read_less": ("Read less", "Minder tonen", "Weniger anzeigen", "Afficher moins", "Mostrar menos"),
     "live_impression_view_photo": ("View photo", "Bekijk foto", "Foto ansehen", "Voir la photo", "Ver foto"),
+    "live_impression_photo_choice": ("Photo %1", "Foto %1", "Foto %1", "Photo %1", "Foto %1"),
+    "live_impression_photo_zoom_in": ("Zoom in", "Inzoomen", "Vergrößern", "Agrandir", "Acercar"),
+    "live_impression_photo_zoom_out": ("Zoom out", "Uitzoomen", "Verkleinern", "Réduire", "Alejar"),
     "live_impression_photo_source": ("Photo source", "Fotobron", "Fotoquelle", "Source de la photo", "Fuente de la foto"),
     "live_impression_photo_license": ("Photo licence", "Fotolicentie", "Fotolizenz", "Licence de la photo", "Licencia de la foto"),
     "live_impression_photo_unavailable": (
@@ -2397,6 +2574,7 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "music_origin_interpolation_related_to_current": ("was interpolated by", "wordt geïnterpoleerd door", "wurde interpoliert von", "a été interpolé par", "fue interpolada por"),
     "music_origin_cover_current_to_related": ("covers", "is een cover van", "ist ein Cover von", "est une reprise de", "es una versión de"),
     "music_origin_cover_related_to_current": ("was covered by", "kreeg een cover door", "wurde gecovert von", "a été repris par", "fue versionada por"),
+    "music_origin_cover_related_version": ("Related cover or original", "Verwante cover of origineel", "Verwandtes Cover oder Original", "Reprise ou original associé", "Versión u original relacionado"),
     "music_origin_remake_current_to_related": ("remakes", "is een remake van", "ist ein Remake von", "est une nouvelle version de", "es una nueva versión de"),
     "music_origin_remake_related_to_current": ("was remade by", "kreeg een remake door", "wurde neu aufgenommen von", "a été réinterprété par", "tuvo una nueva versión de"),
     "music_origin_remix_current_to_related": ("remixes", "is een remix van", "ist ein Remix von", "est un remix de", "es un remix de"),
@@ -2409,8 +2587,25 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
     "music_origin_influence_current_to_related": ("may draw influence from", "is beïnvloed door", "ist beeinflusst von", "est influencé par", "está influida por"),
     "music_origin_influence_related_to_current": ("influenced", "beïnvloedde", "beeinflusste", "a influencé", "influyó en"),
     "music_origin_discover": ("Explore the original", "Ontdek het origineel", "Original entdecken", "Découvrir l’original", "Descubrir el original"),
-    "music_origin_discover_question": ("What can you tell me about {target}?", "Wat kun je vertellen over {target}?", "Was kannst du mir über {target} erzählen?", "Que pouvez-vous me dire sur {target} ?", "¿Qué puedes contarme sobre {target}?"),
+    "music_origin_discover_question": (
+        "Tell me about the original recording",
+        "Vertel me over de originele opname",
+        "Erzähl mir von der Originalaufnahme",
+        "Parle-moi de l’enregistrement original",
+        "Háblame de la grabación original",
+    ),
     "ask_moments_title": ("Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments", "Ask DJ: Moments"),
+    "session_reaction_playful": (
+        "Playful reaction", "Speelse reactie", "Verspielte Reaktion", "Réaction ludique", "Reacción divertida",
+    ),
+    "session_reaction_easter_egg": (
+        "Easter egg", "Easter egg", "Easter Egg", "Clin d’œil", "Sorpresa oculta",
+    ),
+    "session_reaction_avatar_hint": (
+        "Press and hold for DJ reactions", "Houd ingedrukt voor DJ-reacties",
+        "Für DJ-Reaktionen gedrückt halten", "Appuyez longuement pour les réactions du DJ",
+        "Mantén pulsado para ver las reacciones del DJ",
+    ),
     "ask_moments_loading_choices": (
         "Loading available Moments…", "Beschikbare Moments ophalen…", "Verfügbare Moments werden geladen…",
         "Chargement des Moments disponibles…", "Cargando los Moments disponibles…",
@@ -2419,11 +2614,6 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
         "Moments are not available here yet.", "Moments zijn hier nog niet beschikbaar.",
         "Moments sind hier noch nicht verfügbar.", "Les Moments ne sont pas encore disponibles ici.",
         "Los Moments aún no están disponibles aquí.",
-    ),
-    "ask_moments_already_saved": (
-        "This Moment is already saved in your session.", "Dit Moment is al opgeslagen in je sessie.",
-        "Dieser Moment ist bereits in deiner Session gespeichert.",
-        "Ce Moment est déjà enregistré dans votre session.", "Este Moment ya está guardado en tu sesión.",
     ),
     "ask_moments_not_retained": (
         "This Moment will not be saved.", "Dit Moment wordt niet opgeslagen.", "Dieser Moment wird nicht gespeichert.",
@@ -2455,11 +2645,21 @@ _PLAYBACK_CONTROL_TRANSLATIONS = {
         "Deine Anfrage wird abgebrochen…", "Annulation de votre demande…", "Cancelando tu solicitud…"),
     "ask_moments_cancelled": ("Request cancelled.", "Aanvraag geannuleerd.",
         "Anfrage abgebrochen.", "Demande annulée.", "Solicitud cancelada."),
-    "ask_moments_card_unavailable": ("Your Moment was accepted. The card is no longer available.",
-        "Je Moment is geaccepteerd. De kaart is niet meer beschikbaar.",
-        "Dein Moment wurde angenommen. Die Karte ist nicht mehr verfügbar.",
-        "Votre Moment a été accepté. La carte n’est plus disponible.",
-        "Tu Momento se ha aceptado. La tarjeta ya no está disponible."),
+    "ask_moments_no_result": (
+        "The DJ couldn’t find a result for this Moment.", "De DJ vond geen resultaat voor dit Moment.",
+        "Der DJ hat kein Ergebnis für diesen Moment gefunden.",
+        "Le DJ n’a trouvé aucun résultat pour ce Moment.", "El DJ no encontró ningún resultado para este Momento.",
+    ),
+    "ask_moments_temporarily_unavailable": (
+        "This Moment is temporarily unavailable.", "Dit Moment is tijdelijk niet beschikbaar.",
+        "Dieser Moment ist vorübergehend nicht verfügbar.",
+        "Ce Moment est temporairement indisponible.", "Este Momento no está disponible temporalmente.",
+    ),
+    "ask_moments_denied": (
+        "The DJ couldn’t accept this request.", "De DJ kon deze aanvraag niet accepteren.",
+        "Der DJ konnte diese Anfrage nicht annehmen.",
+        "Le DJ n’a pas pu accepter cette demande.", "El DJ no pudo aceptar esta solicitud.",
+    ),
     "ask_moments_secure_connection": ("Ask DJ: Moments needs a secure Home Assistant connection.",
         "Ask DJ: Moments vereist een beveiligde verbinding met Home Assistant.",
         "Ask DJ: Moments benötigt eine sichere Verbindung zu Home Assistant.",
@@ -2508,6 +2708,20 @@ for _key, _values in _PLAYBACK_CONTROL_TRANSLATIONS.items():
 _SESSION_DELETE_TRANSLATIONS = {
     "session_saved_contributions": ("Saved contributions", "Opgeslagen bijdragen", "Gespeicherte Beiträge", "Contributions enregistrées", "Contribuciones guardadas"),
     "session_content_delete_action": ("Delete contribution", "Bijdrage verwijderen", "Beitrag löschen", "Supprimer la contribution", "Eliminar contribución"),
+    "session_content_delete_blocked_request": (
+        "Resolve this DJ request before deleting other contributions.",
+        "Rond dit DJ-verzoek af voordat je andere bijdragen verwijdert.",
+        "Schließe diese DJ-Anfrage ab, bevor du andere Beiträge löschst.",
+        "Résolvez cette demande au DJ avant de supprimer d’autres contributions.",
+        "Resuelve esta solicitud al DJ antes de eliminar otras contribuciones.",
+    ),
+    "session_content_delete_readback": (
+        "Deletion confirmed. Check the status to update this view.",
+        "Verwijdering bevestigd. Controleer de status om deze weergave bij te werken.",
+        "Löschung bestätigt. Prüfe den Status, um diese Ansicht zu aktualisieren.",
+        "Suppression confirmée. Vérifiez le statut pour actualiser cette vue.",
+        "Eliminación confirmada. Comprueba el estado para actualizar esta vista.",
+    ),
     "session_content_delete_confirm": (
         "Permanently delete this contribution and the related content listed below? Music playback is unaffected.",
         "Deze bijdrage en de hieronder vermelde bijbehorende inhoud definitief verwijderen? De muziek blijft gewoon afspelen.",
@@ -2640,6 +2854,7 @@ _SESSION_WELCOME_COPY = {
     "session_welcome_feature_stories": ("Music stories\nand highlights", "Muziekverhalen\nen highlights", "Musikgeschichten\nund Highlights", "Histoires et temps\nforts musicaux", "Historias y momentos\nmusicales"),
     "session_welcome_feature_discovery": ("Discover something\nin every session", "Elke sessie\neen ontdekking", "In jeder Session\netwas entdecken", "Une découverte\nà chaque session", "Un descubrimiento\nen cada sesión"),
     "session_welcome_instruction": ("Adjust your session preferences below. You can change them during the session.", "Pas je sessievoorkeuren hieronder aan. Tijdens de sessie kun je dit altijd wijzigen.", "Passe deine Session-Einstellungen unten an. Du kannst sie während der Session ändern.", "Réglez vos préférences ci-dessous. Vous pouvez les modifier pendant la session.", "Ajusta tus preferencias aquí abajo. Puedes cambiarlas durante la sesión."),
+    "session_start_connection_required": ("Connect to Home Assistant and your music service to start a DJ Session.", "Maak verbinding met Home Assistant en je muziekdienst om een DJ Session te starten.", "Verbinde dich mit Home Assistant und deinem Musikdienst, um eine DJ Session zu starten.", "Connectez-vous à Home Assistant et à votre service de musique pour démarrer une DJ Session.", "Conéctate a Home Assistant y a tu servicio de música para iniciar una DJ Session."),
     "session_listen_how": ("Your mood", "Jouw stemming", "Deine Stimmung", "Votre humeur", "Tu estado de ánimo"),
     "session_welcome_mood_hint": ("Choose your vibe for this session", "Kies je vibe voor deze sessie", "Wähle die Stimmung für diese Session", "Choisissez l’ambiance de cette session", "Elige el ambiente de esta sesión"),
     "session_welcome_presence_hint": ("How often your DJ speaks", "Hoe vaak je DJ iets vertelt", "Wie oft dein DJ spricht", "À quelle fréquence votre DJ intervient", "Con qué frecuencia habla tu DJ"),
@@ -2657,6 +2872,37 @@ _VIBESCAPE_COPY = {
     "vibescape_title": ("VibeScape", "VibeScape", "VibeScape", "VibeScape", "VibeScape"),
     "vibescape_dynamics": ("Visual dynamics", "Visuele dynamiek", "Visuelle Dynamik", "Dynamique visuelle", "Dinámica visual"),
     "vibescape_dynamics_percent": ("%1%", "%1%", "%1\u00a0%", "%1\u202f%", "%1\u00a0%"),
+    "vibescape_dynamics_default": ("Default", "Standaard", "Standard", "Par défaut", "Por defecto"),
+    "vibescape_dynamics_manual": ("Manual", "Handmatig", "Manuell", "Manuel", "Manual"),
+    "vibescape_dynamics_calm": ("Calm", "Rustig", "Ruhig", "Calme", "Tranquila"),
+    "vibescape_dynamics_intense": ("Intense", "Intens", "Intensiv", "Intense", "Intensa"),
+    "vibescape_persona_unavailable": ("DJ persona not confirmed", "DJ-persona niet bevestigd", "DJ-Persona nicht bestätigt", "Persona DJ non confirmée", "Persona de DJ sin confirmar"),
+    "vibescape_dynamics_reset": (
+        "Restore default dynamics", "Zet dynamiek terug op standaard", "Standarddynamik wiederherstellen",
+        "Rétablir la dynamique par défaut", "Restaurar la dinámica predeterminada",
+    ),
+    "vibescape_help": ("VibeScape help", "Hulp bij VibeScape", "VibeScape-Hilfe", "Aide VibeScape", "Ayuda de VibeScape"),
+    "vibescape_help_touch": (
+        "Tap or drag across the canvas to move the visuals.",
+        "Tik of veeg over het beeld om het te laten bewegen.",
+        "Tippe oder streiche über die Fläche, um die Visualisierung zu bewegen.",
+        "Touchez ou balayez l’image pour l’animer.",
+        "Toca o desliza sobre el lienzo para mover la imagen.",
+    ),
+    "vibescape_help_dynamics": (
+        "Use the slider to adjust how much the visuals move.",
+        "Gebruik de schuifregelaar om de hoeveelheid beweging aan te passen.",
+        "Stelle mit dem Schieberegler ein, wie stark sich das Bild bewegt.",
+        "Utilisez le curseur pour régler l’intensité du mouvement.",
+        "Usa el control deslizante para ajustar la intensidad del movimiento.",
+    ),
+    "vibescape_help_controls": (
+        "Tap near the top or bottom to show the controls again.",
+        "Tik boven of onder in beeld om de bediening weer te tonen.",
+        "Tippe oben oder unten auf das Bild, um die Bedienelemente wieder einzublenden.",
+        "Touchez le haut ou le bas de l’image pour réafficher les commandes.",
+        "Toca la parte superior o inferior de la imagen para volver a mostrar los controles.",
+    ),
     "vibescape_unavailable": ("VibeScape is unavailable on this display.", "VibeScape is niet beschikbaar op dit scherm.", "VibeScape ist auf diesem Bildschirm nicht verfügbar.", "VibeScape n’est pas disponible sur cet écran.", "VibeScape no está disponible en esta pantalla."),
 }
 for _key, _values in _VIBESCAPE_COPY.items():
@@ -2674,11 +2920,11 @@ _VIBECAST_SENDER_TRANSLATIONS = {
     "vibecast_code": ("Six-digit code", "Zescijferige code", "Sechsstelliger Code", "Code à six chiffres", "Código de seis dígitos"),
     "vibecast_lookup": ("Look up display", "Scherm opzoeken", "Bildschirm suchen", "Rechercher l’écran", "Buscar pantalla"),
     "vibecast_confirm": (
-        "Display found. Share this DJ Session until it ends or for up to two hours.",
-        "Scherm gevonden. Deel deze DJ-sessie tot het einde van de sessie of maximaal twee uur.",
-        "Bildschirm gefunden. Teile die DJ-Session bis zu ihrem Ende oder maximal zwei Stunden.",
-        "Écran trouvé. Partagez cette session DJ jusqu’à sa fin ou pendant deux heures maximum.",
-        "Pantalla encontrada. Comparte esta sesión DJ hasta que termine o durante dos horas como máximo.",
+        "Display found. Share this DJ Session until it ends or for up to four hours.",
+        "Scherm gevonden. Deel deze DJ-sessie tot het einde van de sessie of maximaal vier uur.",
+        "Bildschirm gefunden. Teile die DJ-Session bis zu ihrem Ende oder maximal vier Stunden.",
+        "Écran trouvé. Partagez cette session DJ jusqu’à sa fin ou pendant quatre heures maximum.",
+        "Pantalla encontrada. Comparte esta sesión DJ hasta que termine o durante cuatro horas como máximo.",
     ),
     "vibecast_confirm_existing": (
         "Add this display to the current share. The existing expiry still applies.",
@@ -2687,7 +2933,7 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Ajoutez cet écran au partage actuel. L’heure de fin existante s’applique aussi à cet écran.",
         "Añade esta pantalla al uso compartido actual. Se mantiene la hora de finalización.",
     ),
-    "vibecast_approve": ("Share DJ Session", "DJ-sessie delen", "DJ-Session teilen", "Partager la session DJ", "Compartir sesión DJ"),
+    "vibecast_approve": ("Allow this screen", "Dit scherm toestaan", "Diesen Bildschirm erlauben", "Autoriser cet écran", "Permitir esta pantalla"),
     "vibecast_sharing": (
         "Sharing is approved. Check the external display.",
         "Delen is bevestigd. Controleer het externe scherm.",
@@ -2725,6 +2971,44 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "Esta sesión se está compartiendo. Introduce un código para añadir una pantalla.",
     ),
     "vibecast_display_active": ("VibeCast is active", "VibeCast is actief", "VibeCast ist aktiv", "VibeCast est actif", "VibeCast está activo"),
+    "vibecast_screen_status_unknown": (
+        "Screen status is unavailable.", "Schermstatus niet beschikbaar.",
+        "Bildschirmstatus nicht verfügbar.", "État de l’écran indisponible.", "Estado de la pantalla no disponible.",
+    ),
+    "vibecast_remote_control": ("Remote control", "Afstandsbediening", "Fernbedienung", "Télécommande", "Control remoto"),
+    "vibecast_remote_back": ("Back", "Terug", "Zurück", "Retour", "Volver"),
+    "vibecast_party_mode": ("Party Mode", "Partymodus", "Partymodus", "Mode fête", "Modo fiesta"),
+    "vibecast_party_on": ("On", "Aan", "An", "Activé", "Activado"),
+    "vibecast_party_off": ("Off", "Uit", "Aus", "Désactivé", "Desactivado"),
+    "vibecast_party_create_notice": (
+        "Guests can follow the shared session and request tracks.",
+        "Gasten kunnen de gedeelde sessie volgen en nummers aanvragen.",
+        "Gäste können der geteilten Session folgen und Titel anfragen.",
+        "Les invités peuvent suivre la session partagée et demander des titres.",
+        "Los invitados pueden seguir la sesión compartida y solicitar canciones.",
+    ),
+    "vibecast_remote_tv_view": ("TV view", "TV-weergave", "TV-Ansicht", "Vue TV", "Vista de TV"),
+    "vibecast_remote_failed": (
+        "The display setting could not be changed.", "De scherminstelling kon niet worden gewijzigd.",
+        "Die Bildschirmeinstellung konnte nicht geändert werden.", "Le réglage de l’écran n’a pas pu être modifié.",
+        "No se pudo cambiar el ajuste de la pantalla.",
+    ),
+    "vibecast_remote_uncertain": (
+        "The display setting is being checked.", "De scherminstelling wordt gecontroleerd.",
+        "Die Bildschirmeinstellung wird geprüft.", "Le réglage de l’écran est en cours de vérification.",
+        "Se está comprobando el ajuste de la pantalla.",
+    ),
+    "vibecast_share_remaining": (
+        "%1 of sharing time left", "%1 resterend", "%1 verbleibende Freigabezeit",
+        "%1 de partage restant", "%1 de uso compartido restante",
+    ),
+    "vibecast_screen_unavailable": (
+        "A screen can’t be selected right now.",
+        "Je kunt nu geen scherm kiezen.",
+        "Momentan kann kein Bildschirm ausgewählt werden.",
+        "Vous ne pouvez pas sélectionner d’écran pour le moment.",
+        "Ahora no se puede seleccionar una pantalla.",
+    ),
     "vibecast_stopped": (
         "Sharing stopped. The DJ Session continues.",
         "Delen is gestopt. De DJ-sessie loopt door.",
@@ -2884,6 +3168,13 @@ _MUSIC_CANVAS_TRANSLATIONS = {
         "Die Änderung wurde nicht bestätigt. Die zuletzt bestätigte Einstellung bleibt sichtbar.",
         "La modification n’est pas confirmée. Le dernier réglage confirmé reste affiché.",
         "El cambio no se ha confirmado. Se mantiene visible el último ajuste confirmado.",
+    ),
+    "canvas_selection_full": (
+        "Deselect a screen before adding another.",
+        "Haal het vinkje bij een scherm weg om een ander toe te voegen.",
+        "Wähle einen Bildschirm ab, bevor du einen weiteren hinzufügst.",
+        "Désélectionnez un écran avant d’en ajouter un autre.",
+        "Deselecciona una pantalla antes de añadir otra.",
     ),
     "canvas_choose_screens": (
         "Choose your screens",
@@ -3433,5 +3724,147 @@ _MUSIC_CANVAS_TRANSLATIONS = {
     ),
 }
 for _key, _values in _MUSIC_CANVAS_TRANSLATIONS.items():
+    for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
+        TRANSLATIONS[_locale][_key] = _value
+
+_AI_COSTS_TRANSLATIONS = {
+    "ai_costs_title": (
+        "AI costs",
+        "AI-kosten",
+        "KI-Kosten",
+        "Coûts de l’IA",
+        "Costes de IA",
+    ),
+    "ai_costs_period": (
+        "Estimated costs over the last 30 days.",
+        "Geschatte kosten van de afgelopen 30 dagen.",
+        "Geschätzte Kosten der letzten 30 Tage.",
+        "Coûts estimés des 30 derniers jours.",
+        "Costes estimados de los últimos 30 días.",
+    ),
+    "ai_costs_loading": (
+        "Loading AI costs…",
+        "AI-kosten laden…",
+        "KI-Kosten werden geladen…",
+        "Chargement des coûts de l’IA…",
+        "Cargando los costes de IA…",
+    ),
+    "ai_costs_unavailable": (
+        "AI costs are currently unavailable.",
+        "AI-kosten zijn momenteel niet beschikbaar.",
+        "Die KI-Kosten sind derzeit nicht verfügbar.",
+        "Les coûts de l’IA sont actuellement indisponibles.",
+        "Los costes de IA no están disponibles en este momento.",
+    ),
+    "ai_costs_empty": (
+        "No costs recorded yet.",
+        "Er zijn nog geen kosten geregistreerd.",
+        "Bisher sind keine Kosten erfasst.",
+        "Aucun coût enregistré pour le moment.",
+        "Aún no se han registrado costes.",
+    ),
+    "ai_costs_unknown": (
+        "Unknown",
+        "Onbekend",
+        "Unbekannt",
+        "Inconnu",
+        "Desconocido",
+    ),
+    "ai_costs_partial": (
+        "Partial estimate",
+        "Gedeeltelijke schatting",
+        "Teilweise Schätzung",
+        "Estimation partielle",
+        "Estimación parcial",
+    ),
+    "ai_costs_ask_dj": (
+        "Ask DJ",
+        "Ask DJ",
+        "Ask DJ",
+        "Ask DJ",
+        "Ask DJ",
+    ),
+    "ai_costs_tts": (
+        "Speech synthesis",
+        "Spraakuitvoer",
+        "Sprachausgabe",
+        "Synthèse vocale",
+        "Síntesis de voz",
+    ),
+    "ai_costs_stt": (
+        "Speech recognition",
+        "Spraakherkenning",
+        "Spracherkennung",
+        "Reconnaissance vocale",
+        "Reconocimiento de voz",
+    ),
+    "ai_costs_music_canvas": (
+        "Music Canvas",
+        "Music Canvas",
+        "Music Canvas",
+        "Music Canvas",
+        "Music Canvas",
+    ),
+    "ai_costs_dj_session": (
+        "DJ session contributions",
+        "Bijdragen aan DJ-sessies",
+        "Beiträge zur DJ-Session",
+        "Contributions à la session DJ",
+        "Contribuciones a la sesión DJ",
+    ),
+    "ai_costs_other": (
+        "Other AI features",
+        "Andere AI-functies",
+        "Weitere KI-Funktionen",
+        "Autres fonctions d’IA",
+        "Otras funciones de IA",
+    ),
+}
+for _key, _values in _AI_COSTS_TRANSLATIONS.items():
+    for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
+        TRANSLATIONS[_locale][_key] = _value
+
+_AI_BACKEND_TRANSLATIONS = {
+    "ai_backend_title": ("AI backend", "AI-backend", "KI-Backend", "Service d’IA", "Servicio de IA"),
+    "ai_backend_active": (
+        "Active. Recent AI requests succeeded.", "Actief. Recente AI-verzoeken zijn geslaagd.",
+        "Aktiv. Die letzten KI-Anfragen waren erfolgreich.", "Actif. Les requêtes d’IA récentes ont abouti.",
+        "Activo. Las últimas solicitudes de IA se completaron correctamente.",
+    ),
+    "ai_backend_configured": (
+        "Configured in Home Assistant. Operation is still unconfirmed.",
+        "Ingesteld in Home Assistant. De werking is nog niet bevestigd.",
+        "In Home Assistant eingerichtet. Die Funktion ist noch nicht bestätigt.",
+        "Configuré dans Home Assistant. Le fonctionnement reste à confirmer.",
+        "Configurado en Home Assistant. El funcionamiento aún no se ha confirmado.",
+    ),
+    "ai_backend_billing": (
+        "An AI provider rejected a request. Check your API account and billing with the provider.",
+        "Een AI-provider weigert een verzoek. Controleer je API-account en facturering bij de provider.",
+        "Ein KI-Anbieter hat eine Anfrage abgelehnt. Prüfe dort dein API-Konto und die Abrechnung.",
+        "Un fournisseur d’IA a refusé une requête. Vérifiez le compte API et la facturation auprès du fournisseur.",
+        "Un proveedor de IA rechazó una solicitud. Comprueba la cuenta de API y la facturación con el proveedor.",
+    ),
+    "ai_backend_unavailable": (
+        "An AI provider is unavailable. Check the AI integration in Home Assistant.",
+        "Een AI-provider is niet beschikbaar. Controleer de AI-integratie in Home Assistant.",
+        "Ein KI-Anbieter ist nicht verfügbar. Prüfe die KI-Integration in Home Assistant.",
+        "Un fournisseur d’IA est indisponible. Vérifiez l’intégration d’IA dans Home Assistant.",
+        "Un proveedor de IA no está disponible. Comprueba la integración de IA en Home Assistant.",
+    ),
+    "ai_backend_configuration_required": (
+        "Check the conversation agent and AI tasks in Home Assistant.",
+        "Controleer de gespreksagent en AI-taken in Home Assistant.",
+        "Prüfe den Konversationsagenten und die KI-Aufgaben in Home Assistant.",
+        "Vérifiez l’agent de conversation et les tâches d’IA dans Home Assistant.",
+        "Comprueba el agente de conversación y las tareas de IA en Home Assistant.",
+    ),
+    "ai_backend_unknown": (
+        "AI backend status is unavailable.", "De status van de AI-backend is niet beschikbaar.",
+        "Der Status des KI-Backends ist nicht verfügbar.", "Le statut du service d’IA est indisponible.",
+        "El estado del servicio de IA no está disponible.",
+    ),
+}
+for _key, _values in _AI_BACKEND_TRANSLATIONS.items():
     for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
         TRANSLATIONS[_locale][_key] = _value

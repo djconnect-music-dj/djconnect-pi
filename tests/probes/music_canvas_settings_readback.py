@@ -1,0 +1,323 @@
+"""Exercise the real Music Canvas sheet on both Pi screen sizes."""
+
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QPointF, QUrl, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width = int(sys.argv[1])
+engine = QQmlApplicationEngine()
+qml = Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml"
+engine.loadData(f"""import QtQuick
+Window {{
+    id: fixture
+    visible: true
+    width: {width}; height: {1920 if width == 1200 else 720}
+    property string screenId: ""
+    property bool screenEnabled: false
+    property int screenToggles: 0
+    property bool loaded: false
+    property bool refreshing: false
+    property bool detailsAvailable: true
+    property bool setupRequired: false
+    property bool capacityFixture: false
+    property string submittedOrientation: ""
+    property string submittedWidth: ""
+    property string submittedHeight: ""
+    property string targetStatus: "ready"
+    property bool artworkPending: false
+    property string composition: "central"
+    property int writes: 0
+    property int forgets: 0
+    property bool forgotWithCleanup: false
+    property int closes: 0
+    QtObject {{
+        id: canvas
+        signal changed()
+        property bool opened: true
+        property string previewSource: ""
+        property string screenName: "Televisie in de lange familiekamer naast de keuken"
+        property var state: ({{loaded: fixture.loaded, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
+            can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
+            selection_full: fixture.capacityFixture && fixture.screenEnabled,
+            selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName,
+                status: "ready", show_setup_hint: true}}].concat(fixture.capacityFixture
+                    ? [{{id: "extra", name: "Extra", status: "ready"}}] : []),
+            can_edit: !fixture.refreshing && fixture.detailsAvailable, busy: fixture.refreshing,
+            can_manage: fixture.setupRequired, can_edit_geometry: fixture.setupRequired,
+            notice: fixture.detailsAvailable ? "" : "read_failed", target: fixture.detailsAvailable && fixture.screenId ? {{
+            id: fixture.screenId, name: screenName, status: fixture.targetStatus, adapter: "samsung",
+            screen: fixture.setupRequired ? {{}} : {{width: 1920, height: 540}}, needs_setup: fixture.setupRequired,
+            preview_available: true, artwork_available: true, artwork_pending: fixture.artworkPending,
+            can_request_artwork: !fixture.artworkPending,
+            remote_cleanup: true,
+            presentation_available: true, per_screen: true, matte_size_available: true,
+            frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
+                                          matte_size: "medium", frame_finish: "teak", show_track_title: true}}
+        }} : {{}}}})
+        function select(id) {{ fixture.screenId = id; return true }}
+        function toggleTarget(id) {{
+            if (id !== "first") return
+            fixture.screenToggles++
+            fixture.screenEnabled = !fixture.screenEnabled
+        }}
+        function setChoice(setting, value) {{
+            if (setting === "composition") fixture.composition = value
+            fixture.writes++
+        }}
+        function setup(width, height, orientation) {{
+            fixture.submittedWidth = width
+            fixture.submittedHeight = height
+            fixture.submittedOrientation = orientation
+        }}
+        function forget(cleanup) {{ fixture.forgets++; fixture.forgotWithCleanup = cleanup }}
+        function close() {{ opened = false; fixture.closes++ }}
+    }}
+    MusicCanvasPanel {{
+        controller: canvas
+        translate: key => key
+        Component.onCompleted: open()
+    }}
+}}
+""".encode(), QUrl.fromLocalFile(str(qml / "MusicCanvasFixture.qml")))
+window, = engine.rootObjects()
+QTest.qWait(250)
+
+
+def item_named(name, parent=None):
+    parent = window.contentItem() if parent is None else parent
+    if parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        item = item_named(name, child)
+        if item is not None:
+            return item
+    return None
+
+
+def click(item, x):
+    assert item is not None and item.isVisible() and item.isEnabled()
+    center = QPointF(x, item.height() / 2)
+    scroll = item_named("musicCanvasScroll")
+    content = scroll.property("contentItem")
+    ancestor = item.parentItem()
+    while ancestor is not None and ancestor is not content:
+        ancestor = ancestor.parentItem()
+    if ancestor is content:
+        y = item.mapToItem(scroll, center).y()
+        if not 0 < y < scroll.height():
+            target = scroll.property("contentY") + y - scroll.height() / 2
+            origin = scroll.property("originY")
+            limit = origin + max(0, scroll.property("contentHeight") - scroll.height())
+            scroll.setProperty("contentY", min(limit, max(origin, target)))
+            QTest.qWait(120)
+    point = item.mapToScene(center).toPoint()
+    assert 0 < point.y() < window.height()
+    QTest.mouseClick(window, Qt.LeftButton, pos=point)
+    QTest.qWait(120)
+
+
+description = item_named("musicCanvasDescription")
+assert description.isVisible() and item_named("musicCanvasScreenToggle") is None
+window.setProperty("loaded", True)
+QTest.qWait(120)
+toggle = item_named("musicCanvasScreenToggle")
+assert toggle.isVisible() and not toggle.property("checked")
+assert item_named("musicCanvasScreenSettings").property("selectionFill").alpha() == 0
+assert item_named("musicCanvasScreenName").property("text") == "Televisie in de lange familiekamer naast de keuken"
+assert item_named("musicCanvasScreenState").property("text") == "canvas_state_ready"
+click(toggle, toggle.width() / 2)
+assert item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 1
+assert not window.property("screenId")
+screen_settings = item_named("musicCanvasScreenSettings")
+assert screen_settings.property("selectionFill").alpha() > 0
+window.setProperty("capacityFixture", True)
+QTest.qWait(120)
+toggle = item_named("musicCanvasScreenToggle")
+toggle_rows = [item_named("musicCanvasScreenToggle", row) for row in toggle.parentItem().parentItem().childItems()]
+extra_toggle, = [item for item in toggle_rows if item is not None and item != toggle]
+assert toggle.isEnabled() and not extra_toggle.isEnabled()
+assert item_named("musicCanvasSelectionFull").isVisible()
+click(toggle, toggle.width() / 2)
+assert extra_toggle.isEnabled() and not item_named("musicCanvasSelectionFull").isVisible()
+click(toggle, toggle.width() / 2)
+window.setProperty("capacityFixture", False)
+window.setProperty("screenToggles", 1)
+screen_settings = item_named("musicCanvasScreenSettings")
+setup_hint = item_named("musicCanvasScreenSetupHint", screen_settings)
+assert setup_hint.isVisible() and setup_hint.property("text") == "canvas_switchbot_ha_setup"
+click(setup_hint, setup_hint.width() / 2)
+assert window.property("screenId") == "first" and window.property("screenToggles") == 1
+assert not description.isVisible()
+
+name = item_named("musicCanvasTargetName")
+status = item_named("musicCanvasTargetStatus")
+assert name.property("text") == "Televisie in de lange familiekamer naast de keuken"
+for label in (name, status):
+    alignment = QQmlExpression(QQmlEngine.contextForObject(label), label, "horizontalAlignment === Qt.AlignHCenter")
+    assert alignment.evaluate() == (True, False)
+assert status.property("text") == "canvas_state_ready"
+window.setProperty("targetStatus", "waiting_screen")
+QTest.qWait(120)
+assert status.property("text") == "canvas_state_waiting_screen"
+help_text = item_named("musicCanvasTargetStatusHelp")
+assert help_text.isVisible() and help_text.property("text") == "canvas_state_waiting_screen_help"
+window.setProperty("targetStatus", "ready")
+QTest.qWait(120)
+assert not help_text.isVisible()
+
+settings = item_named("musicCanvasPresentationSettings")
+fields = item_named("musicCanvasPresentationFields")
+assert settings.isVisible() and not fields.property("active")
+new_artwork = item_named("musicCanvasNewArtwork")
+assert item_named("musicCanvasPreviewArea").isVisible() and new_artwork.isVisible()
+window.setProperty("artworkPending", True)
+QTest.qWait(120)
+assert not new_artwork.isEnabled() and new_artwork.opacity() == 1
+assert item_named("buttonBusyIndicator", new_artwork).isVisible()
+window.setProperty("artworkPending", False)
+QTest.qWait(120)
+assert new_artwork.isEnabled() and item_named("buttonBusyIndicator", new_artwork) is None
+done = item_named("musicCanvasDone")
+assert done.isVisible() and done.property("primary")
+assert done.mapToScene(QPointF()).y() > new_artwork.mapToScene(QPointF()).y()
+click(settings, settings.width() - 12)
+assert fields.property("active")
+choice_positions = []
+for setting in ("composition", "cadence", "matte", "frame_finish", "matte_size"):
+    label = item_named(f"musicCanvasChoiceLabel-{setting}")
+    choice_button = item_named(f"musicCanvasChoice-{setting}")
+    assert label.isVisible() and choice_button.isVisible()
+    label_center = label.mapToScene(label.boundingRect().center())
+    choice_center = choice_button.mapToScene(choice_button.boundingRect().center())
+    assert label_center.x() + label.width() / 2 <= choice_center.x() - choice_button.width() / 2
+    assert abs(label_center.y() - choice_center.y()) <= 1
+    choice_positions.append(choice_center.y())
+assert choice_positions == sorted(choice_positions)
+assert item_named("musicCanvasTrackTitle").property("checked")
+click(settings, 12)
+assert not fields.property("active") and item_named("musicCanvasTrackTitle") is None
+click(settings, settings.width() / 2)
+composition = item_named("musicCanvasChoice-composition")
+click(composition, composition.width() / 2)
+selected = item_named("musicCanvasOption-composition-central")
+assert selected.isVisible() and selected.property("iconName") == "checkmark"
+window.setProperty("refreshing", True)
+QTest.qWait(120)
+assert selected.isVisible() and not selected.isEnabled()
+assert not item_named("musicCanvasListProgress").isVisible()
+window.setProperty("refreshing", False)
+QTest.qWait(120)
+window.setProperty("detailsAvailable", False)
+QTest.qWait(120)
+assert not fields.property("active") and not settings.isVisible()
+assert item_named("musicCanvasBack").isVisible() and item_named("musicCanvasRetry").isVisible()
+assert not item_named("musicCanvasPreviewArea").isVisible() and not item_named("musicCanvasNewArtwork").isVisible()
+window.setProperty("detailsAvailable", True)
+QTest.qWait(120)
+assert settings.isVisible() and fields.property("active")
+composition = item_named("musicCanvasChoice-composition")
+selected = item_named("musicCanvasOption-composition-central")
+assert selected is not None and selected.isVisible()
+click(selected, selected.width() / 2)
+assert window.property("writes") == 0 and item_named("musicCanvasOption-composition-central") is None
+cadence = item_named("musicCanvasChoice-cadence")
+click(cadence, cadence.width() / 2)
+assert item_named("musicCanvasOption-cadence-track").isVisible()
+click(composition, composition.width() / 2)
+assert item_named("musicCanvasOption-cadence-track") is None
+choice = item_named("musicCanvasOption-composition-free")
+click(choice, choice.width() / 2)
+assert window.property("writes") == 1 and window.property("composition") == "free"
+assert composition.property("text") == "canvas_composition_free"
+click(composition, composition.width() / 2)
+window.setProperty("screenId", "second")
+QTest.qWait(160)
+assert not fields.property("active") and item_named("musicCanvasChoice-composition") is None
+assert item_named("musicCanvasNewArtwork").isVisible()
+click(settings, settings.width() - 12)
+assert fields.property("active")
+assert item_named("musicCanvasOption-composition-free") is None
+window.setProperty("setupRequired", True)
+QTest.qWait(120)
+geometry_input = item_named("musicCanvasGeometryInput-width")
+geometry_input.setProperty("text", "1920")
+geometry_scroll = item_named("musicCanvasScroll")
+origin = geometry_scroll.property("originY")
+input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
+target = geometry_scroll.property("contentY") + input_y - geometry_scroll.height() + geometry_input.height() + 14
+limit = origin + max(0, geometry_scroll.property("contentHeight") - geometry_scroll.height())
+geometry_scroll.setProperty("contentY", min(limit, max(origin, target)))
+QTest.qWait(100)
+click(geometry_input, geometry_input.width() / 2)
+panel = window.findChild(QObject, "sessionMusicCanvasPanel")
+assert panel.property("input") == geometry_input
+input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
+assert 0 <= input_y and input_y + geometry_input.height() <= geometry_scroll.height()
+QTest.keyClick(window, Qt.Key.Key_Tab)
+QTest.qWait(120)
+height_input = item_named("musicCanvasGeometryInput-height")
+assert panel.property("input") == height_input
+height_y = height_input.mapToItem(geometry_scroll, QPointF()).y()
+assert 0 <= height_y and height_y + height_input.height() <= geometry_scroll.height()
+digit = item_named("musicCanvasKeypad-4")
+click(digit, digit.width() / 2)
+assert height_input.property("text") == "4" and geometry_input.property("text") == "1920"
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(120)
+assert panel.property("input") is None and panel.property("opened")
+click(geometry_input, geometry_input.width() / 2)
+hide_keypad = item_named("musicCanvasHideKeypad")
+click(hide_keypad, hide_keypad.width() / 2)
+assert panel.property("input") is None and panel.property("opened")
+assert height_input.property("text") == "4" and geometry_input.property("text") == "1920"
+click(geometry_input, geometry_input.width() / 2)
+QTest.keyClick(window, Qt.Key.Key_Return)
+QTest.qWait(120)
+assert panel.property("input") is None
+for field, value in (("width", "1920"), ("height", "1080")):
+    geometry_label = item_named(f"musicCanvasGeometryLabel-{field}")
+    geometry_input = item_named(f"musicCanvasGeometryInput-{field}")
+    geometry_input.setProperty("text", value)
+    assert geometry_label.isVisible() and geometry_label.property("text") == f"canvas_{field}"
+    assert geometry_label.mapToScene(QPointF()).x() < geometry_input.mapToScene(QPointF()).x()
+orientation = item_named("musicCanvasChoice-orientation")
+assert orientation.property("text") == "canvas_portrait"
+click(orientation, orientation.width() / 2)
+landscape = item_named("musicCanvasOption-orientation-landscape")
+click(landscape, landscape.width() / 2)
+assert orientation.property("text") == "canvas_landscape"
+assert item_named("musicCanvasOption-orientation-landscape") is None
+assert not window.property("submittedOrientation") and window.property("writes") == 1
+connect = item_named("musicCanvasConnect")
+click(connect, connect.width() / 2)
+assert window.property("submittedOrientation") == "landscape"
+assert (window.property("submittedWidth"), window.property("submittedHeight")) == ("1920", "1080")
+cleanup = item_named("musicCanvasCleanupRemote")
+click(cleanup, cleanup.width() / 2)
+forget = item_named("musicCanvasForget")
+click(forget, forget.width() / 2)
+confirm = item_named("musicCanvasConfirmForget")
+assert confirm.isVisible() and window.property("forgets") == 0
+cancel = item_named("musicCanvasCancelForget")
+click(cancel, cancel.width() / 2)
+assert not confirm.isVisible() and window.property("forgets") == 0
+click(forget, forget.width() / 2)
+click(confirm, confirm.width() / 2)
+assert window.property("forgets") == 1 and window.property("forgotWithCleanup")
+back = item_named("musicCanvasBack")
+click(back, back.width() / 2)
+assert not window.property("screenId") and item_named("musicCanvasScreenToggle").property("checked")
+toggle = item_named("musicCanvasScreenToggle")
+click(toggle, toggle.width() / 2)
+assert not item_named("musicCanvasScreenToggle").property("checked") and window.property("screenToggles") == 2
+assert done.isVisible()
+click(done, done.width() / 2)
+assert window.property("closes") == 1

@@ -10,22 +10,48 @@ ColumnLayout {
     property bool privateBulletinHeadlines: false
     property bool requiresSpotify: false
     property string spotifyURL: ""
+    property string sourceHeading: ""
+    property bool individualSourceLinks: false
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
     readonly property Item spotifyFocusTarget: spotifyLogo
+    readonly property var spotifyDestinations: {
+        if (!requiresSpotify || !spotifyURL) return []
+        const destinations = new Set([spotifyURL])
+        for (const source of sources) {
+            for (const link of source.links || []) {
+                if (/^https:\/\/open\.spotify\.com(?::443)?(?:[/?#]|$)/i.test(link))
+                    destinations.add(link)
+            }
+        }
+        return Array.from(destinations)
+    }
+    onSpotifyDestinationsChanged: if (spotifyMenu && spotifyMenu.opened) spotifyMenu.close()
     spacing: 4
+
+    function destinationLabel(url) {
+        const address = url.split("#")[0]
+        const queryTitle = address.match(/[?&]title=([^&]+)/)
+        const path = address.split("?")[0].replace(/^https?:\/\/[^/]+/i, "").replace(/\/+$/, "")
+        const segment = queryTitle ? queryTitle[1].replace(/\+/g, " ") : path.split("/").pop()
+        if (!segment) return url
+        let label = segment
+        try { label = decodeURIComponent(segment) } catch (error) { }
+        return label === "index.php" ? url : label.replace(/_/g, " ")
+    }
     Image {
         id: spotifyLogo
         source: "spotify-attribution.png"
         visible: attribution.requiresSpotify && attribution.spotifyURL.length > 0
         Layout.preferredWidth: 90; Layout.preferredHeight: 44
         fillMode: Image.PreserveAspectFit
-        Accessible.role: Accessible.Link
+        Accessible.role: attribution.spotifyDestinations.length > 1 ? Accessible.Button : Accessible.Link
         Accessible.name: "Spotify"
         Accessible.onPressAction: activate()
         activeFocusOnTab: visible && attribution.ready
         Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) activate() }
         Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) activate() }
         TapHandler { enabled: attribution.ready; onTapped: spotifyLogo.activate() }
+        onVisibleChanged: if (!visible && spotifyMenu) spotifyMenu.close()
         Rectangle {
             anchors.fill: parent
             visible: spotifyLogo.activeFocus
@@ -36,7 +62,28 @@ ColumnLayout {
         }
 
         function activate() {
-            if (visible && attribution.ready) Qt.openUrlExternally(attribution.spotifyURL)
+            if (!visible || !attribution.ready) return
+            if (attribution.spotifyDestinations.length > 1) spotifyMenu.open()
+            else Qt.openUrlExternally(attribution.spotifyURL)
+        }
+
+        Menu {
+            id: spotifyMenu
+            objectName: "sessionSpotifyDestinationMenu"
+            margins: 8
+            y: spotifyLogo.height
+            Instantiator {
+                model: attribution.spotifyDestinations
+                onObjectAdded: (index, item) => spotifyMenu.insertItem(index, item)
+                onObjectRemoved: (index, item) => spotifyMenu.removeItem(item)
+                MenuItem {
+                    required property string modelData
+                    objectName: "sessionSpotifyDestination"
+                    text: attribution.destinationLabel(modelData)
+                    Accessible.description: modelData
+                    onTriggered: Qt.openUrlExternally(modelData)
+                }
+            }
         }
     }
     Repeater {
@@ -62,13 +109,31 @@ ColumnLayout {
             function activate() { if (visible && enabled) Qt.openUrlExternally(modelData.url) }
         }
     }
+    Text {
+        objectName: "sessionAttributionHeading"
+        visible: text.length > 0 && attribution.ready && attribution.sources.some(row =>
+            (row.links || []).some(url => !attribution.spotifyDestinations.includes(url)))
+        text: attribution.sourceHeading
+        textFormat: Text.PlainText
+        color: BrandTheme.colors.muted
+        font.pixelSize: 16
+        font.bold: true
+        Accessible.role: Accessible.Heading
+    }
     Repeater {
         model: attribution.ready ? attribution.sources : []
         Flow {
             id: sourceRow
             required property var modelData
             readonly property string providerName: modelData.provider || ""
-            readonly property var sourceUrls: modelData.links || []
+            readonly property var sourceUrls: (modelData.links || []).filter(url => !attribution.ready
+                || !attribution.spotifyDestinations.includes(url))
+            readonly property bool spotifyBrandCoversSource: attribution.requiresSpotify && attribution.ready
+                && (modelData.links || []).some(url => attribution.spotifyDestinations.includes(url))
+            readonly property string displayLicense: {
+                const license = modelData.license || ""
+                return license === "Spotify metadata display" || license === "public_page_short_reference" ? "" : license
+            }
             readonly property string linkLabel: {
                 if (providerName) return providerName
                 djconnect.translationVersion
@@ -77,14 +142,59 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
 
-            SourceLink {
-                visible: sourceRow.sourceUrls.length > 0
+            Repeater {
+                model: attribution.individualSourceLinks || sourceRow.sourceUrls.length === 1
+                    ? sourceRow.sourceUrls : []
+                SourceLink {
+                    required property string modelData
+                    text: sourceRow.sourceUrls.length > 1
+                        ? sourceRow.linkLabel + " · " + attribution.destinationLabel(modelData) : sourceRow.linkLabel
+                    targetUrl: modelData
+                    width: Math.min(implicitWidth, sourceRow.width)
+                }
+            }
+            GlassButton {
+                id: sourceGroup
+                objectName: "sessionAttributionSourceGroup"
+                visible: !attribution.individualSourceLinks && sourceRow.sourceUrls.length > 1
                 text: sourceRow.linkLabel
-                targetUrl: sourceRow.sourceUrls[0] || ""
+                iconName: "chevron_down"
+                tertiary: true
+                wrapText: true
                 width: Math.min(implicitWidth, sourceRow.width)
+                onClicked: sourceMenu.open()
+                onVisibleChanged: if (!visible) sourceMenu.close()
+
+                Menu {
+                    id: sourceMenu
+                    objectName: "sessionAttributionSourceMenu"
+                    margins: 8
+                    y: sourceGroup.height
+                    width: Math.min(attribution.width, 420)
+                    Instantiator {
+                        model: sourceRow.sourceUrls
+                        onObjectAdded: (index, item) => sourceMenu.insertItem(index, item)
+                        onObjectRemoved: (index, item) => sourceMenu.removeItem(item)
+                        MenuItem {
+                            id: destination
+                            required property string modelData
+                            objectName: "sessionAttributionSourceDestination"
+                            text: attribution.destinationLabel(modelData)
+                            Accessible.description: modelData
+                            contentItem: Text {
+                                text: destination.text
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                                color: destination.palette.text
+                            }
+                            onTriggered: Qt.openUrlExternally(modelData)
+                        }
+                    }
+                }
             }
             Text {
                 visible: !sourceRow.sourceUrls.length && text.length > 0
+                    && (!sourceRow.spotifyBrandCoversSource || !!sourceRow.displayLicense)
                 text: sourceRow.providerName
                 width: Math.min(implicitWidth, sourceRow.width)
                 textFormat: Text.PlainText
@@ -93,8 +203,10 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
             Text {
-                visible: !!sourceRow.modelData.license
-                text: (sourceRow.providerName || sourceRow.sourceUrls.length ? "· " : "") + (sourceRow.modelData.license || "")
+                objectName: "sessionSourceLicense"
+                visible: !!sourceRow.displayLicense
+                text: sourceRow.displayLicense ? (sourceRow.providerName || sourceRow.sourceUrls.length ? "· " : "")
+                    + sourceRow.displayLicense : ""
                 width: Math.min(implicitWidth, sourceRow.width)
                 height: Math.max(implicitHeight, sourceRow.sourceUrls.length ? 44 : 0)
                 verticalAlignment: Text.AlignVCenter
@@ -102,16 +214,6 @@ ColumnLayout {
                 color: BrandTheme.colors.muted
                 font.pixelSize: 16
                 wrapMode: Text.Wrap
-            }
-            Repeater {
-                model: sourceRow.sourceUrls.slice(1)
-                SourceLink {
-                    required property string modelData
-                    required property int index
-                    text: sourceRow.linkLabel + " (" + (index + 2) + ")"
-                    targetUrl: modelData
-                    width: Math.min(implicitWidth, sourceRow.width)
-                }
             }
         }
     }

@@ -10,10 +10,10 @@ from .i18n import normalize_language
 from .live_impression import live_impression_moment
 from .music_origin import music_origin_moment
 from .session_current_reply import moment_reference
-from .session_history_view import bulletin_display, sources, spotify_source
+from .session_history_view import bulletin_display, moment_speaker_replay, sources, spotify_source
 from .session_live_impression_photo import (
     ImpressionImages,
-    requested_photo_lease,
+    requested_photo_leases,
 )
 from .session_projection import (
     requested_moment_fingerprint,
@@ -21,7 +21,7 @@ from .session_projection import (
     text,
     timestamp,
 )
-from .session_transport import SessionError, identifier, private_scope_allowed
+from .session_transport import SessionError, identifier, private_binding_allowed, private_scope_allowed
 
 READ_OPERATIONS = {"ask_dj/moments", "ask_dj/moments/status"}
 ACTION_OPERATIONS = {"ask_dj/moments/request", "ask_dj/moments/cancel"}
@@ -110,10 +110,12 @@ def admitted_card(data, session, moment_type, now):
         raise SessionError("invalid")
     card = {
         "moment_id": data["moment_id"], "title": text(moment.get("title"), 512),
-        "body": text(moment.get("content")), "current": False,
+        "body": text(moment.get("content")), "current": False, "moment_type": moment_type,
         "display_sources": sources(moment), "requires_spotify_attribution": grant["requires_spotify_attribution"],
         "spotify_source_url": spotify_source({**moment, "requires_spotify_attribution": grant["requires_spotify_attribution"]}),
     }
+    if timestamp(moment.get("created_at")) is not None:
+        card["occurred_at"] = moment["created_at"]
     if moment_type == "dj_bulletin":
         bulletin = bulletin_display(moment, card, grant.get("source_expires_at"))
         if not bulletin or moment.get("visibility") != "owner_only":
@@ -126,7 +128,11 @@ def admitted_card(data, session, moment_type, now):
         card["music_origin_display"] = origin
     if impression := live_impression_moment(moment):
         card["live_impression_display"] = impression
-    return card, min(expiry, source_expiry if source_expiry is not None else expiry)
+    deadline = min(expiry, source_expiry if source_expiry is not None else expiry)
+    if replay := moment_speaker_replay(result.get("session_speech"), session, card["moment_id"], card["body"], now,
+                                      requested=True):
+        card["speaker_replay"] = {**replay, "deadline": min(deadline, replay["deadline"])}
+    return card, deadline
 
 
 def confirmed_retention(result, receipt_entry_id):
@@ -167,6 +173,7 @@ class RequestedMoments(QObject):
         self._outcome_unknown = False
         self._manual_status_required = False
         self._card = {}
+        self._photo_leases = ()
         self._accepted_entry_id = ""
         self._flow_reference = None
         self._deadline = 0.0
@@ -216,7 +223,39 @@ class RequestedMoments(QObject):
                     {key: row[key] for key in ("type_id", "title", "subject_title", "subject_subtitle", "available", "reason")}
                     for row in self._choices.values() if row["visible"]
                 ],
-                "card": self._card, "generation": self._generation}
+                "card": self._card, "generation": self._generation,
+                "photo_ids": self._available_photo_ids(),
+                "photo_id": self._photos.desired["photo_id"] if self._photos.desired else ""}
+
+    def _available_photo_ids(self):
+        if not self._scope or not self._card or not self.current_card_target(self._scope[1], self._card["moment_id"]):
+            return []
+        now = self.owner._clock.now()
+        return [lease["photo_id"] for lease in self._photo_leases if now < lease["deadline"]]
+
+    def _expire_photos(self):
+        now = self.owner._clock.now()
+        remaining = tuple(lease for lease in self._photo_leases if now < lease["deadline"])
+        changed = remaining != self._photo_leases
+        self._photo_leases = remaining
+        selected = self._photos.desired
+        if remaining and selected not in remaining and not self._connection_offline():
+            self._photos.show(self._scope[0], remaining[0])
+            changed = True
+        elif selected and selected not in remaining:
+            self._photos.show()
+            changed = True
+        if changed:
+            self.changed.emit()
+
+    @Slot(str, int, str)
+    def selectPhoto(self, moment_id, generation, photo_id):
+        if (generation != self._generation or self._card.get("moment_id") != moment_id
+                or photo_id not in self._available_photo_ids()):
+            return
+        lease = next(lease for lease in self._photo_leases if lease["photo_id"] == photo_id)
+        self._photos.show(self._scope[0], lease, retry=True)
+        self.changed.emit()
 
     @Property("QVariantMap", notify=photoChanged)
     def photo(self):
@@ -256,12 +295,20 @@ class RequestedMoments(QObject):
             return self._scope, self._generation, self._operation
         return None
 
-    def dialogue_reference(self, session_id, moment_id):
+    def dialogue_reference(self, session_id, moment_id, *, discover_original=False):
         if not self.current_card_target(session_id, moment_id) or not self._flow_reference:
+            return {}
+        if discover_original and not self._card.get("music_origin_display", {}).get("can_discover_original"):
             return {}
         selected = {"kind": "selected_moment", "session_id": session_id, "moment_id": moment_id}
         return moment_reference(self.owner._session, selected, now=self.owner._clock.now(),
                                 requested=(requested_moment_fingerprint(self._flow_reference[2]), self._card_expires_at))
+
+    def speaker_replay(self, session_id, moment_id):
+        target = self.current_card_target(session_id, moment_id)
+        if target and (replay := self._card.get("speaker_replay")):
+            return replay, target
+        return None
 
     def _set_flow_reference(self, reference):
         if self._flow_reference != reference:
@@ -388,6 +435,7 @@ class RequestedMoments(QObject):
         self._selection = None
         self._choices, self._subject_context, self._card = {}, {}, {}
         self._accepted_entry_id = ""
+        self._photo_leases = ()
         self._photos.show()
         self._set_flow_reference(None)
         self._held_remaining = None
@@ -427,6 +475,7 @@ class RequestedMoments(QObject):
             self._timer.stop()
             self._state = "expired" if self._card else "unavailable"
             self._message, self._card = "", {}
+            self._photo_leases = ()
             self._photos.show()
             self._set_flow_reference(None)
             self._held_remaining = None
@@ -439,6 +488,7 @@ class RequestedMoments(QObject):
             elif not self._manual_status_required:
                 self._read_status(passive=True)
         elif self._card:
+            self._expire_photos()
             if now >= self._next_status_read and not self._polling:
                 self._next_status_read = now + STATUS_INTERVAL
                 self._read_status()
@@ -534,6 +584,12 @@ class RequestedMoments(QObject):
                      and (state != "pending" or value.get("success") is True)
                      and (value.get("type_id") == self._selection["type_id"]
                           or (job == "cancel" and state == "cancelled")))
+        if confirmed and state == "accepted_result_unavailable":
+            if value.get("success") is True and value.get("result") is None:
+                self.close()
+                self.owner.refresh()
+                return
+            confirmed = False
         racing_cancel = self._state == "cancelling" and job != "cancel"
         if racing_cancel and (not confirmed or state != "accepted"):
             return
@@ -564,8 +620,12 @@ class RequestedMoments(QObject):
             except SessionError:
                 if racing_cancel:
                     return
-                state = "accepted_result_unavailable"
-                message = ""
+                # The receipt may have committed even if its presentation cannot be admitted.
+                self._state, self._message = "pending", ""
+                self._outcome_unknown = self._manual_status_required = True
+                self._schedule_pending_status()
+                self.changed.emit()
+                return
         self._outcome_unknown = False
         self._timer.stop()
         self._state, self._message = state, message
@@ -582,14 +642,14 @@ class RequestedMoments(QObject):
             self._accepted_entry_id = entry_id if entry_id == value.get("entry_id") else ""
             if retention := confirmed_retention(result, value.get("entry_id")):
                 card["retention"] = retention
-            if card.get("live_impression_display"):
-                binding = self._scope[0]
-                lease = requested_photo_lease(result, session, card["moment_id"],
-                                              normalize_language(binding.language), now, expiry)
-                if lease:
-                    self._photos.show(binding, lease)
+            binding = self._scope[0]
+            if card.get("live_impression_display") and private_binding_allowed(binding):
+                self._photo_leases = requested_photo_leases(result, session, card["moment_id"],
+                                                           normalize_language(binding.language), now, expiry)
+                if self._photo_leases:
+                    self._photos.show(binding, self._photo_leases[0])
             self._set_flow_reference((card["moment_id"], self._accepted_entry_id, expected))
-        if state in {"accepted", "accepted_result_unavailable"}:
+        if state == "accepted":
             self.owner.refresh()
         self.changed.emit()
 

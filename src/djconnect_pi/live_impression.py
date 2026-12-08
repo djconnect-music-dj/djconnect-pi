@@ -39,6 +39,17 @@ def live_impression_event(payload):
     return {field: event[field] for field in ("artist", "venue", "city", "date")}
 
 
+def impression_photos(payload):
+    photos = payload.get("photos") if isinstance(payload, dict) else None
+    return photos if isinstance(photos, list) and 1 <= len(photos) <= 3 else []
+
+
+def impression_photo_ids(payload):
+    identities = [photo.get("photo_id") for photo in impression_photos(payload) if isinstance(photo, dict)]
+    return [identity for identity in identities if isinstance(identity, str)
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identity) and identities.count(identity) == 1]
+
+
 def live_impression_moment(moment):
     intent = moment.get("knowledge_intent")
     if (moment.get("type") != "live_impression" or not isinstance(intent, dict)

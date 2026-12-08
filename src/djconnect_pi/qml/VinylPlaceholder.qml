@@ -5,14 +5,24 @@ import "BrandTheme.js" as BrandTheme
 // No downloaded cover, provider request or inferred media permission.
 GlassSurface {
     id: card
+    property bool playing: false
     implicitWidth: 320
     implicitHeight: width
     radius: 32
     Accessible.ignored: true
     Rectangle {
         id: record
+        objectName: "vinylRecord"
         width: parent.width * 0.66; height: width
         anchors.centerIn: parent; radius: width / 2
+        NumberAnimation on rotation {
+            from: 0
+            to: 360
+            duration: 12000
+            loops: Animation.Infinite
+            paused: !(card.playing && card.visible && GlassStyle.awake && !GlassStyle.reduceMotion
+                && Qt.application.state === Qt.ApplicationActive)
+        }
         gradient: Gradient {
             GradientStop { position: 0; color: "#1F2133" }
             GradientStop { position: 1; color: "#060812" }

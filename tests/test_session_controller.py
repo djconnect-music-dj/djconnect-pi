@@ -1,5 +1,6 @@
+from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QObject, Signal
@@ -96,8 +97,13 @@ def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audienc
     assert worker.reference("session-a", "entry-a", binding) is None
     owner._timeline["session"].update(read_only=True, lifecycle_status="ENDED")
     assert worker.reference("session-a", "entry-a", binding)["audience"] == "historical"
+    original = entry["live_impression"]["photos"][0]
+    entry["live_impression"]["photos"].append({**original, "photo_id": "photo-b"})
+    assert worker.reference("session-a", "entry-a", binding, "photo-b")["photo"]["photo_id"] == "photo-b"
+    assert worker.reference("session-a", "entry-a", binding, "foreign-photo") is None
     entry["state"] = "source_withdrawn"
     assert worker.reference("session-a", "entry-a", binding) is None
+    assert worker.reference("session-a", "entry-a", binding, "photo-b") is None
 
 
 @pytest.mark.parametrize(("retention", "history", "entry", "receipt", "expected"), [
@@ -117,6 +123,8 @@ def test_requested_moment_retention_requires_matching_confirmation(retention, hi
 
 
 def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(controller, monkeypatch):
+    from time import monotonic
+
     owner, _ = controller
     sid, mid, eid = "session-a", "moment-a", "entry-a"
     control = owner.requestedMoments
@@ -167,14 +175,18 @@ def test_only_the_original_requested_result_is_hidden_in_flow_until_dismissal(co
         control._scope = scope
         control._operation = "operation-a"
         control._selection = {"type_id": "recording_story", "moment_type": "track", "subject_ref": "original-track"}
+        control._deadline = monotonic() + 300
         invalid = {**response, "message": "Content for another request", "result": {
             **response["result"], "moment": {**moment, "user_requested": different_provenance},
         }}
         control._apply_request(sid, "request", invalid)
-        assert control.presentation["state"] == "accepted_result_unavailable"
+        assert control.presentation["state"] == "pending"
+        assert control.presentation["can_check_status"] and not control.presentation["can_reload_choices"]
         assert not control.presentation["card"] and not control.presentation["message"]
         assert not control.flow_reference(sid) and not control.photo
         assert retained in [item["contribution"] for item in owner.flowRows]
+        control._apply_request(sid, "status", response)
+        assert control.presentation["card"]["moment_id"] == mid
         control.close()
 
 
@@ -494,7 +506,9 @@ def test_requested_moments_checks_the_offered_types_before_sending_one_original_
     assert not control.available and not control.presentation
 
 
-@pytest.mark.parametrize("terminal", ["temporarily_unavailable", "not_found", "denied", "authority_lost"])
+@pytest.mark.parametrize("terminal", [
+    "temporarily_unavailable", "not_found", "denied", "authority_lost", "withdrawn", "unverified_withdrawal",
+])
 def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_result(controller, terminal):
     owner, backend = controller
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
@@ -514,10 +528,13 @@ def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_r
     def request(_binding, session, _epoch, operation, *, selection):
         if terminal == "authority_lost":
             raise SessionError("denied")
-        return {"success": False, "contract_version": 1, "session_id": session, "operation_id": operation,
-                "type_id": selection["type_id"], "state": terminal}
+        state = "accepted_result_unavailable" if terminal in {"withdrawn", "unverified_withdrawal"} else terminal
+        return {"success": terminal == "withdrawn", "contract_version": 1,
+                "session_id": session, "operation_id": operation,
+                "type_id": selection["type_id"], "state": state, "result": None}
 
     owner.transport.moments_action = Mock(side_effect=request)
+    owner.refresh = Mock()
     control = owner.requestedMoments
     assert control.open()
     backend.jobs.pop(0)()
@@ -526,10 +543,16 @@ def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_r
     control.choose("recording_story")
     backend.jobs.pop(0)()
     QCoreApplication.processEvents()
-    if terminal == "authority_lost":
+    if terminal in {"authority_lost", "withdrawn"}:
         assert not control.presentation
         control.reloadChoices()
         assert not backend.jobs
+        assert owner.refresh.call_count == (terminal == "withdrawn")
+        return
+    if terminal == "unverified_withdrawal":
+        assert control.presentation["state"] == "pending"
+        assert control.presentation["can_check_status"] and not control.presentation["can_reload_choices"]
+        owner.refresh.assert_not_called()
         return
 
     operation = owner.transport.moments_action.call_args.args[3]
@@ -554,7 +577,8 @@ def test_requested_moment_can_load_new_choices_after_only_a_confirmed_terminal_r
     assert owner.transport.moments_action.call_args.args[3] != operation
 
 
-def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch):
+@pytest.mark.parametrize("direction", ["current_to_related", "related_to_current"])
+def test_music_origin_discovery_sends_only_an_active_pinned_information_request(controller, monkeypatch, direction):
     owner, _ = controller
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
     owner._retained_flow = [{
@@ -562,7 +586,7 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
         "music_origin_display": music_origin({
             "schema_version": 1,
             "subject": {"title": "Current song", "artist": "Current artist"},
-            "relation": {"kind": "cover", "direction": "current_to_related", "uncertainty": "likely",
+            "relation": {"kind": "cover", "direction": direction, "uncertainty": "likely",
                          "target": {"kind": "recording", "title": "Original song", "artist": "Original artist"}},
         }),
     }]
@@ -576,13 +600,126 @@ def test_music_origin_discovery_sends_only_an_active_pinned_information_request(
     assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
     action, request = launch.call_args.args
     assert action == "question"
-    assert request["text"] == "Wat kun je vertellen over Original song — Original artist?"
+    assert request["text"] == "Vertel me over de originele opname"
     assert request["selected"] == {"kind": "selected_entry", "session_id": "session-a", "entry_id": "entry-a"}
     assert request["preserve_selection"] is True and request["selection_source"] == "flow"
     launch.reset_mock()
+    archived = {**owner._retained_flow[0], "session_id": "saved-session", "entry_id": "saved-entry",
+                "kind": "dj_moment", "text": "A retained Music Origin story"}
+    owner._timeline = {"session": {"session_id": "saved-session"}, "entries": [archived]}
+    owner.discoverMusicOrigin("saved-session", "saved-entry", "timeline")
+    action, request = launch.call_args.args
+    assert action == "question" and request["session_id"] == "session-a"
+    assert request["selected"] == {"kind": "selected_entry", "session_id": "saved-session", "entry_id": "saved-entry"}
+    assert request["selection_source"] == "timeline"
+    launch.reset_mock()
+    archived["state"] = "source_withdrawn"
+    assert not owner.discoverMusicOrigin("saved-session", "saved-entry", "timeline")
     owner._retained_flow[0]["state"] = "source_withdrawn"
     assert not owner.discoverMusicOrigin("session-a", "entry-a", "flow")
     launch.assert_not_called()
+
+
+def test_requested_music_origin_discovery_uses_the_admitted_card_reference(controller, monkeypatch):
+    owner, _ = controller
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    launch = Mock()
+    monkeypatch.setattr(owner, "_launch", launch)
+    monkeypatch.setattr(owner, "_composer_supported", lambda: True)
+    card = owner.requestedMoments
+    card._scope = ("fixture-binding", "session-a", 1)
+    monkeypatch.setattr(card, "_current_scope", lambda: card._scope)
+    card._state = "accepted"
+    card._deadline = card._card_expires_at = float("inf")
+    card._flow_reference = ("session-a", "entry-a", {"fixture": "original-request"})
+    card._card = {"moment_id": "moment-a", "music_origin_display": {"can_discover_original": False}}
+    selected = {"kind": "selected_moment", "session_id": "session-a", "moment_id": "moment-a"}
+    reference = {"selected": selected, "signature": "moment-a-fingerprint"}
+    resolve = Mock(return_value=reference)
+    monkeypatch.setattr("djconnect_pi.requested_moments.moment_reference", resolve)
+
+    assert not owner.discoverMusicOrigin("session-a", "moment-a", "requested")
+    card._card["music_origin_display"]["can_discover_original"] = True
+    assert not owner.discoverMusicOrigin("session-a", "other-moment", "requested")
+    launch.assert_not_called()
+    resolve.assert_not_called()
+
+    owner.discoverMusicOrigin("session-a", "moment-a", "requested")
+    action, request = launch.call_args.args
+    assert action == "question"
+    assert request["text"] == "Vertel me over de originele opname"
+    assert request["selected"] == selected and request["live_reference"] == reference
+    card._card_expires_at = 0
+    assert not owner.discoverMusicOrigin("session-a", "moment-a", "requested")
+    launch.assert_called_once()
+
+
+def test_requested_impression_switches_only_between_current_prepared_photos(controller, monkeypatch):
+    owner, _ = controller
+    card = owner.requestedMoments
+    binding = owner.transport.binding()
+    card._scope = (binding, "session-a", 1)
+    monkeypatch.setattr(card, "_current_scope", lambda: card._scope)
+    card._state = "accepted"
+    card._deadline = card._card_expires_at = float("inf")
+    card._card = {"moment_id": "moment-a"}
+    first = {"photo_id": "first", "deadline": float("inf")}
+    second = {"photo_id": "second", "deadline": float("inf")}
+    card._photo_leases = (first, second)
+    show = Mock()
+    monkeypatch.setattr(card._photos, "show", show)
+    generation = card._generation
+
+    assert card.presentation["photo_ids"] == ["first", "second"]
+    card.selectPhoto("moment-a", generation - 1, "second")
+    card.selectPhoto("another-moment", generation, "second")
+    card.selectPhoto("moment-a", generation, "foreign-photo")
+    show.assert_not_called()
+    card.selectPhoto("moment-a", generation, "second")
+    show.assert_called_once_with(binding, second, retry=True)
+    second["deadline"] = 0
+    assert card.presentation["photo_ids"] == ["first"]
+    card.selectPhoto("moment-a", generation, "second")
+    show.assert_called_once()
+    card._photos.desired = second
+    card._expire_photos()
+    assert card._photo_leases == (first,)
+    show.assert_called_with(binding, first)
+
+
+def test_flow_impression_retains_the_selected_photo_only_while_admitted(controller, monkeypatch):
+    owner, _ = controller
+    images = owner._flow_impression_images
+    owner._clock.now = Mock(return_value=100)
+    owner._session = {"session_id": "session-a", "runtime_state": "active"}
+    first = {"session_id": "session-a", "moment_id": "moment-a", "photo_id": "first", "deadline": 130}
+    second = {**first, "photo_id": "second", "deadline": 120}
+    options = Mock(return_value=(first, second))
+    monkeypatch.setattr("djconnect_pi.session_live_impression_photo.flow_photo_leases", options)
+    monkeypatch.setattr("djconnect_pi.session_live_impression_photo.private_scope_allowed", lambda _owner: True)
+    monkeypatch.setattr(images, "_start", Mock())
+    images.set_visible(True)
+    assert owner.flowImpressionPhoto["photo_ids"] == ["first", "second"]
+    owner.selectFlowImpressionPhoto("other-session", "moment-a", "second")
+    owner.selectFlowImpressionPhoto("session-a", "other-moment", "second")
+    assert owner.flowImpressionPhoto["photo_id"] == "first"
+    owner.selectFlowImpressionPhoto("session-a", "moment-a", "second")
+    images.sync()
+    assert owner.flowImpressionPhoto["photo_id"] == "second"
+    assert owner.flowImpressionPhoto["status"] == "loading"
+    images.attempted = True
+    images._finish((images.generation, None))
+    assert owner.flowImpressionPhoto["status"] == "unavailable"
+    owner.selectFlowImpressionPhoto("session-a", "moment-a", "second")
+    assert owner.flowImpressionPhoto["status"] == "loading"
+
+    owner._clock.now.return_value = 120
+    options.return_value = (first,)
+    images._deadline_tick()
+    assert owner.flowImpressionPhoto["photo_id"] == "first"
+    assert owner.flowImpressionPhoto["photo_ids"] == ["first"]
+    images.set_visible(False)
+    assert owner.flowImpressionPhoto == {}
 
 
 @pytest.mark.parametrize(("grant_seconds", "expires_while_reading"), [(65, False), (30, True), (3_000_000, False)])
@@ -803,6 +940,29 @@ def test_flow_notification_ignores_unchanged_rows_and_withdraws_on_profile_chang
     assert not owner.flowRows and owner._flow_notification is None
 
 
+def test_closing_requested_moment_defers_the_second_state_notification(controller):
+    owner, _ = controller
+    requested = owner.requestedMoments
+    session_id = "session-a"
+    owner._session = {"session_id": session_id, "runtime_state": "active"}
+    owner._caps = {"ask_dj_moments": {"available": True, "owner_only": True, "contract_version": 1,
+                                     "client_types": ["raspberry_pi"]}}
+    requested._scope = requested._current_scope()
+    assert requested._scope is not None
+    requested._set_flow_reference(("moment-a", "entry-a", ("operation-a", "album_story", "album-a")))
+    QCoreApplication.processEvents()
+    notified = Mock()
+    owner.changed.connect(notified)
+
+    owner.setForeground(False)
+
+    assert requested._scope is None
+    assert not requested.presentation and not owner.flowRows
+    notified.assert_called_once()
+    QCoreApplication.processEvents()
+    assert notified.call_count == 2
+
+
 def test_screen_state_omits_archive_and_conversation_but_keeps_separate_scoped_reads(controller, monkeypatch):
     owner, backend = controller
     owner._bootstrap_binding = owner.transport.binding()
@@ -942,7 +1102,14 @@ def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller)
     owner.transport.timeline = Mock(side_effect=[
         SessionError("offline"),
         {"success": True, "schema_version": 2, "history_contract_version": 2,
-         "session": {"session_id": "session-a"}, "revision": "fresh", "entries": []},
+         "session": {"session_id": "session-a"}, "revision": "fresh", "entries": [],
+         "window": "tail", "coverage": "bounded_saved_entry_window", "window_limit": 20,
+         "scan_complete": False, "next_cursor": None},
+        {"success": True, "schema_version": 2, "history_contract_version": 2,
+         "session": {"session_id": "session-a"}, "revision": "complete", "entries": [],
+         "window": "tail", "coverage": "bounded_saved_entry_window", "window_limit": 20,
+         "scan_complete": True, "next_cursor": None},
+        SessionError("offline"),
     ])
     completed = Mock()
     owner.runtimeRefreshFinished.connect(completed)
@@ -952,12 +1119,55 @@ def test_manual_runtime_refresh_reports_failed_flow_and_allows_retry(controller)
     completed.assert_called_once_with(False)
     assert owner.state["session_id"] == "session-a" and not owner.state["error"]
     assert owner.screenState["flow_read_failed"]
+    assert not owner.screenState["flow_confirmed_empty"]
 
     owner.refresh(True)
     backend.jobs.pop()()
     assert [call.args for call in completed.call_args_list] == [(False,), (True,)]
     assert not owner.screenState["flow_read_failed"]
     assert owner.transport.timeline.call_count == 2
+    assert not owner.screenState["flow_confirmed_empty"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["flow_confirmed_empty"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not owner.screenState["flow_confirmed_empty"]
+
+
+def test_flow_start_time_uses_only_the_current_session_header_as_fallback(controller):
+    owner, backend = controller
+    active = {"session_id": "session-a", "runtime_state": "active",
+              "broadcast": {"session": {"session_id": "session-a"}}}
+    owner.transport.active.return_value = {"success": True, "session": active}
+    start = "2026-11-09T00:00:00Z"
+    owner.transport.timeline = Mock(return_value={
+        "success": True, "schema_version": 2, "history_contract_version": 2,
+        "session": {"session_id": "session-a", "started_at": start}, "revision": "confirmed", "entries": [],
+    })
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["started_at"] == start
+
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["started_at"] == start
+
+    runtime_start = "2026-11-09T01:00:00Z"
+    owner.transport.active.return_value = {"success": True, "session": {**active, "started_at": runtime_start}}
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["started_at"] == runtime_start
+
+    owner.transport.active.return_value = {"success": True, "session": {
+        "session_id": "session-b", "runtime_state": "active", "broadcast": {"session": {"session_id": "session-b"}},
+    }}
+    owner.transport.timeline.side_effect = None  # The response still has the first session's header.
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.screenState["session_id"] == "session-b"
+    assert not owner.screenState["started_at"]
 
 
 def test_automatic_refresh_keeps_controls_available_and_drops_superseded_read(controller):
@@ -1042,6 +1252,32 @@ def test_uncertain_write_never_replays_or_retains_old_current_cards(controller):
     assert owner.state["moments"] == [] and not owner.state["session_id"]
     owner.transport.end.assert_called_once()
     owner.transport.active.assert_not_called()
+
+
+@pytest.mark.parametrize(("session_id", "broadcast_id", "runtime_state", "confirmed"), [
+    ("current", "current", "ended", True),
+    ("other", "other", "ended", False),
+    ("current", "other", "ended", False),
+    ("current", "current", "ending", False),
+])
+def test_end_receipt_withdraws_only_the_exact_confirmed_session(controller, session_id, broadcast_id, runtime_state, confirmed):
+    owner, backend = controller
+    active = {"session_id": "current", "runtime_state": "active", "broadcast": {"session": {"session_id": "current"}}}
+    owner._session = active
+    owner.transport.active.return_value = {"success": True, "session": active}
+    owner.transport.capabilities.return_value = {"success": True, "capabilities": {}, "contract_versions": {}}
+    owner.transport.end = Mock(return_value={"success": True, "session": {
+        "session_id": session_id, "runtime_state": runtime_state, "broadcast": {"session": {"session_id": broadcast_id}},
+    }})
+
+    owner.end("current")
+    backend.jobs.pop()()
+
+    assert owner.state["session_id"] == ("" if confirmed else "current")
+    assert not owner.state["error"]
+    owner.transport.end.assert_called_once()
+    assert owner.transport.active.call_count == (0 if confirmed else 1)
+    assert owner.transport.capabilities.call_count == (0 if confirmed else 1)
 
 
 def test_expired_history_is_removed_without_waiting_for_a_network_read(controller):
@@ -1525,6 +1761,52 @@ def test_clock_rollback_cannot_revive_current_or_source_expired_flow_on_refresh(
     assert owner.state['moments'] == []
 
 
+@pytest.mark.parametrize("reopen", ["anchor", "missing", "denied", "different-profile", "invalidated"])
+def test_saved_session_reopens_at_the_last_reading_position(controller, reopen):
+    from test_session_history_view import timeline_fixture
+
+    owner, backend = controller
+    enable_search(owner)
+    page = timeline_fixture()
+    page["session"].update(read_only=True, lifecycle_status="ENDED")
+    sid = page["session"]["session_id"]
+    entry_id = page["entries"][2]["entry_id"]
+    owner.transport.timeline = Mock(return_value=page)
+    positioned = Mock()
+    owner.timelinePositioned.connect(positioned)
+
+    owner.openSaved(sid)
+    backend.jobs.pop()()
+    owner.closeSaved(entry_id, -28.0)
+    assert not owner.state["timeline"]
+    owner.transport.timeline.reset_mock()
+
+    if reopen == "missing":
+        tail = deepcopy(page)
+        del tail["entries"][2]
+        owner.transport.timeline.side_effect = [SessionError("unavailable", "history_unavailable"), tail]
+    elif reopen == "denied":
+        owner.transport.timeline.side_effect = SessionError("denied")
+    elif reopen == "different-profile":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "profile-b"
+    elif reopen == "invalidated":
+        owner.invalidateArchive()
+
+    owner.openSaved(sid)
+    backend.jobs.pop()()
+    calls = owner.transport.timeline.call_args_list
+    if reopen in {"different-profile", "invalidated"}:
+        assert [call.kwargs for call in calls] == [{}]
+    else:
+        assert calls[0].kwargs == {"window": "anchor", "anchor_entry_id": entry_id}
+        assert len(calls) == (2 if reopen == "missing" else 1)
+    if reopen == "anchor":
+        positioned.assert_called_once_with(entry_id, -28.0)
+    else:
+        positioned.assert_not_called()
+    assert bool(owner.state["timeline"]) is (reopen != "denied")
+
+
 def test_rolled_back_clock_rejects_refetched_history_and_search_after_retention(controller):
     from test_session_history_view import search_fixture, timeline_fixture
     owner, backend = controller
@@ -1849,6 +2131,71 @@ def test_forecast_uses_captured_active_read_and_expires_before_gui_state(control
     assert not owner.state['forecast_supported'] and not owner.state['forecast']['sections']
 
 
+@pytest.mark.parametrize("mode", ["missing", "manual", "embedded", "hidden", "closed-during-read", "wrong-track"])
+def test_visible_horizon_uses_a_qualified_separate_forecast_read(controller, mode):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    frame = FRAMES[0]
+    current = session(frame)
+    refreshed = current["broadcast"]["session_forecast"].copy()
+    refreshed["revision"] += 1
+    if mode in {"missing", "hidden", "closed-during-read", "wrong-track"}:
+        del current["broadcast"]["session_forecast"]
+    if mode == "wrong-track":
+        refreshed["current_anchor"] = {**refreshed["current_anchor"], "item_id": "some-other-track"}
+    owner._clock = SimpleNamespace(now=lambda: frame["now"])
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": current})
+    owner.setForecastVisible(mode != "hidden")
+
+    def forecast(_binding, _session_id):
+        if mode == "closed-during-read":
+            owner.setForecastVisible(False)
+        return refreshed
+
+    owner.transport.forecast = Mock(side_effect=forecast)
+    owner.refresh(mode == "manual")
+    backend.jobs.pop()()
+    if mode in {"hidden", "embedded"}:
+        owner.transport.forecast.assert_not_called()
+    else:
+        owner.transport.forecast.assert_called_once_with(owner.transport.binding(), current["session_id"])
+    actual = owner.state["forecast"]
+    if mode in {"missing", "manual"}:
+        assert actual["revision"] == refreshed["revision"] and actual["sections"]
+    elif mode == "embedded":
+        assert actual["revision"] == refreshed["revision"] - 1 and actual["sections"]
+    else:
+        assert not actual["sections"]
+
+
+@pytest.mark.parametrize("terminal", ["empty", "expired", "withdrawn"])
+def test_horizon_separate_read_clears_the_same_revision_as_the_active_snapshot(controller, terminal):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    frame = FRAMES[0]
+    current = session(frame)
+    original = current["broadcast"]["session_forecast"]
+    owner._clock = SimpleNamespace(now=lambda: frame["now"])
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": current})
+    owner.transport.forecast = Mock(return_value={**original, "state": terminal})
+    owner.setForecastVisible(True)
+
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.state["forecast"]["sections"]
+    owner.refresh(True)
+    backend.jobs.pop()()
+    assert owner.state["forecast"]["state"] == terminal
+    assert not owner.state["forecast"]["sections"]
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not owner.state["forecast"]["sections"]
+
+
 @pytest.mark.parametrize("interval", [5, 60])
 def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(controller, interval):
     from test_session_forecast import CAPS, FRAMES, session
@@ -1881,6 +2228,47 @@ def test_visible_forecast_refreshes_near_expiry_only_once_when_polling_is_slow(c
     assert not backend.jobs
     clock.value = deadline
     owner._deadline_timer.timeout.emit()
+    assert not owner.state["forecast"]["sections"]
+
+
+@pytest.mark.parametrize("outcome", ["offline", "unavailable", "closed", "changed-mood", "expired"])
+def test_horizon_only_preserves_the_original_offer_on_a_scoped_transport_loss(controller, outcome):
+    from test_session_forecast import CAPS, FRAMES, session
+
+    owner, backend = controller
+    before = session(FRAMES[0])
+    clock = SimpleNamespace(value=FRAMES[0]["now"])
+    owner._clock = SimpleNamespace(now=lambda: clock.value)
+    owner.transport.capabilities = Mock(return_value=CAPS)
+    owner.transport.active = Mock(return_value={"success": True, "session": before})
+    owner.setForecastVisible(True)
+    owner.refresh()
+    backend.jobs.pop()()
+    original = owner.state["forecast"]
+    assert original["sections"]
+    deadline = owner._forecast.deadline
+    clock.value = deadline if outcome == "expired" else deadline - 1
+
+    after = deepcopy(before)
+    del after["broadcast"]["session_forecast"]
+    if outcome == "changed-mood":
+        after["selected_mood"] = "party"
+        after["mood_revision"] += 1
+    owner.transport.active.return_value = {"success": True, "session": after}
+
+    def failed_forecast(_binding, _session_id):
+        if outcome == "closed":
+            owner.setForecastVisible(False)
+        raise SessionError("unavailable" if outcome == "unavailable" else "offline")
+
+    owner.transport.forecast = Mock(side_effect=failed_forecast)
+    owner.refresh(True)
+    backend.jobs.pop()()
+    owner.transport.forecast.assert_called_once()
+    if outcome == "offline":
+        assert owner.state["forecast"]["sections"] == original["sections"]
+        assert owner._forecast.deadline == deadline
+        clock.value = deadline
     assert not owner.state["forecast"]["sections"]
 
 
@@ -2007,6 +2395,28 @@ def test_search_more_revalidates_previous_pages_and_refresh_withdraws_old_body(c
     assert owner.state['search']['complete'] is True
 
 
+def test_search_prefetch_fills_one_bounded_window_without_repeating_prefixes(controller):
+    owner, backend = controller
+    enable_search(owner)
+    pages = search_pages(6)
+    owner.transport.search = Mock(side_effect=lambda binding, sid, query, *, cursor:
+        pages[int(cursor.removeprefix("cursor-")) if cursor else 0])
+    owner.search(pages[0]["session_id"], pages[0]["query"])
+    backend.jobs.pop()()
+
+    owner.prefetchSearch()
+    assert owner.searchBusy and not owner.busy
+    backend.jobs.pop()()
+
+    assert [call.kwargs["cursor"] for call in owner.transport.search.call_args_list] == [
+        "", "", "cursor-1", "cursor-2", "cursor-3", "cursor-4",
+    ]
+    assert len(owner.state["search"]["matches"]) == 5
+    assert owner.state["search_limit_reached"] and not owner.state["search"]["complete"]
+    owner.prefetchSearch()
+    assert not backend.jobs
+
+
 @pytest.mark.parametrize('failure', ['revision','duplicate_id','order','cycle','denied'])
 def test_search_revalidation_refuses_mixed_or_revoked_pages(controller, failure):
     owner, backend = controller
@@ -2073,7 +2483,8 @@ def test_same_revision_history_poll_keeps_search_but_revision_change_withdraws_i
     assert owner.state['search']=={}
 
 
-def test_withdrawn_search_between_pages_stops_additional_private_reads(controller):
+@pytest.mark.parametrize("load_more", ["moreSearch", "prefetchSearch"])
+def test_withdrawn_search_between_pages_stops_additional_private_reads(controller, load_more):
     owner, backend = controller
     enable_search(owner)
     pages = search_pages()
@@ -2083,7 +2494,8 @@ def test_withdrawn_search_between_pages_stops_additional_private_reads(controlle
         owner.clearSearch()
         return pages[0]
     owner.transport.search = Mock(side_effect=withdraw_after_first)
-    owner.moreSearch();backend.jobs.pop()()
+    getattr(owner, load_more)()
+    backend.jobs.pop()()
     assert owner.transport.search.call_count==1 and not owner.state['search']
 
 
@@ -2363,6 +2775,66 @@ def test_personal_scope_without_runtime_shows_creation_and_binds_explicit_start(
     assert owner.transport.start.call_args.args[0].profile_id == "profile-server"
 
 
+@pytest.mark.parametrize(("start_error", "read_error", "recovered", "expected_error"), [
+    ("", "", True, ""),
+    ("uncertain", "", True, ""),
+    ("uncertain", "", False, "uncertain"),
+    ("uncertain", "offline", False, "uncertain"),
+    ("uncertain", "denied", False, "denied"),
+    ("denied", "", False, "denied"),
+])
+def test_session_started_requires_a_confirmed_local_start(controller, start_error, read_error, recovered, expected_error):
+    owner, backend = controller
+    opened = Mock()
+    owner.sessionStarted.connect(opened)
+    owner.transport.start = Mock()
+    owner.transport.active.return_value = {"success": True, "session": {
+        "session_id": "confirmed-start", "runtime_state": "active",
+        "broadcast": {"session": {"session_id": "confirmed-start"}},
+    }}
+    owner.transport.timeline = Mock(return_value={
+        "success": True, "schema_version": 2, "history_contract_version": 2,
+        "session": {"session_id": "confirmed-start"}, "revision": "confirmed", "entries": [],
+    })
+    owner.refresh(); backend.jobs.pop()()
+    opened.assert_not_called()
+    owner.transport.active.reset_mock()
+    if start_error:
+        owner.transport.start.side_effect = SessionError(start_error)
+    if not recovered:
+        owner.transport.active.return_value = {"success": True, "session": None}
+    if read_error:
+        owner.transport.active.side_effect = SessionError(read_error)
+    owner.start("groove"); backend.jobs.pop()()
+    owner.transport.start.assert_called_once()
+    assert owner.transport.active.call_count == (start_error != "denied")
+    assert owner.state["error"] == expected_error
+    if not recovered:
+        opened.assert_not_called()
+        return
+    opened.assert_called_once_with("confirmed-start")
+    owner.refresh(); backend.jobs.pop()()
+    opened.assert_called_once_with("confirmed-start")
+
+
+def test_current_session_in_start_receipt_does_not_require_a_second_runtime_read(controller):
+    owner, backend = controller
+    owner.transport.start = Mock(return_value={"success": True, "session": {
+        "session_id": "acknowledged-start", "runtime_state": "active",
+        "broadcast": {"session": {"session_id": "acknowledged-start"}},
+    }})
+    owner.transport.capabilities.return_value = {"success": True, "capabilities": {}, "contract_versions": {}}
+    started = Mock()
+    owner.sessionStarted.connect(started)
+
+    owner.start("groove")
+    backend.jobs.pop()()
+
+    assert owner.state["session_id"] == "acknowledged-start"
+    started.assert_called_once_with("acknowledged-start")
+    owner.transport.active.assert_not_called()
+
+
 def test_personal_scope_second_read_imports_only_existing_typed_flow(controller):
     owner, backend = controller
     _personal_owner(owner, backend)
@@ -2600,7 +3072,8 @@ def _content_delete_fixture(owner, monkeypatch):
     owner.transport.content_delete_status = Mock(return_value="completed")
 
 
-def test_content_erasure_requires_confirmation_and_withdraws_only_after_original_receipt(controller, monkeypatch):
+@pytest.mark.parametrize("view_changes", [False, True])
+def test_content_erasure_requires_confirmation_and_withdraws_only_after_original_receipt(controller, monkeypatch, view_changes):
     owner, backend = controller
     _content_delete_fixture(owner, monkeypatch)
     assert owner.beginContentDelete("entry", "saved", "entry-original")
@@ -2617,8 +3090,19 @@ def test_content_erasure_requires_confirmation_and_withdraws_only_after_original
     assert owner._retained_flow == original
     owner.cancelContentDelete()
     assert not owner.beginContentDelete("entry", "saved", "entry-original")
+    if view_changes:
+        def completed_after_navigation(*_args):
+            owner._view_epoch += 1
+            return "completed"
+
+        owner.transport.content_delete_status.side_effect = completed_after_navigation
     assert owner.checkContentDeleteStatus()
     backend.jobs.pop()()
+    if view_changes:
+        assert owner.state["content_delete"]["status"] == "readback"
+        assert owner._retained_flow == original
+        assert owner.checkContentDeleteStatus()
+        assert not backend.jobs
     owner.transport.delete_content.assert_called_once()
     owner.transport.content_delete_status.assert_called_once()
     assert owner.transport.delete_content.call_args.args[1] is owner.transport.content_delete_status.call_args.args[1]
@@ -2751,6 +3235,225 @@ def set_vibecast_runtime_fixture(owner, backend):
     owner.transport.capabilities.return_value = {"success": True, **owner._caps}
 
 
+def test_vibecast_distinguishes_an_unavailable_screen_from_an_expired_status(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses, slot="unavailable")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+
+    before = owner.state["vibecast"]
+    assert before["has_share"] and not before["can_select_screen"]
+    assert not before["screen_status_unknown"]
+    assert owner._vibecast._display_status_timer.isActive()
+
+    clock[0] += 4
+    after = owner.state["vibecast"]
+    assert after["has_share"] and not after["can_select_screen"]
+    assert after["screen_status_unknown"]
+
+
+def test_vibecast_remote_changes_party_for_the_confirmed_share(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+    policy = {"information": False, "requests": "disabled", "max_pending": 4, "screen_focus": False}
+
+    def exchange(binding, action, session_id, share_id, *, timeout=None, **change):
+        assert binding == owner.transport.binding()
+        assert session_id == owner._session["session_id"] and share_id == "s" * 43
+        if action == "configure":
+            policy.update(change["policy"])
+        return {"success": True, "contract_version": 1, "policy": policy.copy(),
+                "view": {"mode": "flow", "dynamics": 0.4}}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"] == {"party": False, "mode": "flow", "dynamics": 0.4}
+
+    assert owner.setVibeCastParty(True)
+    backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"]["party"] is True
+    assert owner.state["vibecast"]["remote_notice"] == ""
+    assert [call.args[1] for call in owner.transport.vibecast_owner.call_args_list] == [
+        "context", "context", "configure", "context",
+    ]
+    assert policy == {"information": True, "requests": "auto_queue", "max_pending": 4, "screen_focus": False}
+
+
+def test_vibecast_remote_writes_view_and_dynamics_only_after_confirming_the_share(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+    view = {"mode": "flow", "dynamics": 0.4}
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "presentation":
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.setVibeCastView("vibescape")
+    backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"]["mode"] == "vibescape"
+    assert owner.setVibeCastDynamics(0.82)
+    while backend.jobs:
+        backend.jobs.pop(0)()
+    assert owner.state["vibecast"]["remote"]["dynamics"] == 0.82
+    writes = [call.kwargs for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "presentation"]
+    assert writes == [{"mode": "vibescape"}, {"mode": "vibescape", "dynamics": 0.82}]
+
+
+@pytest.mark.parametrize("scope_changed", [False, True])
+def test_vibecast_remote_uses_dynamics_from_the_same_local_vibescape_visit(vibecast_sender, scope_changed):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+    view = {"mode": "flow", "dynamics": 0.4}
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "presentation":
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    owner.setVibeCastVisit(True)
+    backend.jobs.pop(0)()
+    owner.commitVibeCastVisitDynamics(0.82)
+    assert not backend.jobs and view == {"mode": "flow", "dynamics": 0.4}
+    owner.setVibeCastVisit(False)
+    if scope_changed:
+        owner._owner_epoch += 1
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.setVibeCastView("vibescape")
+    while backend.jobs:
+        backend.jobs.pop(0)()
+    writes = [call.kwargs for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "presentation"]
+    assert writes == [{"mode": "vibescape"} if scope_changed else {"mode": "vibescape", "dynamics": 0.82}]
+    assert owner.state["vibecast"]["remote"]["dynamics"] == (0.4 if scope_changed else 0.82)
+
+
+@pytest.mark.parametrize("failure", ["share_replaced", "timeout"])
+def test_vibecast_remote_withdraws_controls_without_replaying_a_write(vibecast_sender, failure):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "flow"})
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "configure":
+            raise SessionError("uncertain")
+        return {"success": True, "contract_version": 1, "view": {"mode": "flow", "dynamics": 0.4}, "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    assert owner.openVibeCast()
+    backend.jobs.pop(0)()
+    assert owner.setVibeCastParty(True)
+    if failure == "share_replaced":
+        responses["context"].update(share_id="n" * 43, share_generation=2)
+    backend.jobs.pop(0)()
+    assert not owner.state["vibecast"]["can_edit_remote"]
+    assert owner.state["vibecast"]["remote"] == {}
+    expected = "share_changed" if failure == "share_replaced" else "uncertain"
+    assert owner.state["vibecast"]["remote_notice"] == expected
+    assert not owner.setVibeCastParty(True)
+    writes = [call for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "configure"]
+    assert len(writes) == (0 if failure == "share_replaced" else 1)
+
+
+@pytest.mark.parametrize("transition", ["same_share", "flow_on_tv", "share_replaced", "visit_closed", "offline"])
+def test_vibescape_visit_only_changes_dynamics_of_its_confirmed_tv_share(vibecast_sender, transition):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    mode = "flow" if transition == "flow_on_tv" else "vibescape"
+    responses["context"].update(live=False, view={"mode": mode})
+    view = {"mode": mode, "dynamics": 0.4}
+
+    def exchange(_binding, action, _session_id, share_id, **change):
+        assert share_id == "s" * 43
+        if action == "presentation":
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    owner.setVibeCastVisit(True)
+    backend.jobs.pop(0)()
+    assert owner.vibeCastVisitDynamics == (-1.0 if transition == "flow_on_tv" else 0.4)
+    owner.commitVibeCastVisitDynamics(0.82)
+    if transition == "share_replaced":
+        responses["context"].update(share_id="n" * 43, share_generation=2)
+    elif transition == "visit_closed":
+        owner.setVibeCastVisit(False)
+    elif transition == "offline":
+        owner._connection_offline = True
+    while backend.jobs:
+        backend.jobs.pop(0)()
+    expected = transition == "same_share"
+    writes = [call.kwargs for call in owner.transport.vibecast_owner.call_args_list if call.args[1] == "presentation"]
+    assert writes == ([{"mode": "vibescape", "dynamics": 0.82}] if expected else [])
+    assert owner.vibeCastVisitDynamics == (0.82 if expected else -1.0)
+    if transition == "offline":
+        owner._connection_offline = False
+        assert owner.vibeCastVisitDynamics == 0.4 and not owner._vibecast.visit_running
+    assert not owner.state["vibecast"]["open"]
+
+
+@pytest.mark.parametrize("first_outcome", ["confirmed", "uncertain"])
+def test_vibescape_visit_sends_the_latest_dynamics_only_after_a_confirmed_write(vibecast_sender, first_outcome):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    attach_vibecast_observation(responses)
+    responses["context"].update(live=False, view={"mode": "vibescape"})
+    view = {"mode": "vibescape", "dynamics": 0.4}
+    writes = []
+
+    def exchange(_binding, action, _session_id, _share_id, **change):
+        if action == "presentation":
+            writes.append(change)
+            if first_outcome == "uncertain":
+                raise SessionError("uncertain")
+            view.update(change)
+        return {"success": True, "contract_version": 1, "view": view.copy(), "policy": {
+            "information": False, "requests": "disabled", "max_pending": 3, "screen_focus": False,
+        }}
+
+    owner.transport.vibecast_owner = Mock(side_effect=exchange)
+    owner.setVibeCastVisit(True)
+    backend.jobs.pop(0)()
+    owner.commitVibeCastVisitDynamics(0.61)
+    owner.commitVibeCastVisitDynamics(0.72)
+    owner.commitVibeCastVisitDynamics(0.86)
+    assert len(backend.jobs) == 1 and owner.vibeCastVisitDynamics == -1
+    backend.jobs.pop(0)()
+    if first_outcome == "confirmed":
+        assert len(backend.jobs) == 1 and owner.vibeCastVisitDynamics == -1
+        backend.jobs.pop(0)()
+        assert owner.vibeCastVisitDynamics == 0.86
+        assert writes == [{"mode": "vibescape", "dynamics": 0.61}, {"mode": "vibescape", "dynamics": 0.86}]
+    else:
+        assert owner.vibeCastVisitDynamics == 0.4
+        assert writes == [{"mode": "vibescape", "dynamics": 0.61}]
+    assert not backend.jobs
+
+
 def test_vibecast_toolbar_reuses_runtime_refresh_and_keeps_readback_out_of_the_dialog(vibecast_sender, monkeypatch):
     owner, backend, responses = vibecast_sender
     set_vibecast_runtime_fixture(owner, backend)
@@ -2809,11 +3512,11 @@ def test_queued_toolbar_read_is_withdrawn_with_its_original_scope(vibecast_sende
     elif change == "open_panel":
         assert owner.openVibeCast()
         backend.jobs.pop()()
-        assert owner.state["vibecast"]["can_stop_live_display"]
+        assert owner.state["vibecast"]["can_stop_screen"]
     read()
     if change == "open_panel":
         owner.transport.display_owner.assert_called_once()
-        assert owner.state["vibecast"]["can_stop_live_display"]
+        assert owner.state["vibecast"]["can_stop_screen"]
     else:
         owner.transport.display_owner.assert_not_called()
         assert not owner.state["vibecast"]["display_active"]
@@ -2940,7 +3643,7 @@ def test_vibecast_disconnect_live_display_uses_exact_fresh_generation_and_confir
     assert owner.openVibeCast()
     backend.jobs.pop()()
     state = owner.state["vibecast"]
-    assert state["can_stop_live_display"] and state["can_disconnect_display"] and not state["has_display"]
+    assert state["can_stop_screen"] and state["can_disconnect_display"] and not state["has_display"]
     assert owner.disconnectVibeCastDisplay()
     assert not owner.disconnectVibeCastDisplay()
     attach_vibecast_observation(responses, revision=2)
@@ -2957,6 +3660,81 @@ def test_vibecast_disconnect_live_display_uses_exact_fresh_generation_and_confir
     backend.jobs.pop()()
     assert not owner.state["vibecast"]["can_disconnect_display"]
     owner.transport.end.assert_not_called()
+
+
+def test_vibecast_disconnects_a_reservation_and_waits_for_paired_screen_availability(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="reserved")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    state = owner.state["vibecast"]
+    assert state["can_stop_screen"] and not state["display_active"]
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2, slot="reserved")
+    responses["revoke"]["observation_revision"] = 3
+    backend.jobs.pop()()
+    assert owner.transport.display_owner.call_args.args[1:] == ("revoke", {
+        "session_id": "vibe-session", "share_id": "s" * 43, "display_id": "d" * 43,
+        "issuer_epoch": "e" * 43, "connection_generation": 0,
+    })
+    assert owner.state["vibecast"]["has_share"] and not owner.state["vibecast"]["can_select_screen"]
+    attach_vibecast_observation(responses, revision=3, slot="available")
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    attach_vibecast_observation(responses, revision=4, slot="available")
+    clock[0] += 3
+    owner._vibecast.refresh_dialog_status()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"] and not owner.state["vibecast"]["can_stop_screen"]
+    owner.transport.end.assert_not_called()
+
+
+@pytest.mark.parametrize("status_in_flight", [False, True])
+def test_vibecast_checks_the_screen_immediately_after_a_confirmed_disconnect(vibecast_sender, monkeypatch, status_in_flight):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: 10.0)
+    attach_vibecast_observation(responses)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    attach_vibecast_observation(responses, revision=2)
+    owner._vibecast.refresh_dialog_status()
+    status_read = backend.jobs.pop()
+    if not status_in_flight:
+        status_read()
+
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=3)
+    responses["revoke"]["observation_revision"] = 4
+    backend.jobs.pop()()
+    if status_in_flight:
+        assert not backend.jobs
+        status_read()
+    assert len(backend.jobs) == 1
+    assert not owner.state["vibecast"]["can_select_screen"]
+
+    attach_vibecast_observation(responses, revision=5, slot="available")
+    last_call_count = owner.transport.display_owner.call_count
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"]
+    assert owner.transport.display_owner.call_count == last_call_count + 1
+    assert owner.transport.display_owner.call_args.args[1] == "context"
+    assert not backend.jobs
+
+
+def test_vibecast_does_not_stop_a_reservation_that_connected_since_the_user_selected_it(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    observed = attach_vibecast_observation(responses, slot="reserved")
+    observed["screen_slot"]["display"]["connection_generation"] = 1
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.disconnectVibeCastDisplay()
+    attach_vibecast_observation(responses, revision=2, slot="live")
+    backend.jobs.pop()()
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context"]
 
 
 @pytest.mark.parametrize("change", ["expiry", "profile", "issuer", "share", "generation", "disappeared", "old_revision"])
@@ -3013,6 +3791,7 @@ def test_vibecast_legacy_receipt_cannot_disconnect_when_readback_upgrades_to_liv
     owner, backend, responses = vibecast_sender
     assert owner.openVibeCast()
     backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"]
     assert owner.resolveVibeCastCode("012345")
     backend.jobs.pop()()
     assert owner.approveVibeCast()
@@ -3025,8 +3804,11 @@ def test_vibecast_legacy_receipt_cannot_disconnect_when_readback_upgrades_to_liv
     assert all(call.args[1] != "revoke" for call in owner.transport.display_owner.call_args_list)
 
 
-def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender):
+@pytest.mark.parametrize("language", ["en", "nl", "de", "fr", "es"])
+@pytest.mark.parametrize("live", [False, True])
+def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast_sender, language, live):
     owner, backend, responses = vibecast_sender
+    backend.cfg.language = language
     assert owner.openVibeCast()
     backend.jobs.pop()()
     assert not owner.resolveVibeCastCode("12345")
@@ -3035,7 +3817,8 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "resolve"]
     assert owner.state["vibecast"]["status"] == "confirm"
     assert "012345" not in str(owner.state["vibecast"])
-    assert owner.approveVibeCast()
+    responses["approve"]["share_expires_in"] = 14399
+    assert owner.approveVibeCast(live)
     assert not owner.approveVibeCast()
     backend.jobs.pop()()
     approved = owner.transport.display_owner.call_args.args
@@ -3044,9 +3827,9 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert approved[2] == {
         "session_id": "vibe-session", "issuer_epoch": "e" * 43, "claim_id": "c" * 43,
         "browser_generation": "b" * 43, "code": "012345",
-        "share": {"mode": "create", "consent": True, "lifetime_seconds": 7200},
+        "share": {"mode": "create", "consent": True, "lifetime_seconds": 14400, "language": language, "live": live},
     }
-    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=7199)
+    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=14399)
     assert owner.stopVibeCast()
     backend.jobs.pop()()
     assert owner.transport.display_owner.call_args.args[1:] == (
@@ -3055,6 +3838,71 @@ def test_vibecast_lookup_approve_and_stop_are_distinct_from_session_end(vibecast
     assert owner.state["vibecast"]["status"] == "stopped"
     assert owner.state["session_id"] == "vibe-session"
     owner.transport.end.assert_not_called()
+
+
+@pytest.mark.parametrize("slot", ["live", "reserved", "unavailable", "missing"])
+def test_vibecast_does_not_offer_code_without_an_available_screen(vibecast_sender, slot):
+    owner, backend, responses = vibecast_sender
+    observation = attach_vibecast_observation(responses, slot="unavailable" if slot == "missing" else slot)
+    if slot == "missing":
+        del observation["screen_slot"]
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+    assert not backend.jobs
+
+
+@pytest.mark.parametrize("step", ["resolve", "approve"])
+def test_vibecast_revalidates_screen_availability_before_an_action(vibecast_sender, step):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_select_screen"]
+    assert owner.resolveVibeCastCode("012345")
+    if step == "approve":
+        attach_vibecast_observation(responses, revision=2, slot="available")
+        backend.jobs.pop()()
+        assert owner.approveVibeCast()
+    calls = owner.transport.display_owner.call_count
+    attach_vibecast_observation(responses, revision=3, slot="reserved")
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "screen_unavailable"
+    assert not owner.state["vibecast"]["can_select_screen"]
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list[calls:]] == ["context"]
+
+
+def test_vibecast_old_screen_observation_cannot_restore_selection_after_reopen(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses, revision=3, slot="reserved")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    owner.closeVibeCast()
+    attach_vibecast_observation(responses, revision=3, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert not owner.state["vibecast"]["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+
+
+@pytest.mark.parametrize("step", ["resolve", "approve"])
+def test_vibecast_does_not_dispatch_against_an_older_available_observation(vibecast_sender, step):
+    owner, backend, responses = vibecast_sender
+    attach_vibecast_observation(responses, revision=2, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.resolveVibeCastCode("012345")
+    if step == "approve":
+        attach_vibecast_observation(responses, revision=3, slot="available")
+        backend.jobs.pop()()
+        assert owner.approveVibeCast()
+    calls = owner.transport.display_owner.call_count
+    attach_vibecast_observation(responses, revision=1, slot="available")
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["status"] == "screen_unavailable"
+    assert [call.args[1] for call in owner.transport.display_owner.call_args_list[calls:]] == ["context"]
 
 
 @pytest.mark.parametrize("transition", ["profile", "foreground", "session", "closed", "expired", "capability", "offline"])
@@ -3115,28 +3963,31 @@ def test_open_vibecast_passively_updates_live_display_without_consuming_confirma
     assert owner.openVibeCast()
     backend.jobs.pop()()
     assert owner.resolveVibeCastCode("012345")
+    attach_vibecast_observation(responses, revision=2, slot="available")
     backend.jobs.pop()()
     sender = owner._vibecast
     confirmation = sender.claim
     assert confirmation and sender.status == "confirm"
     assert sender._dialog_status_timer.isActive()
 
-    attach_vibecast_observation(responses, revision=2)
+    attach_vibecast_observation(responses, revision=3)
     clock[0] += 3
     sender.refresh_dialog_status()
     sender.refresh_dialog_status()
     assert len(backend.jobs) == 1 and not sender.running
     backend.jobs.pop()()
     assert owner.state["vibecast"]["display_active"]
+    assert not owner.state["vibecast"]["can_select_screen"]
     assert sender.claim is confirmation and sender.status == "confirm"
     assert owner.transport.display_owner.call_args.args[1] == "context"
     assert owner.transport.display_owner.call_args.kwargs == {"timeout": (1, 2)}
 
-    attach_vibecast_observation(responses, revision=3, slot="available")
+    attach_vibecast_observation(responses, revision=4, slot="available")
     clock[0] += 3
     sender.refresh_dialog_status()
     backend.jobs.pop()()
     assert not owner.state["vibecast"]["display_active"]
+    assert owner.state["vibecast"]["can_select_screen"]
     assert sender.claim is confirmation and sender.status == "confirm"
 
     clock[0] += 3
@@ -3217,7 +4068,7 @@ def test_vibecast_lookup_notices_share_started_by_another_sender(vibecast_sender
     assert [call.args[1] for call in owner.transport.display_owner.call_args_list] == ["context", "context", "resolve"]
     if code_found:
         responses["approve"].update(share_generation=2, share_expires_in=239)
-        assert owner.approveVibeCast()
+        assert owner.approveVibeCast(True)
         backend.jobs.pop()()
         assert owner.transport.display_owner.call_args.args[2]["share"] == {
             "mode": "existing", "share_id": "s" * 43, "share_generation": 2,
@@ -3405,6 +4256,39 @@ def test_vibecast_approval_does_not_extend_original_share_deadline(vibecast_send
     assert owner.state["vibecast"]["status"] == "failed"
 
 
+def test_vibecast_sharing_countdown_updates_locally_without_extending_the_share(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    backend.cfg.language = "nl"
+    responses["context"].update(share_id="s" * 43, share_generation=1, expires_in=3661)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    sender = owner._vibecast
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["share_remaining"] == "1 u 1 min"
+    assert sender._share_timer.isActive() and sender._share_timer.interval() == 1001
+
+    clock[0] += 2
+    calls = owner.transport.display_owner.call_count
+    sender.refresh_share_countdown()
+    assert owner.state["vibecast"]["share_remaining"] == "1 u"
+    assert owner.transport.display_owner.call_count == calls and not backend.jobs
+
+    responses["context"]["expires_in"] = 7200
+    owner.refreshVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["share_remaining"] == "1 u"
+    clock[0] += 3600
+    sender.refresh_share_countdown()
+    assert owner.state["vibecast"]["share_remaining"] == "Minder dan 1 min"
+    clock[0] += 59
+    sender.refresh_share_countdown()
+    state = owner.state["vibecast"]
+    assert state["share_remaining"] == "" and not sender._share_timer.isActive()
+    assert not state["has_share"] and state["status"] == "stopped"
+    assert not owner.stopVibeCast()
+
+
 def test_vibecast_uncertain_approval_uses_status_read_instead_of_replay(vibecast_sender):
     owner, backend, responses = vibecast_sender
     assert owner.openVibeCast()
@@ -3432,23 +4316,30 @@ def test_vibecast_uncertain_approval_uses_status_read_instead_of_replay(vibecast
     ]
 
 
-@pytest.mark.parametrize("entry_count", [30, 61])
-def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(controller, entry_count):
+@pytest.mark.parametrize(("entry_count", "different_revision"), [(30, False), (61, False), (61, True), (420, False)])
+def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(controller, entry_count, different_revision):
     owner, backend = controller
+    clock = SimpleNamespace(now=1893455999)  # One second before the newest row expires.
+    owner._clock = SimpleNamespace(now=lambda: clock.now)
     session = {"session_id": "s", "runtime_state": "active", "broadcast": {"session": {"session_id": "s"}}}
     owner.transport.active.return_value = {"success": True, "session": session}
 
-    def tail(binding, sid, *, limit=20):
+    def tail(binding, sid, *, limit=20, window="tail", cursor=""):
         assert sid == "s"
+        start = max(1, entry_count + 1 - limit) if window == "tail" else int(cursor or 1)
+        stop = min(entry_count + 1, start + limit)
+        next_cursor = str(stop) if window is None and stop <= entry_count else None
         return {"success": True, "schema_version": 2, "history_contract_version": 2,
-                "session": {"session_id": sid}, "revision": "r", "next_cursor": None,
-                "window": "tail", "coverage": "bounded_saved_entry_window", "window_limit": limit,
+                "session": {"session_id": sid}, "revision": "different" if window is None and different_revision else "r",
+                "next_cursor": next_cursor,
+                "window": window, "coverage": "bounded_saved_entry_window" if window else "saved_entries_only",
+                "window_limit": limit,
                 "scan_complete": limit >= entry_count, "entries": [
                     {"entry_id": f"entry-{i}", "session_id": sid, "order": i, "kind": "dj_silence",
                      "text": None, "speech_available": False, "historical_view_only": True,
                      "current_display_allowed": False, "occurred_at": "2026-11-09T00:00:00Z",
-                     "retained_until": "2099-01-01T00:00:00Z"}
-                    for i in range(max(1, entry_count + 1 - limit), entry_count + 1)]}
+                     "retained_until": "2030-01-01T00:00:00Z" if i == entry_count else "2099-01-01T00:00:00Z"}
+                    for i in range(start, stop)]}
 
     owner.transport.timeline = Mock(side_effect=tail)
     owner.refresh()
@@ -3460,22 +4351,58 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     owner.expandFlow("s")
     backend.jobs.pop()()
     assert len(owner.state["flow_rows"]) == min(50, entry_count)
-    assert not owner.state["flow_more"] and not owner.state["timeline"]
+    assert owner.state["flow_more"] == (entry_count > 50)
+    assert not owner.state["timeline"]
     assert owner.state["flow_history_hint"] == (entry_count > 50)
+    with patch.object(owner, "openEntry", side_effect=lambda *_: owner._set_running(99, "open_entry")) as open_entry:
+        assert not owner.continueFlowHistory("wrong-session")
+        assert owner.continueFlowHistory("s") == (entry_count > 50)
+        if entry_count > 50:
+            open_entry.assert_called_once_with("s", f"entry-{entry_count + 1 - 50}")
+        else:
+            open_entry.assert_not_called()
+    owner._set_running()
     owner.expandFlow("s")
+    if entry_count > 50:
+        backend.jobs.pop()()
+    full_flow = 50 < entry_count <= 250 and not different_revision
+    expected_count = entry_count if full_flow else min(50, entry_count)
+    assert len(owner.state["flow_rows"]) == expected_count
+    assert owner.state["flow_more"] == different_revision
+    assert owner.state["flow_retry_earlier"] == different_revision
+    assert not owner.state["timeline"]
     assert not backend.jobs
     owner.refresh()
     backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {"limit": 50}
-    assert len(owner.state["flow_rows"]) == min(50, entry_count)
+    assert len(owner.state["flow_rows"]) == expected_count
+    assert owner.state["flow_retry_earlier"] == different_revision
+    expected_rows = owner.state["flow_rows"]
+    expected_window = owner._flow_window
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refresh()
+    backend.jobs.pop()()
+    assert owner.state["flow_read_failed"] and owner.state["flow_rows"] == expected_rows
+    assert owner._flow_window == expected_window
+    owner.transport.timeline.side_effect = tail
+    owner.refresh()
+    backend.jobs.pop()()
+    assert not owner.state["flow_read_failed"] and owner.state["flow_rows"] == expected_rows
+    clock.now += 2
+    owner.transport.timeline.side_effect = SessionError("offline")
+    owner.refresh()
+    backend.jobs.pop()()
+    assert len(owner.state["flow_rows"]) == expected_count - 1
+    assert not any(row["entry_id"] == f"entry-{entry_count}" for row in owner.screenState["retained_flow"])
 
     new_session = {"session_id": "new", "runtime_state": "active",
                    "broadcast": {"session": {"session_id": "new"}}}
     owner.transport.active.return_value = {"success": True, "session": new_session}
-    owner.transport.timeline.side_effect = None
-    owner.transport.timeline.return_value = {**tail(None, "s"), "session": {"session_id": "new"}, "entries": []}
+    owner.transport.timeline.side_effect = SessionError("offline")
     owner.refresh()
     backend.jobs.pop()()
     assert owner.transport.timeline.call_args.kwargs == {}
     assert owner.state["session_id"] == "new" and not owner.state["flow_rows"]
+    assert owner.state["flow_read_failed"] and owner._flow_window is None
     assert not owner.state["flow_history_hint"]
+    assert not owner.state["flow_retry_earlier"]

@@ -96,6 +96,7 @@ class ForecastReceiver:
         self.content_signature = ""
         self.style_floors = {}
         self.confirmed_style = {}
+        self.anchored = False
         self.owner_scope = None
         self.playing = False
         self.handoff = None
@@ -147,7 +148,7 @@ class ForecastReceiver:
             return None
         return (*style, locale, direction, playback.get('item_id'), playback.get('source_url'))
 
-    def receive(self, session, caps, now, *, owner_scope=None):
+    def receive(self, session, caps, now, *, owner_scope=None, preserve_transport=False):
         sid = session.get('session_id', '')
         if sid != self.session_id:
             self.reset()
@@ -160,6 +161,11 @@ class ForecastReceiver:
                    and 'session_forecast' not in broadcast
                    and not (isinstance(status, dict) and status.get('subscription_state') == 'revoked'))
         playing = session_playback(session).get('state') == 'playing'
+        if (preserve_transport and pending and scope is not None and scope == self.scope
+                and owner_scope is not None and owner_scope == self.owner_scope
+                and playing == self.playing and self.value['sections'] and now < self.deadline):
+            # A failed read grants no new projection or lease.
+            return
         if pending and playing and owner_scope is not None and owner_scope == self.owner_scope and scope is not None:
             if (self.playing and self.value['sections'] and self.scope is not None and self.scope[:-2] == scope[:-2]
                     and self.scope[-2] and scope[-2] and self.scope[-2] != scope[-2] and now < self.deadline):
@@ -194,7 +200,9 @@ class ForecastReceiver:
             self.value = incoming
             self.content_signature = ""; self.scope = None
             return
+        anchored = broadcast['session_forecast'].get('current_anchor') is not None
         content = {key: value for key, value in incoming.items() if key != 'valid_until'}
+        content['anchored'] = anchored
         signature = hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=True, allow_nan=False).encode('ascii')).hexdigest()
         if revision == previous and (scope != self.scope or signature != self.content_signature):
             self.terminal = max(self.terminal, revision)
@@ -210,6 +218,7 @@ class ForecastReceiver:
         # Only a newly admitted revision can bind content to another Runtime scope.
         self.scope = scope
         self.content_signature = signature
+        self.anchored = anchored
         self.value = incoming
         self.expire(now)
 
@@ -238,6 +247,10 @@ class ForecastReceiver:
 
     def snapshot(self, *, session_id="", playback=None, owner_scope=None, now=0):
         snapshot = deepcopy(self.value)
+        if (self.anchored and snapshot['sections'] and playback is not None
+                and (session_id != self.session_id or playback.get('state') != 'playing'
+                     or self.scope[-2:] != (playback.get('item_id'), playback.get('source_url')))):
+            return {'state': 'empty', 'sections': []}
         if session_id == self.session_id and self.handoff_pending(owner_scope, now):
             snapshot['handoff_pending'] = True
             if now < self.handoff.direction_deadline:

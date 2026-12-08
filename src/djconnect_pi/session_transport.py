@@ -22,7 +22,9 @@ from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
 from .paired_websocket import (
     ASK_DJ_AGENT_UNAVAILABLE,
+    FORECAST_READ,
     READ_COMMANDS,
+    TRACK_INSIGHT,
     PairedDenied,
     PairedWriteConfirmed,
     PairedWriteUnconfirmed,
@@ -30,6 +32,8 @@ from .paired_websocket import (
 from .shared_settings import MOOD_VALUES
 
 PREFIX = "/api/djconnect/v1/"
+AI_COSTS_ROUTE = "ai/usage/costs"
+AI_COST_CHANNELS = ("ask_dj", "tts", "stt", "music_canvas", "dj_session", "other")
 # Pi resource ceilings, not producer wire limits or display permissions. History
 # allows 50 x 32768-character escaped Unicode bodies (~19 MiB) plus metadata.
 JSON_CONTROL_BYTES = 2 * 1024 * 1024
@@ -49,6 +53,8 @@ CANVAS_FIELDS = {
 
 
 def response_budget(route: str) -> int:
+    if route == AI_COSTS_ROUTE:
+        return 16 * 1024
     if route == HELP_ROUTE:
         return HELP_RESPONSE_BYTES
     if route in {"session/history", "ask_dj/history"} or (route.startswith("session/history/") and route != "session/history/open"):
@@ -122,6 +128,23 @@ class SessionError(Exception):
         self.category = category
         self.code = code
         super().__init__(category)  # Never surface private JSON, URLs or identifiers.
+
+
+def _reply_choice_failure(binding, method, route, body, status, reply):
+    choice = body.get("choice_action")
+    if (method != "POST" or route != "ask_dj/message" or not isinstance(choice, dict)
+            or choice.get("operation") != "play" or reply.get("success") is not False):
+        return ""
+    if status == 409 and reply.get("error") in ("choice_expired", "choice_changed"):
+        return "reply_choice_unavailable"
+    outcome = reply.get("action_outcome")
+    if (status == 200 and reply.get("owner_profile_id") == binding.resolved_profile_id
+            and reply.get("client_message_id") == body.get("client_message_id")
+            and reply.get("selected_action_id") == choice.get("action_id")
+            and isinstance(outcome, dict) and outcome.get("state") == "rejected"
+            and outcome.get("retry_automatically") is False):
+        return "rejected"
+    return ""
 
 
 def session_profile_id(cfg) -> str:
@@ -206,17 +229,19 @@ class SessionTransport:
             if write:
                 session_id = self.active_session_id() if self.active_session_id else ""
                 body["session_id"] = session_id
+        elif method == "GET" and route.startswith(FORECAST_READ + "/"):
+            operation = FORECAST_READ
         elif route in {"transport/operation", "transport/read"}:
             operation, body = body["operation"], body["payload"]
             write = route == "transport/operation"
             if write:
                 envelope = {"contract_version": 1, "operation_id": payload["operation_id"],
                             "operation_epoch": payload["operation_epoch"]}
-        elif route not in {"session/active", "session/broadcast/snapshot", "ask_dj/message"}:
+        elif route not in {"session/active", "session/broadcast/snapshot", "ask_dj/message", TRACK_INSIGHT}:
             return None
         if route == "session/active":
             body["language"] = locale_for_language(binding.language)
-        if binding.profile_id and not operation.startswith("ask_dj/moments"):
+        if binding.profile_id and operation != FORECAST_READ and not operation.startswith("ask_dj/moments"):
             body.setdefault("profile_id", binding.profile_id)
         try:
             reply = self.paired_websocket.request(operation, body, write=write,
@@ -233,10 +258,18 @@ class SessionTransport:
         if binding != self.binding():
             raise SessionError("context_changed")
         code = reply.body.get("error")
+        if route == "session/active" and reply.status == 413 and code == "projection_too_large":
+            raise SessionError("session_projection_too_large", code)
         if route == "ask_dj/message" and reply.status == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
             raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
         if reply.status in (401, 403):
             raise SessionError("denied")
+        if failure := _reply_choice_failure(binding, method, route, body, reply.status, reply.body):
+            raise SessionError(failure)
+        if route == TRACK_INSIGHT and reply.status == 410:
+            raise SessionError("expired")
+        if route == TRACK_INSIGHT and reply.status == 429:
+            raise SessionError("rate_limited")
         if route in {"transport/operation", "transport/read"} and (
                 reply.status in (200, 202) or type(reply.body.get("contract_version")) is int
                 and reply.body["contract_version"] == 1 and isinstance(reply.body.get("state"), str)):
@@ -249,7 +282,8 @@ class SessionTransport:
             raise SessionError("reference_unavailable")
         if reply.status == 409:
             raise SessionError("conflict")
-        if reply.status >= 400 or reply.body.get("success") is not True:
+        direct_insight = route == TRACK_INSIGHT and reply.status == 200
+        if reply.status >= 400 or reply.body.get("success", direct_insight) is not True:
             raise SessionError("unavailable" if reply.status >= 400 or not write else "uncertain")
         return reply.body
 
@@ -274,6 +308,13 @@ class SessionTransport:
     ) -> dict | HelpObservation | bytes:
         if binding != self.binding():
             raise SessionError("context_changed")
+        ai_costs = route == AI_COSTS_ROUTE
+        if ai_costs:
+            if (method != "GET" or payload is not None or not binding.profile_id
+                    or binding.profile_id != binding.resolved_profile_id
+                    or not binding.device_id or not binding.token or binding.private_session):
+                raise SessionError("denied")
+            isolated = True
         canvas_preview = canvas and route == "music_canvas/preview"
         if private_probe:
             if (method != "GET" or route != "ask_dj/history"
@@ -318,12 +359,18 @@ class SessionTransport:
                     {"session_id", "share_id", "display_id"},
                     {"session_id", "share_id", "display_id", "issuer_epoch", "connection_generation"},
                 ),
+                "participation/owner/context": ({"session_id", "share_id"},),
+                "participation/owner/configure": ({"session_id", "share_id", "policy"},),
+                "participation/owner/presentation": (
+                    {"session_id", "share_id", "mode"},
+                    {"session_id", "share_id", "mode", "dynamics"},
+                ),
             }
             if method != "POST" or not isinstance(payload, dict) or set(payload) not in shapes.get(route, ()):
                 raise SessionError("invalid")
             if "connection_generation" in payload and (
                     type(payload["connection_generation"]) is not int
-                    or not 1 <= payload["connection_generation"] <= 2**53 - 1
+                    or not 0 <= payload["connection_generation"] <= 2**53 - 1
                     or any(not isinstance(payload[key], str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", payload[key])
                            for key in ("issuer_epoch", "share_id", "display_id"))):
                 raise SessionError("invalid")
@@ -356,9 +403,13 @@ class SessionTransport:
         identity = ({"device_id": binding.device_id, "client_type": CLIENT_TYPE}
                     if archive_delete or content_delete or canvas else binding.identity())
         body = {**identity, **(payload or {})}
+        if method == "GET" and route.startswith(FORECAST_READ + "/"):
+            body = {"device_id": binding.device_id, "client_type": CLIENT_TYPE, "contract_version": 1}
         if canvas_preview:
             headers["Accept"] = "image/jpeg"
-        if help_request is not None:
+        if ai_costs:
+            body = {}
+        elif help_request is not None:
             body = help_request.query()
         if display_owner or hybrid_moments:
             body = {"contract_version": 1, "identity": {"device_id": binding.device_id,
@@ -398,12 +449,12 @@ class SessionTransport:
                     raise SessionError("unavailable" if response.status_code in (404, 405, 426) else "rejected")
                 if canvas_preview and response.headers.get("Content-Type", "").split(";", 1)[0] != "image/jpeg":
                     raise SessionError("invalid")
-                if method == "POST" and route == "track_insight":
+                if method == "POST" and route == TRACK_INSIGHT:
                     if response.status_code == 410:
                         raise SessionError("expired")
                     if response.status_code == 429:
                         raise SessionError("rate_limited")
-                if help_request is not None and response.status_code != 200:
+                if (help_request is not None or ai_costs) and response.status_code != 200:
                     raise SessionError("unavailable")
                 if optional_capabilities and method == "GET" and route == "capabilities" and response.status_code == 404:
                     return {}
@@ -470,6 +521,8 @@ class SessionTransport:
                         if admitted and admitted != "history_delete_outcome_unknown" else "uncertain")
                     raise SessionError(category, admitted)
                 if method == "POST" and route == "ask_dj/message" and data.get("success") is False:
+                    if failure := _reply_choice_failure(binding, method, route, body, response.status_code, data):
+                        raise SessionError(failure)
                     if response.status_code == 503 and code == ASK_DJ_AGENT_UNAVAILABLE:
                         raise SessionError("uncertain", ASK_DJ_AGENT_UNAVAILABLE)
                     if response.status_code == 409 and code == "conversation_busy":
@@ -495,8 +548,8 @@ class SessionTransport:
                         and code == "unsupported_backend_capability" and data.get("capability") == "supports_volume"):
                     raise SessionError("volume_unsupported")
                 # Track Insight returns its document directly on HTTP 200.
-                direct_insight = method == "POST" and route == "track_insight" and response.status_code == 200
-                if response.status_code >= 400 or data.get("success", direct_insight) is not True:
+                direct_insight = method == "POST" and route == TRACK_INSIGHT and response.status_code == 200
+                if response.status_code >= 400 or data.get("success", direct_insight or ai_costs) is not True:
                     raise SessionError("unavailable" if method == "GET" or response.status_code >= 400 else "uncertain")
                 # Parsing creates a fresh exclusively owned tree; no second deep-copy allocation.
                 return data
@@ -504,6 +557,25 @@ class SessionTransport:
             if binding != self.binding():
                 raise SessionError("context_changed") from None
             raise SessionError("offline" if method == "GET" else "uncertain") from None
+
+    def ai_costs(self, binding):
+        data = self._request(binding, "GET", AI_COSTS_ROUTE, timeout=(4, 8))
+        rows = data.get("channels")
+        if (data.get("profile_id") != binding.profile_id or data.get("currency") != "EUR"
+                or type(data.get("window_days")) is not int or data["window_days"] != 30
+                or not isinstance(rows, list) or len(rows) > 32):
+            raise SessionError("invalid")
+        channels = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                raise SessionError("invalid")
+            channel, amount, partial = row.get("id"), row.get("estimated_cost_eur"), row.get("partial", False)
+            if (not isinstance(channel, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", channel)
+                    or channel in channels or type(partial) is not bool
+                    or (amount is not None and (type(amount) not in (int, float) or not 0 <= amount < 1e15))):
+                raise SessionError("invalid")
+            channels[channel] = {"channel": channel, "amount": amount, "partial": partial}
+        return [channels[channel] for channel in AI_COST_CHANNELS if channel in channels]
 
     def private_scope_owner(self, binding):
         """Existing Apple/Core Profile conversation read; discard all message bodies.
@@ -554,6 +626,28 @@ class SessionTransport:
         if binding.ha_url.startswith("http://"):
             raise SessionError("https_required")
         return self._request(binding, "POST", "display/owner/" + action, payload, display_owner=True, timeout=timeout)
+
+    def vibecast_owner(self, binding, action, session_id, share_id, *, timeout=None, **change):
+        if binding.ha_url.startswith("http://"):
+            raise SessionError("https_required")
+        if not isinstance(share_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}", share_id) is None:
+            raise SessionError("invalid")
+        if action == "configure":
+            policy = change.get("policy")
+            if (not isinstance(policy, dict) or set(policy) != {"information", "requests", "max_pending", "screen_focus"}
+                    or type(policy["information"]) is not bool or policy["screen_focus"] is not False
+                    or policy["requests"] != ("auto_queue" if policy["information"] else "disabled")
+                    or type(policy["max_pending"]) is not int or not 1 <= policy["max_pending"] <= 10):
+                raise SessionError("invalid")
+        elif action == "presentation":
+            dynamics = change.get("dynamics", 0)
+            if change.get("mode") not in ("flow", "vibescape") or type(dynamics) not in (int, float) or not 0 <= dynamics <= 1:
+                raise SessionError("invalid")
+        elif action != "context":
+            raise SessionError("invalid")
+        return self._request(binding, "POST", "participation/owner/" + action,
+                             {"session_id": identifier(session_id), "share_id": share_id, **change},
+                             display_owner=True, timeout=timeout)
 
     def capabilities(self, binding, *, isolated=False):
         return self._request(binding, "GET", "capabilities", isolated=isolated)
@@ -610,7 +704,7 @@ class SessionTransport:
         }
         if isinstance(mood, str) and mood in MOOD_VALUES:
             payload["mood"] = MOOD_VALUES[mood]
-        data = self._request(binding, "POST", "track_insight", payload,
+        data = self._request(binding, "POST", TRACK_INSIGHT, payload,
                              timeout=max(self.timeout, 10.0), isolated=True)
         subject = data.get("subject")
         if (not isinstance(subject, dict) or subject.get("mode") != "explicit"
@@ -635,6 +729,21 @@ class SessionTransport:
 
     def active(self, binding, *, isolated=False):
         return self._request(binding, "GET", "session/active", isolated=isolated)
+
+    def forecast(self, binding, session_id):
+        sid = identifier(session_id)
+        if binding.private_session or not binding.profile_id or binding.profile_id != binding.resolved_profile_id:
+            raise SessionError("denied")
+        if len(sid) > 128 or sid != sid.strip() or "\x7f" in sid:
+            raise SessionError("invalid")
+        result = self._request(binding, "GET", FORECAST_READ + "/" + quote(sid, safe=""),
+                               {"contract_version": 1, "session_id": sid}, isolated=True)
+        forecast = result.get("forecast")
+        if (result.get("success") is not True or type(result.get("contract_version")) is not int
+                or result["contract_version"] != 1 or result.get("session_id") != sid
+                or not isinstance(forecast, dict) or forecast.get("session_id") != sid):
+            raise SessionError("invalid")
+        return forecast
 
     def start(self, binding, mood: str):
         if not isinstance(mood, str) or mood not in MOODS:
@@ -872,16 +981,23 @@ class SessionTransport:
         }, timeout=(8, 120), isolated=True)
         if result.get("owner_profile_id") != owner or result.get("client_message_id") != message_id:
             raise SessionError("uncertain")
-        if contextual:
-            conversation = result.get("conversation")
+        conversation = result.get("conversation")
+        private = isinstance(conversation, dict) and conversation.get("history_scope") == "private_ephemeral"
+        if contextual or private:
             # Core can detach a selected entry when the question names an independent topic.
+            expected_contexts = (context, {"session_id": active_session_id}) if contextual else (context,)
             if (result.get("success") is not True or not isinstance(conversation, dict)
                     or type(conversation.get("schema_version")) is not int or conversation["schema_version"] != 1
-                    or conversation.get("input_type") != "text" or conversation.get("history_scope") != "profile"
-                    or conversation.get("context") not in (context, {"session_id": active_session_id})):
+                    or conversation.get("input_type") != "text"
+                    or (not private and conversation.get("history_scope") != "profile")
+                    or conversation.get("context") not in expected_contexts):
                 raise SessionError("uncertain")
             entries = conversation.get("entry_ids")
-            if not isinstance(entries, list) or len(entries) != (2 if active_session_id is not None else 0):
+            if private and (result.get("history_persisted") is not False
+                            or "history_revision" in result or "clear_revision" in result):
+                raise SessionError("uncertain")
+            expected_entries = 2 if active_session_id is not None and not private else 0
+            if not isinstance(entries, list) or len(entries) != expected_entries:
                 raise SessionError("uncertain")
             try:
                 identifier(conversation.get("turn_id"))
@@ -889,6 +1005,7 @@ class SessionTransport:
                     raise SessionError("uncertain")
             except SessionError:
                 raise SessionError("uncertain") from None
+        return result
 
     def question(self, binding, request):
         body = request["text"].strip() if isinstance(request.get("text"), str) else ""
@@ -913,9 +1030,10 @@ class SessionTransport:
             "language": locale_for_language(binding.language), "audio_response": "never"}, timeout=(8, 120))
 
     def play_reply_choice(self, binding, session_id, message_id, result_id, action_id):
+        context = {} if session_id is None else {"session_id": identifier(session_id)}
         return self._request(binding, "POST", "ask_dj/message", {
             "text": "Play", "client_message_id": identifier(message_id),
-            "conversation_context": {"session_id": identifier(session_id)},
+            "conversation_context": context,
             "conversation_scope": "profile", "language": locale_for_language(binding.language),
             "audio_response": "never", "choice_action": {
                 "result_set_id": identifier(result_id), "action_id": identifier(action_id), "operation": "play",

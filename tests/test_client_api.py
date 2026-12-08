@@ -136,15 +136,18 @@ def test_web_portal_renders_diagnostics_block() -> None:
 def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     html = index_html("3.1.64").decode("utf-8")
 
-    assert "encodeURIComponent(JSON.stringify(item))" in html
+    assert """encodeURIComponent(JSON.stringify(item)).replaceAll("'",'%27')""" in html
+    assert "escapeHtml(item.title || '-')" in html
+    assert "escapeHtml(item.subtitle || '')" in html
     assert "decodeURIComponent" in html
     assert "playMedia(command,encodedItem)" in html
     assert "function mediaPayload(command,item)" in html
     assert "value.context_uri=context" in html
     assert "value.offset_uri=uri" in html
     assert "item.index>=0?item.index:item.sourceIndex" in "".join(html.split())
-    assert "itemHtml(i,'play_context_at')" in html
-    assert "itemHtml(i,'start_queue_item')" not in html
+    assert "renderMediaList('queue',data.queue || [],'play_context_at','empty_queue')" in html
+    assert "renderMediaList('playlists',data.playlists || [],'start_playlist','empty_playlists')" in html
+    assert '<button type="button" class="item"' in html
     assert "selectOutput(this.value)" in html
     assert "pendingOutputDevice" not in html
     assert "const selectedOutput=playback.output_device" in html
@@ -173,6 +176,9 @@ def test_web_portal_has_local_games_with_sound_hooks() -> None:
     html = index_html("3.1.64").decode("utf-8")
 
     assert "id=\"gameCanvas\"" in html
+    assert "tabindex=\"0\"></canvas>" in html
+    assert "gameSurface.addEventListener('keydown'" in html
+    assert "document.addEventListener('keydown'" not in html
     assert "const gameDefs" in html
     assert "function sfx(kind)" in html
     assert "AudioContext" in html

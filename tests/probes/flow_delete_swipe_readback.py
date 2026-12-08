@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtCore import QObject, QPoint, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -16,8 +16,11 @@ folder = Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml"
 engine.loadData(
     f"""import QtQuick
 Window {{
+    id: window
     visible: true
     width: {int(sys.argv[1])}; height: 360
+    property string capturedDraft: ""
+    property string capturedFeedback: ""
     GlassCard {{
         id: contribution
         objectName: "contribution"
@@ -30,6 +33,21 @@ Window {{
             allowed: true
             actionLabel: "Delete contribution"
         }}
+    }}
+    SessionRetainedEntry {{
+        objectName: "conversation"
+        visible: false
+        x: 20; y: 20; width: parent.width - 40
+        entry: ({{kind: "conversation_dj", role: "assistant", input_type: "text",
+            session_id: "session", entry_id: "answer", turn_id: "turn", text: "An earlier reply"}})
+        translate: key => key
+        flowDeletionScope: "session|answer"
+        copyAllowed: true
+        draftAvailable: true
+        draftEnabled: true
+        feedbackAvailable: true
+        onDraftRequested: (sessionId, entryId, turnId, displayedText) => window.capturedDraft = displayedText
+        onFeedbackRequested: (sessionId, entryId) => window.capturedFeedback = entryId
     }}
 }}
 """.encode(),
@@ -62,3 +80,49 @@ swipe(-96, 76, was_revealed=False, should_reveal=False)
 swipe(0, 100, was_revealed=False, should_reveal=False)
 swipe(-96, 32, was_revealed=False, should_reveal=True)
 swipe(40, 0, was_revealed=True, should_reveal=False)
+
+menu = window.findChild(QObject, "sessionFlowContextMenu")
+point = card.mapToScene(card.boundingRect().center()).toPoint()
+QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+QTest.qWait(120)
+assert menu.property("opened") and not action.property("revealed")
+action.setProperty("allowed", False)
+QTest.qWait(120)
+assert not menu.property("opened")
+QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+QTest.qWait(120)
+assert not menu.property("opened")
+
+
+def visible_item(parent, name):
+    if not parent.isVisible():
+        return None
+    if parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        if match := visible_item(child, name):
+            return match
+    return None
+
+
+card.setVisible(False)
+conversation = window.findChild(QQuickItem, "conversation")
+conversation.setVisible(True)
+QTest.qWait(120)
+body = visible_item(conversation, "sessionRetainedBody")
+point = body.mapToScene(body.boundingRect().center()).toPoint()
+for name in ("copy", "draft", "feedback"):
+    if name == "copy":
+        QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=point)
+        QTest.qWait(900)
+        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=point)
+    else:
+        QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+    QTest.qWait(120)
+    item = visible_item(window.contentItem(), "sessionFlowContext-" + name)
+    assert item is not None, name
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=item.mapToScene(item.boundingRect().center()).toPoint())
+    QTest.qWait(120)
+assert QGuiApplication.clipboard().text() == "An earlier reply"
+assert window.property("capturedDraft") == "An earlier reply"
+assert window.property("capturedFeedback") == "answer"
