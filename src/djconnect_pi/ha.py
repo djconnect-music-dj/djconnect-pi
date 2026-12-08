@@ -705,7 +705,9 @@ class HAClient:
         if privacy_mode in {"normal", "shared", "guest-safe", "private"}:
             self.cfg.active_profile_privacy_mode = privacy_mode
 
-    def ask_dj_action(self, action: dict[str, Any]) -> dict[str, Any]:
+    def ask_dj_action(
+        self, action: dict[str, Any], *, scope_current: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
         command = str(action.get("command") or "").strip()
         kind = str(action.get("kind") or "").strip().lower()
         action_style = str(action.get("action_style") or "").strip().lower()
@@ -719,6 +721,8 @@ class HAClient:
             else:
                 command = "ask_dj_play_recommendation"
         value: Any = action.get("value") if command == "set_output" and kind == "output" else action
+        if scope_current is not None:
+            return self.command(command, value=value, scope_current=scope_current)
         return self.command(command, value=value)
 
     def playback_from_status(self, data: dict[str, Any]) -> Playback:

@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 from types import ModuleType
-from unittest.mock import Mock, call, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 import requests
@@ -3650,7 +3650,7 @@ def test_ask_dj_reports_a_rejected_action_and_allows_an_explicit_retry(tmp_path:
     backend._run.call_args.kwargs["done"]()
     assert backend.toastText == backend.t("ask_dj_action_rejected")
     assert backend.toastIcon == "chat" and not backend.askDjBusy
-    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
+    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload), scope_current=ANY)
 
     backend.hideToast()
     assert backend.sendAskDjAction(payload)
@@ -3690,7 +3690,7 @@ def test_ask_dj_action_requires_current_connection_and_profile(tmp_path: Path, c
     assert backend.sendAskDjAction(payload)
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
-    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload))
+    backend.client.ask_dj_action.assert_called_once_with(json.loads(payload), scope_current=ANY)
 
 
 @pytest.mark.parametrize(("observed", "output", "key"), [
@@ -3719,7 +3719,7 @@ def test_ask_dj_speaker_notice_requires_matching_typed_readback(tmp_path: Path, 
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
     assert backend.toastText == (backend.t(key) if key else "")
-    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.client.ask_dj_action.assert_called_once_with(action, scope_current=ANY)
 
 
 def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_payload(tmp_path):
@@ -3740,7 +3740,7 @@ def test_ask_dj_active_output_is_informative_and_inactive_output_keeps_original_
     backend.sendAskDjAction(json.dumps(action))
     assert backend.askDjBusy
     backend._run.call_args.args[1]()
-    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.client.ask_dj_action.assert_called_once_with(action, scope_current=ANY)
     backend.sendAskDjAction(json.dumps(action))
     backend._run.assert_called_once()
     backend._run.call_args.kwargs["done"]()
@@ -3781,7 +3781,7 @@ def test_ask_dj_active_favorite_is_read_only_but_toggle_removal_sends_original_p
               "toggle": True, "toggle_state": "on", "value": False}
     assert backend.sendAskDjAction(json.dumps(remove))
     backend._run.call_args.args[1]()
-    backend.client.ask_dj_action.assert_called_once_with(remove)
+    backend.client.ask_dj_action.assert_called_once_with(remove, scope_current=ANY)
     backend._run.call_args.kwargs["done"]()
     assert not backend.askDjBusy
 
@@ -3814,7 +3814,7 @@ def test_ask_dj_favorite_completion_requires_matching_core_observation(tmp_path:
     assert backend.sendAskDjAction(payload)
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
-    backend.client.ask_dj_action.assert_called_once_with(action)
+    backend.client.ask_dj_action.assert_called_once_with(action, scope_current=ANY)
     if key:
         confirmation.assert_called_once_with(payload, key)
     else:
@@ -3833,7 +3833,8 @@ def test_ask_dj_favorite_confirmation_is_discarded_after_track_change(tmp_path: 
     confirmation = Mock()
     backend.askDjFavoriteConfirmed.connect(confirmation)
 
-    def acknowledge(_action):
+    def acknowledge(_action, *, scope_current):
+        assert scope_current()
         backend.playback.uri = "successor"
         return {"success": True, "playback": {"uri": "original", "favorite_status": True}}
 
@@ -3843,6 +3844,45 @@ def test_ask_dj_favorite_confirmation_is_discarded_after_track_change(tmp_path: 
     backend._run.call_args.args[1]()
     backend._run.call_args.kwargs["done"]()
     confirmation.assert_not_called()
+    assert not backend.askDjBusy
+
+
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_ask_dj_playback_ignores_late_https_reply_from_old_profile(tmp_path: Path, monkeypatch, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+    ))
+    backend = DJConnectBackend(path)
+    backend._executor.submit = Mock()
+    backend.playback = Playback(title="Current track")
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply")
+        response.json.return_value = {
+            "success": True, "profile_id": "original", "playback": {"title": "Original profile track"},
+        }
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    action = {"kind": "track", "command": "ask_dj_play_recommendation", "value": "spotify:track:fixture"}
+    assert backend.sendAskDjAction(json.dumps(action))
+    backend._executor.submit.call_args.args[0]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert backend.title == "Current track"
     assert not backend.askDjBusy
 
 

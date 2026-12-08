@@ -4452,13 +4452,16 @@ class DJConnectBackend(QObject):
         favorite_context = self._ask_dj_favorite_context() if _is_ask_dj_favorite_action(action) else None
         notice_key = ""
 
+        def current() -> bool:
+            return (self._ask_dj_can_dispatch_action()
+                    and (source_current is None or source_current())
+                    and (favorite_context is None or favorite_context == self._ask_dj_favorite_context()))
+
         def send_action() -> None:
             nonlocal notice_key
-            if not self._ask_dj_can_dispatch_action() or (source_current and not source_current()):
+            if not current():
                 return
-            if favorite_context is not None and favorite_context != self._ask_dj_favorite_context():
-                return
-            data = self._send_ask_dj_action_worker(action, ticket=ticket)
+            data = self._send_ask_dj_action_worker(action, ticket=ticket, scope_current=current)
             if data is None:
                 return
             if data.get("success") is False:
@@ -5741,7 +5744,9 @@ class DJConnectBackend(QObject):
             if self.askDjHistoryDenied else "ask_dj_history_refresh_failed")
         self._show_toast(self.tr_key(key), 2500, "askdj")
 
-    def _send_ask_dj_action_worker(self, action: dict[str, object], *, ticket=None) -> dict[str, object] | None:
+    def _send_ask_dj_action_worker(
+        self, action: dict[str, object], *, ticket=None, scope_current=None,
+    ) -> dict[str, object] | None:
         ticket = self._private_read_context() if ticket is None else ticket
         action = dict(action)
         if not self.sharedSettingsManaged:
@@ -5749,19 +5754,27 @@ class DJConnectBackend(QObject):
                 self.cfg.dj_announcement_output,
                 self.cfg.music_backend_capabilities,
             )
+
+        def current() -> bool:
+            return ticket == self._private_read_context() and (scope_current is None or scope_current())
+
         try:
-            if ticket != self._private_read_context():
+            if not current():
                 return None
-            data = self.client.ask_dj_action(action)
-            if ticket != self._private_read_context():
+            if scope_current is not None:
+                data = self.client.ask_dj_action(action, scope_current=current)
+            else:
+                data = self.client.ask_dj_action(action)
+            if not current():
                 return None
             self._apply_profile_context(data)
             ticket = self._private_read_context()
-        except (AuthenticationError, ProtocolVersionMismatch):
-            raise
-        except (UnsupportedBackendCapability, StaleBackendAction):
-            raise
         except (DJConnectError, requests.RequestException) as exc:
+            if not current():
+                return None
+            if isinstance(exc, (AuthenticationError, ProtocolVersionMismatch,
+                                UnsupportedBackendCapability, StaleBackendAction)):
+                raise
             raise BackendUnavailable("Ask DJ unavailable") from exc
         self._persist_backend_summary()
         self._askDjReady.emit(self._profile_read_result(data, ticket))
