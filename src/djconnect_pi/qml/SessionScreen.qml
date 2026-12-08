@@ -3796,9 +3796,16 @@ Item {
                 Layout.fillWidth: true
             }
             Text {
+                objectName: "sessionHistoryAccessLabel"
                 visible: screen.historical && !!screen.state.timeline.session
-                text: screen.tr(screen.state.archive_delete.available ? "session_saved_title" : "session_history_view_readonly")
-                    + (screen.currentHistory ? screen.savedDurationSuffix(screen.state.timeline.session) : "")
+                text: {
+                    const hasActions = screen.state.archive_delete.available || screen.canDeleteUnrelatedContent
+                        || screen.contentDeletion.status_available
+                    const title = hasActions ? (screen.currentHistory ? "session_title" : "session_saved_title")
+                        : "session_history_view_readonly"
+                    return screen.tr(title)
+                        + (screen.currentHistory ? screen.savedDurationSuffix(screen.state.timeline.session) : "")
+                }
                 color: BrandTheme.colors.muted; font.pixelSize: 20
             }
             SavedInterruptionNote {

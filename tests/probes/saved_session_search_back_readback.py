@@ -92,6 +92,16 @@ try:
     click(window, "sessionArchiveSearchRow")
     expect("sessionSavedStartTime")
     assert owner.state["timeline"]["session"]["session_id"] == next(iter(owner._demo_archives))
+    access_label = expect("sessionHistoryAccessLabel")
+    assert access_label.property("text") == backend.t("session_history_view_readonly")
+    original_snapshot = owner._content_delete.snapshot
+    with patch.object(owner._content_delete, "snapshot", side_effect=lambda: {**original_snapshot(), "available": True}):
+        owner.changed.emit()
+        QTest.qWait(120)
+        assert access_label.property("text") == backend.t("session_saved_title")
+    owner.changed.emit()
+    QTest.qWait(120)
+    assert access_label.property("text") == backend.t("session_history_view_readonly")
     expect("sessionSearchInput")
     click(window, "sessionHistoryBack")
     restored = expect("sessionSearchInput")
