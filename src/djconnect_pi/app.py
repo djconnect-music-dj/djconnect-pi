@@ -3348,16 +3348,25 @@ class DJConnectBackend(QObject):
 
     def _playback_mode_worker(self, request: tuple[tuple, str, bool | str, bool | str]) -> str | None:
         context, mode, value, previous = request
-        if not self._playback_mode_current(request):
+
+        def scope_current() -> bool:
+            return self._playback_mode_current(request)
+
+        if not scope_current():
             return None
         transport = self._session_controller.transport
         try:
             binding = transport.binding()
         except SessionError:
             return "unconfirmed"
-        data = self.client.command(f"set_{mode}", value=value)
+        try:
+            data = self.client.command(f"set_{mode}", value=value, scope_current=scope_current)
+        except (DJConnectError, requests.RequestException):
+            if scope_current():
+                raise
+            return None
         self._persist_backend_summary()
-        if not self._playback_mode_current(request):
+        if not scope_current():
             return None
         if data.get("success") is False or data.get("backend_available") is False:
             return "rejected"
@@ -3366,13 +3375,13 @@ class DJConnectBackend(QObject):
         for delay in (0, MODE_CONFIRMATION_DELAY):
             if delay:
                 time.sleep(delay)
-            if not self._playback_mode_current(request):
+            if not scope_current():
                 return None
             try:
                 status = transport.playback_status(binding)
             except SessionError:
-                return "unconfirmed" if self._playback_mode_current(request) else None
-            if not self._playback_mode_current(request):
+                return "unconfirmed" if scope_current() else None
+            if not scope_current():
                 return None
             observed = self._playback_mode_observation(status, mode, context)
             if observed == value:

@@ -8118,11 +8118,11 @@ def test_backend_shuffle_and_repeat_dispatch_commands(tmp_path: Path) -> None:
     assert backend.repeat == "off"
 
     assert backend.client.command.call_args_list == [
-        call("set_shuffle", value=True),
-        call("set_shuffle", value=True),
-        call("set_repeat", value="track"),
-        call("set_repeat", value="context"),
-        call("set_repeat", value="off"),
+        call("set_shuffle", value=True, scope_current=ANY),
+        call("set_shuffle", value=True, scope_current=ANY),
+        call("set_repeat", value="track", scope_current=ANY),
+        call("set_repeat", value="context", scope_current=ANY),
+        call("set_repeat", value="off", scope_current=ANY),
     ]
     assert backend.djSession.transport.playback_status.call_count == 4
 
@@ -8187,7 +8187,52 @@ def test_playback_mode_confirmation_is_bound_to_the_observed_output(
     assert reads == (2 if outcome in {"delayed", "stale"} else 1)
     if outcome not in {"confirmed", "delayed", "late_scope"}:
         assert backend.toastText == backend.tr_key("session_uncertain")
-    backend.client.command.assert_called_once_with(f"set_{mode}", value=value)
+    backend.client.command.assert_called_once_with(f"set_{mode}", value=value, scope_current=ANY)
+
+
+@pytest.mark.parametrize("mode", ["shuffle", "repeat"])
+@pytest.mark.parametrize("change_during_send", [False, True])
+def test_playback_modes_cannot_restore_an_old_profile(tmp_path: Path, monkeypatch, mode, change_during_send):
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(
+        ha_url="https://fixture.invalid", paired=True, device_token="fixture", active_profile_id="original",
+        music_backend="spotify_direct", music_backend_available=True,
+    ))
+    backend = DJConnectBackend(path)
+    backend._apply_playback(Playback(title="Current track", uri="fixture:current",
+                                     output_device="Original", output_device_id="before", output_device_active=True))
+    backend._run = Mock()
+    backend.djSession.transport.playback_status = Mock(return_value={})
+
+    def change_profile():
+        backend.cfg.active_profile_id = "replacement"
+
+    def return_to_https(*_args, **_kwargs):
+        if not change_during_send:
+            change_profile()
+
+    def reply(*_args, **_kwargs):
+        change_profile()
+        response = Mock(status_code=200, content=b"reply", history=[])
+        response.json.return_value = {"success": True, "profile_id": "original"}
+        return response
+
+    monkeypatch.setattr(backend.client, "_try_websocket", return_to_https)
+    post = Mock(side_effect=reply)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    if mode == "shuffle":
+        backend.toggleShuffle()
+    else:
+        backend.cycleRepeat()
+    task = backend._run.call_args
+    task.args[1]()
+    task.kwargs["done"]()
+
+    assert post.call_count == int(change_during_send)
+    assert backend.cfg.active_profile_id == "replacement"
+    assert not backend.playbackModePending and not backend.shuffle and backend.repeat == "off"
+    backend.djSession.transport.playback_status.assert_not_called()
 
 
 def test_shared_settings_quick_controls_do_not_persist_or_optimistically_confirm(tmp_path: Path) -> None:
