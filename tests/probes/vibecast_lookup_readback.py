@@ -110,6 +110,12 @@ try:
     click("sessionToolbarVibeCast")
     code = item("sessionVibeCastCode")
     code.setProperty("text", "123456")
+    tap("sessionVibeCastCode", 0.25)
+    assert code.property("cursorPosition") == 1
+    tap("sessionVibeCastDigit-9")
+    assert code.property("text") == "193456"
+    QTest.keyClick(window, Qt.Key.Key_8)
+    assert code.property("text") == "198456"
     QTest.keyClick(window, Qt.Key.Key_Escape)
     QTest.qWait(120)
     assert not code.isVisible()

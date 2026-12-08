@@ -6956,7 +6956,15 @@ Item {
                     if (length === maximumLength) Qt.callLater(focusLookup)
                 }
                 function focusLookup() {
-                    if (visible && lookupCode.enabled) lookupCode.forceActiveFocus()
+                    if (visible && lookupCode.enabled && cursorPosition === length) lookupCode.forceActiveFocus()
+                }
+                function writeDigit(digit) {
+                    if (!visible || !enabled) return
+                    const start = selectionStart
+                    if (start >= maximumLength) return
+                    const end = start === selectionEnd ? Math.min(start + 1, length) : selectionEnd
+                    text = text.slice(0, start) + digit + text.slice(end)
+                    cursorPosition = start + 1
                 }
                 function paste() {
                     if (!visible || !enabled) return
@@ -6973,9 +6981,14 @@ Item {
                     }
                 }
                 Keys.onPressed: function(event) {
-                    if (!event.matches(StandardKey.Paste)) return
-                    event.accepted = true
-                    codeInput.paste()
+                    if (event.matches(StandardKey.Paste)) {
+                        event.accepted = true
+                        codeInput.paste()
+                    } else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                            && /^[0-9]$/.test(event.text)) {
+                        event.accepted = true
+                        codeInput.writeDigit(event.text)
+                    }
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -7027,18 +7040,15 @@ Item {
                         focusPolicy: Qt.NoFocus
                         Accessible.name: modelData === "⌫" ? screen.tr("keyboard_delete") : modelData
                         onClicked: {
-                            const selected = codeInput.selectionStart !== codeInput.selectionEnd
-                            const start = selected ? codeInput.selectionStart : codeInput.cursorPosition
-                            const end = selected ? codeInput.selectionEnd : start
-                            if (modelData === "⌫") {
-                                const removeFrom = selected ? start : Math.max(0, start - 1)
-                                codeInput.remove(removeFrom, end)
-                                codeInput.cursorPosition = removeFrom
-                            } else if (selected || codeInput.length < 6) {
-                                codeInput.remove(start, end)
-                                codeInput.insert(start, modelData)
-                                codeInput.cursorPosition = start + 1
+                            if (modelData !== "⌫") {
+                                codeInput.writeDigit(modelData)
+                                return
                             }
+                            const start = codeInput.selectionStart
+                            const end = codeInput.selectionEnd
+                            const removeFrom = start === end ? Math.max(0, start - 1) : start
+                            codeInput.remove(removeFrom, end)
+                            codeInput.cursorPosition = removeFrom
                         }
                     }
                 }
