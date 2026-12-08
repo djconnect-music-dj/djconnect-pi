@@ -7334,7 +7334,9 @@ def test_media_command_rejection_preserves_current_track(tmp_path: Path, command
     backend._load_queue_worker.assert_not_called()
 
 
-@pytest.mark.parametrize("reply", [{}, {"success": "true", "playback": {"title": "Unconfirmed track"}}])
+@pytest.mark.parametrize("reply", [
+    {}, {"action_outcome": {"state": "unknown"}}, {"success": "true", "playback": {"title": "Unconfirmed track"}},
+])
 def test_media_command_missing_confirmation_preserves_current_track(tmp_path: Path, reply: dict) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

@@ -12,6 +12,7 @@ from .config import CLIENT_TYPE, Config, normalize_dj_announcement_output
 from .ha_websocket import WebSocketFastPath, WebSocketWriteUnconfirmed
 from .i18n import locale_for_language, translate
 from .paired_websocket import (
+    MEDIA_START_COMMANDS,
     READ_COMMANDS,
     TRACK_INSIGHT,
     WRITE_COMMANDS,
@@ -981,6 +982,9 @@ class HAClient:
                 # The media-list caller reads back playback and queue after the original start is confirmed.
                 return {"success": True}
             except PairedWriteUnconfirmed:
+                if body.get("command") in MEDIA_START_COMMANDS:
+                    # Keep connection status independent from a sent command's unknown outcome.
+                    return {"action_outcome": {"state": "unknown"}}
                 raise DJConnectError(translate(self.cfg.language, "session_uncertain")) from None
             if reply is not None:
                 if operation == TRACK_INSIGHT and reply.status == 426:

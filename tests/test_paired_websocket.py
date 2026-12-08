@@ -557,8 +557,7 @@ def test_media_list_start_uses_paired_wss_or_the_existing_pre_send_fallback(conn
     client.active_session_id = lambda: "" if outcome == "no_session" else "active"
 
     if outcome == "unknown":
-        with pytest.raises(DJConnectError):
-            client.command(command, **payload)
+        assert client.command(command, **payload) == {"action_outcome": {"state": "unknown"}}
     else:
         assert client.command(command, **payload)["success"]
 
