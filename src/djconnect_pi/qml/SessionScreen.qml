@@ -3328,13 +3328,15 @@ Item {
                 readonly property bool compactIdle: confirmedIdle && screen.state.playback.state === "playing"
                 readonly property bool playbackPaused: !screen.state.error && playbackSources.ready
                     && screen.state.playback.state === "paused"
+                readonly property bool idleMoments: confirmedIdle && screen.momentsMenuAvailable
+                    && !screen.state.playback.item_id
                 readonly property bool emptyFlow: screen.state.moments.length === 0 && screen.state.retained_flow.length === 0
-                readonly property bool showStartHint: emptyFlow && screen.state.runtime_state === "active"
+                readonly property bool showStartHint: (emptyFlow || idleMoments) && screen.state.runtime_state === "active"
                     && screen.state.loaded && !screen.state.error && !screen.state.playback.item_id
                     && !screen.state.profile_confirmation_required && !screen.backend.demoMode
                     && !pendingQuestionCard.visible && !screen.state.current_reply.text
                 visible: !screen.historical && screen.state.session_id.length > 0
-                    && (emptyFlow || compactIdle || (confirmedIdle && playbackPaused))
+                    && (emptyFlow || compactIdle || (confirmedIdle && playbackPaused) || idleMoments)
                 Layout.fillWidth: !compactIdle
                 Layout.alignment: Qt.AlignLeft
                 padding: compactIdle ? 14 : 22
