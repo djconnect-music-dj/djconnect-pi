@@ -6958,36 +6958,27 @@ Item {
                 function focusLookup() {
                     if (visible && lookupCode.enabled && cursorPosition === length) lookupCode.forceActiveFocus()
                 }
-                function writeDigit(digit) {
-                    if (!visible || !enabled) return
-                    const start = selectionStart
-                    if (start >= maximumLength) return
-                    const end = start === selectionEnd ? Math.min(start + 1, length) : selectionEnd
-                    text = text.slice(0, start) + digit + text.slice(end)
-                    cursorPosition = start + 1
-                }
-                function paste() {
-                    if (!visible || !enabled) return
-                    const digits = screen.backend.vibeCastClipboardDigits()
-                    if (!digits) return
-                    if (digits.length === maximumLength) {
-                        text = digits
+                function writeDigits(digits) {
+                    if (!visible || !enabled || !digits) return
+                    const start = digits.length === maximumLength ? 0 : selectionStart
+                    const replacement = digits.slice(0, maximumLength - start)
+                    if (!replacement) return
+                    const end = Math.max(selectionEnd, Math.min(start + replacement.length, length))
+                    text = text.slice(0, start) + replacement + text.slice(end)
+                    cursorPosition = start + replacement.length
+                    if (digits.length > 1 && length === maximumLength) {
                         cursorPosition = length
-                    } else {
-                        const start = selectionStart
-                        remove(start, selectionEnd)
-                        insert(start, digits)
-                        cursorPosition = Math.min(start + digits.length, length)
+                        Qt.callLater(focusLookup)
                     }
                 }
                 Keys.onPressed: function(event) {
                     if (event.matches(StandardKey.Paste)) {
                         event.accepted = true
-                        codeInput.paste()
+                        codeInput.writeDigits(screen.backend.vibeCastClipboardDigits())
                     } else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
                             && /^[0-9]$/.test(event.text)) {
                         event.accepted = true
-                        codeInput.writeDigit(event.text)
+                        codeInput.writeDigits(event.text)
                     }
                 }
                 MouseArea {
@@ -7041,7 +7032,7 @@ Item {
                         Accessible.name: modelData === "⌫" ? screen.tr("keyboard_delete") : modelData
                         onClicked: {
                             if (modelData !== "⌫") {
-                                codeInput.writeDigit(modelData)
+                                codeInput.writeDigits(modelData)
                                 return
                             }
                             const start = codeInput.selectionStart

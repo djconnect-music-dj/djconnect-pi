@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -116,6 +116,18 @@ try:
     assert code.property("text") == "193456"
     QTest.keyClick(window, Qt.Key.Key_8)
     assert code.property("text") == "198456"
+    paste = QKeySequence(QKeySequence.StandardKey.Paste)
+    tap("sessionVibeCastCode", 0.25)
+    app.clipboard().setText(" 7-6 ")
+    QTest.keySequence(window, paste)
+    QTest.qWait(120)
+    assert code.property("text") == "176456"
+    tap("sessionVibeCastCode", 0.25)
+    app.clipboard().setText("Code 654-321")
+    QTest.keySequence(window, paste)
+    QTest.qWait(120)
+    assert code.property("text") == "654321"
+    assert sender["status"] == "ready" and not sender["busy"]
     QTest.keyClick(window, Qt.Key.Key_Escape)
     QTest.qWait(120)
     assert not code.isVisible()
