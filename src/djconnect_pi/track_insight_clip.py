@@ -34,7 +34,7 @@ def ffmpeg_clip_encoder() -> str | None:
     try:
         result = subprocess.run(
             [executable, "-hide_banner", "-encoders"], stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, timeout=2, check=False,
+            stderr=subprocess.DEVNULL, timeout=12, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None

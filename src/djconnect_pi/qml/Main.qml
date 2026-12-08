@@ -4069,7 +4069,10 @@ BrandWindow {
         readonly property bool canShareInsight: visible && (root.active || insightSaveDialog.visible)
             && !root.screenBlanked && !root.splashVisible && !djconnect.versionMismatchVisible
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
-        onCanShareInsightChanged: if (!canShareInsight && insightSharePopup) insightSharePopup.close()
+        onCanShareInsightChanged: {
+            if (canShareInsight) djconnect.prepareTrackInsightClip()
+            else if (insightSharePopup) insightSharePopup.close()
+        }
         readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
             && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing))
         readonly property string autoInsightKey: (djconnect.demoMode ? djconnect.hasTrackTitle
