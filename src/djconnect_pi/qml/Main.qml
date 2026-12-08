@@ -1850,7 +1850,8 @@ BrandWindow {
                 djconnect.loadPlaylists()
                 return
             }
-            if (screen === "games" || screen === "settings" || screen === "now" || screen === "control" || screen === "askdj") {
+            if (screen === "session" || screen === "games" || screen === "settings"
+                    || screen === "now" || screen === "control" || screen === "askdj") {
                 root.activeScreen = screen
             }
         }

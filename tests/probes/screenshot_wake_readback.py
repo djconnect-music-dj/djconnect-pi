@@ -1,4 +1,4 @@
-"""Request an actual PNG while the installed window is in its sleep state."""
+"""Exercise the window's screenshot and screen navigation diagnostics."""
 
 import json
 import sys
@@ -35,9 +35,11 @@ config_path = Path(sys.argv[1])
 width = int(sys.argv[2]) if len(sys.argv) > 2 else 1200
 event = config_path.with_name("screenshot-request.json")
 target = config_path.with_name("screenshot.png")
+command_event = config_path.with_name("command.json")
 save_config(config_path, Config(
     language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
     log_file=str(config_path.with_suffix(".log")), screenshot_event_file=str(event), screenshot_file=str(target),
+    command_event_file=str(command_event),
 ))
 with patch.object(QTimer, "singleShot"):
     backend = DJConnectBackend(config_path)
@@ -77,6 +79,13 @@ try:
     awake = screen_lightness(window.grabWindow())
     assert awake > 10
     assert screen_lightness(captured) > awake / 2
+
+    for screen in ("settings", "session"):
+        command_event.write_text(json.dumps({
+            "command": "debug_show_screen", "payload": {"screen": screen},
+        }), encoding="utf-8")
+        backend._poll_local_events()
+        assert not command_event.exists() and window.property("activeScreen") == screen
 finally:
     delete(window)
     delete(engine)
