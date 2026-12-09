@@ -106,6 +106,9 @@ def open_message_menu(content, *, right_click=False):
     if right_click:
         QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, hold)
     else:
+        screen_geometry = window.screen().geometry()
+        global_hold = window.mapToGlobal(hold)
+        assert screen_geometry.contains(global_hold), (width, global_hold, screen_geometry)
         QTest.touchEvent(window, touch).press(0, hold, window).commit()
         try:
             # The physical gesture still has to open the menu before release.

@@ -3314,7 +3314,7 @@ Item {
                     }
                     RowLayout {
                         visible: playbackSources.ready && (!!outputShortcut.currentOutput || outputShortcut.canChooseOutput
-                            || volumeShortcut.visible)
+                            || volumeShortcut.visible || playbackSources.visible)
                         Layout.row: 2
                         Layout.column: screen.compact ? 0 : 1
                         Layout.columnSpan: screen.compact ? 2 : 1
@@ -3363,18 +3363,17 @@ Item {
                             onCurrentTrackClicked: volumePanel.openForCurrentItem(volumeShortcut)
                             TextMetrics { id: volumeLabelWidth; font: volumeShortcut.font; text: "100%" }
                         }
+                        // Required linked source stays with its playback data, not a separate Flow row.
+                        SessionAttribution {
+                            id: playbackSources
+                            objectName: "sessionPlaybackAttribution"
+                            requiresSpotify: !!screen.state.playback.requires_spotify_attribution
+                            spotifyURL: screen.state.playback.source_url || ""
+                            visible: requiresSpotify && ready
+                            Layout.preferredWidth: 90
+                        }
                     }
                 }
-            }
-            SessionAttribution {
-                id: playbackSources
-                objectName: "sessionPlaybackAttribution"
-                requiresSpotify: !!screen.state.playback.requires_spotify_attribution
-                spotifyURL: screen.state.playback.source_url || ""
-                visible: playbackMetadata.visible && requiresSpotify && ready
-                Layout.alignment: Qt.AlignLeft
-                Layout.leftMargin: screen.compact ? 16 : 0
-                Layout.topMargin: 4 - historyScroll.flowSpacing
             }
             GlassCard {
                 id: waitingCard
@@ -4126,7 +4125,6 @@ Item {
                     return card.y + card.height
             }
             if (waitingCard.visible) return waitingCard.y + waitingCard.height
-            if (playbackSources.visible) return playbackSources.y + playbackSources.height
             if (playbackMetadata.visible && playbackSources.ready)
                 return playbackMetadata.y + playbackMetadata.height
             return 0

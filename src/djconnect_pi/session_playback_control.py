@@ -635,7 +635,8 @@ class PlaybackControl(QObject):
         repeat = overlay_preview.get("repeat", overlay_state.get("repeat"))
         if self._volume_display and (self._volume_display["context"] != context or not self.volume_supported()):
             self._clear_volume_display()
-        busy = bool(self.running or self.owner._running or self.owner._question_running or self.owner._artwork_prepare.running
+        busy = bool(self.running or self.owner._running and not self.owner._passive_runtime_poll
+                    or self.owner._question_running or self.owner._artwork_prepare.running
                     or getattr(getattr(self.owner, "_archive_delete", None), "running", False))
         pending_command = self.request["command"] if self.running and self.request else ""
         sending = self.running and pending_command != "overlay_read" and self.valid()
@@ -1055,6 +1056,12 @@ class PlaybackControl(QObject):
             binding = self.owner.transport.binding()
         except SessionError:
             return False
+        if self.owner._passive_runtime_poll:
+            if command == "overlay_read":
+                return False
+            # A user action rechecks Runtime and ordinary owner status independently.
+            # Supersede the old passive response so it cannot overwrite the readback.
+            self.owner._set_running()
         self.request = {"binding": binding, "reference": current, "command": command}
         if artwork_scope is not None:
             self.request["artwork_scope"] = artwork_scope
@@ -1245,6 +1252,15 @@ class PlaybackControl(QObject):
                 or observed["is_playing"] != request.get("artwork_playing", expected[2] == "playing")
                 or sha256(identity.strip().encode()).hexdigest()[:24] != expected[1]):
             raise SessionError("context_changed")
+        # A known Runtime speaker must describe the same fresh, uncached output
+        # before showing or changing its volume or opening a transfer inventory.
+        if (expected[6] and "speaker_scope" not in request
+                and request["command"] in VOLUME_COMMANDS | OUTPUT_COMMANDS):
+            device = observed.get("device")
+            if (not isinstance(device, dict) or device.get("cached", False) is not False
+                    or playback.get("target_name") != expected[6]
+                    or expected[6] not in (device.get("id"), device.get("name"))):
+                raise SessionError("context_changed")
         if "artwork_scope" in request:
             device = observed.get("device")
             _, (output, _) = request["artwork_scope"]

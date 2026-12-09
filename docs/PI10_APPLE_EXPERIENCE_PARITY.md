@@ -3345,3 +3345,23 @@ The reference is Apple `93dccad59304f3b35bc427b79aca3758e56310ab`. The ARM VM
 uses the original owner snapshot from Core `59d51e692c3c1681b6b9711edd1e2e52c363bf68`
 and a synthetic transition from current to earlier Flow. It checks visible
 card order and removal at source expiry on both sizes in five languages.
+
+### Post-4.1.14 — Playback during passive Session refresh
+
+The renderer-safe Now Playing projection still supplies track metadata without
+volume. Opening Volume or Speakers uses the existing paired owner read of the
+current Runtime and ordinary playback status; missing, contradictory or
+differently named/identified active outputs do not grant a writable lease. The
+UI can therefore show a dash before the volume read without implying mute or
+borrowing another output's percentage.
+
+A held periodic/WSS poll no longer disables the whole playback surface. Explicit
+transport, speaker, and volume actions replace only that passive poll ticket and
+independently revalidate current Session, track and owner status; late passive
+responses are ignored. Manual/confirmation reads, pending commands and uncertain
+results still fence other actions.
+
+The existing linked Spotify attribution stays inside Now Playing's output row
+when the renderer-safe source requires it. It no longer makes a separate Flow
+row or reserves space when there is no Spotify source. Ask DJ and retained
+contribution attribution are unchanged.
