@@ -1,0 +1,168 @@
+"""Native compact About lifecycle and AI-cost read admission, with inert I/O."""
+
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete, isValid
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width, config_path = int(sys.argv[1]), Path(sys.argv[2])
+save_config(config_path, Config(
+    paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
+    session_refresh_seconds=60, release_profile="pi-zero-2w-arm64" if width < 900 else "pi5-arm64",
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 720 if width == 720 else 1920)
+window.setProperty("activeScreen", "session")
+window.setProperty("splashVisible", False)
+window.setX(0)
+window.setY(0)
+window.requestActivate()
+
+
+def find(parent, check):
+    if check(parent):
+        return parent
+    return next((found for child in parent.childItems() if (found := find(child, check))), None)
+
+
+def named(name):
+    return find(window.contentItem(), lambda item: item.isVisible() and item.objectName() == name)
+
+
+def click(item):
+    assert item is not None, "control absent"
+    center = QPointF(item.width() / 2, item.height() / 2)
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     item.mapToScene(center).toPoint())
+
+
+def open_from_more():
+    button = find(window.contentItem(), lambda item: item.isVisible()
+                  and item.property("text") == backend.t("about") and item.property("iconName") == "info")
+    scroll = named("moreMenuScroll")
+    assert button is not None and scroll is not None, window.property("activeScreen")
+    flick = scroll.property("contentItem")
+    position = button.mapToItem(flick.property("contentItem"), QPointF(0, 0)).y()
+    maximum = max(flick.property("originY"), flick.property("contentHeight") - flick.height())
+    flick.setProperty("contentY", min(max(0, position - 20), maximum))
+    QTest.qWait(70)
+    click(button)
+
+
+def evaluate(object_, script):
+    expression = QQmlExpression(QQmlEngine.contextForObject(object_), object_, script)
+    result, _ = expression.evaluate()
+    assert not expression.hasError(), expression.error().toString()
+    return result
+
+
+
+
+def close_about(reader):
+    click(named("aboutClose"))
+    QTest.qWait(120)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert not window.property("aboutOpen")
+    assert not backend._about_ai_costs_visible
+    assert backend.aboutAiCosts == {"state": "unavailable", "rows": []}
+    assert isValid(reader) == (width >= 900)
+
+
+try:
+    QTest.qWait(440)
+    panel = window.findChild(QObject, "aboutPanel")
+    assert panel is not None and not panel.property("visible")
+    closed_count = 1 + len(panel.findChildren(QObject))
+    assert (closed_count < 700) if width < 900 else closed_count > 650, closed_count
+    assert (window.findChild(QObject, "aboutScroll") is None) == (width < 900)
+    assert not backend._about_ai_costs_visible and backend._about_ai_costs_ticket is None
+
+    if width < 900:
+        click(named("appTab-more"))
+    else:
+        window.setProperty("activeScreen", "more")
+    QTest.qWait(100)
+    assert window.property("activeScreen") == "more"
+    transport = backend.djSession.transport
+    transport.ai_costs = Mock(return_value=[{"channel": "ask_dj", "amount": 1.01, "partial": False}])
+    open_from_more()
+    QTest.qWait(120)
+    reader = named("aboutScroll")
+    assert reader is not None and reader.width() == window.width() - 48
+    assert panel.property("visible") and backend._about_ai_costs_visible
+    assert named("aboutDeviceName").property("text") == backend.deviceName
+    assert named("aboutAppVersion").property("text") == backend.version
+    assert named("aboutConnectionCard").isVisible()
+    opened_count = 1 + len(panel.findChildren(QObject))
+    assert opened_count > 650
+    assert reader.property("contentItem").property("atYBeginning")
+    assert backend.aboutAiCosts["state"] == "loading"
+    admitted = backend._executor.submit.call_args.args[0]
+    assert callable(admitted)
+    admitted()
+    QTest.qWait(60)
+    assert transport.ai_costs.call_count == 1 and backend.aboutAiCosts["state"] == "ready"
+    assert named("aboutAiCostsAmount") is not None
+
+    copy_version = find(named("aboutAppVersion"), lambda item: item.objectName() == "aboutCopyValueAction")
+    copy_version.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.qWait(30)
+    assert copy_version.property("visualFocus")
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert app.clipboard().text() == backend.version
+    close_about(reader)
+
+    evaluate(window, "openAboutAiCosts(); true")
+    QTest.qWait(150)
+    linked_reader = named("aboutScroll")
+    assert linked_reader is not None
+    content = linked_reader.property("contentItem")
+    expected = evaluate(linked_reader, """Math.max(0, Math.min(
+        aboutAiCostsCard.mapToItem(contentItem.contentItem, 0, 0).y,
+        contentItem.contentHeight - contentItem.height))""")
+    actual = content.property("contentY")
+    # The stock jump clamps before Qt settles a small final layout adjustment.
+    assert abs(actual - expected) <= 16, (actual, expected)
+    costs_top = named("aboutAiCosts").mapToScene(QPointF(0, 0)).y()
+    viewport_top = linked_reader.mapToScene(QPointF(0, 0)).y()
+    assert viewport_top - 16 <= costs_top < viewport_top + linked_reader.height()
+    if width < 900:
+        assert actual > 0
+    outstanding = backend._executor.submit.call_args.args[0]
+    close_about(linked_reader)
+    outstanding()
+    assert transport.ai_costs.call_count == 1
+
+    open_from_more()
+    QTest.qWait(120)
+    assert named("aboutScroll").property("contentItem").property("atYBeginning")
+    assert named("aboutClose").isVisible() and backend._about_ai_costs_visible
+    print(f"{width}: About {closed_count} QObjects closed / {opened_count} open; "
+          "owner facts, keyboard copy, costs route/read fence, close and reopen work.")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()

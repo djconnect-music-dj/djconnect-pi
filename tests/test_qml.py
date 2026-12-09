@@ -177,8 +177,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'root.tr("about")' in main_qml
     assert "aboutScroll.availableWidth" in main_qml
     about_block = main_qml[main_qml.index("visible: root.aboutOpen") : main_qml.index("id: trackArtworkDismissTimer")]
-    assert "if (visible && aboutScroll.contentItem)" in about_block
-    assert "aboutScroll.contentItem.contentY = 0" in about_block
+    assert "if (visible && aboutScrollLoader.item) aboutScrollLoader.item.scrollToStart()" in about_block
+    assert "if (contentItem) contentItem.contentY = 0" in about_block
     assert 'root.tr("privacy")' not in about_block
     assert 'root.tr("pi_no_spotify_credentials")' not in about_block
     assert 'root.tr("protocol_version")' not in about_block

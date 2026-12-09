@@ -447,10 +447,7 @@ BrandWindow {
     function openAboutAiCosts() {
         root.aboutOpen = true
         Qt.callLater(function() {
-            const view = aboutScroll.contentItem
-            if (!root.aboutOpen || !view || !aboutAiCostsCard.visible) return
-            const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
-            view.contentY = Math.max(0, Math.min(top, view.contentHeight - view.height))
+            if (root.aboutOpen && aboutScrollLoader.item) aboutScrollLoader.item.jumpToCosts()
         })
     }
 
@@ -10066,11 +10063,7 @@ BrandWindow {
         z: 22
         readonly property bool aiCostsVisible: visible && root.active && !root.screenBlanked
         onAiCostsVisibleChanged: djconnect.setAboutAiCostsVisible(aiCostsVisible)
-        onVisibleChanged: {
-            if (visible && aboutScroll.contentItem) {
-                aboutScroll.contentItem.contentY = 0
-            }
-        }
+        onVisibleChanged: if (visible && aboutScrollLoader.item) aboutScrollLoader.item.scrollToStart()
 
         AppBackground { sessionCanvas: true }
         ModalBlocker {}
@@ -10084,354 +10077,369 @@ BrandWindow {
             leading: [ AboutTextAction { objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
         }
 
-        ScrollView {
-            id: aboutScroll
-            objectName: "aboutScroll"
+        Loader {
+            id: aboutScrollLoader
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             anchors.top: aboutToolbar.bottom
             anchors.margins: 24
             anchors.bottomMargin: root.edge + 126
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            contentWidth: availableWidth
-
-            ColumnLayout {
-                width: Math.max(0, aboutScroll.availableWidth)
-                spacing: 18
-
-
-                AppBanner {
-                    detailText: root.tr("tagline")
+            active: !root.lowMemoryProfile || root.aboutOpen
+            // The outer shell still owns visibility and its existing costs
+            // read gate. Only the closed compact scroll contents are released.
+            sourceComponent: ScrollView {
+                id: aboutScroll
+                objectName: "aboutScroll"
+                function scrollToStart() {
+                    if (contentItem) contentItem.contentY = 0
                 }
-
-                GlassCard {
-                    Layout.fillWidth: true
-                Text {
-                    text: root.tr("about_app_heading")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 20
-                    font.bold: true
-                    Layout.fillWidth: true
+                function jumpToCosts() {
+                    const view = contentItem
+                    if (!view || !aboutAiCostsCard.visible) return
+                    const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
+                    view.contentY = Math.max(0, Math.min(top, view.contentHeight - view.height))
                 }
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                contentWidth: availableWidth
 
-                GridLayout {
-                    columns: 2
-                    columnSpacing: 18
-                    rowSpacing: 10
-                    Layout.fillWidth: true
+                ColumnLayout {
+                    width: Math.max(0, aboutScroll.availableWidth)
+                    spacing: 18
 
-                    Text { text: root.tr("version"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    AboutCopyValue {
-                        objectName: "aboutAppVersion"
-                        text: djconnect.version
-                        labelKey: "copy_app_version"
+
+                    AppBanner {
+                        detailText: root.tr("tagline")
                     }
-                    Text { text: root.tr("device_name"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    AboutCopyValue {
-                        objectName: "aboutDeviceName"
-                        text: djconnect.deviceName
-                        labelKey: "copy_device_name"
-                    }
-                    Text { text: root.tr("website"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    AboutTextAction {
-                        objectName: "aboutWebsiteLink"
-                        text: "https://djconnect.dev"
-                        Layout.alignment: Qt.AlignLeft
-                        onClicked: Qt.openUrlExternally(text)
-                    }
-                    Text {
-                        text: root.tr("updates")
-                        color: BrandTheme.colors.muted
-                        font.pixelSize: 20; font.bold: true
-                        horizontalAlignment: Text.AlignRight
-                        Layout.preferredWidth: 190
-                    }
-                    ColumnLayout {
+
+                    GlassCard {
                         Layout.fillWidth: true
-                        Layout.maximumWidth: 390
-                        AboutTextAction {
-                            objectName: "aboutCheckUpdates"
-                            text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("about_check_updates")
-                            wrapText: true
-                            textAlignment: Text.AlignLeft
-                            Layout.fillWidth: true
-                            enabled: !djconnect.updateCheckRunning
-                            onClicked: djconnect.checkForUpdates()
-                        }
-                        Text {
-                            objectName: "aboutUpdateCheckStatus"
-                            visible: djconnect.updateCheckStatus.length > 0
-                            text: visible ? root.tr(djconnect.updateCheckStatus) : ""
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.muted
-                            font.pixelSize: 17
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                    Text { text: root.tr("web_address"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    Text { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                    Text { text: root.tr("about_device_id"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        TextEdit {
-                            objectName: "aboutDeviceId"
-                            text: djconnect.deviceId
-                            textFormat: TextEdit.PlainText
-                            color: BrandTheme.colors.text
-                            font.pixelSize: 18
-                            Layout.fillWidth: true
-                            wrapMode: TextEdit.Wrap
-                            readOnly: true
-                            selectByMouse: true
-                            selectByKeyboard: true
-                            onTextChanged: deselect()
-                            onVisibleChanged: if (!visible) deselect()
-                        }
-                        AboutTextAction {
-                            objectName: "aboutCopyDeviceId"
-                            text: root.tr("about_copy_action")
-                            Accessible.name: root.tr("copy_device_id")
-                            ToolTip.text: root.tr("copy_device_id")
-                            ToolTip.visible: hovered
-                            enabled: djconnect.deviceId.length > 0
-                            onClicked: djconnect.copyDeviceId()
-                        }
-                    }
-                }
-                }
-
-                GlassCard {
-                    id: aboutConnectionCard
-                    objectName: "aboutConnectionCard"
-                    Layout.fillWidth: true
-                readonly property bool liveConnectionEligible: !djconnect.demoMode && djconnect.paired
-                    && djconnect.backendAvailable && !djconnect.versionMismatchVisible
-                readonly property bool hasActiveAddress: djconnect.aboutConnectionOrigin.length > 0
-                readonly property bool hasConfirmedTransport: djconnect.aboutConnectionTransport.length > 0
-                readonly property string connectionFallback: djconnect.demoMode ? "about_connection_demo_type"
-                    : !liveConnectionEligible ? "ha_address_inactive"
-                    : !hasConfirmedTransport ? "ha_connection_unconfirmed" : ""
-                readonly property string connectionStatus: djconnect.demoMode ? "demo_mode"
-                    : !djconnect.paired ? "not_connected_value"
-                    : !djconnect.haUrl.trim().length ? "session_connection_address_missing"
-                    : djconnect.versionMismatchVisible ? "version_mismatch_title"
-                    : !djconnect.backendAvailable ? "ha_connection_unavailable"
-                    : hasConfirmedTransport ? "connected" : "ha_connection_unconfirmed"
-                readonly property color connectionColor: connectionStatus === "connected" ? BrandTheme.colors.success
-                    : connectionStatus === "ha_connection_unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
-                readonly property color routeColor: liveConnectionEligible && hasConfirmedTransport
-                    ? connectionColor : BrandTheme.colors.muted
-                Text {
-                    text: root.tr("about_connection_heading")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 20
-                    font.bold: true
-                    Layout.fillWidth: true
-                }
-
-                GridLayout {
-                    columns: 2
-                    columnSpacing: 18
-                    rowSpacing: 10
-                    Layout.fillWidth: true
-
-                    Text { text: root.tr("ha_connection_status"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
                     Text {
-                        objectName: "aboutHaConnectionStatus"
-                        readonly property string status: aboutConnectionCard.connectionStatus
-                        text: root.tr(status)
-                        textFormat: Text.PlainText
-                        color: aboutConnectionCard.connectionColor
-                        font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
-                    }
-                    Text { text: root.tr("about_connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    AboutCopyValue {
-                        objectName: "aboutHaConnectionType"
-                        text: root.tr(aboutConnectionCard.connectionFallback
-                            || (djconnect.aboutConnectionMode === "ha_local_address" ? "about_connection_local"
-                            : djconnect.aboutConnectionMode === "ha_remote_address" ? "about_connection_remote"
-                            : "ha_connection_unconfirmed"))
-                        valueColor: aboutConnectionCard.routeColor
-                        labelKey: "copy_connection_type"
-                    }
-                    Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    AboutCopyValue {
-                        objectName: "aboutHaConnectionTransport"
-                        text: root.tr(djconnect.demoMode ? "about_connection_demo_transport"
-                            : aboutConnectionCard.connectionFallback || (djconnect.aboutConnectionTransport === "websocket_fast_path"
-                            ? "about_connection_websocket" : djconnect.aboutConnectionTransport === "ha_transport_http"
-                            ? "about_connection_http" : djconnect.aboutConnectionTransport))
-                        valueColor: aboutConnectionCard.routeColor
-                        labelKey: "copy_connection_transport"
-                    }
-                    Text { text: root.tr("about_connection_server"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        TextEdit {
-                            objectName: "aboutActiveHaAddress"
-                            text: djconnect.aboutConnectionOrigin || root.tr(aboutConnectionCard.liveConnectionEligible
-                                ? "about_connection_route_unconfirmed" : "ha_address_inactive")
-                            textFormat: TextEdit.PlainText
-                            color: BrandTheme.colors.text
-                            font.pixelSize: 18
-                            Layout.fillWidth: true
-                            wrapMode: TextEdit.Wrap
-                            readOnly: true
-                            selectByMouse: aboutConnectionCard.hasActiveAddress
-                            selectByKeyboard: aboutConnectionCard.hasActiveAddress
-                            onTextChanged: deselect()
-                            onVisibleChanged: if (!visible) deselect()
-                        }
-                        AboutTextAction {
-                            objectName: "aboutCopyActiveHaAddress"
-                            readonly property string copyLabel: root.tr("copy_active_ha_address")
-                            text: root.tr("about_copy_action")
-                            Accessible.name: copyLabel
-                            ToolTip.text: copyLabel
-                            ToolTip.visible: hovered
-                            visible: aboutConnectionCard.hasActiveAddress
-                            onClicked: djconnect.copyActiveHaAddress()
-                        }
-                    }
-                    Text { text: root.tr("music"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    Text {
-                        objectName: "aboutMusicBackendStatus"
-                        readonly property string availability: djconnect.aboutMusicAvailability
-                        text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
-                            : "music_backend_" + availability + "_state")
-                        color: availability === "available" ? BrandTheme.colors.success
-                            : availability === "unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
-                        font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap
-                    }
-                }
-                }
-
-                GlassCard {
-                    id: aboutAiCostsCard
-                    objectName: "aboutAiCosts"
-                    Layout.fillWidth: true
-                    readonly property var costs: djconnect.aboutAiCosts
-
-                    Text {
-                        text: root.tr("ai_costs_title")
+                        text: root.tr("about_app_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
                         font.bold: true
-                    }
-                    Text {
-                        text: root.tr("ai_costs_period")
-                        color: BrandTheme.colors.muted
-                        font.pixelSize: 18
                         Layout.fillWidth: true
-                        wrapMode: Text.Wrap
                     }
-                    RowLayout {
-                        visible: aboutAiCostsCard.costs.state !== "ready"
+
+                    GridLayout {
+                        columns: 2
+                        columnSpacing: 18
+                        rowSpacing: 10
                         Layout.fillWidth: true
-                        spacing: 10
-                        BrandBusyIndicator {
-                            objectName: "aboutAiCostsLoading"
-                            visible: aboutAiCostsCard.costs.state === "loading"
-                            running: visible
-                            Layout.preferredWidth: 32
-                            Layout.preferredHeight: 32
-                            Accessible.ignored: true
+
+                        Text { text: root.tr("version"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        AboutCopyValue {
+                            objectName: "aboutAppVersion"
+                            text: djconnect.version
+                            labelKey: "copy_app_version"
+                        }
+                        Text { text: root.tr("device_name"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        AboutCopyValue {
+                            objectName: "aboutDeviceName"
+                            text: djconnect.deviceName
+                            labelKey: "copy_device_name"
+                        }
+                        Text { text: root.tr("website"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        AboutTextAction {
+                            objectName: "aboutWebsiteLink"
+                            text: "https://djconnect.dev"
+                            Layout.alignment: Qt.AlignLeft
+                            onClicked: Qt.openUrlExternally(text)
                         }
                         Text {
-                            text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
-                            color: BrandTheme.colors.text
+                            text: root.tr("updates")
+                            color: BrandTheme.colors.muted
+                            font.pixelSize: 20; font.bold: true
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: 190
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 390
+                            AboutTextAction {
+                                objectName: "aboutCheckUpdates"
+                                text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("about_check_updates")
+                                wrapText: true
+                                textAlignment: Text.AlignLeft
+                                Layout.fillWidth: true
+                                enabled: !djconnect.updateCheckRunning
+                                onClicked: djconnect.checkForUpdates()
+                            }
+                            Text {
+                                objectName: "aboutUpdateCheckStatus"
+                                visible: djconnect.updateCheckStatus.length > 0
+                                text: visible ? root.tr(djconnect.updateCheckStatus) : ""
+                                textFormat: Text.PlainText
+                                color: BrandTheme.colors.muted
+                                font.pixelSize: 17
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                        Text { text: root.tr("web_address"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        Text { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                        Text { text: root.tr("about_device_id"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            TextEdit {
+                                objectName: "aboutDeviceId"
+                                text: djconnect.deviceId
+                                textFormat: TextEdit.PlainText
+                                color: BrandTheme.colors.text
+                                font.pixelSize: 18
+                                Layout.fillWidth: true
+                                wrapMode: TextEdit.Wrap
+                                readOnly: true
+                                selectByMouse: true
+                                selectByKeyboard: true
+                                onTextChanged: deselect()
+                                onVisibleChanged: if (!visible) deselect()
+                            }
+                            AboutTextAction {
+                                objectName: "aboutCopyDeviceId"
+                                text: root.tr("about_copy_action")
+                                Accessible.name: root.tr("copy_device_id")
+                                ToolTip.text: root.tr("copy_device_id")
+                                ToolTip.visible: hovered
+                                enabled: djconnect.deviceId.length > 0
+                                onClicked: djconnect.copyDeviceId()
+                            }
+                        }
+                    }
+                    }
+
+                    GlassCard {
+                        id: aboutConnectionCard
+                        objectName: "aboutConnectionCard"
+                        Layout.fillWidth: true
+                    readonly property bool liveConnectionEligible: !djconnect.demoMode && djconnect.paired
+                        && djconnect.backendAvailable && !djconnect.versionMismatchVisible
+                    readonly property bool hasActiveAddress: djconnect.aboutConnectionOrigin.length > 0
+                    readonly property bool hasConfirmedTransport: djconnect.aboutConnectionTransport.length > 0
+                    readonly property string connectionFallback: djconnect.demoMode ? "about_connection_demo_type"
+                        : !liveConnectionEligible ? "ha_address_inactive"
+                        : !hasConfirmedTransport ? "ha_connection_unconfirmed" : ""
+                    readonly property string connectionStatus: djconnect.demoMode ? "demo_mode"
+                        : !djconnect.paired ? "not_connected_value"
+                        : !djconnect.haUrl.trim().length ? "session_connection_address_missing"
+                        : djconnect.versionMismatchVisible ? "version_mismatch_title"
+                        : !djconnect.backendAvailable ? "ha_connection_unavailable"
+                        : hasConfirmedTransport ? "connected" : "ha_connection_unconfirmed"
+                    readonly property color connectionColor: connectionStatus === "connected" ? BrandTheme.colors.success
+                        : connectionStatus === "ha_connection_unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
+                    readonly property color routeColor: liveConnectionEligible && hasConfirmedTransport
+                        ? connectionColor : BrandTheme.colors.muted
+                    Text {
+                        text: root.tr("about_connection_heading")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 20
+                        font.bold: true
+                        Layout.fillWidth: true
+                    }
+
+                    GridLayout {
+                        columns: 2
+                        columnSpacing: 18
+                        rowSpacing: 10
+                        Layout.fillWidth: true
+
+                        Text { text: root.tr("ha_connection_status"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
+                        Text {
+                            objectName: "aboutHaConnectionStatus"
+                            readonly property string status: aboutConnectionCard.connectionStatus
+                            text: root.tr(status)
+                            textFormat: Text.PlainText
+                            color: aboutConnectionCard.connectionColor
+                            font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        }
+                        Text { text: root.tr("about_connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        AboutCopyValue {
+                            objectName: "aboutHaConnectionType"
+                            text: root.tr(aboutConnectionCard.connectionFallback
+                                || (djconnect.aboutConnectionMode === "ha_local_address" ? "about_connection_local"
+                                : djconnect.aboutConnectionMode === "ha_remote_address" ? "about_connection_remote"
+                                : "ha_connection_unconfirmed"))
+                            valueColor: aboutConnectionCard.routeColor
+                            labelKey: "copy_connection_type"
+                        }
+                        Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        AboutCopyValue {
+                            objectName: "aboutHaConnectionTransport"
+                            text: root.tr(djconnect.demoMode ? "about_connection_demo_transport"
+                                : aboutConnectionCard.connectionFallback || (djconnect.aboutConnectionTransport === "websocket_fast_path"
+                                ? "about_connection_websocket" : djconnect.aboutConnectionTransport === "ha_transport_http"
+                                ? "about_connection_http" : djconnect.aboutConnectionTransport))
+                            valueColor: aboutConnectionCard.routeColor
+                            labelKey: "copy_connection_transport"
+                        }
+                        Text { text: root.tr("about_connection_server"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            TextEdit {
+                                objectName: "aboutActiveHaAddress"
+                                text: djconnect.aboutConnectionOrigin || root.tr(aboutConnectionCard.liveConnectionEligible
+                                    ? "about_connection_route_unconfirmed" : "ha_address_inactive")
+                                textFormat: TextEdit.PlainText
+                                color: BrandTheme.colors.text
+                                font.pixelSize: 18
+                                Layout.fillWidth: true
+                                wrapMode: TextEdit.Wrap
+                                readOnly: true
+                                selectByMouse: aboutConnectionCard.hasActiveAddress
+                                selectByKeyboard: aboutConnectionCard.hasActiveAddress
+                                onTextChanged: deselect()
+                                onVisibleChanged: if (!visible) deselect()
+                            }
+                            AboutTextAction {
+                                objectName: "aboutCopyActiveHaAddress"
+                                readonly property string copyLabel: root.tr("copy_active_ha_address")
+                                text: root.tr("about_copy_action")
+                                Accessible.name: copyLabel
+                                ToolTip.text: copyLabel
+                                ToolTip.visible: hovered
+                                visible: aboutConnectionCard.hasActiveAddress
+                                onClicked: djconnect.copyActiveHaAddress()
+                            }
+                        }
+                        Text { text: root.tr("music"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        Text {
+                            objectName: "aboutMusicBackendStatus"
+                            readonly property string availability: djconnect.aboutMusicAvailability
+                            text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
+                                : "music_backend_" + availability + "_state")
+                            color: availability === "available" ? BrandTheme.colors.success
+                                : availability === "unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
+                            font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        }
+                    }
+                    }
+
+                    GlassCard {
+                        id: aboutAiCostsCard
+                        objectName: "aboutAiCosts"
+                        Layout.fillWidth: true
+                        readonly property var costs: djconnect.aboutAiCosts
+
+                        Text {
+                            text: root.tr("ai_costs_title")
+                            color: BrandTheme.colors.muted
+                            font.pixelSize: 20
+                            font.bold: true
+                        }
+                        Text {
+                            text: root.tr("ai_costs_period")
+                            color: BrandTheme.colors.muted
                             font.pixelSize: 18
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                         }
-                    }
-                    Repeater {
-                        model: aboutAiCostsCard.costs.state === "ready" ? aboutAiCostsCard.costs.rows : []
-                        delegate: GridLayout {
-                            id: costRow
-                            objectName: "aboutAiCostsRow"
-                            required property var modelData
-                            readonly property bool compact: root.width < 900
-                            columns: compact ? 1 : 2
-                            columnSpacing: 16
-                            rowSpacing: 2
+                        RowLayout {
+                            visible: aboutAiCostsCard.costs.state !== "ready"
                             Layout.fillWidth: true
+                            spacing: 10
+                            BrandBusyIndicator {
+                                objectName: "aboutAiCostsLoading"
+                                visible: aboutAiCostsCard.costs.state === "loading"
+                                running: visible
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 32
+                                Accessible.ignored: true
+                            }
                             Text {
-                                objectName: "aboutAiCostsChannel"
-                                text: root.tr("ai_costs_" + modelData.channel)
+                                text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
                                 color: BrandTheme.colors.text
                                 font.pixelSize: 18
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
                             }
-                            ColumnLayout {
-                                spacing: 2
+                        }
+                        Repeater {
+                            model: aboutAiCostsCard.costs.state === "ready" ? aboutAiCostsCard.costs.rows : []
+                            delegate: GridLayout {
+                                id: costRow
+                                objectName: "aboutAiCostsRow"
+                                required property var modelData
+                                readonly property bool compact: root.width < 900
+                                columns: compact ? 1 : 2
+                                columnSpacing: 16
+                                rowSpacing: 2
                                 Layout.fillWidth: true
-                                Layout.maximumWidth: costRow.compact ? Infinity : aboutScroll.availableWidth * 0.4
                                 Text {
-                                    objectName: "aboutAiCostsAmount"
-                                    text: typeof modelData.amount === "number"
-                                        ? Number(modelData.amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
-                                        : root.tr("ai_costs_unknown")
+                                    objectName: "aboutAiCostsChannel"
+                                    text: root.tr("ai_costs_" + modelData.channel)
                                     color: BrandTheme.colors.text
                                     font.pixelSize: 18
                                     Layout.fillWidth: true
-                                    horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
                                     wrapMode: Text.Wrap
                                 }
-                                Text {
-                                    objectName: "aboutAiCostsPartial"
-                                    visible: typeof modelData.amount === "number" && modelData.partial === true
-                                    text: root.tr("ai_costs_partial")
-                                    color: BrandTheme.colors.muted
-                                    font.pixelSize: 16
+                                ColumnLayout {
+                                    spacing: 2
                                     Layout.fillWidth: true
-                                    horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
-                                    wrapMode: Text.Wrap
+                                    Layout.maximumWidth: costRow.compact ? Infinity : aboutScroll.availableWidth * 0.4
+                                    Text {
+                                        objectName: "aboutAiCostsAmount"
+                                        text: typeof modelData.amount === "number"
+                                            ? Number(modelData.amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
+                                            : root.tr("ai_costs_unknown")
+                                        color: BrandTheme.colors.text
+                                        font.pixelSize: 18
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Text {
+                                        objectName: "aboutAiCostsPartial"
+                                        visible: typeof modelData.amount === "number" && modelData.partial === true
+                                        text: root.tr("ai_costs_partial")
+                                        color: BrandTheme.colors.muted
+                                        font.pixelSize: 16
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                GlassCard {
-                    Layout.fillWidth: true
-                Text {
-                    text: root.tr("about_notices_heading")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 20
-                    font.bold: true
-                    Layout.fillWidth: true
-                }
-
-                GridLayout {
-                    columns: 2
-                    columnSpacing: 18
-                    rowSpacing: 10
-                    Layout.fillWidth: true
-
-                    Text { text: root.tr("copyright"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
-                    Text { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
-                    Text {
-                        text: "GitHub"
-                        color: BrandTheme.colors.muted
-                        font.pixelSize: 20; font.bold: true
-                        horizontalAlignment: Text.AlignRight
-                        Layout.preferredWidth: 190
-                    }
-                    AboutTextAction {
-                        objectName: "aboutSourceRepository"
-                        text: "djconnect-music-dj/djconnect"
-                        wrapText: true
-                        textAlignment: Text.AlignLeft
+                    GlassCard {
                         Layout.fillWidth: true
-                        Layout.maximumWidth: 390
-                        onClicked: Qt.openUrlExternally("https://github.com/djconnect-music-dj/djconnect")
+                    Text {
+                        text: root.tr("about_notices_heading")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 20
+                        font.bold: true
+                        Layout.fillWidth: true
                     }
-                }
+
+                    GridLayout {
+                        columns: 2
+                        columnSpacing: 18
+                        rowSpacing: 10
+                        Layout.fillWidth: true
+
+                        Text { text: root.tr("copyright"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                        Text { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
+                        Text {
+                            text: "GitHub"
+                            color: BrandTheme.colors.muted
+                            font.pixelSize: 20; font.bold: true
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: 190
+                        }
+                        AboutTextAction {
+                            objectName: "aboutSourceRepository"
+                            text: "djconnect-music-dj/djconnect"
+                            wrapText: true
+                            textAlignment: Text.AlignLeft
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 390
+                            onClicked: Qt.openUrlExternally("https://github.com/djconnect-music-dj/djconnect")
+                        }
+                    }
+                    }
                 }
             }
         }
