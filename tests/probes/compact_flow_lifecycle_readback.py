@@ -13,6 +13,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete, isValid
 
+from djconnect_pi import session_controller
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.session_transport import SessionBinding
@@ -117,6 +118,8 @@ try:
     assert len(removed) == (count if compact else 0), removed
     assert rows.property("count") == (0 if compact else count)
     assert all(not isValid(delegate) for delegate in removed_delegates)
+    assert evaluate("projectedFlow.length") == (0 if compact else count), "hidden compact Horizon retained projected payload"
+    assert evaluate("displayedFlow.length") == (0 if compact else count)
     assert len(owner.flowRows) == count
     assert evaluate("flowBeforeForecast.anchor.id") == anchor_id
 
@@ -124,8 +127,12 @@ try:
         # Same identity with a new narrative must not inherit the expanded preference.
         owner._retained_flow = [dict(row, text=row["text"] + " New revision.") if row["entry_id"] == "entry-1"
                                 else row for row in owner._retained_flow]
-        owner._notify_flow_rows()
-        owner.changed.emit()
+        with patch.object(session_controller, "flow_contributions", wraps=session_controller.flow_contributions) as project:
+            owner._notify_flow_rows()
+            owner.changed.emit()
+            QTest.qWait(20)
+            assert project.call_count == 0, "hidden Horizon marshalled changed retained Flow rows"
+        print(f"{width}: {count} hidden projection rows gone.")
 
     # Disturb the hidden Flickable to prove restoration is not a no-op.
     flick.setProperty("contentY", flick.property("originY"))

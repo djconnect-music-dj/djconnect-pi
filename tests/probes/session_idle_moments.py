@@ -91,6 +91,12 @@ try:
         contract_versions={"session_history_entries": 2, "session_flow_text_search": 1,
                            "ask_dj_contextual_dialogue": 1},
     )
+    if playing:
+        for capability, version in (("session_start_actions", 2),
+                                    ("session_first_play_surprise_mix", 3),
+                                    ("session_for_you_manual_open", 1)):
+            owner._caps["capabilities"][capability] = True
+            owner._caps["contract_versions"][capability] = version
     owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
     owner._bootstrap_owner = "owner"
     owner._bootstrap_private = True
@@ -212,36 +218,88 @@ try:
         backend._session_executor.submit.reset_mock()
         print(f"PASS width {width}: active Session connection opens Over from one trailing info action")
 
-    target = avatar
+    assert find_item(window.contentItem(), "sessionCompactMomentsAvatar") is None
     if playing:
         dock = find_item(window.contentItem(), "sessionComposerDock")
         art = find_item(window.contentItem(), "sessionTrackArtwork")
         scroll = find_item(window.contentItem(), "sessionHistoryScroll")
         assert dock and art and scroll
         assert art.width() > 0 and art.property("source").toLocalFile() == str(cover)
-        shortcut = find_item(window.contentItem(), "sessionCompactMomentsAvatar")
         if compact:
             assert center(avatar).y() >= dock.mapToScene(QPointF()).y()
             assert scroll.mapToScene(QPointF(0, scroll.height())).y() < dock.mapToScene(QPointF()).y()
-            assert shortcut is not None and shortcut.isEnabled() and not avatar.isEnabled()
-            assert shortcut.width() >= 44 and shortcut.height() >= 44
-            click_at(center(avatar))
-            QTest.qWait(400)
-            backend._session_executor.submit.assert_not_called()
-            QTest.keyClick(window, Qt.Key_Escape)
-            QTest.qWait(220)
-            target = shortcut
-        else:
-            assert shortcut is None and avatar.isEnabled()
+            flick = scroll.property("contentItem")
+            flick.setProperty("contentY", flick.property("contentY") + 170)
+            QTest.qWait(120)
+            assert center(avatar).y() < dock.mapToScene(QPointF()).y()
+        assert avatar.isEnabled()
     if playing and (snapshots := os.getenv("DJCONNECT_PI_MOMENTS_SNAPSHOTS")):
         assert window.grabWindow().save(str(Path(snapshots) / f"moments-flow-{width}.png"))
-    click_at(center(target))
+
+    # Pointer long press opens just the large avatar’s menu. No demand to
+    # Core occurs until a deliberately selected Moments action.
+    point = center(avatar)
+    if touch:
+        QTest.touchEvent(window, touch).press(0, point, window).commit()
+        QTest.qWait(900)
+        QTest.touchEvent(window, touch).release(0, point, window).commit()
+    else:
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(900)
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+    QTest.qWait(150)
+    action = find_item(window.contentItem(), "sessionAvatarMoments")
+    assert action is not None and action.isEnabled() and action.height() >= 54, (width, playing, point)
+    assert action.property("font").pixelSize() >= 20
+    assert action.property("background").metaObject().className().startswith("GlassSurface")
+    backend._session_executor.submit.assert_not_called()
+    if not playing:
+        # Keyboard's standard menu gesture reaches the same action and focus.
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(200)
+        avatar.forceActiveFocus(Qt.TabFocusReason)
+        QTest.keyClick(window, Qt.Key_F10, Qt.ShiftModifier)
+        QTest.qWait(150)
+        action = find_item(window.contentItem(), "sessionAvatarMoments")
+        assert action is not None
+    click_at(center(action))
     QTest.qWait(400)
     backend._session_executor.submit.assert_called_once()
     backend._session_executor.submit.call_args.args[0]()
     QTest.qWait(170)
     offered = find_item(window.contentItem(), "sessionRequestedMoment-session")
     assert offered is not None and offered.isEnabled()
+    if playing:
+        for_you = find_item(window.contentItem(), "sessionRequestedMomentForYou")
+        assert for_you is not None and for_you.isEnabled()
+        for row in (for_you, offered):
+            title = find_item(row, "requestedMomentChoiceTitle")
+            icon = find_item(row, "requestedMomentChoiceIcon")
+            assert title and icon and row.height() >= 68
+            assert title.property("font").pixelSize() == 20
+            alignment = QQmlExpression(QQmlEngine.contextForObject(title), title, "Number(horizontalAlignment)")
+            assert alignment.evaluate() == (Qt.AlignLeft.value, False)
+            assert center(icon).x() < center(title).x()
+        for name in ("requestedMomentChoiceTitle", "requestedMomentChoiceIcon"):
+            first = find_item(for_you, name)
+            regular = find_item(offered, name)
+            if name.endswith("Title"):
+                assert first.property("color") == regular.property("color")
+            else:
+                def palette_snapshot(icon):
+                    expression = QQmlExpression(QQmlEngine.contextForObject(icon), icon, "JSON.stringify(gradientColors)")
+                    return expression.evaluate()[0]
+                assert palette_snapshot(first) == palette_snapshot(regular)
+            assert abs(for_you.mapFromItem(first, 0, 0).x() - offered.mapFromItem(regular, 0, 0).x()) < 2
+        backend._question_executor.submit.reset_mock()
+        click_at(center(for_you))
+        QTest.qWait(170)
+        assert owner.forYouDetailOpen
+        assert find_item(window.contentItem(), "sessionForYouBack").hasActiveFocus()
+        backend._question_executor.submit.assert_called_once()
+        click_at(center(find_item(window.contentItem(), "sessionForYouBack")))
+        QTest.qWait(170)
+        assert not owner.forYouDetailOpen and for_you.hasActiveFocus()
     if playing and snapshots:
         assert window.grabWindow().save(str(Path(snapshots) / f"moments-open-{width}.png"))
     owner.transport.moments_action.assert_not_called()
@@ -250,8 +308,6 @@ try:
         QTest.keyClick(window, Qt.Key_Escape)
         QTest.qWait(220)
         flick = scroll.property("contentItem")
-        flick.setProperty("contentY", flick.property("contentY") + 170)
-        QTest.qWait(120)
         assert avatar.isEnabled() and find_item(window.contentItem(), "sessionCompactMomentsAvatar") is None
         flick.setProperty("contentY", flick.property("contentHeight") - flick.height())
         QTest.qWait(120)

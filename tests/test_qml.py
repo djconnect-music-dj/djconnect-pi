@@ -1111,6 +1111,20 @@ def test_qml_session_transport_remains_available_during_passive_poll(tmp_path: P
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (1200, 720))
+def test_qml_playback_notifications_do_not_copy_the_retained_flow(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/flow_projection_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "projection.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_shared_settings_keeps_voice_compatible_with_gender() -> None:
     probe = Path(__file__).parent / "probes/shared_settings_voice_readback.py"
     for width in (720, 1200):

@@ -184,7 +184,7 @@ def test_flow_playback_choice_expires_without_extending_history_retention(contro
     owner._clock = SimpleNamespace(now=lambda: deadline + 1)
     owner._expire()
     assert not owner.screenState["reply_playback"]
-    assert any(row["entry_id"] == entry["entry_id"] for row in owner.screenState["retained_flow"])
+    assert any(row["entry_id"] == entry["entry_id"] for row in owner.state["retained_flow"])
     assert not owner.playReplyChoice(entry["entry_id"], "track-1")
     owner.transport.play_reply_choice.assert_not_called()
 

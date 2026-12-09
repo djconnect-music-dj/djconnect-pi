@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.1.16
+
+- Use the brand-purple Session volume slider and show a recoverable warning when available speakers cannot be confirmed.
+- Open the larger Flow avatar menu and present DJ Moment choices in a consistent style.
+- Reduce retained Flow rendering and memory overhead while preserving the reading position, contribution actions and expanded impressions.
+
 ## 4.1.15
 
 - Keep live playback controls responsive during passive Session refreshes and keep volume and output leases tied to fresh owner observations.

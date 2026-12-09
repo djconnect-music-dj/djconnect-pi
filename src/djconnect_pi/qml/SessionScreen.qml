@@ -254,17 +254,36 @@ Item {
     readonly property bool sessionVoiceAvailable: backend.sessionVoiceAvailable
     onSessionVoiceAvailableChanged: if (!sessionVoiceAvailable && choices && choices.field === "voice"
         && !choices.settingsAction && !choices.errorKey) choices.close()
-    readonly property var projectedFlow: visible && !historical ? owner.flowRows : []
+    // Keep the canonical rows in the controller, but do not marshal or retain
+    // their presentation copy when the low-memory profile is showing Horizon.
+    readonly property bool flowProjectionVisible: visible && !historical
+        && (!lowMemoryProfile || !showForecast)
+    readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
     property var displayedFlow: []
-    property string displayedFlowKey: "[]"
     onProjectedFlowChanged: syncDisplayedFlow()
+    // The controller supplies an ordered list of JSON-like values, never
+    // mutable QML objects. Compare it directly instead of retaining a second,
+    // serialized copy of every card's text and nested data.
+    function sameFlowValue(previous, next, depth) {
+        if (previous === next) return true
+        if (depth >= 32 || previous === null || next === null
+                || typeof previous !== "object" || typeof next !== "object") return false
+        const isArray = Array.isArray(previous)
+        if (isArray !== Array.isArray(next) || (isArray && previous.length !== next.length)) return false
+        if (!isArray && (Object.prototype.toString.call(previous) !== "[object Object]"
+                || Object.prototype.toString.call(next) !== "[object Object]")) return false
+        const keys = Object.keys(previous)
+        if (keys.length !== Object.keys(next).length) return false
+        for (let i = 0; i < keys.length; ++i) {
+            const key = keys[i]
+            if (!Object.prototype.hasOwnProperty.call(next, key)
+                    || !sameFlowValue(previous[key], next[key], depth + 1)) return false
+        }
+        return true
+    }
     function syncDisplayedFlow() {
         const rows = projectedFlow || []
-        const key = JSON.stringify(rows)
-        if (key !== displayedFlowKey) {
-            displayedFlowKey = key
-            displayedFlow = rows
-        }
+        if (!sameFlowValue(displayedFlow, rows, 0)) displayedFlow = rows
     }
     readonly property var contentDeletion: state.content_delete || ({})
     readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available
@@ -1114,7 +1133,7 @@ Item {
                 var row = item.contribution
                 return !item.bulletin && row.kind === "dj_moment" && row.session_id === state.session_id && row.moment_id === saved.id
             })
-        if (saved.kind === "conversation") return state.retained_flow.some(function(row) { return row.entry_id === saved.id })
+        if (saved.kind === "conversation") return owner.retainedFlowAnchor(saved.session, saved.id).present === true
         return false
     }
     function flowCardAt(rows, index) {
@@ -1143,11 +1162,9 @@ Item {
             })
         } else if (!card) {
             // The canonical entry must still authorize matching the exact Moment.
-            var entries = state.retained_flow.filter(function(row) {
-                return row.entry_id === saved.id && row.kind === "dj_moment" && row.session_id === state.session_id
-            })
-            if (entries.length === 1 && typeof entries[0].moment_id === "string")
-                card = findFlowCard("moment_id", entries[0].moment_id, function(row) { return !row.entry_id })
+            const retained = owner.retainedFlowAnchor(saved.session, saved.id)
+            if (typeof retained.moment_id === "string")
+                card = findFlowCard("moment_id", retained.moment_id, function(row) { return !row.entry_id })
         }
         return card && saved.kind === "moment_text" ? card.bodyItem : card
     }
@@ -1986,7 +2003,6 @@ Item {
         }
         GlassSurface {
             visible: screen.sessionControlsVisible || screen.searchAvailable || deleteSavedSessions.visible
-                || waitingCard.useCompactMomentsShortcut
             Layout.preferredWidth: toolbarButtons.implicitWidth + 18
             Layout.fillHeight: true
             radius: height / 2
@@ -2023,15 +2039,6 @@ Item {
                     hoverEnabled: true
                     implicitWidth: 52; background: Item {}
                     onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeletePanel.open() }
-                }
-                CurrentDJAvatar {
-                    objectName: "sessionCompactMomentsAvatar"
-                    visible: waitingCard.useCompactMomentsShortcut
-                    mood: screen.state.mood || ""
-                    momentsAvailable: screen.momentsMenuAvailable
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 48
                 }
                 GlassButton {
                     id: moodButton
@@ -2808,7 +2815,7 @@ Item {
             VinylPlaceholder {
                 objectName: "sessionWaitingVinyl"
                 visible: !screen.historical && screen.state.session_id.length > 0 && screen.state.loaded && !screen.state.playback.item_id &&
-                    screen.state.moments.length === 0 && screen.state.retained_flow.length === 0 &&
+                    screen.state.moments.length === 0 && screen.state.retained_flow_count === 0 &&
                     (!screen.state.profile_confirmation_required || screen.backend.demoMode)
                 Layout.preferredWidth: Math.min(parent.width, screen.compact ? screen.height * 0.38 : 520)
                 Layout.preferredHeight: width
@@ -3387,13 +3394,7 @@ Item {
                     && screen.state.playback.state === "paused"
                 readonly property bool idleMoments: confirmedIdle && screen.momentsMenuAvailable
                     && !screen.state.playback.item_id
-                // Flow's layout and its scrolling offset change independently.
-                readonly property real avatarTopInViewport: historyContent.y + y + waitingAvatar.y
-                    - historyScroll.contentItem.contentY
-                readonly property bool useCompactMomentsShortcut: historyScroll.reservesComposer && visible
-                    && waitingAvatar.visible && screen.momentsMenuAvailable
-                    && (avatarTopInViewport < 0 || avatarTopInViewport + waitingAvatar.height > historyScroll.height)
-                readonly property bool emptyFlow: screen.state.moments.length === 0 && screen.state.retained_flow.length === 0
+                readonly property bool emptyFlow: screen.state.moments.length === 0 && screen.state.retained_flow_count === 0
                 readonly property bool showStartHint: (emptyFlow || idleMoments) && screen.state.runtime_state === "active"
                     && screen.state.loaded && !screen.state.error && !screen.state.playback.item_id
                     && !screen.state.profile_confirmation_required && !screen.backend.demoMode
@@ -3411,8 +3412,7 @@ Item {
                         mood: screen.state.mood || ""
                         visible: !waitingCard.playbackPaused || screen.momentsMenuAvailable
                         momentsAvailable: screen.momentsMenuAvailable
-                        enabled: !waitingCard.useCompactMomentsShortcut
-                        Accessible.ignored: !enabled || (!momentsAvailable && !reactionAvailable && !waitingCard.compactIdle)
+                        Accessible.ignored: !momentsAvailable && !reactionAvailable && !waitingCard.compactIdle
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: 64
                         Accessible.role: momentsAvailable || reactionAvailable ? Accessible.Button : Accessible.StaticText
@@ -3741,7 +3741,7 @@ Item {
                 onItemRemoved: retainedCoverVisibility.start()
                 // Presentation only: canonical owner/model order remains ascending.
                 // Keep the canonical rows and Flow anchor; discard only the hidden presentation.
-                model: !screen.historical && (!screen.lowMemoryProfile || !screen.showForecast) ? screen.displayedFlow : []
+                model: screen.flowProjectionVisible ? screen.displayedFlow : []
                 Loader {
                     id: flowRow
                     required property var modelData
@@ -4891,6 +4891,8 @@ Item {
                     enabled: !!screen.state.playback_control.enabled && parent.known
                     Accessible.name: screen.tr("volume")
                     Accessible.description: volumeControls.outputName
+                    // Qt Basic Slider paints its filled track with palette.dark.
+                    palette.dark: enabled ? BrandTheme.colors.purple : BrandTheme.colors.border
                     readonly property int observationLease: parent.known ? parent.observation.lease : -1
                     onObservationLeaseChanged: volumePointer.intentLease = -1
                     onMoved: {
@@ -5121,6 +5123,9 @@ Item {
                 objectName: "sessionOutputChoices"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(300 * screen.ipadScale, contentHeight)
+                // Never leave stale speakers presented as choices after an invalidated read.
+                visible: count > 0 && (outputsPanel.observation.lease !== undefined
+                    || outputsPanel.refreshingChoices || outputsPanel.switchingOutput)
                 clip: true; spacing: 8; model: outputsPanel.choices
                 keyNavigationEnabled: false
                 function rememberPosition() {
@@ -5251,7 +5256,10 @@ Item {
                         : screen.state.playback_control.status === "accepted" ? screen.tr("session_playback_sent")
                         : outputsPanel.observation.lease !== undefined
                             && !outputsPanel.choices.some(row => !row.active)
-                            ? screen.tr(outputsPanel.choices.length ? "session_output_empty" : "playback_outputs_none_found") : ""
+                            ? screen.tr(outputsPanel.choices.length ? "session_output_empty" : "playback_outputs_none_found")
+                        // A track/authority change can discard the request without a transport error.
+                        : !outputsPanel.speakerChoice && outputsPanel.observation.lease === undefined
+                            && !outputsPanel.reloadPending ? screen.tr("session_output_unavailable") : ""
                 }
             }
             RowLayout {
@@ -5272,6 +5280,63 @@ Item {
         translate: screen.tr
         activeSessionId: screen.state.session_id
         targets: [toolbar, composerDock, artworkPlayback, screen.introductionNavigationTarget]
+    }
+    component RequestedMomentChoice: GlassButton {
+        id: row
+        property string choiceIcon: ""
+        property var subjectDetails: []
+        property string reason: ""
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: momentChoices.minimumCardWidth
+        Layout.alignment: Qt.AlignTop
+        implicitHeight: Math.max(68, contentItem.implicitHeight + topPadding + bottomPadding)
+        opacity: 1
+        Accessible.name: [text].concat(subjectDetails, [reason]).filter(line => !!line).join(", ")
+        contentItem: RowLayout {
+            spacing: 12
+            FeatureIcon {
+                objectName: "requestedMomentChoiceIcon"
+                iconName: row.choiceIcon
+                iconColor: row.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
+                gradientColors: row.enabled ? [
+                    MoodTheme.moodColor(screen.state.mood, "gradientStart"),
+                    MoodTheme.moodColor(screen.state.mood, "gradientMid"),
+                    MoodTheme.moodColor(screen.state.mood, "gradientEnd")
+                ] : []
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+                Accessible.ignored: true
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 4
+                Text {
+                    objectName: "requestedMomentChoiceTitle"
+                    text: row.text
+                    textFormat: Text.PlainText
+                    font: row.font
+                    color: row.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
+                    horizontalAlignment: Text.AlignLeft
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+                Repeater {
+                    model: row.subjectDetails.concat(row.reason ? [row.reason] : [])
+                    delegate: Text {
+                        required property string modelData
+                        text: modelData
+                        textFormat: Text.PlainText
+                        font.pixelSize: 17
+                        color: BrandTheme.colors.muted
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
     }
     GlassPopup {
         id: momentsPanel
@@ -5499,29 +5564,23 @@ Item {
                         columnSpacing: 10
                         rowSpacing: 10
                         uniformCellWidths: true
-                        GlassButton {
+                        RequestedMomentChoice {
                             id: forYouChoice
                             objectName: "sessionRequestedMomentForYou"
                             visible: momentsPanel.forYouAvailable
                             enabled: !screen.connectionOffline
                             text: screen.tr("session_for_you_title")
-                            iconName: "music"
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.preferredWidth: momentChoices.minimumCardWidth
-                            Layout.preferredHeight: 68
+                            choiceIcon: "music"
                             onClicked: if (screen.owner.openForYou()) {
                                 forYouBack.forceActiveFocus(Qt.PopupFocusReason)
                             }
                         }
                         Repeater {
                             model: momentsPanel.detail.state === "choices" ? momentsPanel.detail.choices : []
-                            delegate: GlassButton {
-                                id: momentChoice
+                            delegate: RequestedMomentChoice {
                                 required property var modelData
-                                readonly property string reason: modelData.available ? ""
-                                    : modelData.reason || screen.tr("ask_moments_unavailable")
-                                readonly property var subjectDetails: {
+                                reason: modelData.available ? "" : modelData.reason || screen.tr("ask_moments_unavailable")
+                                subjectDetails: {
                                     const context = momentsPanel.detail.subject_context || {}
                                     const header = [context.artist, context.album, context.track_title]
                                     return [modelData.subject_title, modelData.subject_subtitle]
@@ -5529,58 +5588,9 @@ Item {
                                             && lines.indexOf(line) === index)
                                 }
                                 objectName: "sessionRequestedMoment-" + modelData.type_id
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                Layout.preferredWidth: momentChoices.minimumCardWidth
-                                Layout.alignment: Qt.AlignTop
-                                implicitHeight: Math.max(68, contentItem.implicitHeight + topPadding + bottomPadding)
                                 enabled: modelData.available && !screen.connectionOffline
-                                opacity: 1
                                 text: modelData.title
-                                Accessible.name: [text].concat(subjectDetails, [reason])
-                                    .filter(line => !!line).join(", ")
-                                contentItem: RowLayout {
-                                    spacing: 12
-                                    FeatureIcon {
-                                        objectName: "requestedMomentChoiceIcon"
-                                        iconName: momentsPanel.choiceIcon(momentChoice.modelData.type_id)
-                                        iconColor: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
-                                        gradientColors: momentChoice.enabled ? [
-                                            MoodTheme.moodColor(screen.state.mood, "gradientStart"),
-                                            MoodTheme.moodColor(screen.state.mood, "gradientMid"),
-                                            MoodTheme.moodColor(screen.state.mood, "gradientEnd")
-                                        ] : []
-                                        Layout.alignment: Qt.AlignVCenter
-                                        Layout.preferredWidth: 32
-                                        Layout.preferredHeight: 32
-                                        Accessible.ignored: true
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 4
-                                        Text {
-                                            text: momentChoice.text
-                                            textFormat: Text.PlainText
-                                            font: momentChoice.font
-                                            color: momentChoice.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
-                                            wrapMode: Text.Wrap
-                                            Layout.fillWidth: true
-                                        }
-                                        Repeater {
-                                            model: momentChoice.subjectDetails.concat(momentChoice.reason ? [momentChoice.reason] : [])
-                                            delegate: Text {
-                                                required property string modelData
-                                                text: modelData
-                                                textFormat: Text.PlainText
-                                                font.pixelSize: 17
-                                                color: BrandTheme.colors.muted
-                                                wrapMode: Text.Wrap
-                                                Layout.fillWidth: true
-                                            }
-                                        }
-                                    }
-                                }
+                                choiceIcon: momentsPanel.choiceIcon(modelData.type_id)
                                 onClicked: screen.requestedMoments.choose(modelData.type_id)
                             }
                         }

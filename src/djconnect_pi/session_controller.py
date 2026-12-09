@@ -479,6 +479,28 @@ class SessionController(QObject):
             return {"query": query, "error": "unavailable"}
         return deepcopy(self._archive_search)
 
+    @Slot(str, str, result="QVariantMap")
+    def retainedFlowAnchor(self, session_id, entry_id):
+        """Read only the exact retained identity needed to restore a Flow anchor."""
+        header, _, revoked = self._runtime_header()
+        if revoked or not session_id or session_id != header["session_id"] or not entry_id:
+            return {}
+        flow = self._demo_flow if self.backend.demoMode else self._retained_flow
+        present = False
+        moments = []
+        for row in flow:
+            if row.get("entry_id") != entry_id or row.get("session_id") != session_id:
+                continue
+            present = True
+            if row.get("kind") == "dj_moment":
+                moments.append(row.get("moment_id"))
+        if not present:
+            return {}
+        result = {"present": True}
+        if len(moments) == 1 and isinstance(moments[0], str):
+            result["moment_id"] = moments[0]
+        return result
+
     @Property("QVariantList", notify=flowRowsChanged)
     def flowRows(self):
         header, _, revoked = self._runtime_header()
@@ -560,7 +582,8 @@ class SessionController(QObject):
             "forecast": self._forecast_view(header, revoked, playback),
             "presence": session.get("selected_presence", ""),
             "persona": session.get("dj_persona", ""),
-            "composer_available": self._composer_supported(), "pending_question": {} if revoked else deepcopy(self._pending_question), "current_reply": {} if revoked else deepcopy(self._current_reply), "retained_flow": [] if revoked else deepcopy(flow),
+            "composer_available": self._composer_supported(), "pending_question": {} if revoked else deepcopy(self._pending_question), "current_reply": {} if revoked else deepcopy(self._current_reply),
+            "retained_flow_count": 0 if revoked else len(flow),
             "contribution_exploration": not revoked and self._composer_supported() and not self.backend.demoMode
                 and bool(contribution_question(self._caps, self.backend.cfg.language)),
             "standalone_exploration": not revoked and bool(self._standalone_exploration_question()),
@@ -569,6 +592,7 @@ class SessionController(QObject):
             "flow_retry_earlier": bool(retained_scope and self._can_expand_flow() and self._flow_retry_earlier),
             "flow_history_hint": active_history and self._incomplete_flow_limit == 50,
             **({
+                "retained_flow": [] if revoked else deepcopy(flow),
                 "flow_rows": self._flow_rows(header["session_id"], revoked),
                 "conversation": [] if revoked else deepcopy(self._conversation),
                 "sessions": [] if revoked else self._archive_view(),
