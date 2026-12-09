@@ -1087,6 +1087,20 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_transport_remains_available_during_passive_poll(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_transport_shortcuts_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "transport.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_shared_settings_keeps_voice_compatible_with_gender() -> None:
     probe = Path(__file__).parent / "probes/shared_settings_voice_readback.py"
     for width in (720, 1200):

@@ -281,6 +281,7 @@ class SessionController(QObject):
         self._serial = 0
         self._running = 0
         self._running_action = ""
+        self._passive_runtime_poll = False
         self._background_refresh = False
         self._question_running = 0
         self._question_epoch = 0
@@ -1099,7 +1100,7 @@ class SessionController(QObject):
             self._error = "denied"
             self.changed.emit()
         elif not self._running and not self.questionBusy and not self.busy:
-            self.refresh()
+            self.refresh(passive_poll=True)
 
     @Property(bool, notify=changed)
     def busy(self):
@@ -1121,12 +1122,13 @@ class SessionController(QObject):
     def searchBusy(self):
         return bool(self._running and self._running_action in {"search", "search_more", "search_refresh", "archive_search"})
 
-    def _set_running(self, serial=0, action="", *, background=False):
+    def _set_running(self, serial=0, action="", *, background=False, passive_poll=False):
         was_refreshing = self.refreshing
         was_reading_connection = self.connectionReadInFlight
         self._running = serial
         self._running_action = action
         self._background_refresh = background
+        self._passive_runtime_poll = bool(serial and action == "refresh" and background and passive_poll)
         if was_refreshing != self.refreshing:
             self.refreshingChanged.emit()
         if was_reading_connection != self.connectionReadInFlight:
@@ -2708,15 +2710,16 @@ class SessionController(QObject):
 
     @Slot()
     @Slot(bool)
-    def refresh(self, manual=False, *, playback_confirmation=False, seek_confirmation=False):
+    def refresh(self, manual=False, *, playback_confirmation=False, seek_confirmation=False, passive_poll=False):
         background = self._loaded or bool(self._error)
         self._launch("refresh", background=background, manual_refresh=manual,
-                     playback_confirmation=playback_confirmation, seek_confirmation=seek_confirmation)
+                     playback_confirmation=playback_confirmation, seek_confirmation=seek_confirmation,
+                     passive_poll=passive_poll)
 
     @Slot()
     def poll(self):
         if not self._question_running:
-            self.refresh()
+            self.refresh(passive_poll=True)
 
     @Slot(str)
     def expandFlow(self, session_id):
@@ -3314,7 +3317,7 @@ class SessionController(QObject):
         return self._running_action == "open_entry"
 
     def _launch(self, action, value="", *, background=False, manual_refresh=False, playback_confirmation=False,
-                seek_confirmation=False, entry_guard=None):
+                seek_confirmation=False, entry_guard=None, passive_poll=False):
         if not self._foreground or (action == "refresh" and not self._view_active):
             return
         if (self._artwork_prepare.running or self._playback_control.running or self._archive_delete.running or self._content_delete.running) and action != "end":
@@ -3448,7 +3451,8 @@ class SessionController(QObject):
                 self._set_running()
             self._question_running = serial
         else:
-            self._set_running(serial, action, background=background)
+            self._set_running(serial, action, background=background, passive_poll=passive_poll
+                              and not (manual_refresh or playback_confirmation or seek_confirmation))
         if seek_confirmation:
             self._playback_control.start_seek_refresh(serial)
         if action in {"refresh", "start", "end"}:

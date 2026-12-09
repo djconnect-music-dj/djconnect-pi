@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep live playback controls responsive during passive Session refreshes and keep volume and output leases tied to fresh owner observations.
+- Keep the required Spotify link within Now Playing instead of a separate row.
+
 ## 4.1.14
 
 - Make the in-app DJ avatar transparent in Flow and confirmations, align Settings and saved-session styling with the Apple clients, let the Ask DJ composer follow the current mood, and replace glass actions in About with clickable text while hiding the internal client type and matching the Apple connection labels, colors, and info shortcut.
