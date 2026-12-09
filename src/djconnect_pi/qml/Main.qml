@@ -3933,19 +3933,25 @@ BrandWindow {
     }
 
     Rectangle {
+        id: informationLayer
         anchors.fill: parent
         visible: root.activeScreen === "legal" || root.activeScreen === "privacy" || root.activeScreen === "feedback"
         color: "transparent"
         z: 17
         ModalBlocker {}
-        InformationPage {
-            objectName: "informationPage"
+        Loader {
             anchors.fill: parent
             anchors.bottomMargin: root.edge + 126
-            privacy: root.activeScreen === "privacy"
-            feedback: root.activeScreen === "feedback"
-            backend: djconnect
-            onBack: root.activeScreen = "more"
+            // The Information page's transient reader and feedback controls
+            // are unnecessary until one of their routes is shown on compact.
+            active: !root.lowMemoryProfile || informationLayer.visible
+            sourceComponent: InformationPage {
+                objectName: "informationPage"
+                privacy: root.activeScreen === "privacy"
+                feedback: root.activeScreen === "feedback"
+                backend: djconnect
+                onBack: root.activeScreen = "more"
+            }
         }
     }
 
