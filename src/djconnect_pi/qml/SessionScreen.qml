@@ -18,7 +18,7 @@ Item {
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
-    readonly property var visibleTimelineEntries: historical
+    readonly property var visibleTimelineEntries: visible && historical
         ? (state.timeline.entries || []).filter(entry => entry.kind !== "dj_publication") : []
     readonly property var musicCanvas: owner ? owner.musicCanvas : null
     readonly property bool musicCanvasAvailable: liveViewOpen && !vibeScapeActive
@@ -819,6 +819,34 @@ Item {
     }
     property bool forecastMode: false
     property var flowBeforeForecast: null
+    // One return only: retain IDs and fingerprints, never hidden cards or their prose.
+    property var flowImpressionsBeforeForecast: null
+    function flowImpressionRevision(row) {
+        const impression = row.live_impression_display || {}
+        if (row.state === "source_withdrawn" || !impression.lead) return ""
+        return Qt.md5(JSON.stringify([row.revision || "", impression.lead, row.text || "", row.body || ""]))
+    }
+    function rememberFlowImpressionExpansion() {
+        if (!lowMemoryProfile) return
+        const rows = Object.create(null)
+        for (let i = 0; i < conversationRows.count; i++) {
+            const card = flowCardAt(conversationRows, i)
+            if (!card || !card.impressionExpanded) continue
+            const row = card.modelData
+            const id = row.entry_id || row.moment_id
+            const revision = flowImpressionRevision(row)
+            if (id && revision) rows[(row.entry_id ? "entry:" : "moment:") + id] = revision
+        }
+        flowImpressionsBeforeForecast = {context: composerContext, rows: rows}
+    }
+    function restoreFlowImpressionExpansion(card) {
+        const saved = flowImpressionsBeforeForecast
+        if (!saved || saved.context !== composerContext || !card) return
+        const row = card.modelData
+        const id = row.entry_id || row.moment_id
+        const expected = saved.rows[(row.entry_id ? "entry:" : "moment:") + id]
+        if (id && expected && expected === flowImpressionRevision(row)) card.expandedImpressionId = id
+    }
     readonly property bool showForecast: !historical && state.forecast_supported && forecastMode
     readonly property bool flowSearchBlocked: showForecast || vibeScapeActive
     onFlowSearchBlockedChanged: if (flowSearchBlocked && searchPanel && searchPanel.visible) searchPanel.close()
@@ -896,6 +924,9 @@ Item {
         else {
             if (forecastScroll && forecastScroll.contentItem) forecastScroll.contentItem.cancelFlick()
             restoreFlowAfterForecast()
+            if (flowImpressionsBeforeForecast) Qt.callLater(function() {
+                if (!screen.showForecast) screen.flowImpressionsBeforeForecast = null
+            })
         }
         syncMediaVisibility()
         syncSavedImpressionView()
@@ -921,6 +952,7 @@ Item {
     onComposerContextChanged: {
         clearFlowReturn()
         flowBeforeForecast = null
+        flowImpressionsBeforeForecast = null
         if (forecastScroll && forecastScroll.contentItem)
             forecastScroll.contentItem.contentY = forecastScroll.contentItem.originY
         forecastMode = false
@@ -1512,7 +1544,9 @@ Item {
         searchPanel.keyboardVisible = false
         searchInput.text = pending.query
         searchPanel.pendingArchiveMatch = pending
-        owner.searchArchive(pending.query)
+        if (owner.restoreArchiveSearch(pending.query, pending.sessionId))
+            Qt.callLater(searchPanel.restoreArchiveMatch)
+        else owner.searchArchive(pending.query)
     }
     function openArchiveMatch(sessionId) {
         if (!archiveSearchAvailable || !searchPanel.matchingQuery || owner.busy) return
@@ -1549,7 +1583,7 @@ Item {
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
     }
-    onVisibleChanged: { syncMediaVisibility(); if (!visible) { returnToAskDj = false; cancelArchiveRead(); if (owner) owner.clearArchive(); flowBeforeForecast = null; clearFlowReturn(); historyRead.stop(); historyReadProfile = ""; historyReadSession = ""; historyReadPending = false; readingRestore.stop(); pendingReadingAnchor = ""; closeTransient() } }
+    onVisibleChanged: { syncMediaVisibility(); if (!visible) { returnToAskDj = false; cancelArchiveRead(); if (owner) owner.clearArchive(); flowBeforeForecast = null; flowImpressionsBeforeForecast = null; clearFlowReturn(); historyRead.stop(); historyReadProfile = ""; historyReadSession = ""; historyReadPending = false; readingRestore.stop(); pendingReadingAnchor = ""; closeTransient() } }
     onHistoricalChanged: { if (historical) closePlaybackPanels(); syncMediaVisibility(); if (!historical) { archiveDetailReturn = null; cancelArchiveRead(); if (owner) owner.clearArchive() } readingRestore.stop(); pendingReadingAnchor = ""; readingOffset = 0; if (!historical && flowReturn) { historyScroll.contentItem.cancelFlick(); flowReturnRestore.restart() } }
     onSearchTargetChanged: Qt.callLater(syncSearchTarget)
     function syncSearchTarget() {
@@ -1565,7 +1599,7 @@ Item {
             Qt.callLater(function() {
                 if (screen.historyViewOpen && searchPanel.opened && handoff.scope === screen.composerContext
                         && handoff.sessionId === screen.searchTarget && handoff.query === searchInput.text.trim()) {
-                    screen.owner.clearArchiveSearch()
+                    screen.owner.suspendArchiveSearchForDetail()
                     screen.owner.search(handoff.sessionId, handoff.query)
                 }
             })
@@ -1952,6 +1986,7 @@ Item {
         }
         GlassSurface {
             visible: screen.sessionControlsVisible || screen.searchAvailable || deleteSavedSessions.visible
+                || waitingCard.useCompactMomentsShortcut
             Layout.preferredWidth: toolbarButtons.implicitWidth + 18
             Layout.fillHeight: true
             radius: height / 2
@@ -1961,6 +1996,8 @@ Item {
                 GlassButton {
                     objectName: "sessionToolbarMore"
                     visible: screen.compact && screen.sessionControlsVisible
+                        && (screen.searchAvailable || screen.musicCanvasAvailable)
+                    onVisibleChanged: if (!visible && moreChoices) moreChoices.close()
                     iconName: "more"; Accessible.name: screen.tr("more")
                     implicitWidth: 52; background: Item {}
                     onClicked: moreChoices.open()
@@ -1986,6 +2023,15 @@ Item {
                     hoverEnabled: true
                     implicitWidth: 52; background: Item {}
                     onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeletePanel.open() }
+                }
+                CurrentDJAvatar {
+                    objectName: "sessionCompactMomentsAvatar"
+                    visible: waitingCard.useCompactMomentsShortcut
+                    mood: screen.state.mood || ""
+                    momentsAvailable: screen.momentsMenuAvailable
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
                 }
                 GlassButton {
                     id: moodButton
@@ -2136,6 +2182,7 @@ Item {
             screen.flowBeforeForecast = {context: screen.composerContext,
                 anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - flick.originY}
             screen.clearFlowReturn()
+            screen.rememberFlowImpressionExpansion()
             screen.forecastMode = true
         }
         onVibeScapeRequested: screen.openVibeScape(modeSwitch.mapToItem(null, 0, 0).y)
@@ -2164,10 +2211,9 @@ Item {
         copyScope: screen.composerContext
     }
 
-    Menu {
+    FlowContextMenu {
         id: sessionCopyMenu
         objectName: "sessionCopyMenu"
-        modal: true
         property var sourceText: null
         property string originalText: ""
         property string scope: ""
@@ -2176,7 +2222,7 @@ Item {
             originalText = ""
             scope = ""
         }
-        MenuItem {
+        FlowContextMenuItem {
             objectName: "sessionCopyText"
             text: screen.tr("copy_notice")
             onTriggered: {
@@ -2239,6 +2285,15 @@ Item {
             canRefresh: forecastScroll.canRefreshForecast
             onRefreshRequested: screen.refreshRuntime(forecastScroll)
         }
+        Loader {
+            objectName: "sessionForecastContentLoader"
+            width: forecastScroll.availableWidth
+            active: forecastScroll.visible
+            sourceComponent: forecastContent
+        }
+    }
+    Component {
+        id: forecastContent
         ColumnLayout {
             width: parent.width; spacing: 16
             Rectangle {
@@ -2275,7 +2330,8 @@ Item {
                         anchors.centerIn: parent
                         width: parent.width
                         height: parent.height + 2 * horizonBanner.motionExtent
-                        source: forecastScroll.visible ? "horizon-hero-" + horizonBanner.mood + ".png" : ""
+                        source: "horizon-hero-" + horizonBanner.mood + ".png"
+                        cache: false
                         transform: Translate { y: horizonArtViewport.motionOffset }
                     }
                 }
@@ -2596,6 +2652,8 @@ Item {
             && screen.state.loaded && screen.state.runtime_state === "active" && !screen.state.error
         readonly property int flowSpacing: spaciousFlow ? 26 : 22
         readonly property int dockClearance: composerDock.visible ? composerDock.height + 144 : 132
+        // Like a safe-area inset, exclude the fixed composer from compact Flow hit testing.
+        readonly property bool reservesComposer: screen.compact && !screen.historical && composerDock.visible
         readonly property bool archiveAutoPageAllowed: visible && screen.historyViewOpen && screen.backend.paired
             && !screen.backend.demoMode && !screen.state.error && archiveMore.visible && archiveMore.enabled
             && !screen.historyNavigationBlocked && !screen.archiveMoreLoading
@@ -2605,9 +2663,9 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.margins: 20
         anchors.topMargin: screen.idleWelcome && !screen.compact ? 44 : spaciousFlow ? flowSpacing : 20
-        anchors.bottomMargin: screen.historical ? dockClearance : 0
+        anchors.bottomMargin: screen.historical || reservesComposer ? dockClearance : 0
         clip: true; contentWidth: availableWidth
-        contentHeight: historyContent.implicitHeight + (screen.historical ? 0 : dockClearance)
+        contentHeight: historyContent.implicitHeight + (screen.historical || reservesComposer ? 0 : dockClearance)
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         onContentHeightChanged: retainedCoverVisibility.start()
         onHeightChanged: retainedCoverVisibility.start()
@@ -3330,6 +3388,12 @@ Item {
                     && screen.state.playback.state === "paused"
                 readonly property bool idleMoments: confirmedIdle && screen.momentsMenuAvailable
                     && !screen.state.playback.item_id
+                // Flow's layout and its scrolling offset change independently.
+                readonly property real avatarTopInViewport: historyContent.y + y + waitingAvatar.y
+                    - historyScroll.contentItem.contentY
+                readonly property bool useCompactMomentsShortcut: historyScroll.reservesComposer && visible
+                    && waitingAvatar.visible && screen.momentsMenuAvailable
+                    && (avatarTopInViewport < 0 || avatarTopInViewport + waitingAvatar.height > historyScroll.height)
                 readonly property bool emptyFlow: screen.state.moments.length === 0 && screen.state.retained_flow.length === 0
                 readonly property bool showStartHint: (emptyFlow || idleMoments) && screen.state.runtime_state === "active"
                     && screen.state.loaded && !screen.state.error && !screen.state.playback.item_id
@@ -3348,7 +3412,8 @@ Item {
                         mood: screen.state.mood || ""
                         visible: !waitingCard.playbackPaused || screen.momentsMenuAvailable
                         momentsAvailable: screen.momentsMenuAvailable
-                        Accessible.ignored: !momentsAvailable && !reactionAvailable && !waitingCard.compactIdle
+                        enabled: !waitingCard.useCompactMomentsShortcut
+                        Accessible.ignored: !enabled || (!momentsAvailable && !reactionAvailable && !waitingCard.compactIdle)
                         Layout.preferredWidth: 64
                         Layout.preferredHeight: 64
                         Accessible.role: momentsAvailable || reactionAvailable ? Accessible.Button : Accessible.StaticText
@@ -3676,12 +3741,14 @@ Item {
                 onItemAdded: retainedCoverVisibility.start()
                 onItemRemoved: retainedCoverVisibility.start()
                 // Presentation only: canonical owner/model order remains ascending.
-                model: !screen.historical ? screen.displayedFlow : []
+                // Keep the canonical rows and Flow anchor; discard only the hidden presentation.
+                model: !screen.historical && (!screen.lowMemoryProfile || !screen.showForecast) ? screen.displayedFlow : []
                 Loader {
                     id: flowRow
                     required property var modelData
                     Layout.fillWidth: true
                     sourceComponent: modelData.bulletin ? bulletin : retained
+                    onLoaded: screen.restoreFlowImpressionExpansion(item)
                     Component {
                         id: bulletin
                         LiveMomentCard { modelData: flowRow.modelData.contribution }
@@ -3865,7 +3932,7 @@ Item {
                     SavedInterruptionNote { objectName: "sessionSavedInterruptedStatus" }
                     Repeater {
                         objectName: "sessionSavedSummary"
-                        model: screen.state.saved_summary || []
+                        model: screen.visible && screen.historical ? (screen.state.saved_summary || []) : []
                         SessionSummaryMetric { objectName: "sessionSavedSummaryMetric" }
                     }
                 }
@@ -4103,6 +4170,46 @@ Item {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 120
         width: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
         height: composerColumn.implicitHeight + 16; radius: 30; elevated: true
+        readonly property string confirmedMood: screen.state.runtime_state === "active" && screen.state.session_id
+            ? MoodTheme.key(screen.state.mood) : "default"
+        border.width: moodOutline.visible ? 0 : 1
+
+        // Reuse the Session palette for only the decorative outer stroke. The
+        // standalone Ask DJ surface, field, actions and opaque fallback stay neutral.
+        Canvas {
+            id: moodOutline
+            objectName: "sessionComposerMoodOutline"
+            anchors.fill: parent
+            visible: GlassStyle.enabled && composerDock.confirmedMood !== "default"
+            enabled: false
+            Accessible.ignored: true
+            readonly property color leadingColor: MoodTheme.moodColor(composerDock.confirmedMood, "gradientStart")
+            readonly property color midColor: MoodTheme.moodColor(composerDock.confirmedMood, "gradientMid")
+            readonly property color trailingColor: MoodTheme.moodColor(composerDock.confirmedMood, "gradientEnd")
+            onLeadingColorChanged: requestPaint()
+            onMidColorChanged: requestPaint()
+            onTrailingColorChanged: requestPaint()
+            onAvailableChanged: if (available) requestPaint()
+            onVisibleChanged: if (visible) requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (!visible || width < 2 || height < 2) return
+                const gradient = ctx.createLinearGradient(0, 0, width, 0)
+                gradient.addColorStop(0, leadingColor)
+                gradient.addColorStop(0.5, midColor)
+                gradient.addColorStop(1, trailingColor)
+                ctx.beginPath()
+                ctx.roundedRect(0.5, 0.5, width - 1, height - 1,
+                                Math.min(composerDock.radius - 0.5, (height - 1) / 2),
+                                Math.min(composerDock.radius - 0.5, (height - 1) / 2))
+                ctx.strokeStyle = gradient
+                ctx.lineWidth = 0.75
+                ctx.stroke()
+            }
+        }
         ColumnLayout {
             id: composerColumn
             anchors.fill: parent; anchors.margins: 8; spacing: 4
@@ -5770,13 +5877,13 @@ Item {
         }
         onResultChanged: if (pendingArchiveMatch) Qt.callLater(restoreArchiveMatch)
         onHasSearchResultsChanged: if (pendingArchiveMatch && hasSearchResults) Qt.callLater(restoreArchiveMatch)
-        function resetSearch() {
+        function resetSearch(preserveArchiveResults = false) {
             cancelTypedSearch()
             selectedMatchId = ""
             pendingArchiveMatch = null
             screen.archiveSearchHandoff = null
             screen.owner.clearSearch()
-            screen.owner.clearArchiveSearch()
+            if (!preserveArchiveResults) screen.owner.clearArchiveSearch()
         }
         function cancelTypedSearch() {
             typedSearchQuery = ""
@@ -5884,7 +5991,7 @@ Item {
             searchScrollGestures.pageDrag = null
             screen.cancelSearchRead()
             searchInput.clear()
-            resetSearch()
+            resetSearch(!!screen.pendingArchiveSearchReturn)
             if (screen.pendingArchiveSearchReturn) Qt.callLater(screen.restoreArchiveSearch)
             else if (restoreControlFocus) Qt.callLater(screen.restoreSearchControlFocus)
             restoreControlFocus = false
@@ -5963,9 +6070,10 @@ Item {
                 visible: searchPanel.searchError.length > 0
                 spacing: 12
                 Text {
+                    objectName: "sessionSearchErrorMessage"
                     text: screen.tr(searchPanel.searchError === "uncertain" ? "session_uncertain"
                         : (searchPanel.searchError === "profile_unavailable" || searchPanel.searchError === "profile_required")
-                        ? "session_profile_missing" : "session_error")
+                        ? "session_profile_missing" : screen.archiveSearchAvailable ? "session_archive_search_error" : "session_error")
                     color: BrandTheme.colors.warning
                     font.pixelSize: 18
                     wrapMode: Text.WordWrap
@@ -6455,10 +6563,6 @@ Item {
                 onClicked: { moreChoices.close(); screen.showSearch() }
             }
             GlassButton {
-                text: screen.tr("session_history"); Layout.fillWidth: true
-                onClicked: { moreChoices.close(); screen.openArchive() }
-            }
-            GlassButton {
                 objectName: "sessionMoreMusicCanvas"
                 visible: screen.musicCanvasAvailable
                 iconName: "image"
@@ -6503,14 +6607,17 @@ Item {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
-            Text {
-                objectName: "sessionConnectionType"
-                text: screen.connectionStatusText; textFormat: Text.PlainText
-                font.pixelSize: 22
-                color: screen.pairingRecoveryNeeded ? BrandTheme.colors.warning
+            ConnectionAboutAction {
+                objectName: "sessionConnectionAbout"
+                text: screen.tr("about")
+                status: screen.connectionStatusText
+                statusColor: screen.pairingRecoveryNeeded ? BrandTheme.colors.warning
                     : screen.connectionRetrying ? BrandTheme.colors.cyan : screen.connectionOffline ? BrandTheme.colors.danger
                     : screen.connectionMusicUnavailable ? BrandTheme.colors.warning : BrandTheme.colors.muted
-                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                onClicked: {
+                    connectionInfo.close()
+                    screen.navigate("about")
+                }
             }
             Text {
                 objectName: "sessionConnectionTransport"
@@ -6529,27 +6636,6 @@ Item {
             ConnectionAiBackendStatus {
                 heading: screen.backend.paired && !screen.backend.demoMode ? screen.tr("ai_backend_title") : ""
                 message: screen.tr("ai_backend_" + screen.backend.aiBackendStatus)
-            }
-            GlassButton {
-                objectName: "sessionConnectionAbout"
-                iconName: "info"
-                text: screen.tr("about")
-                Layout.fillWidth: true
-                onClicked: {
-                    connectionInfo.close()
-                    screen.navigate("about")
-                }
-            }
-            GlassButton {
-                objectName: "sessionConnectionAiCosts"
-                visible: screen.backend.paired && !screen.backend.demoMode
-                iconName: "info"
-                text: screen.tr("ai_costs_title")
-                Layout.fillWidth: true
-                onClicked: {
-                    connectionInfo.close()
-                    screen.navigate("about-ai-costs")
-                }
             }
             GlassButton {
                 objectName: "sessionConnectionPairAgain"

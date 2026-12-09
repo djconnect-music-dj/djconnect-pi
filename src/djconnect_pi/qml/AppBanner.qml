@@ -27,7 +27,7 @@ GlassCard {
 
         Image {
             objectName: "appBannerMark"
-            source: "brand-mark-128.png"
+            source: "djconnect-in-app-avatar.svg"
             Layout.preferredWidth: banner.logoSize
             Layout.preferredHeight: banner.logoSize
             fillMode: Image.PreserveAspectFit

@@ -51,31 +51,42 @@ GlassSurface {
             }
         }
     }
-    Canvas {
+    Loader {
         anchors.fill: parent
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.reset(); ctx.clearRect(0, 0, width, height)
-            var d = Math.min(width, height) * 0.66
-            ctx.save(); ctx.translate(width / 2, height / 2); ctx.scale(d, d)
-            ctx.lineCap = "round"; ctx.lineJoin = "round"
-            ctx.fillStyle = "#292929"; ctx.strokeStyle = "#66ffffff"; ctx.lineWidth = 0.004
-            ctx.beginPath(); ctx.arc(0.44, -0.38, 0.055, 0, 2 * Math.PI); ctx.fill(); ctx.stroke()
-            ctx.fillStyle = "#8C8C8C"; ctx.fillRect(0.412, -0.485, 0.065, 0.07)
-            ctx.beginPath(); ctx.moveTo(0.45, -0.46); ctx.lineTo(0.44, -0.38)
-            ctx.lineTo(0.38, 0.035); ctx.lineTo(0.18, 0.185)
-            ctx.strokeStyle = "#2E2E2E"; ctx.lineWidth = 0.028; ctx.stroke()
-            ctx.strokeStyle = "#DDDDDD"; ctx.lineWidth = 0.016; ctx.stroke()
-            ctx.fillStyle = "#B2B2B2"
-            ctx.beginPath(); ctx.arc(0.44, -0.38, 0.022, 0, 2 * Math.PI); ctx.fill()
-            ctx.beginPath(); ctx.moveTo(0.215, 0.17); ctx.lineTo(0.177, 0.13)
-            ctx.lineTo(0.112, 0.207); ctx.lineTo(0.15, 0.245); ctx.closePath()
-            ctx.fillStyle = "#2E2940"; ctx.fill(); ctx.strokeStyle = "#8Cffffff"; ctx.lineWidth = 0.004; ctx.stroke()
-            ctx.beginPath(); ctx.moveTo(0.13, 0.225); ctx.lineTo(0.113, 0.25)
-            ctx.strokeStyle = "#E6ffffff"; ctx.lineWidth = 0.006; ctx.stroke()
-            ctx.restore()
+        // Several routes keep their placeholder shell alive after artwork arrives.
+        // Drop the paint surface when hidden rather than merely hiding its pixels.
+        active: card.visible && width > 0 && height > 0
+        sourceComponent: tonearmSurface
+    }
+    Component {
+        id: tonearmSurface
+        Canvas {
+            objectName: "vinylTonearmCanvas"
+            onAvailableChanged: if (available) requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset(); ctx.clearRect(0, 0, width, height)
+                var d = Math.min(width, height) * 0.66
+                ctx.save(); ctx.translate(width / 2, height / 2); ctx.scale(d, d)
+                ctx.lineCap = "round"; ctx.lineJoin = "round"
+                ctx.fillStyle = "#292929"; ctx.strokeStyle = "#66ffffff"; ctx.lineWidth = 0.004
+                ctx.beginPath(); ctx.arc(0.44, -0.38, 0.055, 0, 2 * Math.PI); ctx.fill(); ctx.stroke()
+                ctx.fillStyle = "#8C8C8C"; ctx.fillRect(0.412, -0.485, 0.065, 0.07)
+                ctx.beginPath(); ctx.moveTo(0.45, -0.46); ctx.lineTo(0.44, -0.38)
+                ctx.lineTo(0.38, 0.035); ctx.lineTo(0.18, 0.185)
+                ctx.strokeStyle = "#2E2E2E"; ctx.lineWidth = 0.028; ctx.stroke()
+                ctx.strokeStyle = "#DDDDDD"; ctx.lineWidth = 0.016; ctx.stroke()
+                ctx.fillStyle = "#B2B2B2"
+                ctx.beginPath(); ctx.arc(0.44, -0.38, 0.022, 0, 2 * Math.PI); ctx.fill()
+                ctx.beginPath(); ctx.moveTo(0.215, 0.17); ctx.lineTo(0.177, 0.13)
+                ctx.lineTo(0.112, 0.207); ctx.lineTo(0.15, 0.245); ctx.closePath()
+                ctx.fillStyle = "#2E2940"; ctx.fill(); ctx.strokeStyle = "#8Cffffff"; ctx.lineWidth = 0.004; ctx.stroke()
+                ctx.beginPath(); ctx.moveTo(0.13, 0.225); ctx.lineTo(0.113, 0.25)
+                ctx.strokeStyle = "#E6ffffff"; ctx.lineWidth = 0.006; ctx.stroke()
+                ctx.restore()
+            }
         }
     }
 }

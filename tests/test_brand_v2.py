@@ -38,6 +38,18 @@ def test_imported_assets_match_exact_candidate_and_preserve_alpha_and_native_siz
         )
 
 
+def test_static_in_app_avatar_preserves_official_artwork_and_launcher_assets():
+    qml = ROOT / "src/djconnect_pi/qml"
+    avatar = qml / "djconnect-in-app-avatar.svg"
+    assert hashlib.sha256(avatar.read_bytes()).hexdigest() == (
+        "79bf5a70c58c222e5ebea6fa25f929d1c12b2127ee8a3c47c7aa9f907bd8460e"
+    )
+    assert '"*.svg"' in (ROOT / "pyproject.toml").read_text()
+    assert (qml / "AppBanner.qml").read_text().count(avatar.name) == 1
+    assert 'source: "app-icon.png"' in (qml / "UpdateProgress.qml").read_text()
+    assert (qml / "app-icon.png").is_file()
+
+
 def test_portal_embeds_canonical_local_wordmarks_and_micro_favicon():
     html = index_html("fixture").decode()
     assert 'sizes="32x32" href="data:image/png;base64,' in html

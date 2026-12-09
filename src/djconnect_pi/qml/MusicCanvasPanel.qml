@@ -16,8 +16,10 @@ GlassSheet {
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})
     readonly property string targetId: state.detail_target_id || ""
-    readonly property bool matteSizeAvailable: !!target.matte_size_available && !!style.matte && style.matte !== "off"
-    readonly property bool frameFinishAvailable: !!target.frame_available && style.matte === "frame"
+    readonly property bool presentationAvailable: !!target.presentation_available
+    readonly property bool matteSizeAvailable: presentationAvailable && !!target.matte_size_available
+        && !!style.matte && style.matte !== "off"
+    readonly property bool frameFinishAvailable: presentationAvailable && !!target.frame_available && style.matte === "frame"
     readonly property string forgettableTargetId: state.can_manage ? (target.id || "") : ""
     readonly property string forgetActionText: tr(target.allow_remaining || target.forgetting ? "forget_anyway" : "forget")
     property bool presentationSettingsOpen: false
@@ -30,6 +32,9 @@ GlassSheet {
         expandedChoice = ""
         screenOrientation = "portrait"
     }
+    // A transient read removes the entire current target projection, not its selected identity.
+    // Keep the disclosure for that retry, but collapse it on a confirmed capability withdrawal.
+    onTargetChanged: if (target.id && !target.presentation_available) presentationSettingsOpen = false
     onPresentationSettingsOpenChanged: if (!presentationSettingsOpen) expandedChoice = ""
 
     function tr(key) { return translate ? translate("canvas_" + key) : "" }
@@ -457,7 +462,8 @@ GlassSheet {
                     GlassButton {
                         id: presentationSettings
                         objectName: "musicCanvasPresentationSettings"
-                        visible: !!panel.target.presentation_available || panel.matteSizeAvailable || panel.frameFinishAvailable
+                        visible: panel.presentationAvailable
+                        enabled: !panel.state.busy
                         Layout.fillWidth: true
                         tertiary: true
                         textAlignment: Text.AlignLeft

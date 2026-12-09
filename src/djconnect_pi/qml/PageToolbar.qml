@@ -10,19 +10,18 @@ Control {
     property string title: ""
     property bool showConnection: false
     property bool showLeading: true
+    property bool leadingGlass: true
     property string connectionLabel: ""
     property string connectionText: ""
     property string connectionDetail: ""
     property string connectionIcon: "globe"
     property color connectionIconColor: BrandTheme.colors.text
     property string aboutLabel: ""
-    property string aiCostsLabel: ""
     property string aiBackendTitle: ""
     property string aiBackendMessage: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
     signal aboutRequested()
-    signal aiCostsRequested()
     signal stopDemoRequested()
     signal pairAgainRequested()
     onVisibleChanged: if (!visible) connectionInfo.close()
@@ -39,8 +38,18 @@ Control {
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             Text { text: bar.connectionLabel; textFormat: Text.PlainText; font.bold: true; font.pixelSize: 24; color: BrandTheme.colors.text; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            ConnectionAboutAction {
+                objectName: "pageToolbarConnectionAbout"
+                visible: bar.aboutLabel.length > 0
+                text: bar.aboutLabel
+                status: bar.connectionText
+                onClicked: {
+                    connectionInfo.close()
+                    bar.aboutRequested()
+                }
+            }
             Text {
-                objectName: "pageToolbarConnectionStatus"
+                visible: !bar.aboutLabel.length
                 text: bar.connectionText
                 textFormat: Text.PlainText
                 font.pixelSize: 22
@@ -61,28 +70,6 @@ Control {
             ConnectionAiBackendStatus {
                 heading: bar.aiBackendTitle
                 message: bar.aiBackendMessage
-            }
-            GlassButton {
-                objectName: "pageToolbarConnectionAbout"
-                visible: bar.aboutLabel.length > 0
-                text: bar.aboutLabel
-                iconName: "info"
-                Layout.fillWidth: true
-                onClicked: {
-                    connectionInfo.close()
-                    bar.aboutRequested()
-                }
-            }
-            GlassButton {
-                objectName: "pageToolbarConnectionAiCosts"
-                visible: bar.aiCostsLabel.length > 0
-                text: bar.aiCostsLabel
-                iconName: "info"
-                Layout.fillWidth: true
-                onClicked: {
-                    connectionInfo.close()
-                    bar.aiCostsRequested()
-                }
             }
             GlassButton {
                 objectName: "pageToolbarPairAgain"
@@ -117,6 +104,7 @@ Control {
             height: 58; spacing: 12
             GlassSurface {
                 objectName: "pageToolbarLeading"
+                tertiary: !bar.leadingGlass
                 visible: bar.showLeading && leadingRow.children.length > 0
                 Layout.preferredWidth: leadingRow.implicitWidth + 12
                 Layout.fillHeight: true; radius: height / 2

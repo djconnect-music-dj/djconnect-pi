@@ -98,6 +98,14 @@ assert not menu.property("opened"), "Long press cannot open a replacement contri
 QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
 QTest.qWait(120)
 assert menu.property("opened") and not action.property("revealed")
+assert menu.property("width") >= 300
+assert menu.property("background").metaObject().indexOfProperty("glassEnabled") >= 0
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(120)
+assert not menu.property("opened")
+QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+QTest.qWait(120)
+assert menu.property("opened")
 action.setProperty("allowed", False)
 QTest.qWait(120)
 assert not menu.property("opened")
@@ -139,6 +147,9 @@ for name in ("copy", "draft", "feedback"):
     QTest.qWait(120)
     item = visible_item(window.contentItem(), "sessionFlowContext-" + name)
     assert item is not None, name
+    assert item.height() >= 54 and item.property("font").pixelSize() >= 20
+    palette = item.property("background")
+    assert palette is not None and palette.metaObject().indexOfProperty("glassEnabled") >= 0
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=item.mapToScene(item.boundingRect().center()).toPoint())
     QTest.qWait(120)
 assert QGuiApplication.clipboard().text() == "An earlier reply"

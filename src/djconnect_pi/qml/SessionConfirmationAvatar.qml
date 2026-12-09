@@ -117,11 +117,14 @@ Item {
         }
     }
 
+    // The mood mark has no filled disk on the native Apple Flow/confirmation surfaces.
     Rectangle {
+        objectName: "sessionAvatarFocusOutline"
+        visible: avatar.activeFocus
         anchors.fill: parent
         radius: width / 2
-        color: "#99000000"
-        border.width: avatar.activeFocus ? 2 : 0
+        color: "transparent"
+        border.width: 2
         border.color: "white"
     }
     DJSessionMenuSymbol {

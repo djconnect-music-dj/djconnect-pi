@@ -80,17 +80,37 @@ try:
             break
         QTest.qWait(50)
     assert not splash.property("visible")
+    # More and all archive subviews must use the same persistent page shell.
+    backdrop = expect("persistentPageBackdrop")
+    assert window.property("usesPageBackdrop") is True
     click(window, "openSessionArchive")
     expect("sessionArchiveRow")
+    assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
     click(window, "sessionToolbarSearch")
     field = expect("sessionSearchInput")
+    assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     field.setProperty("text", "Zilverviool")
     QTest.qWait(120)
     click(window, "sessionSearchSubmit")
     expect("sessionArchiveSearchRow")
+    # Inject exactly the controller's transient archive-search response. The
+    # visible, explicit retry must preserve the query and recover in the archive.
+    owner._archive_search = {"query": "Zilverviool", "error": "unavailable"}
+    owner.changed.emit()
+    archive_error = expect("sessionSearchErrorMessage")
+    QTest.qWait(120)  # Let the newly visible Layout row position its Retry button.
+
+    assert archive_error.property("text") == "Zoeken in opgeslagen sessies is tijdelijk niet beschikbaar."
+    assert visible_item(window.contentItem(), "sessionArchiveSearchRow") is None
+    click(window, "sessionSearchRetry")
+    expect("sessionArchiveSearchRow")
+    assert visible_item(window.contentItem(), "sessionSearchErrorMessage") is None
+    assert field.property("text") == "Zilverviool"
+    original_deadline = owner._archive_search_context["deadline"]
     click(window, "sessionArchiveSearchRow")
     expect("sessionSavedStartTime")
+    assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert owner.state["timeline"]["session"]["session_id"] == next(iter(owner._demo_archives))
     access_label = expect("sessionHistoryAccessLabel")
     assert access_label.property("text") == backend.t("session_history_view_readonly")
@@ -108,6 +128,11 @@ try:
     assert restored.property("text") == "Zilverviool"
     assert not owner.state["timeline"].get("session")
     expect("sessionArchiveSearchRow")
+    assert owner._archive_search_context["deadline"] == original_deadline, "Back renewed the archive lookup"
+    click(window, "sessionSearchSubmit")
+    expect("sessionArchiveSearchRow")
+    assert owner._archive_search_context["deadline"] > original_deadline, "Refresh must bypass reuse"
+    print(f"PASS width {width}: archive Back reuses original lease; explicit refresh renews it")
 finally:
     delete(window)
     delete(engine)

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import "BrandTheme.js" as BrandTheme
 
 GlassCard {
@@ -47,6 +48,16 @@ GlassCard {
     signal feedbackRequested(string sessionId, string entryId)
     signal draftRequested(string sessionId, string entryId, string turnId, string displayedText)
     signal playbackChoiceRequested(string entryId, string actionId)
+    // Retained artwork is displayed in a box of at most 100 logical pixels.
+    // Request just enough decoded pixels for the display, not the full cover.
+    readonly property int thumbnailDecodePixels: Math.min(256, Math.ceil(128 * Math.max(1, Screen.devicePixelRatio)))
+    readonly property size thumbnailDecodeSize: {
+        const w = historyCard.entryArtwork.width
+        const h = historyCard.entryArtwork.height
+        if (!(w > 0 && h > 0)) return Qt.size(0, 0)
+        const scale = Math.min(1, historyCard.thumbnailDecodePixels / Math.max(w, h))
+        return Qt.size(Math.max(1, Math.floor(w * scale)), Math.max(1, Math.floor(h * scale)))
+    }
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property bool conversationMenu: !!flowDeletionScope
         && ["conversation_user", "conversation_dj"].includes(entry.kind)
@@ -323,17 +334,79 @@ GlassCard {
         id: retainedPlaybackChoices
         model: historySources.ready && playbackQueueSource.ready && !historyCard.sourceWithdrawn ? historyCard.playbackChoices : []
         GlassButton {
+            id: playbackChoice
             required property var modelData
             objectName: "sessionReplyPlayChoice"
             Layout.fillWidth: true
             iconName: historyCard.playbackChoiceIsOutput ? "speaker" : "play"
             text: modelData.subtitle ? modelData.title + "\n" + modelData.subtitle : modelData.title
-            wrapText: true
             tertiary: true
+            topPadding: 10
+            bottomPadding: 10
+            implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
             Accessible.name: historyCard.translate("play_now") + " · " + text
             busy: historyCard.playbackChoiceSending === modelData.id
             enabled: historyCard.playbackChoiceEnabled && !historyCard.playbackChoiceSending
             opacity: enabled || busy ? 1 : 0.4
+            contentItem: RowLayout {
+                spacing: 12
+                ColumnLayout {
+                    spacing: 2
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Text {
+                        objectName: "sessionReplyPlayTitle"
+                        text: playbackChoice.modelData.title
+                        textFormat: Text.PlainText
+                        font.pixelSize: playbackChoice.font.pixelSize
+                        font.bold: true
+                        color: playbackChoice.foregroundColor
+                        horizontalAlignment: Text.AlignLeft
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Accessible.ignored: true
+                    }
+                    Text {
+                        objectName: "sessionReplyPlaySubtitle"
+                        visible: text.length > 0
+                        text: playbackChoice.modelData.subtitle || ""
+                        textFormat: Text.PlainText
+                        font.pixelSize: 16
+                        color: BrandTheme.colors.muted
+                        horizontalAlignment: Text.AlignLeft
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Accessible.ignored: true
+                    }
+                }
+                Item {
+                    objectName: "sessionReplyPlayTrailing"
+                    Layout.preferredWidth: 28
+                    Layout.minimumWidth: 28
+                    Layout.preferredHeight: 28
+                    Layout.alignment: Qt.AlignVCenter
+                    FeatureIcon {
+                        objectName: "sessionReplyPlayGlyph"
+                        visible: !playbackChoice.busy
+                        anchors.fill: parent
+                        iconName: playbackChoice.iconName
+                        iconColor: playbackChoice.foregroundColor
+                        Accessible.ignored: true
+                    }
+                    Loader {
+                        anchors.fill: parent
+                        active: playbackChoice.busy && playbackChoice.visible
+                        sourceComponent: BusyIndicator {
+                            objectName: "buttonBusyIndicator"
+                            palette.dark: playbackChoice.foregroundColor
+                            running: true
+                            Accessible.ignored: true
+                        }
+                    }
+                }
+            }
             onClicked: historyCard.playbackChoiceRequested(historyCard.entry.entry_id, modelData.id)
         }
     }
@@ -343,7 +416,8 @@ GlassCard {
         spacing: 14
         Image {
             objectName: "sessionRetainedPlaybackCover"
-            readonly property bool authorized: !historyCard.sourceWithdrawn && historySources.ready
+            sourceSize: historyCard.thumbnailDecodeSize
+            readonly property bool authorized: historyCard.visible && !historyCard.sourceWithdrawn && historySources.ready
                 && historyCard.entryArtwork.role === "playback_thumbnail"
                 && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
             visible: authorized && status === Image.Ready
@@ -380,8 +454,9 @@ GlassCard {
         Image {
             id: replyArtwork
             objectName: "sessionRetainedReplyArtwork"
+            sourceSize: historyCard.thumbnailDecodeSize
             readonly property var asset: historyCard.entryArtwork
-            source: !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
+            source: historyCard.visible && !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
                 ? (asset.source || "") : ""
             cache: false
             smooth: true

@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -56,6 +56,33 @@ def find_item(parent, name):
     return None
 
 
+def visible_items(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        yield parent
+    for child in parent.childItems():
+        yield from visible_items(child, name)
+
+
+def assert_row_layout(row, *, title, artist="", icon="play", truncated=False):
+    title_item = find_item(row, "sessionReplyPlayTitle")
+    artist_item = find_item(row, "sessionReplyPlaySubtitle")
+    trailing = find_item(row, "sessionReplyPlayTrailing")
+    glyph = find_item(row, "sessionReplyPlayGlyph")
+    assert title_item.property("text") == title
+    assert glyph.property("iconName") == icon
+    assert glyph.mapToItem(row, QPointF()).x() > row.width() / 2
+    assert trailing.mapToItem(row, QPointF(trailing.width(), 0)).x() >= row.width() - 16
+    for label in (title_item, artist_item) if artist else (title_item,):
+        alignment = QQmlExpression(QQmlEngine.contextForObject(label), label, "horizontalAlignment === Text.AlignLeft")
+        assert alignment.evaluate() == (True, False)
+        assert label.mapToItem(row, QPointF()).x() <= 16
+        assert label.mapToItem(row, QPointF(label.width(), 0)).x() + 8 < trailing.mapToItem(row, QPointF()).x()
+        if truncated:
+            assert label.property("truncated"), (width, label.property("text"), label.width())
+    if artist:
+        assert artist_item.property("text") == artist
+
+
 def play_response(binding, session_id, message_id, _result_id, action_id):
     output = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
               "device_id": "speaker-a", "title": "Speaker A", "result_set_id": "set-2", "action_id": "output-1"}
@@ -70,13 +97,18 @@ def play_response(binding, session_id, message_id, _result_id, action_id):
 
 
 def choice_position(choice, scroll):
-    position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
-    if position.y() > min(window.height() - 150, 600):
-        scroll.setProperty("contentY", scroll.property("contentY") + position.y() - 450)
+    center = QPointF(choice.width() / 2, choice.height() / 2)
+    point = choice.mapToItem(scroll, center)
+    inset = choice.height() / 2
+    if not inset <= point.y() <= scroll.height() - inset:
+        desired = scroll.property("contentY") + point.y() - scroll.height() / 2
+        origin = scroll.property("originY")
+        extent = max(0, scroll.property("contentHeight") - scroll.height())
+        scroll.setProperty("contentY", min(origin + extent, max(origin, desired)))
         QTest.qWait(120)
-        position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
-    assert 0 < position.y() < min(window.height(), 800)
-    return position.toPoint()
+        point = choice.mapToItem(scroll, center)
+    assert inset <= point.y() <= scroll.height() - inset, (width, point, scroll.height())
+    return choice.mapToScene(center).toPoint()
 
 
 try:
@@ -95,14 +127,20 @@ try:
     backend.jobs = []
     backend._question_executor.submit = backend.jobs.append
     translate = backend.tr_key
-    entry = offer_reply_playback(owner, backend, catalogue=True)
+    long_title = "An exceptionally long track title from the offered catalogue " * 4
+    long_artist = "An exceptionally long artist list from the offered catalogue " * 4
+    entry = offer_reply_playback(owner, backend, catalogue=True, extra_choices=({
+        "kind": "track", "result_set_id": "set-1", "action_id": "track-2",
+        "title": long_title, "artist": long_artist,
+    },))
     backend.tr_key = translate
     assert owner.screenState["reply_playback"]["entry_id"] == entry["entry_id"]
     owner.transport.play_reply_choice.side_effect = play_response if requires_output else SessionError("uncertain")
     backend._session_executor.submit.reset_mock()
     QTest.qWait(170)
-    choice = find_item(window.contentItem(), "sessionReplyPlayChoice")
-    assert choice is not None
+    choice, second = visible_items(window.contentItem(), "sessionReplyPlayChoice")
+    assert_row_layout(choice, title="Offered track", artist="Pearl Jam")
+    assert_row_layout(second, title=long_title.strip(), artist=long_artist.strip(), truncated=True)
     owner._set_running(98, "refresh")
     owner.changed.emit()
     assert not choice.isEnabled()
@@ -125,6 +163,10 @@ try:
     assert owner.screenState["reply_playback"]["entry_id"] == entry["entry_id"]
     assert owner.screenState["reply_playback"]["sending"] == "track-1"
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, position)
+    assert not choice.isEnabled() and not second.isEnabled()
+    busy = find_item(choice, "buttonBusyIndicator")
+    trailing = find_item(choice, "sessionReplyPlayTrailing")
+    assert busy is not None and busy.parentItem().parentItem() == trailing
     worker_calls = backend._session_executor.submit.call_args_list
     assert len(worker_calls) == 1
     worker_calls[0].args[0]()
@@ -137,6 +179,7 @@ try:
         assert owner.screenState["reply_playback"]["output"] and owner.transport.play_reply_choice.call_count == 1
         speaker = find_item(window.contentItem(), "sessionReplyPlayChoice")
         assert speaker is not None and speaker.isEnabled() and speaker.property("text") == "Speaker A"
+        assert_row_layout(speaker, title="Speaker A", icon="speaker")
         QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, choice_position(speaker, scroll))
         assert owner.screenState["reply_playback"]["sending"] == "output-1"
         worker_calls = backend._session_executor.submit.call_args_list

@@ -2382,6 +2382,63 @@ def test_archive_search_publishes_read_only_headers_and_clears_on_navigation(con
     owner.transport.history.assert_called_once()
 
 
+@pytest.mark.parametrize("condition", ["same", "query", "detail", "owner", "epoch", "ttl",
+                                       "retention", "offline", "partial", "withdrawn", "oversize", "oversize_field"])
+def test_archive_search_back_reuses_only_current_complete_authorized_result(controller, condition):
+    owner, backend = controller
+    host = clock_fixture(owner)
+    enable_search(owner)
+    deadline = owner._clock.now() + (5 if condition == "retention" else 60)
+    binding = owner.transport.binding()
+    headers = [{"session_id": "saved", "_history_deadline": deadline}]
+    if condition == "oversize":
+        headers.extend({"session_id": f"extra-{i}", "_history_deadline": deadline} for i in range(24))
+    if condition == "oversize_field":
+        headers[0]["revision"] = "r" * 513
+    owner._read_archive_search = Mock(return_value={
+        "query": "zilverviool", "complete": condition != "partial",
+        "sessions": [{**row, "thumbnail_blob": b"remove-me", "extra_summary": {}} for row in headers],
+    })
+    owner.searchArchive("zilverviool")
+    backend.jobs.pop()()
+    if condition != "partial":
+        assert owner._archive_search_context["binding"] == binding
+        lease = owner._archive_search_context["deadline"]
+
+    # Real opening is covered by the native Back probe. Drive the controller
+    # handoff without adding format-dependent retained timeline fixtures here.
+    with patch.object(owner, "openSaved", side_effect=lambda sid: setattr(
+            owner, "_timeline", {"session": {"session_id": sid, "read_only": True}})):
+        owner.openArchiveSearchResult("saved")
+    owner.suspendArchiveSearchForDetail()
+    assert owner.archiveSearchState == {}
+    owner.closeSaved()
+    if condition == "owner":
+        backend.cfg.explicit_profile_id = backend.cfg.active_profile_id = "another-owner"
+    elif condition == "epoch":
+        owner._owner_epoch += 1
+    elif condition in {"ttl", "retention"}:
+        host.tick += 16 if condition == "ttl" else 6
+    elif condition == "offline":
+        owner._connection_offline = True
+    elif condition == "withdrawn":
+        owner.invalidateArchive()
+
+    reused = owner.restoreArchiveSearch("changed" if condition == "query" else " zilverviool ",
+                                        "different" if condition == "detail" else "saved")
+    assert reused is (condition == "same")
+    assert owner.archiveSearchState == ({"query": "zilverviool", "complete": True, "sessions": headers}
+                                         if reused else {})
+    assert not backend.jobs
+    owner._read_archive_search.assert_called_once()
+    if reused:
+        assert owner._archive_search_context["deadline"] == lease
+        assert not owner.restoreArchiveSearch("zilverviool", "saved")  # no second handoff
+        owner.searchArchive("zilverviool")  # explicit refresh is always fresh
+        backend.jobs.pop()()
+        assert owner._read_archive_search.call_count == 2
+
+
 def test_archive_search_admits_a_content_hit_only_until_its_retention_deadline(controller):
     from test_session_history_view import search_fixture
 

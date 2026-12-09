@@ -25,6 +25,7 @@ Window {{
     property bool loaded: false
     property bool refreshing: false
     property bool detailsAvailable: true
+    property bool presentationAvailable: true
     property bool setupRequired: false
     property bool capacityFixture: false
     property string submittedOrientation: ""
@@ -58,8 +59,9 @@ Window {{
             preview_available: true, artwork_available: true, artwork_pending: fixture.artworkPending,
             can_request_artwork: !fixture.artworkPending,
             remote_cleanup: true,
-            presentation_available: true, per_screen: true, matte_size_available: true,
-            frame_available: true, style: {{composition: fixture.composition, cadence: "track", matte: "frame",
+            presentation_available: fixture.presentationAvailable, per_screen: true, matte_size_available: true,
+            frame_available: true, style: {{composition: fixture.composition, cadence: "track",
+                                          matte: fixture.presentationAvailable ? "frame" : "matching",
                                           matte_size: "medium", frame_finish: "teak", show_track_title: fixture.trackTitleEnabled}}
         }} : {{}}}})
         function select(id) {{ fixture.screenId = id; return true }}
@@ -194,6 +196,23 @@ assert not help_text.isVisible()
 settings = item_named("musicCanvasPresentationSettings")
 fields = item_named("musicCanvasPresentationFields")
 assert settings.isVisible() and not fields.property("active")
+# Frame and matte sub-capabilities are always set in this fixture. They cannot
+# provide settings when the parent presentation grant is absent.
+window.setProperty("presentationAvailable", False)
+QTest.qWait(120)
+assert not settings.isVisible() and not fields.property("active")
+assert window.property("screenId") == "first" and window.property("writes") == 0
+window.setProperty("presentationAvailable", True)
+QTest.qWait(120)
+click(settings, settings.width() - 12)
+assert fields.property("active")
+window.setProperty("presentationAvailable", False)
+QTest.qWait(120)
+assert not settings.isVisible() and not fields.property("active")
+window.setProperty("presentationAvailable", True)
+QTest.qWait(120)
+assert settings.isVisible() and not fields.property("active")
+assert window.property("writes") == 0
 new_artwork = item_named("musicCanvasNewArtwork")
 assert item_named("musicCanvasPreviewArea").isVisible() and new_artwork.isVisible()
 window.setProperty("artworkPending", True)
@@ -240,7 +259,7 @@ selected = item_named("musicCanvasOption-composition-central")
 assert selected.isVisible() and selected.property("iconName") == "checkmark"
 window.setProperty("refreshing", True)
 QTest.qWait(120)
-assert selected.isVisible() and not selected.isEnabled()
+assert selected.isVisible() and not selected.isEnabled() and not settings.isEnabled()
 assert not item_named("musicCanvasListProgress").isVisible()
 window.setProperty("refreshing", False)
 QTest.qWait(120)
