@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.1.17
+
+- Reduce startup rendering on the compact Pi by sharing the page backdrop and releasing the startup splash after it fades.
+- Delay building More, Logs, Information and About content until needed, preserving existing navigation, focus and access rules.
+- Release hidden touch keyboard keys and closed VibeCast panel controls on the compact Pi while preserving input state and the normal VibeCast behavior.
+
 ## 4.1.16
 
 - Use the brand-purple Session volume slider and show a recoverable warning when available speakers cannot be confirmed.

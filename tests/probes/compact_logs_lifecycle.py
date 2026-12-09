@@ -1,0 +1,153 @@
+"""Native compact Logs window lifecycle and guarded controls, no network."""
+
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete, isValid
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width, config_path = int(sys.argv[1]), Path(sys.argv[2])
+log = config_path.with_name("synthetic.log")
+data = "First fixture line.\nLatest fixture track.\n"
+log.write_text(data)
+save_config(config_path, Config(
+    log_level="INFO", log_file=str(log),
+    paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
+    explicit_profile_id="owner", active_profile_type="personal", active_profile_privacy_mode="private",
+    session_refresh_seconds=60, release_profile="pi-zero-2w-arm64" if width < 900 else "pi5-arm64",
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 720 if width == 720 else 1920)
+window.setProperty("activeScreen", "session")
+window.setProperty("splashVisible", False)
+window.setX(0)
+window.setY(0)
+window.requestActivate()
+
+
+def find(parent, check):
+    if check(parent):
+        return parent
+    return next((found for child in parent.childItems() if (found := find(child, check))), None)
+
+
+def named(name):
+    return find(window.contentItem(), lambda item: item.isVisible() and item.objectName() == name)
+
+
+def click(item):
+    assert item is not None, "control absent"
+    center = QPointF(item.width() / 2, item.height() / 2)
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     item.mapToScene(center).toPoint())
+
+
+def open_logs_from_more():
+    button = named("openLogsMenuItem")
+    scroll = named("moreMenuScroll")
+    assert button is not None and scroll is not None, (window.property("activeScreen"), backend.logLevel)
+    flick = scroll.property("contentItem")
+    position = button.mapToItem(flick.property("contentItem"), QPointF(0, 0)).y()
+    maximum = max(flick.property("originY"), flick.property("contentHeight") - flick.height())
+    flick.setProperty("contentY", min(max(0, position - 20), maximum))
+    QTest.qWait(70)
+    click(button)
+
+
+def evaluate(object_, script):
+    expression = QQmlExpression(QQmlEngine.contextForObject(object_), object_, script)
+    result, _ = expression.evaluate()
+    assert not expression.hasError(), expression.error().toString()
+    return result
+
+
+try:
+    QTest.qWait(420)
+    panel = evaluate(window, "logsPanel")
+    assert panel is not None and not panel.property("visible")
+    closed_count = len(panel.findChildren(QObject))
+    assert (closed_count < 75) if width < 900 else closed_count > 900
+    assert (window.findChild(QObject, "logsView") is None) == (width < 900)
+
+    if width < 900:
+        click(named("appTab-more"))
+    else:
+        window.setProperty("activeScreen", "more")
+    QTest.qWait(100)
+    assert window.property("activeScreen") == "more"
+    open_logs_from_more()
+    QTest.qWait(140)
+    view = named("logsView")
+    rows = named("logRows")
+    assert backend.logsVisible and "Latest fixture track" in backend.logsText, (backend.logsVisible, repr(backend.logsText))
+    assert (view.width(), view.height()) == (window.width(), window.height())
+    opened_count = len(panel.findChildren(QObject))
+    assert opened_count > 900
+    assert rows.property("count") == 2 and rows.property("atYBeginning")
+    assert named("logsSearchOpen").isEnabled()
+
+    click(named("logsSearchOpen"))
+    QTest.qWait(80)
+    search = named("logsSearchInput")
+    assert search is not None
+    search.setProperty("text", "track")
+    QTest.qWait(60)
+    assert evaluate(view, "matches.length") == 1
+    assert named("logsSearchMatchCount").isVisible()
+    click(named("logsSearchClose"))
+    QTest.qWait(80)
+    assert not view.property("searching")
+
+    click(named("logsClear"))
+    QTest.qWait(100)
+    assert window.property("clearLogsConfirmOpen")
+    cancel = find(window.contentItem(), lambda item: item.isVisible()
+                  and item.property("text") == backend.t("cancel")
+                  and hasattr(item, "clicked"))
+    click(cancel)
+    QTest.qWait(90)
+    assert not window.property("clearLogsConfirmOpen")
+    assert log.read_text() == data
+
+    back = find(view, lambda item: item.isVisible() and item.property("iconName") == "back")
+    click(back)
+    QTest.qWait(100)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert not backend.logsVisible and backend.logsText == ""
+    assert isValid(view) == (width >= 900)
+    assert len(panel.findChildren(QObject)) < 75 if width < 900 else isValid(view)
+
+    open_logs_from_more()
+    QTest.qWait(140)
+    reopened = named("logsView")
+    restored_rows = named("logRows")
+    assert not reopened.property("searching") and backend.logsVisible
+    assert restored_rows.property("count") == 2 and restored_rows.property("atYBeginning")
+    print(f"{width}: log panel held {closed_count} descendants closed / {opened_count} open; "
+          "native More entry, search, protected clear/cancel, close and reopen work.")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()
