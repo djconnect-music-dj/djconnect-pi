@@ -11,6 +11,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete, isValid
 
+from djconnect_pi import __version__
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 
@@ -59,7 +60,7 @@ try:
     canvas = window.findChild(QObject, "launchVinylArtwork")
     assert splash.isVisible() and card.isVisible()
     assert canvas.isVisible() and canvas.width() == canvas.height()
-    assert window.findChild(QObject, "launchVersion").property("text") == "v4.1.16"
+    assert window.findChild(QObject, "launchVersion").property("text") == f"v{__version__}"
     assert window.findChild(QObject, "launchSpinner").isVisible()
     original_shape = (card.width(), card.height(), canvas.width())
     before = len(splash.findChildren(QObject))
