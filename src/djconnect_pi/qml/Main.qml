@@ -9441,12 +9441,17 @@ BrandWindow {
 
         AppBackground { sessionCanvas: true }
         ModalBlocker {}
-        LogsView {
+        Loader {
             anchors.fill: parent
-            backend: djconnect
-            confirmationOpen: root.clearLogsConfirmOpen
-            findShortcutEnabled: root.active && !root.screenBlanked && !root.splashVisible
-            onClearRequested: root.clearLogsConfirmOpen = true
+            // Closed Logs has no retained selection or search; keep the outer
+            // shell and blocker, but instantiate its controls only when needed.
+            active: !root.lowMemoryProfile || logsPanel.visible
+            sourceComponent: LogsView {
+                backend: djconnect
+                confirmationOpen: root.clearLogsConfirmOpen
+                findShortcutEnabled: root.active && !root.screenBlanked && !root.splashVisible
+                onClearRequested: root.clearLogsConfirmOpen = true
+            }
         }
     }
 
