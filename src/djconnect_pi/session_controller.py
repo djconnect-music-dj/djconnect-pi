@@ -3480,7 +3480,9 @@ class SessionController(QObject):
         elif action == "reply_playback":
             self._reply_playback_busy = value["action_id"]
         review_generation = self._question_review_generation
-        if not background:
+        # A loaded Session schedules reads in the background, but an explicit
+        # refresh or playback confirmation still changes control admission now.
+        if not background or manual_refresh or playback_confirmation or seek_confirmation:
             self.changed.emit()
         if action == "question" and not value.get("speaker_scope"):
             self.pendingQuestionReady.emit()
