@@ -93,7 +93,7 @@ def test_explicit_send_reads_confirmed_conversation_not_transient_response_and_n
     assert owner.state['session_id'] == 's1'
 
 
-def offer_reply_playback(owner, backend, *, catalogue=False):
+def offer_reply_playback(owner, backend, *, catalogue=False, extra_choices=()):
     page = setup_composer(owner)
     owner._loaded = True
     owner.transport.play_reply_choice = Mock()
@@ -104,17 +104,19 @@ def offer_reply_playback(owner, backend, *, catalogue=False):
     entry["origin_message_id"] = "direct-reply"
     choice = {"kind": "track", "title": "Offered track", "result_set_id": "set-1", "action_id": "track-1"}
     if catalogue:
-        entry["text"] = "1 nummer gevonden."
+        entry["text"] = f"{1 + len(extra_choices)} nummer{'s' if extra_choices else ''} gevonden."
         choice["artist"] = "Pearl Jam"
+    choices = [choice, *extra_choices]
 
     def answer(binding, request):
         response = original_answer(binding, request)
         response["assistant_message"] = {"id": "direct-reply", "role": "assistant", "text": entry["text"],
-            "client_message_id": request["client_message_id"], "playback_actions": [choice]}
+            "client_message_id": request["client_message_id"], "playback_actions": choices}
         if catalogue:
-            response["assistant_message"].update(text=f"{entry['text']}\n1. Offered track — Pearl Jam",
-                text_source="qualified_catalog_result", items=[choice])
-        response["result_set"] = {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": [choice]}
+            summary = "\n".join(f"{i}. {item['title']} — {item['artist']}" for i, item in enumerate(choices, 1))
+            response["assistant_message"].update(text=f"{entry['text']}\n{summary}",
+                text_source="qualified_catalog_result", items=choices)
+        response["result_set"] = {"schema_version": 1, "result_set_id": "set-1", "expires_in": 30, "items": choices}
         return response
 
     owner.transport.question.side_effect = answer

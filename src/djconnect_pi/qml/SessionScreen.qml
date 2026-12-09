@@ -2211,10 +2211,9 @@ Item {
         copyScope: screen.composerContext
     }
 
-    Menu {
+    FlowContextMenu {
         id: sessionCopyMenu
         objectName: "sessionCopyMenu"
-        modal: true
         property var sourceText: null
         property string originalText: ""
         property string scope: ""
@@ -2223,7 +2222,7 @@ Item {
             originalText = ""
             scope = ""
         }
-        MenuItem {
+        FlowContextMenuItem {
             objectName: "sessionCopyText"
             text: screen.tr("copy_notice")
             onTriggered: {

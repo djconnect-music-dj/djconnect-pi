@@ -104,17 +104,17 @@ GlassButton {
         onTapped: if (pressedScope === deletionAction.scope) contextMenu.popup(card, point.position)
     }
 
-    Menu {
+    FlowContextMenu {
         id: contextMenu
         objectName: "sessionFlowContextMenu"
-        MenuItem {
+        FlowContextMenuItem {
             visible: deletionAction.canReveal
             text: deletionAction.actionLabel
             onTriggered: deletionAction.requestDelete()
         }
         Instantiator {
             model: deletionAction.contextActions
-            delegate: MenuItem {
+            delegate: FlowContextMenuItem {
                 required property var modelData
                 objectName: "sessionFlowContext-" + modelData.name
                 text: modelData.label
