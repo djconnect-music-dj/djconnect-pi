@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import "BrandTheme.js" as BrandTheme
 
 GlassCard {
@@ -47,6 +48,16 @@ GlassCard {
     signal feedbackRequested(string sessionId, string entryId)
     signal draftRequested(string sessionId, string entryId, string turnId, string displayedText)
     signal playbackChoiceRequested(string entryId, string actionId)
+    // Retained artwork is displayed in a box of at most 100 logical pixels.
+    // Request just enough decoded pixels for the display, not the full cover.
+    readonly property int thumbnailDecodePixels: Math.min(256, Math.ceil(128 * Math.max(1, Screen.devicePixelRatio)))
+    readonly property size thumbnailDecodeSize: {
+        const w = historyCard.entryArtwork.width
+        const h = historyCard.entryArtwork.height
+        if (!(w > 0 && h > 0)) return Qt.size(0, 0)
+        const scale = Math.min(1, historyCard.thumbnailDecodePixels / Math.max(w, h))
+        return Qt.size(Math.max(1, Math.floor(w * scale)), Math.max(1, Math.floor(h * scale)))
+    }
     readonly property bool sourceWithdrawn: entry.state === "source_withdrawn"
     readonly property bool conversationMenu: !!flowDeletionScope
         && ["conversation_user", "conversation_dj"].includes(entry.kind)
@@ -343,7 +354,8 @@ GlassCard {
         spacing: 14
         Image {
             objectName: "sessionRetainedPlaybackCover"
-            readonly property bool authorized: !historyCard.sourceWithdrawn && historySources.ready
+            sourceSize: historyCard.thumbnailDecodeSize
+            readonly property bool authorized: historyCard.visible && !historyCard.sourceWithdrawn && historySources.ready
                 && historyCard.entryArtwork.role === "playback_thumbnail"
                 && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
             visible: authorized && status === Image.Ready
@@ -380,8 +392,9 @@ GlassCard {
         Image {
             id: replyArtwork
             objectName: "sessionRetainedReplyArtwork"
+            sourceSize: historyCard.thumbnailDecodeSize
             readonly property var asset: historyCard.entryArtwork
-            source: !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
+            source: historyCard.visible && !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
                 ? (asset.source || "") : ""
             cache: false
             smooth: true

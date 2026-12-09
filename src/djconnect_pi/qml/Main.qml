@@ -141,7 +141,7 @@ BrandWindow {
     Binding { target: GlassStyle; property: "hardware"; value: root.wallProfile && root.GraphicsInfo.api === GraphicsInfo.OpenGL }
     Binding { target: GlassStyle; property: "awake"; value: root.visible && !root.screenBlanked }
     readonly property bool usesPageBackdrop: ["session", "queue", "playlists", "trackinsight", "discover",
-        "more", "settings", "musicdna", "askdj", "legal", "privacy", "feedback"].includes(activeScreen)
+        "more", "settings", "musicdna", "askdj", "legal", "privacy", "feedback", "history", "session-history"].includes(activeScreen)
     readonly property bool showsSessionBackdrop: activeScreen === "session" && sessionHeader.runtime_state === "active"
 
     // Keep the backdrop outside the page loaders so a slow page never exposes a different surface.
@@ -442,13 +442,11 @@ BrandWindow {
         connectionIconColor: connectionProblem === "ha_connection_unavailable" ? BrandTheme.colors.danger
             : connectionProblem ? BrandTheme.colors.warning : BrandTheme.colors.text
         aboutLabel: root.tr("about")
-        aiCostsLabel: djconnect.paired && !djconnect.demoMode ? root.tr("ai_costs_title") : ""
         aiBackendTitle: djconnect.paired && !djconnect.demoMode ? root.tr("ai_backend_title") : ""
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
         onAboutRequested: root.aboutOpen = true
-        onAiCostsRequested: root.openAboutAiCosts()
         onStopDemoRequested: root.leaveDemoMode()
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
     }
@@ -2963,10 +2961,37 @@ BrandWindow {
         }
     }
 
+    component AboutTextAction: Button {
+        id: action
+        property int textAlignment: Text.AlignLeft
+        property bool wrapText: true
+        activeFocusOnTab: true
+        focusPolicy: Qt.StrongFocus
+        padding: 4
+        implicitWidth: Math.max(48, implicitContentWidth + leftPadding + rightPadding)
+        implicitHeight: Math.max(48, implicitContentHeight + topPadding + bottomPadding)
+        background: null
+        Keys.onReturnPressed: { if (enabled) clicked() }
+        Keys.onEnterPressed: { if (enabled) clicked() }
+        contentItem: Text {
+            text: action.text
+            textFormat: Text.PlainText
+            color: action.enabled ? BrandTheme.colors.text : BrandTheme.colors.muted
+            font.pixelSize: root.wallProfile ? 20 : 16
+            font.underline: action.enabled
+            font.bold: action.visualFocus || action.hovered || action.down
+            horizontalAlignment: action.textAlignment
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: action.wrapText ? Text.Wrap : Text.NoWrap
+            Accessible.ignored: true
+        }
+    }
+
     component AboutCopyValue: RowLayout {
         id: aboutCopyValue
         required property string text
         required property string labelKey
+        property color valueColor: BrandTheme.colors.text
         spacing: 8
         Layout.fillWidth: true
 
@@ -2975,7 +3000,7 @@ BrandWindow {
             objectName: "aboutCopyValueText"
             text: aboutCopyValue.text
             textFormat: TextEdit.PlainText
-            color: BrandTheme.colors.text
+            color: aboutCopyValue.valueColor
             font.pixelSize: 20
             wrapMode: TextEdit.Wrap
             readOnly: true
@@ -2984,14 +3009,10 @@ BrandWindow {
             Layout.fillWidth: true
         }
 
-        GlassButton {
+        AboutTextAction {
             objectName: "aboutCopyValueAction"
             readonly property string copyLabel: root.tr(labelKey)
-            iconName: "copy"
-            tertiary: true
-            padding: 5
-            implicitWidth: 40
-            implicitHeight: 40
+            text: root.tr("about_copy_action")
             Accessible.name: copyLabel
             ToolTip.text: copyLabel
             ToolTip.visible: hovered
@@ -3379,533 +3400,414 @@ BrandWindow {
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 22
             title: root.tr("setup_title")
-            leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
+            leading: [ GlassButton { objectName: "settingsBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
         }
 
         ScrollView {
             id: settingsScroll
+            objectName: "settingsScroll"
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             anchors.top: settingsToolbar.bottom
-            anchors.margins: 22
+            anchors.margins: settingsPanel.width < 900 ? 18 : 24
             anchors.bottomMargin: 130
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             contentWidth: availableWidth
+            contentHeight: settingsGroups.height
 
-            ColumnLayout {
-                width: Math.max(0, settingsScroll.availableWidth)
-                spacing: 20
+            function revealKeyboardFocus(item) {
+                if (!visible || !item || item.visualFocus !== true || !contentItem) return
+                let current = item
+                while (current && current !== settingsGroups) current = current.parent
+                if (!current) return
+                const flick = contentItem
+                const position = item.mapToItem(flick.contentItem, 0, 0).y
+                const y = flick.contentY
+                const margin = 12
+                const targetY = position < y + margin ? position - margin
+                    : position + item.height > y + flick.height - margin ? position + item.height + margin - flick.height : y
+                flick.contentY = Math.max(flick.originY, Math.min(targetY,
+                    flick.originY + Math.max(0, flick.contentHeight - flick.height)))
+            }
 
-                PurpleButton {
-                    objectName: "settingsOpenLocalTerminal"
-                    text: root.tr("local_terminal")
-                    enabled: djconnect.localTerminalAvailable && !djconnect.busy
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 58
-                    onClicked: djconnect.openLocalTerminal()
+            Connections {
+                target: root
+                function onActiveFocusItemChanged() {
+                    Qt.callLater(() => settingsScroll.revealKeyboardFocus(root.activeFocusItem))
                 }
+            }
 
-                Text {
-                    visible: !djconnect.localTerminalAvailable
-                    text: root.tr("local_terminal_disabled")
-                    color: BrandTheme.colors.muted
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
+            GridLayout {
+                id: settingsGroups
+                objectName: "settingsGroups"
+                width: Math.min(settingsScroll.availableWidth, 1136)
+                height: implicitHeight
+                x: Math.max(0, (settingsScroll.availableWidth - width) / 2)
+                columns: width < 870 ? 1 : 2
+                uniformCellWidths: true
+                rowSpacing: 16
+                columnSpacing: 16
 
-                DangerButton {
-                    objectName: "settingsShutdownDevice"
-                    text: root.tr("shutdown_device")
-                    font.pixelSize: 24
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 58
-                    onClicked: root.shutdownConfirmOpen = true
-                }
+                SettingsGroup {
+                    objectName: "settingsDisplayGroup"
+                    title: root.tr("settings_display_group")
+                    iconName: "control"
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    BrandSwitch {
-                        objectName: "glassAppearanceToggle"
-                        text: root.tr("glass_title")
-                        font.pixelSize: 24
-                        checked: djconnect.glassEnabled
-                        onToggled: djconnect.setGlassEnabled(checked)
-                        Accessible.name: root.tr("glass_title")
+                    SettingsRow {
+                        title: root.tr("language")
+                        SettingsChoice {
+                            id: languageBox
+                            objectName: "settingsLanguage"
+                            Accessible.name: root.tr("language")
+                            model: [
+                                { code: "system", label: root.tr("system_language") },
+                                { code: "en", label: "English" },
+                                { code: "nl", label: "Nederlands" },
+                                { code: "de", label: "Deutsch" },
+                                { code: "fr", label: "Français" },
+                                { code: "es", label: "Español" }
+                            ]
+                            textRole: "label"
+                            valueRole: "code"
+                            currentIndex: settingsPanel.languageIndex()
+                            displayText: currentValue === "system" ? currentText + " (" + djconnect.languageName + ")" : currentText
+                            onActivated: djconnect.setLanguage(currentValue)
+                        }
                     }
-                    Text {
-                        text: root.tr("glass_description")
-                        color: BrandTheme.colors.muted; font.pixelSize: 20
-                        wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                        Layout.fillWidth: true
+                    SettingsRow {
+                        title: root.tr("glass_title")
+                        caption: root.tr("glass_description")
+                        additionalCaption: root.liquidGlassEnabled && !GlassStyle.hardware ? root.tr("glass_fallback") : ""
+                        BrandSwitch {
+                            objectName: "glassAppearanceToggle"
+                            Layout.minimumHeight: 48
+                            checked: djconnect.glassEnabled
+                            onToggled: djconnect.setGlassEnabled(checked)
+                            Accessible.name: root.tr("glass_title")
+                        }
                     }
-                    Text {
-                        visible: root.liquidGlassEnabled && !GlassStyle.hardware
-                        text: root.tr("glass_fallback")
-                        color: BrandTheme.colors.muted; font.pixelSize: 18
-                        wrapMode: Text.WordWrap; textFormat: Text.PlainText
-                        Layout.fillWidth: true
+                    SettingsRow {
+                        title: root.tr("screen_off")
+                        SettingsChoice {
+                            objectName: "settingsScreenTimeout"
+                            readonly property var timeoutChoices: [30, 60, 90, 120, 180, 240, 300, 600]
+                            model: timeoutChoices.map(seconds => root.tr("session_refresh_seconds").replace("%1", seconds))
+                            currentIndex: Math.max(0, timeoutChoices.indexOf(djconnect.screenTimeoutSeconds))
+                            Accessible.name: root.tr("screen_off")
+                            onActivated: function(index) { djconnect.setScreenTimeoutSeconds(timeoutChoices[index]) }
+                        }
                     }
-                }
-                PurpleButton {
-                    objectName: "settingsDemoMode"
-                    text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")
-                    font.pixelSize: 24
-                    Layout.fillWidth: true
-                    enabled: djconnect.demoMode || (!djconnect.busy && !djconnect.statusRefreshing
-                        && !djconnect.askDjBusy && !djconnect.sharedSettingsBusy
-                        && !djconnect.djSession.busy && !djconnect.djSession.questionBusy)
-                    onClicked: {
-                        if (djconnect.demoMode) {
-                            root.leaveDemoMode()
-                        } else if (djconnect.enterDemoMode()) {
-                            root.activeScreen = "session"
+                    SettingsRow {
+                        title: root.tr("brightness")
+                        Slider {
+                            id: brightnessSlider
+                            objectName: "settingsBrightness"
+                            Accessible.name: root.tr("brightness")
+                            Accessible.description: Math.round(value) + "%"
+                            Layout.minimumWidth: 72
+                            Layout.minimumHeight: 48
+                            from: 10
+                            to: 100
+                            stepSize: 1
+                            value: djconnect.screenBrightnessPercent
+                            Layout.fillWidth: true
+                            onMoved: djconnect.setScreenBrightnessPercent(Math.round(value))
+                            background: Rectangle {
+                                x: brightnessSlider.leftPadding
+                                y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
+                                width: brightnessSlider.availableWidth
+                                height: 10
+                                radius: 5
+                                color: root.moodColor("chip")
+
+                                Rectangle {
+                                    width: brightnessSlider.visualPosition * parent.width
+                                    height: parent.height
+                                    radius: parent.radius
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: root.moodColor("sliderStart") }
+                                        GradientStop { position: 1.0; color: root.moodColor("sliderEnd") }
+                                    }
+                                }
+                            }
+                            handle: Rectangle {
+                                x: brightnessSlider.leftPadding + brightnessSlider.visualPosition * (brightnessSlider.availableWidth - width)
+                                y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
+                                width: 30
+                                height: 30
+                                radius: 15
+                                color: BrandTheme.colors.text
+                                border.color: brightnessSlider.visualFocus ? BrandTheme.colors.focus : BrandTheme.colors.muted
+                                border.width: brightnessSlider.visualFocus ? 2 : 1
+                            }
+                        }
+
+                        Text {
+                            text: Math.round(brightnessSlider.value) + "%"
+                            color: BrandTheme.colors.text
+                            font.pixelSize: 20
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: 48
                         }
                     }
                 }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
+                SettingsGroup {
+                    objectName: "settingsConnectionGroup"
+                    title: root.tr("settings_connection_group")
+                    iconName: "globe"
 
-                Text {
-                    text: root.tr("websocket_fast_path")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
-                    wrapMode: Text.WordWrap
-                }
-
-                BrandSwitch {
-                    id: websocketFastPathSwitch
-                    objectName: "settingsWebSocketFastPath"
-                    checked: djconnect.websocketFastPathEnabled
-                    Layout.alignment: Qt.AlignVCenter
-                    onToggled: djconnect.setWebSocketFastPathEnabled(checked)
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("session_refresh_interval")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
-                    wrapMode: Text.WordWrap
-                }
-
-                BrandComboBox {
-                    objectName: "sessionRefreshInterval"
-                    readonly property var choices: [1, 5, 10, 15, 30, 60]
-                    model: choices.map(function(seconds) {
-                        return root.tr("session_refresh_seconds").replace("%1", seconds)
-                    })
-                    currentIndex: choices.indexOf(djconnect.sessionRefreshSeconds)
-                    Accessible.name: root.tr("session_refresh_interval")
-                    font.pixelSize: 28
-                    Layout.fillWidth: true
-                    onActivated: function(index) { djconnect.setSessionRefreshSeconds(choices[index]) }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("screen_off")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
-                }
-
-                BrandComboBox {
-                    id: screenTimeoutBox
-                    property var timeoutChoices: [30, 60, 90, 120, 180, 240, 300, 600]
-                    model: timeoutChoices
-                    currentIndex: Math.max(0, timeoutChoices.indexOf(djconnect.screenTimeoutSeconds))
-                    font.pixelSize: 28
-                    delegate: ItemDelegate {
-                        width: screenTimeoutBox.width
-                        text: modelData
-                        font.pixelSize: 30
+                    SettingsRow {
+                        title: root.tr("websocket_fast_path")
+                        BrandSwitch {
+                            objectName: "settingsWebSocketFastPath"
+                            Layout.minimumHeight: 48
+                            checked: djconnect.websocketFastPathEnabled
+                            Accessible.name: root.tr("websocket_fast_path")
+                            onToggled: djconnect.setWebSocketFastPathEnabled(checked)
+                        }
                     }
-                    Layout.fillWidth: true
-                    onActivated: function(index) { djconnect.setScreenTimeoutSeconds(timeoutChoices[index]) }
+                    SettingsRow {
+                        title: root.tr("session_refresh_interval")
+                        SettingsChoice {
+                            objectName: "sessionRefreshInterval"
+                            readonly property var choices: [1, 5, 10, 15, 30, 60]
+                            model: choices.map(function(seconds) {
+                                return root.tr("session_refresh_seconds").replace("%1", seconds)
+                            })
+                            currentIndex: choices.indexOf(djconnect.sessionRefreshSeconds)
+                            Accessible.name: root.tr("session_refresh_interval")
+                            onActivated: function(index) { djconnect.setSessionRefreshSeconds(choices[index]) }
+                        }
+                    }
                 }
-            }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
+                SettingsGroup {
+                    objectName: "settingsProfileHeading"
+                    title: root.tr("settings_profile")
+                    iconName: "persona"
 
-                Text {
-                    text: root.tr("brightness")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
+                    SettingsActionRow {
+                        objectName: "askDjExportButton"
+                        iconName: "chat"
+                        text: root.tr("ask_dj_export")
+                        enabled: settingsPanel.canExportAskDj
+                        onClicked: profileExportPreview.review(false)
+                    }
+                    ProfileExportStatusLabel {
+                        objectName: "askDjExportStatus"
+                        status: root.askDjExportStatus
+                        keyPrefix: "ask_dj_export"
+                    }
                 }
 
-                Slider {
-                    id: brightnessSlider
-                    from: 10
-                    to: 100
-                    stepSize: 1
-                    value: djconnect.screenBrightnessPercent
-                    Layout.fillWidth: true
-                    onMoved: djconnect.setScreenBrightnessPercent(Math.round(value))
-                    background: Rectangle {
-                        x: brightnessSlider.leftPadding
-                        y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
-                        width: brightnessSlider.availableWidth
-                        height: 10
-                        radius: 5
-                        color: root.moodColor("chip")
-
-                        Rectangle {
-                            width: brightnessSlider.visualPosition * parent.width
-                            height: parent.height
-                            radius: parent.radius
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: root.moodColor("sliderStart") }
-                                GradientStop { position: 1.0; color: root.moodColor("sliderEnd") }
+                SettingsGroup {
+                    objectName: "settingsMusicDnaGroup"
+                    title: root.tr("music_dna")
+                    iconName: "musicdna"
+                    Text {
+                        objectName: "musicDnaSettingsStatusText"
+                        text: {
+                            if (!djconnect.musicDnaLoaded) {
+                                return djconnect.musicDnaBusy ? root.tr("music_dna_loading_profile")
+                                    : djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
+                            }
+                            return djconnect.musicDnaEnabled ? root.tr("music_dna_settings_enabled_description")
+                                : root.tr("music_dna_settings_disabled_description")
+                        }
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: 17
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                    }
+                    SettingsActionRow {
+                        objectName: "musicDnaSettingsToggle"
+                        iconName: "heart"
+                        text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
+                        enabled: settingsPanel.canChangeMusicDna
+                        onClicked: {
+                            if (djconnect.musicDnaEnabled) {
+                                root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
+                                root.musicDnaDisableConfirmOpen = true
+                            } else {
+                                root.openMusicDnaPrompt(false)
                             }
                         }
                     }
-                    handle: Rectangle {
-                        x: brightnessSlider.leftPadding + brightnessSlider.visualPosition * (brightnessSlider.availableWidth - width)
-                        y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
-                        width: 30
-                        height: 30
-                        radius: 15
-                        color: BrandTheme.colors.text
-                        border.color: BrandTheme.colors.muted
-                        border.width: 1
+                    SettingsActionRow {
+                        objectName: "musicDnaExportButton"
+                        iconName: "share"
+                        text: root.tr("music_dna_export")
+                        enabled: settingsPanel.canTransferMusicDna
+                        onClicked: profileExportPreview.review(true)
                     }
-                }
-
-                Text {
-                    text: Math.round(brightnessSlider.value) + "%"
-                    color: BrandTheme.colors.text
-                    font.pixelSize: 20
-                    horizontalAlignment: Text.AlignRight
-                    Layout.preferredWidth: 48
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("updates")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
-                }
-
-                BrandComboBox {
-                    id: updateChannelBox
-                    font.pixelSize: 28
-                    model: ["stable", "beta"]
-                    currentIndex: djconnect.updateChannel === "beta" ? 1 : 0
-                    delegate: ItemDelegate {
-                        width: updateChannelBox.width
-                        text: modelData
-                        font.pixelSize: 30
+                    ProfileExportStatusLabel {
+                        objectName: "musicDnaExportStatus"
+                        status: root.musicDnaExportStatus
+                        keyPrefix: "music_dna_export"
                     }
-                    Layout.fillWidth: true
-                    onActivated: djconnect.setUpdateChannel(currentText)
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("language")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
-                }
-
-                BrandComboBox {
-                    id: languageBox
-                    objectName: "settingsLanguage"
-                    font.pixelSize: 28
-                    model: [
-                        { code: "system", label: root.tr("system_language") },
-                        { code: "en", label: "English" },
-                        { code: "nl", label: "Nederlands" },
-                        { code: "de", label: "Deutsch" },
-                        { code: "fr", label: "Français" },
-                        { code: "es", label: "Español" }
-                    ]
-                    textRole: "label"
-                    valueRole: "code"
-                    currentIndex: settingsPanel.languageIndex()
-                    displayText: currentValue === "system" ? currentText + " (" + djconnect.languageName + ")" : currentText
-                    delegate: ItemDelegate {
-                        width: languageBox.width
-                        text: modelData.label
-                        font.pixelSize: 30
-                    }
-                    Layout.fillWidth: true
-                    onActivated: djconnect.setLanguage(currentValue)
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("log_level")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 176
-                }
-
-                BrandComboBox {
-                    id: logLevelBox
-                    objectName: "settingsLogLevel"
-                    font.pixelSize: 28
-                    model: ["OFF", "DEBUG", "INFO", "WARNING", "ERROR"]
-                    currentIndex: model.indexOf(djconnect.logLevel)
-                    displayText: currentText ? root.tr("log_level_" + currentText.toLowerCase()) : ""
-                    delegate: ItemDelegate {
-                        width: logLevelBox.width
-                        text: root.tr("log_level_" + modelData.toLowerCase())
-                        font.pixelSize: 30
-                    }
-                    Layout.fillWidth: true
-                    onActivated: function(index) {
-                        settingsPanel.logDisableFailed = false
-                        const level = model[index]
-                        if (level === "OFF" && disableLoggingPopup.canDisable) {
-                            currentIndex = Qt.binding(() => model.indexOf(djconnect.logLevel))
-                            disableLoggingPopup.open()
-                        } else {
-                            djconnect.setLogLevel(level)
+                    SettingsActionRow {
+                        objectName: "musicDnaImportButton"
+                        iconName: "document"
+                        text: root.tr("music_dna_import")
+                        enabled: settingsPanel.canTransferMusicDna
+                        onClicked: {
+                            if (!enabled) return
+                            musicDnaImportDialog.profileRevision = djconnect.musicDnaContextRevision
+                            musicDnaImportDialog.open()
                         }
                     }
-                }
-            }
-
-            Text {
-                objectName: "settingsLogDisableFailed"
-                visible: settingsPanel.logDisableFailed && djconnect.logLevel !== "OFF"
-                text: root.tr("disable_logging_failed")
-                color: BrandTheme.colors.danger
-                wrapMode: Text.WordWrap
-                font.pixelSize: 18
-                Layout.fillWidth: true
-            }
-
-            Text {
-                objectName: "settingsProfileHeading"
-                text: root.tr("settings_profile")
-                color: BrandTheme.colors.text
-                font.pixelSize: 26
-                font.bold: true
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-            }
-
-            PurpleButton {
-                objectName: "askDjExportButton"
-                text: root.tr("ask_dj_export")
-                font.pixelSize: 24
-                Layout.fillWidth: true
-                Layout.preferredHeight: 58
-                enabled: settingsPanel.canExportAskDj
-                onClicked: profileExportPreview.review(false)
-            }
-            ProfileExportStatusLabel {
-                objectName: "askDjExportStatus"
-                status: root.askDjExportStatus
-                keyPrefix: "ask_dj_export"
-            }
-
-            Text {
-                text: root.tr("music_dna")
-                color: BrandTheme.colors.text
-                font.pixelSize: 26
-                font.bold: true
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("music_dna_settings_status")
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    font.bold: true
-                    Layout.preferredWidth: 176
-                }
-
-                Text {
-                    objectName: "musicDnaSettingsStatusText"
-                    text: {
-                        if (!djconnect.musicDnaLoaded) {
-                            return djconnect.musicDnaBusy ? root.tr("music_dna_loading_profile")
-                                : djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
-                        }
-                        return djconnect.musicDnaEnabled ? root.tr("music_dna_settings_enabled_description")
-                            : root.tr("music_dna_settings_disabled_description")
+                    Text {
+                        objectName: "musicDnaImportFileError"
+                        visible: !!djconnect.musicDnaImportFailureKey && !djconnect.musicDnaImportPreview.filename
+                        text: visible ? root.tr(djconnect.musicDnaImportFailureKey) : ""
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.danger
+                        font.pixelSize: 17
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Accessible.role: Accessible.AlertMessage
                     }
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 22
-                    font.bold: true
-                    wrapMode: Text.WordWrap
-                    horizontalAlignment: Text.AlignRight
-                    Layout.fillWidth: true
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                Text {
-                    text: root.tr("music_dna")
-                    color: BrandTheme.colors.text
-                    font.pixelSize: 22
-                    font.bold: true
-                    Layout.preferredWidth: 176
-                }
-
-                Item { Layout.fillWidth: true }
-
-                PurpleButton {
-                    objectName: "musicDnaSettingsToggle"
-                    text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
-                    primary: !djconnect.musicDnaEnabled
-                    enabled: settingsPanel.canChangeMusicDna
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 190
-                    Layout.preferredHeight: 52
-                    onClicked: {
-                        if (djconnect.musicDnaEnabled) {
+                    SettingsActionRow {
+                        objectName: "musicDnaSettingsClear"
+                        iconName: "trash"
+                        text: root.tr("settings_clear_listening_profile")
+                        visible: djconnect.musicDnaEnabled
+                        enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
+                        destructive: true
+                        onClicked: {
                             root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
-                            root.musicDnaDisableConfirmOpen = true
-                        } else {
-                            root.openMusicDnaPrompt(false)
+                            root.musicDnaClearConfirmOpen = true
                         }
                     }
                 }
-            }
 
-            RowLayout {
-                visible: djconnect.musicDnaEnabled
-                Layout.fillWidth: true
-                spacing: 14
+                SettingsGroup {
+                    objectName: "settingsMaintenanceGroup"
+                    title: root.tr("settings_maintenance_group")
+                    iconName: "refresh"
 
-                Text {
-                    text: root.tr("music_dna_settings_profile")
-                    color: BrandTheme.colors.text
-                    font.pixelSize: 22
-                    font.bold: true
-                    Layout.preferredWidth: 176
+                    SettingsRow {
+                        title: root.tr("updates")
+                        SettingsChoice {
+                            objectName: "settingsUpdateChannel"
+                            model: ["stable", "beta"]
+                            currentIndex: djconnect.updateChannel === "beta" ? 1 : 0
+                            Accessible.name: root.tr("updates")
+                            onActivated: djconnect.setUpdateChannel(currentText)
+                        }
+                    }
+                    SettingsActionRow {
+                        objectName: "settingsCheckUpdates"
+                        iconName: "refresh"
+                        text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("check_updates")
+                        busy: djconnect.updateCheckRunning
+                        enabled: !djconnect.updateCheckRunning
+                        onClicked: djconnect.checkForUpdates()
+                    }
+                    SettingsRow {
+                        title: root.tr("log_level")
+                        SettingsChoice {
+                            id: logLevelBox
+                            objectName: "settingsLogLevel"
+                            model: ["OFF", "DEBUG", "INFO", "WARNING", "ERROR"]
+                            currentIndex: model.indexOf(djconnect.logLevel)
+                            displayText: currentText ? root.tr("log_level_" + currentText.toLowerCase()) : ""
+                            formatOption: (value) => root.tr("log_level_" + value.toLowerCase())
+                            Accessible.name: root.tr("log_level")
+                            onActivated: function(index) {
+                                settingsPanel.logDisableFailed = false
+                                const level = model[index]
+                                if (level === "OFF" && disableLoggingPopup.canDisable) {
+                                    currentIndex = Qt.binding(() => model.indexOf(djconnect.logLevel))
+                                    disableLoggingPopup.open()
+                                } else {
+                                    djconnect.setLogLevel(level)
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        objectName: "settingsLogDisableFailed"
+                        visible: settingsPanel.logDisableFailed && djconnect.logLevel !== "OFF"
+                        text: root.tr("disable_logging_failed")
+                        color: BrandTheme.colors.danger
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 17
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Accessible.role: Accessible.AlertMessage
+                    }
+                    SettingsActionRow {
+                        objectName: "settingsOpenLocalTerminal"
+                        iconName: "text_cursor"
+                        text: root.tr("local_terminal")
+                        enabled: djconnect.localTerminalAvailable && !djconnect.busy
+                        Accessible.description: !djconnect.localTerminalAvailable ? root.tr("local_terminal_disabled") : ""
+                        onClicked: djconnect.openLocalTerminal()
+                    }
+                    Text {
+                        visible: !djconnect.localTerminalAvailable
+                        text: root.tr("local_terminal_disabled")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 17
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                    }
+                    SettingsActionRow {
+                        objectName: "settingsDemoMode"
+                        iconName: "play_circle"
+                        text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")
+                        enabled: djconnect.demoMode || (!djconnect.busy && !djconnect.statusRefreshing
+                            && !djconnect.askDjBusy && !djconnect.sharedSettingsBusy
+                            && !djconnect.djSession.busy && !djconnect.djSession.questionBusy)
+                        onClicked: {
+                            if (djconnect.demoMode) {
+                                root.leaveDemoMode()
+                            } else if (djconnect.enterDemoMode()) {
+                                root.activeScreen = "session"
+                            }
+                        }
+                    }
                 }
 
-                Item { Layout.fillWidth: true }
+                SettingsGroup {
+                    objectName: "settingsDeviceGroup"
+                    title: root.tr("settings_device_group")
+                    iconName: "lock"
+                    destructive: true
 
-                DangerButton {
-                    objectName: "musicDnaSettingsClear"
-                    text: root.tr("music_dna_clear")
-                    enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
-                    font.pixelSize: 22
-                    Layout.preferredWidth: 150
-                    Layout.preferredHeight: 52
-                    onClicked: {
-                        root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
-                        root.musicDnaClearConfirmOpen = true
+                    SettingsActionRow {
+                        objectName: "settingsPairAgain"
+                        iconName: "refresh"
+                        text: root.tr("reset_pairing")
+                        destructive: true
+                        onClicked: root.resetPairingConfirmOpen = true
+                    }
+                    SettingsActionRow {
+                        objectName: "settingsRebootDevice"
+                        iconName: "refresh"
+                        text: root.tr("reboot_device")
+                        caution: true
+                        onClicked: root.rebootConfirmOpen = true
+                    }
+                    SettingsActionRow {
+                        objectName: "settingsShutdownDevice"
+                        iconName: "end"
+                        text: root.tr("shutdown_device")
+                        destructive: true
+                        onClicked: root.shutdownConfirmOpen = true
                     }
                 }
             }
-
-            PurpleButton {
-                objectName: "musicDnaExportButton"
-                text: root.tr("music_dna_export")
-                font.pixelSize: 24
-                Layout.fillWidth: true
-                Layout.preferredHeight: 58
-                enabled: settingsPanel.canTransferMusicDna
-                onClicked: profileExportPreview.review(true)
-            }
-            ProfileExportStatusLabel {
-                objectName: "musicDnaExportStatus"
-                status: root.musicDnaExportStatus
-                keyPrefix: "music_dna_export"
-            }
-
-            PurpleButton {
-                objectName: "musicDnaImportButton"
-                text: root.tr("music_dna_import")
-                font.pixelSize: 24
-                Layout.fillWidth: true
-                Layout.preferredHeight: 58
-                enabled: settingsPanel.canTransferMusicDna
-                onClicked: {
-                    if (!enabled) return
-                    musicDnaImportDialog.profileRevision = djconnect.musicDnaContextRevision
-                    musicDnaImportDialog.open()
-                }
-            }
-            Text {
-                objectName: "musicDnaImportFileError"
-                visible: !!djconnect.musicDnaImportFailureKey && !djconnect.musicDnaImportPreview.filename
-                text: visible ? root.tr(djconnect.musicDnaImportFailureKey) : ""
-                textFormat: Text.PlainText
-                color: BrandTheme.colors.danger
-                font.pixelSize: 17
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Accessible.role: Accessible.AlertMessage
-            }
-
-            PurpleButton {
-                text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("check_updates")
-                font.pixelSize: 24
-                Layout.fillWidth: true
-                Layout.preferredHeight: 58
-                enabled: !djconnect.updateCheckRunning
-                onClicked: djconnect.checkForUpdates()
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-
-                DangerButton {
-                    objectName: "settingsPairAgain"
-                    text: root.tr("reset_pairing")
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 58
-                    onClicked: root.resetPairingConfirmOpen = true
-                }
-            }
-
-            WarningButton {
-                text: root.tr("reboot_device")
-                font.pixelSize: 24
-                Layout.fillWidth: true
-                Layout.preferredHeight: 58
-                onClicked: root.rebootConfirmOpen = true
-            }
-
-            Item { Layout.fillHeight: true }
         }
-    }
     }
 
     CompactPageLoader {
@@ -10071,6 +9973,7 @@ BrandWindow {
                 }
 
                 PurpleButton {
+                    objectName: "settingsRebootCancel"
                     text: root.tr("cancel")
                     font.pixelSize: 24
                     Layout.fillWidth: true
@@ -10132,6 +10035,7 @@ BrandWindow {
                 }
 
                 PurpleButton {
+                    objectName: "settingsShutdownCancel"
                     text: root.tr("cancel")
                     font.pixelSize: 24
                     Layout.fillWidth: true
@@ -10146,6 +10050,7 @@ BrandWindow {
         anchors.fill: parent
         color: BrandTheme.colors.background
         visible: root.aboutOpen
+        objectName: "aboutPanel"
         z: 22
         readonly property bool aiCostsVisible: visible && root.active && !root.screenBlanked
         onAiCostsVisibleChanged: djconnect.setAboutAiCostsVisible(aiCostsVisible)
@@ -10163,7 +10068,8 @@ BrandWindow {
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 22
             title: root.tr("about")
-            leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
+            leadingGlass: false
+            leading: [ AboutTextAction { objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
         }
 
         ScrollView {
@@ -10189,7 +10095,7 @@ BrandWindow {
                 GlassCard {
                     Layout.fillWidth: true
                 Text {
-                    text: root.tr("app_section")
+                    text: root.tr("about_app_heading")
                     color: BrandTheme.colors.muted
                     font.pixelSize: 20
                     font.bold: true
@@ -10202,25 +10108,22 @@ BrandWindow {
                     rowSpacing: 10
                     Layout.fillWidth: true
 
-                    Text { text: root.tr("version"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("version"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     AboutCopyValue {
                         objectName: "aboutAppVersion"
                         text: djconnect.version
                         labelKey: "copy_app_version"
                     }
-                    Text { text: root.tr("device_name"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("device_name"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     AboutCopyValue {
                         objectName: "aboutDeviceName"
                         text: djconnect.deviceName
                         labelKey: "copy_device_name"
                     }
-                    Text { text: root.tr("client_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text { text: djconnect.clientType; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
-                    Text { text: root.tr("website"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    GlassButton {
+                    Text { text: root.tr("website"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                    AboutTextAction {
                         objectName: "aboutWebsiteLink"
                         text: "https://djconnect.dev"
-                        iconName: "globe"
                         Layout.alignment: Qt.AlignLeft
                         onClicked: Qt.openUrlExternally(text)
                     }
@@ -10234,11 +10137,9 @@ BrandWindow {
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.maximumWidth: 390
-                        GlassButton {
+                        AboutTextAction {
                             objectName: "aboutCheckUpdates"
-                            text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("check_updates")
-                            iconName: "refresh"
-                            busy: djconnect.updateCheckRunning
+                            text: djconnect.updateCheckRunning ? root.tr("checking_updates") : root.tr("about_check_updates")
                             wrapText: true
                             textAlignment: Text.AlignLeft
                             Layout.fillWidth: true
@@ -10256,9 +10157,9 @@ BrandWindow {
                             Layout.fillWidth: true
                         }
                     }
-                    Text { text: root.tr("web_address"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("web_address"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     Text { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                    Text { text: root.tr("device_id"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("about_device_id"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
@@ -10276,9 +10177,9 @@ BrandWindow {
                             onTextChanged: deselect()
                             onVisibleChanged: if (!visible) deselect()
                         }
-                        GlassButton {
+                        AboutTextAction {
                             objectName: "aboutCopyDeviceId"
-                            iconName: "copy"; tertiary: true
+                            text: root.tr("about_copy_action")
                             Accessible.name: root.tr("copy_device_id")
                             ToolTip.text: root.tr("copy_device_id")
                             ToolTip.visible: hovered
@@ -10291,12 +10192,13 @@ BrandWindow {
 
                 GlassCard {
                     id: aboutConnectionCard
+                    objectName: "aboutConnectionCard"
                     Layout.fillWidth: true
                 readonly property bool liveConnectionEligible: !djconnect.demoMode && djconnect.paired
                     && djconnect.backendAvailable && !djconnect.versionMismatchVisible
                 readonly property bool hasActiveAddress: djconnect.aboutConnectionOrigin.length > 0
                 readonly property bool hasConfirmedTransport: djconnect.aboutConnectionTransport.length > 0
-                readonly property string connectionFallback: djconnect.demoMode ? "demo_mode"
+                readonly property string connectionFallback: djconnect.demoMode ? "about_connection_demo_type"
                     : !liveConnectionEligible ? "ha_address_inactive"
                     : !hasConfirmedTransport ? "ha_connection_unconfirmed" : ""
                 readonly property string connectionStatus: djconnect.demoMode ? "demo_mode"
@@ -10305,8 +10207,12 @@ BrandWindow {
                     : djconnect.versionMismatchVisible ? "version_mismatch_title"
                     : !djconnect.backendAvailable ? "ha_connection_unavailable"
                     : hasConfirmedTransport ? "connected" : "ha_connection_unconfirmed"
+                readonly property color connectionColor: connectionStatus === "connected" ? BrandTheme.colors.success
+                    : connectionStatus === "ha_connection_unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
+                readonly property color routeColor: liveConnectionEligible && hasConfirmedTransport
+                    ? connectionColor : BrandTheme.colors.muted
                 Text {
-                    text: root.tr("connection_section")
+                    text: root.tr("about_connection_heading")
                     color: BrandTheme.colors.muted
                     font.pixelSize: 20
                     font.bold: true
@@ -10319,53 +10225,43 @@ BrandWindow {
                     rowSpacing: 10
                     Layout.fillWidth: true
 
-                    Text { text: root.tr("home_assistant"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text { text: djconnect.paired ? root.tr("paired") : root.tr("not_paired"); color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
                     Text { text: root.tr("ha_connection_status"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
                     Text {
                         objectName: "aboutHaConnectionStatus"
                         readonly property string status: aboutConnectionCard.connectionStatus
                         text: root.tr(status)
                         textFormat: Text.PlainText
-                        color: status === "connected" ? BrandTheme.colors.success
-                            : status === "ha_connection_unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
+                        color: aboutConnectionCard.connectionColor
                         font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
                     }
-                    Text { text: root.tr("connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("about_connection_type"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     AboutCopyValue {
                         objectName: "aboutHaConnectionType"
-                        text: root.tr(aboutConnectionCard.connectionFallback || djconnect.aboutConnectionMode)
+                        text: root.tr(aboutConnectionCard.connectionFallback
+                            || (djconnect.aboutConnectionMode === "ha_local_address" ? "about_connection_local"
+                            : djconnect.aboutConnectionMode === "ha_remote_address" ? "about_connection_remote"
+                            : "ha_connection_unconfirmed"))
+                        valueColor: aboutConnectionCard.routeColor
                         labelKey: "copy_connection_type"
                     }
-                    Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("transport"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     AboutCopyValue {
                         objectName: "aboutHaConnectionTransport"
-                        text: root.tr(aboutConnectionCard.connectionFallback || djconnect.aboutConnectionTransport)
+                        text: root.tr(djconnect.demoMode ? "about_connection_demo_transport"
+                            : aboutConnectionCard.connectionFallback || (djconnect.aboutConnectionTransport === "websocket_fast_path"
+                            ? "about_connection_websocket" : djconnect.aboutConnectionTransport === "ha_transport_http"
+                            ? "about_connection_http" : djconnect.aboutConnectionTransport))
+                        valueColor: aboutConnectionCard.routeColor
                         labelKey: "copy_connection_transport"
                     }
-                    Text { text: root.tr("music_backend"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text {
-                        objectName: "aboutMusicBackendStatus"
-                        readonly property string availability: djconnect.aboutMusicAvailability
-                        text: root.tr("music_backend_" + availability + "_state")
-                        color: availability === "available" ? BrandTheme.colors.success
-                            : availability === "unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
-                        font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap
-                    }
-                    Text { text: root.tr("backend_name"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text { text: djconnect.musicBackendName.length ? djconnect.musicBackendName : "-"; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                    Text { text: root.tr("backend_error"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; visible: djconnect.musicBackendError.length > 0 }
-                    Text { text: djconnect.musicBackendError; color: BrandTheme.colors.danger; font.pixelSize: 18; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: djconnect.musicBackendError.length > 0 }
-                    Text { text: root.tr("client_api_url_label"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                    Text { text: djconnect.localApiUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                    Text { text: root.tr("active_ha_address"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
+                    Text { text: root.tr("about_connection_server"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.WordWrap }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
                         TextEdit {
                             objectName: "aboutActiveHaAddress"
                             text: djconnect.aboutConnectionOrigin || root.tr(aboutConnectionCard.liveConnectionEligible
-                                ? "ha_address_unconfirmed" : "ha_address_inactive")
+                                ? "about_connection_route_unconfirmed" : "ha_address_inactive")
                             textFormat: TextEdit.PlainText
                             color: BrandTheme.colors.text
                             font.pixelSize: 18
@@ -10377,18 +10273,26 @@ BrandWindow {
                             onTextChanged: deselect()
                             onVisibleChanged: if (!visible) deselect()
                         }
-                        GlassButton {
+                        AboutTextAction {
                             objectName: "aboutCopyActiveHaAddress"
                             readonly property string copyLabel: root.tr("copy_active_ha_address")
-                            iconName: "copy"; tertiary: true
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
+                            text: root.tr("about_copy_action")
                             Accessible.name: copyLabel
                             ToolTip.text: copyLabel
                             ToolTip.visible: hovered
                             visible: aboutConnectionCard.hasActiveAddress
                             onClicked: djconnect.copyActiveHaAddress()
                         }
+                    }
+                    Text { text: root.tr("music"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
+                    Text {
+                        objectName: "aboutMusicBackendStatus"
+                        readonly property string availability: djconnect.aboutMusicAvailability
+                        text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
+                            : "music_backend_" + availability + "_state")
+                        color: availability === "available" ? BrandTheme.colors.success
+                            : availability === "unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
+                        font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap
                     }
                 }
                 }
@@ -10484,7 +10388,7 @@ BrandWindow {
                 GlassCard {
                     Layout.fillWidth: true
                 Text {
-                    text: root.tr("notices_section")
+                    text: root.tr("about_notices_heading")
                     color: BrandTheme.colors.muted
                     font.pixelSize: 20
                     font.bold: true
@@ -10497,19 +10401,18 @@ BrandWindow {
                     rowSpacing: 10
                     Layout.fillWidth: true
 
-                    Text { text: root.tr("copyright"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                    Text { text: root.tr("copyright"); color: BrandTheme.colors.muted; font.pixelSize: 20; font.bold: true; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190; wrapMode: Text.Wrap }
                     Text { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
                     Text {
-                        text: root.tr("about_source_repository")
+                        text: "GitHub"
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20; font.bold: true
                         horizontalAlignment: Text.AlignRight
                         Layout.preferredWidth: 190
                     }
-                    GlassButton {
+                    AboutTextAction {
                         objectName: "aboutSourceRepository"
                         text: "djconnect-music-dj/djconnect"
-                        iconName: "globe"
                         wrapText: true
                         textAlignment: Text.AlignLeft
                         Layout.fillWidth: true

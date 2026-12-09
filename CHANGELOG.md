@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.1.14
+
+- Make the in-app DJ avatar transparent in Flow and confirmations, align Settings and saved-session styling with the Apple clients, let the Ask DJ composer follow the current mood, and replace glass actions in About with clickable text while hiding the internal client type and matching the Apple connection labels, colors, and info shortcut.
+- Keep Previous Sessions in More rather than the live Session toolbar. Restore fresh, complete archive search results when returning from a saved session while an explicit refresh always retrieves new results.
+- Release detached Session views and limit retained thumbnails and vinyl rendering, especially on the compact Pi, without losing the reading position or current session.
+- Show Music Canvas presentation settings only when the screen supports them, and explain when a speaker can't be selected safely before playback.
+
 ## 4.1.13
 
 - Add For You alongside DJ Moments in the Session avatar menu when Home Assistant offers it, and keep each choice tied to the active session.

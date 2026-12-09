@@ -73,6 +73,7 @@ BrandWindow {
     width: 720; height: 720; visible: true; color: "#080B1A"
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 28; spacing: 12
+        AppBanner { detailText: preview.t("tagline") }
         BrandLockup { Layout.fillWidth: true; Layout.preferredHeight: width >= 512 ? width / 4 : width * 448 / 1728 }
         Row {
             spacing: 18
@@ -120,6 +121,11 @@ BrandWindow {
                     for child in item.childItems():
                         yield from items(child)
 
+                mark = window.findChild(QQuickItem, "appBannerMark")
+                assert mark is not None
+                assert mark.property("source").fileName() == "djconnect-in-app-avatar.svg"
+                assert mark.property("sourceSize").width() > 0
+                assert mark.width() == (84 if width == 720 else 120)
                 controls = [
                     x
                     for x in items(window.contentItem())

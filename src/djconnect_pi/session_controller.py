@@ -111,6 +111,12 @@ _HISTORY_READ_ACTIONS = frozenset({
 })
 _CONNECTION_READ_ACTIONS = _HISTORY_READ_ACTIONS | {"refresh", "archive_search"}
 _FORECAST_REFRESH_LEAD_SECONDS = 5
+_ARCHIVE_BACK_REUSE_SECONDS = 15
+_ARCHIVE_BACK_REUSE_MAX_ROWS = 24
+_ARCHIVE_BACK_HEADER_FIELDS = (
+    "session_id", "lifecycle_status", "created_at", "started_at", "ended_at", "interrupted_at",
+    "revision", "read_only", "_history_deadline", "_archive_search_deadline",
+)
 
 
 def _saved_end_timestamp(session):
@@ -297,6 +303,7 @@ class SessionController(QObject):
         self._history_reset = False
         self._search = {}
         self._archive_search = {}
+        self._archive_search_context = None
         self._view_epoch = getattr(self, "_view_epoch", 0) + 1
         self._forecast_images = ForecastImages(self)
         self._forecast_images.changed.connect(self.forecastImageChanged.emit)
@@ -1004,6 +1011,7 @@ class SessionController(QObject):
         self._archive_summary_binding = None
         self._search = {}
         self._archive_search = {}
+        self._archive_search_context = None
         self._timeline_trail = []
         self._view_epoch += 1
         if not self._selection_valid():
@@ -1245,6 +1253,7 @@ class SessionController(QObject):
         self._history_reset = False
         self._search = {}
         self._archive_search = {}
+        self._archive_search_context = None
         self._saved_open_retry = None
         self._view_epoch = getattr(self, "_view_epoch", 0) + 1
         self._error = ""
@@ -1357,6 +1366,7 @@ class SessionController(QObject):
                 if len(self._demo_archives) > 20:
                     del self._demo_archives[next(iter(self._demo_archives))]
                 self._archive_search = {}
+                self._archive_search_context = None
             self._session = {}
             self._demo_flow = []
             self._search = {}
@@ -1770,8 +1780,13 @@ class SessionController(QObject):
                 self._search = {}
                 self._error = "unavailable"
                 changed = True
+        cached = self._archive_search_context
+        if cached and (now >= cached["deadline"]
+                       or ("result" in cached and self._archive_search_expired(now, cached["result"]))):
+            self._archive_search_context = None
         if self._archive_search_expired(now):
             self._archive_search = {"query": self._archive_search["query"], "error": "unavailable"}
+            self._archive_search_context = None
             changed = True
         retained_flow = [row for row in self._retained_flow if (timestamp(row.get("retained_until")) or 0) > now]
         if retained_flow != self._retained_flow:
@@ -2752,6 +2767,7 @@ class SessionController(QObject):
         self._sessions = []
         self._archive_binding = None
         self._archive_search = {}
+        self._archive_search_context = None
         self._archive_summary_binding = None
         self._history_loaded = False
         self._history_cursor = ""
@@ -2832,7 +2848,12 @@ class SessionController(QObject):
 
     @Slot(str)
     def openArchiveSearchResult(self, session_id):
+        if self._interactive_read_or_write:
+            return
         if any(row["session_id"] == session_id for row in self.archiveSearchState.get("sessions", [])):
+            if self._archive_search_context:
+                self._archive_search_context["detail"] = session_id
+                self._archive_search_context["closed"] = False
             self.openSaved(session_id)
 
     def _saved_open_target(self):
@@ -2979,6 +3000,8 @@ class SessionController(QObject):
         header = self._timeline.get("session", {})
         sid = header.get("session_id")
         demo = self.backend.demoMode
+        if self._archive_search_context and sid == self._archive_search_context.get("detail"):
+            self._archive_search_context["closed"] = True
         if (sid and (demo or (private_scope_allowed(self) and header.get("read_only") is True))
                 and isfinite(offset) and abs(offset) <= 1_000_000
                 and any(row["entry_id"] == entry_id and row.get("state") != "source_withdrawn"
@@ -3025,11 +3048,70 @@ class SessionController(QObject):
 
     @Slot()
     def clearArchiveSearch(self):
+        self._archive_search_context = None
         if not self._archive_search:
             return
         self._view_epoch += 1
         self._archive_search = {}
         self.changed.emit()
+
+    @Slot()
+    def suspendArchiveSearchForDetail(self):
+        # The detail view's own search must not consume or expose archive rows.
+        cached = self._archive_search_context
+        sid = self._timeline.get("session", {}).get("session_id")
+        rows = self._archive_search.get("sessions", [])
+        now = self._clock.now()
+        if (not cached or not sid or sid != cached["detail"]
+                or self._archive_search.get("complete") is not True or self._archive_search.get("error")
+                or not 1 <= len(rows) <= _ARCHIVE_BACK_REUSE_MAX_ROWS or now >= cached["deadline"]
+                or self._archive_search_expired(now) or not any(row["session_id"] == sid for row in rows)):
+            self.clearArchiveSearch()
+            return
+        headers = [{key: row[key] for key in _ARCHIVE_BACK_HEADER_FIELDS if key in row} for row in rows]
+        if any(value is not None and type(value) not in (str, bool, int, float)
+               or isinstance(value, str) and len(value) > 512 for header in headers for value in header.values()):
+            self.clearArchiveSearch()
+            return
+        # Retain only small navigation headers; the list model and any result
+        # payload fields not needed by those rows are released while in detail.
+        cached["result"] = {"query": cached["query"], "complete": True, "sessions": headers}
+        self._archive_search = {}
+        self.changed.emit()
+
+    @Slot(str, str, result=bool)
+    def restoreArchiveSearch(self, query, session_id):
+        """Revalidate the original result on Back, never on a manual refresh."""
+        cached, self._archive_search_context = self._archive_search_context, None
+        if not cached or not cached.get("closed") or "result" not in cached:
+            return False
+        now = self._clock.now()
+        result = cached["result"]
+        if (not self._foreground or self.busy or self._connection_offline or self._timeline.get("session")
+                or cached["detail"] != session_id or cached["query"] != query.strip()
+                or cached["owner_epoch"] != self._owner_epoch or now >= cached["deadline"]
+                or result.get("query") != cached["query"] or result.get("complete") is not True or result.get("error")
+                or self._archive_search_expired(now, result)):
+            return False
+        if self.backend.demoMode:
+            if cached["binding"] is not None:
+                return False
+        elif (cached["binding"] is None or not self._search_supported()
+                or not private_binding_allowed(cached["binding"])
+                or not self._history_binding_current(cached["binding"])):
+            return False
+        self._archive_search = result
+        self._record_archive_search_context(cached["binding"], cached["deadline"])
+        self.changed.emit()
+        return True
+
+    def _record_archive_search_context(self, binding, deadline):
+        self._archive_search_context = None
+        if self._archive_search.get("complete") is True and not self._archive_search.get("error"):
+            self._archive_search_context = {
+                "binding": binding, "owner_epoch": self._owner_epoch, "query": self._archive_search["query"],
+                "deadline": deadline, "detail": "", "closed": False,
+            }
 
     @Slot(str)
     def searchArchive(self, query):
@@ -3037,7 +3119,9 @@ class SessionController(QObject):
         if (not self._foreground or self.busy or self._timeline.get("session")
                 or not 1 <= len(query) <= 200):
             return
+        self._archive_search_context = None
         if self.backend.demoMode:
+            deadline = self._clock.now() + _ARCHIVE_BACK_REUSE_SECONDS
             needle = _archive_search_text(query)
             matches = []
             for record in reversed(self._demo_archives.values()):
@@ -3046,6 +3130,7 @@ class SessionController(QObject):
                         or any(needle in _archive_search_text(demo_search_body(row)) for row in record["entries"])):
                     matches.append(header)
             self._archive_search = {"query": query, "sessions": matches, "complete": True}
+            self._record_archive_search_context(None, deadline)
             self.changed.emit()
             return
         if not self._search_supported():
@@ -3207,11 +3292,12 @@ class SessionController(QObject):
         check_scope()
         return {"query": query, "sessions": matches, "complete": complete}
 
-    def _archive_search_expired(self, now):
+    def _archive_search_expired(self, now, result=None):
         if self.backend.demoMode:
             return False
+        result = self._archive_search if result is None else result
         return any(min(row["_history_deadline"], row.get("_archive_search_deadline", float("inf"))) <= now
-                   for row in self._archive_search.get("sessions", []))
+                   for row in result.get("sessions", []))
 
     @Slot(str, str)
     def openEntry(self, session_id, entry_id):
@@ -3669,6 +3755,7 @@ class SessionController(QObject):
                     result["search_target"] = {"session_id": value["session_id"], "query": value["query"]}
                     result["search"] = self._read_search(binding, value, view_epoch)
                 elif action == "archive_search":
+                    result["archive_reuse_deadline"] = self._clock.now() + _ARCHIVE_BACK_REUSE_SECONDS
                     result["archive_search"] = self._read_archive_search(binding, value, view_epoch)
                 elif action == "open_entry":
                     if entry_guard is not None and not entry_guard():
@@ -4068,6 +4155,7 @@ class SessionController(QObject):
                 self._archive_search = result.get("archive_search") or {
                     "query": self._archive_search["query"], "error": result["error"],
                 }
+                self._record_archive_search_context(result["binding"], result.get("archive_reuse_deadline", 0))
                 self._expire()
                 self.changed.emit()
                 return
@@ -4197,6 +4285,7 @@ class SessionController(QObject):
             self._search = {}
             self._session = {}
             self._archive_search = {}
+            self._archive_search_context = None
             self._forecast.reset()
             self._moments = []
             self._conversation = []

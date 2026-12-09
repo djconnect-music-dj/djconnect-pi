@@ -34,7 +34,7 @@ def test_qml_has_blocking_pairing_and_splash_views() -> None:
     assert "GlassCard {" in banner
     assert "BrandLockup {" in banner
     assert "wordmarkOnly: true" in banner
-    assert 'source: "brand-mark-128.png"' in banner
+    assert 'source: "djconnect-in-app-avatar.svg"' in banner
     assert 'text: "v" + djconnect.version' in main_qml
     assert "!djconnect.paired && !djconnect.demoMode" in main_qml
     assert "property int trVersion: djconnect.translationVersion" in main_qml
@@ -155,15 +155,21 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "cache: true" in now_block
     assert 'root.tr("about")' in main_qml
     assert "aboutScroll.availableWidth" in main_qml
-    about_block = main_qml[main_qml.index("visible: root.aboutOpen") : main_qml.index("id: djResponseOverlay")]
+    about_block = main_qml[main_qml.index("visible: root.aboutOpen") : main_qml.index("id: trackArtworkDismissTimer")]
     assert "if (visible && aboutScroll.contentItem)" in about_block
     assert "aboutScroll.contentItem.contentY = 0" in about_block
     assert 'root.tr("privacy")' not in about_block
     assert 'root.tr("pi_no_spotify_credentials")' not in about_block
     assert 'root.tr("protocol_version")' not in about_block
+    assert 'root.tr("client_type")' not in about_block
+    assert "djconnect.clientType" not in about_block
+    assert 'root.tr("backend_name")' not in about_block
+    assert "djconnect.musicBackendName" not in about_block
+    assert "GlassButton {" not in about_block
+    assert "component AboutTextAction: Button {" in main_qml
     assert 'root.tr("target_player")' not in about_block
     assert 'root.tr("capabilities")' not in about_block
-    assert 'root.tr("connection_type")' in main_qml
+    assert 'root.tr("about_connection_type")' in about_block
     assert "djconnect.connectionType" in main_qml
     assert 'text: "https://djconnect.dev"' in main_qml
     assert 'root.tr("reset_pairing_confirm_title")' in main_qml
@@ -174,7 +180,9 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'root.tr("reboot_confirm_title")' in main_qml
     assert 'root.tr("reboot_confirm_message")' in main_qml
     assert "component WarningButton" in main_qml
-    assert 'WarningButton {\n                text: root.tr("reboot_device")' in main_qml
+    reboot_row = main_qml.split('objectName: "settingsRebootDevice"', 1)[1].split('objectName: "settingsShutdownDevice"', 1)[0]
+    assert 'text: root.tr("reboot_device")' in reboot_row
+    assert "caution: true" in reboot_row
     assert "root.shutdownConfirmOpen = true" in main_qml
     assert 'root.tr("shutdown_confirm_title")' in main_qml
     assert 'root.tr("shutdown_confirm_message")' in main_qml
@@ -185,13 +193,12 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     settings_block = main_qml[settings_start : main_qml.index("MediaListPanel {", settings_start)]
     assert 'root.tr("device_id")' not in settings_block
     assert 'root.tr("ha_url")' not in settings_block
-    assert 'root.tr("music_dna_settings_status")' in settings_block
+    assert 'objectName: "musicDnaSettingsStatusText"' in settings_block
     assert 'root.tr("music_dna_settings_enabled_description")' in settings_block
     assert 'root.tr("music_dna_settings_disabled_description")' in settings_block
-    assert 'root.tr("music_dna_settings_profile")' in settings_block
     assert 'root.tr("music_dna_disable")' in settings_block
     assert 'root.tr("music_dna_enable")' in settings_block
-    assert 'root.tr("music_dna_clear")' in settings_block
+    assert 'root.tr("settings_clear_listening_profile")' in settings_block
     assert "root.musicDnaDisableConfirmOpen = true" in settings_block
     assert "root.openMusicDnaPrompt(false)" in settings_block
     assert "djconnect.setMusicDnaEnabled(false)" not in settings_block
@@ -652,7 +659,8 @@ def test_qml_demo_changes_return_to_session_or_show_unpaired_setup() -> None:
     assert 'djconnect.exitDemoMode()\n        root.activeScreen = "session"' in leave_demo
     demo_button = main_qml.split('objectName: "settingsDemoMode"', 1)[1].split('objectName: "settingsWebSocketFastPath"', 1)[0]
     assert 'text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")' in demo_button
-    assert 'if (djconnect.enterDemoMode()) {\n                            root.activeScreen = "session"' in demo_button
+    assert 'if (djconnect.enterDemoMode()) {' in demo_button
+    assert 'root.activeScreen = "session"' in demo_button
     assert "visible: !root.splashVisible && !djconnect.paired && !djconnect.demoMode" in main_qml
     assert "onStopDemoRequested: root.leaveDemoMode()" in main_qml.split("id: sharedSessionScreen", 1)[1]
 
@@ -976,6 +984,34 @@ def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width,language", [(720, "nl"), (720, "de"), (1200, "nl")])
+def test_qml_settings_groups_preserve_controls_and_confirmations(tmp_path: Path, width: int, language: str) -> None:
+    probe = Path(__file__).parent / "probes/settings_layout_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json"), language],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_composer_mood_colors_only_outer_border(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_composer_mood_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("width", (720, 1200))
 def test_qml_saved_session_search_returns_to_results_in_one_tap(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/saved_session_search_back_readback.py"
@@ -1005,10 +1041,11 @@ def test_qml_session_introduction_tracks_the_highlighted_control(width: int) -> 
 
 
 @pytest.mark.parametrize("width", (720, 1200))
-def test_qml_session_idle_avatar_offers_moments_with_retained_flow(tmp_path: Path, width: int) -> None:
+@pytest.mark.parametrize("playing", (False, True))
+def test_qml_session_idle_avatar_offers_moments_with_retained_flow(tmp_path: Path, width: int, playing: bool) -> None:
     probe = Path(__file__).parent / "probes/session_idle_moments.py"
     result = subprocess.run(
-        [sys.executable, str(probe), str(width), str(tmp_path / "session.json")],
+        [sys.executable, str(probe), str(width), str(tmp_path / "session.json"), *(["playing"] if playing else [])],
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,

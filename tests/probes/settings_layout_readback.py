@@ -1,0 +1,276 @@
+"""Render both production Settings layouts without real HA or device writes."""
+
+import itertools
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+
+def wait_for(predicate):
+    for _ in range(120):
+        if predicate():
+            return
+        QTest.qWait(30)
+    raise AssertionError("Settings did not reach expected state")
+
+
+def descendants(item):
+    yield item
+    for child in item.childItems():
+        yield from descendants(child)
+
+
+def scene_position(item):
+    return item.mapToScene(item.boundingRect().topLeft())
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width, config_path = int(sys.argv[1]), Path(sys.argv[2])
+language = sys.argv[3] if len(sys.argv) > 3 else "nl"
+save_config(config_path, Config(
+    language=language, paired=True, device_token="fixture-token", ha_url="https://fixture.invalid",
+    active_profile_type="personal", active_profile_id="fixture-profile",
+    release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+    log_level="INFO", log_file=str(config_path.with_suffix(".log")),
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._music_dna_loaded = True
+backend._backend_available = True
+
+backend._music_dna_enabled = True
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "settings")
+window.requestActivate()
+
+
+def item(name):
+    def lookup():
+        return next((child for child in descendants(window.contentItem()) if child.objectName() == name), None)
+    wait_for(lambda: lookup() is not None)
+    return lookup()
+
+
+def screenshot(suffix):
+    if len(sys.argv) > 4:
+        assert window.grabWindow().save(str(Path(sys.argv[4]) / f"settings-{language}-{width}-{suffix}.png"))
+
+
+try:
+    scroll = item("settingsScroll")
+    groups = item("settingsGroups")
+    good = item("settingsDisplayGroup")
+    wait_for(lambda: good.width() > 0 and not item("launchSplash").isVisible())
+    QTest.qWait(160)
+    assert groups.property("columns") == (1 if width == 720 else 2)
+    cards = [item(name) for name in (
+        "settingsDisplayGroup", "settingsConnectionGroup", "settingsProfileHeading",
+        "settingsMusicDnaGroup", "settingsMaintenanceGroup", "settingsDeviceGroup",
+    )]
+    positions = [scene_position(card) for card in cards]
+    assert len({round(position.x()) for position in positions}) == (1 if width == 720 else 2)
+    assert all(abs(card.width() - good.width()) <= 1 for card in cards)
+    if width == 720:
+        assert all(right.y() > left.y() for left, right in itertools.pairwise(positions))
+    else:
+        assert all(abs(left.y() - right.y()) <= 1 for left, right in zip(positions[::2], positions[1::2]))
+    assert scroll.property("contentHeight") > cards[-1].height()
+    for control_name in (
+        "settingsLanguage", "glassAppearanceToggle", "settingsScreenTimeout", "settingsBrightness",
+        "settingsWebSocketFastPath", "sessionRefreshInterval", "askDjExportButton",
+        "musicDnaSettingsToggle", "musicDnaExportButton", "musicDnaImportButton", "musicDnaSettingsClear",
+        "settingsUpdateChannel", "settingsCheckUpdates", "settingsLogLevel", "settingsOpenLocalTerminal",
+        "settingsDemoMode", "settingsPairAgain", "settingsRebootDevice", "settingsShutdownDevice",
+    ):
+        control = item(control_name)
+        assert control.height() >= 44, (control_name, control.width(), control.height())
+        assert control.width() >= 48, control_name
+    assert item("settingsLanguage").property("currentValue") == language
+    assert not item("settingsOpenLocalTerminal").isEnabled()
+    # Complete the synthetic on-open profile read without a real request.
+    backend._music_dna_busy = False
+    backend.musicDnaChanged.emit()
+    export_actions = [item("musicDnaExportButton"), item("musicDnaImportButton")]
+    assert all(action.isEnabled() for action in export_actions), (
+        backend.paired, backend.personalProfileExportAllowed, backend.backendAvailable,
+        backend.musicDnaLoaded, backend.musicDnaEnabled, backend.musicDnaBusy,
+        item("settingsPanel").property("canTransferMusicDna"),
+    )
+    assert item("musicDnaSettingsClear").property("destructive")
+    assert item("settingsRebootDevice").property("caution")
+    assert all(item(name).property("destructive") for name in ("settingsPairAgain", "settingsShutdownDevice"))
+
+    for action in [*export_actions, item("settingsPairAgain"), item("settingsShutdownDevice")]:
+        label = next(child for child in descendants(action) if child.property("text") == action.property("text") and child != action)
+        assert label.property("truncated") is False
+        assert label.height() >= label.property("contentHeight") - 1
+    screenshot("normal")
+
+    backend._music_dna_busy = True
+    backend.musicDnaChanged.emit()
+    wait_for(lambda: not any(action.isEnabled() for action in export_actions))
+    assert not item("musicDnaSettingsToggle").isEnabled()
+    assert not item("musicDnaSettingsClear").isEnabled()
+    backend._music_dna_busy = False
+    backend.musicDnaChanged.emit()
+
+    # Real focus and actual confirmation surfaces; never confirm any operation.
+    for target_name, panel_property, cancel_name in (
+        ("settingsPairAgain", "resetPairingConfirmOpen", "resetPairingCancel"),
+        ("settingsRebootDevice", "rebootConfirmOpen", "settingsRebootCancel"),
+        ("settingsShutdownDevice", "shutdownConfirmOpen", "settingsShutdownCancel"),
+    ):
+        target = item(target_name)
+        target.forceActiveFocus(Qt.TabFocusReason)
+        wait_for(lambda target=target: target.property("visualFocus"))
+        QTest.qWait(180)
+        target_y = scene_position(target).y()
+        scroll_y = scene_position(scroll).y()
+        assert scroll_y <= target_y and target_y + target.height() <= scroll_y + scroll.height() + 1
+        if target_name == "settingsPairAgain":
+            screenshot("focus")
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        wait_for(lambda panel_property=panel_property: window.property(panel_property))
+        cancel = item(cancel_name)
+        wait_for(lambda cancel=cancel: cancel.isVisible())
+        if target_name == "settingsPairAgain":
+            screenshot("confirm")
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, cancel.mapToScene(cancel.boundingRect().center()).toPoint())
+        wait_for(lambda panel_property=panel_property: not window.property(panel_property))
+    assert backend.paired and backend.musicDnaEnabled
+    backend._music_dna_enabled = False
+    backend.musicDnaChanged.emit()
+    wait_for(lambda: not item("musicDnaSettingsClear").isVisible())
+    assert not any(action.isEnabled() for action in export_actions)
+    assert item("musicDnaSettingsToggle").isEnabled()
+
+    language_picker = item("settingsLanguage")
+    language_picker.forceActiveFocus(Qt.TabFocusReason)
+    wait_for(lambda: language_picker.property("visualFocus"))
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    def visible_options():
+        return [option for option in descendants(window.contentItem())
+                if option.objectName() == "settingsChoiceOption" and option.isVisible()]
+    wait_for(lambda: len(visible_options()) >= 2)
+    assert language_picker.property("count") == 6
+    assert all(option.property("text") for option in visible_options())
+    screenshot("picker")
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    wait_for(lambda: not visible_options())
+    assert language_picker.property("currentValue") == language
+
+    back = item("settingsBack")
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, back.mapToScene(back.boundingRect().center()).toPoint())
+    wait_for(lambda: window.property("activeScreen") == "more")
+
+    window.setProperty("activeScreen", "queue")
+
+    def shown(name):
+        return next((child for child in descendants(window.contentItem())
+                     if child.objectName() == name and child.isVisible()), None)
+
+    def click_center(control):
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
+                         control.mapToScene(control.boundingRect().center()).toPoint())
+
+    wait_for(lambda: shown("pageToolbarConnection") is not None)
+    click_center(shown("pageToolbarConnection"))
+    wait_for(lambda: shown("pageToolbarConnectionAbout") is not None)
+    info = shown("pageToolbarConnectionAbout")
+    glyph = shown("connectionAboutGlyph")
+    status = shown("connectionAboutStatus")
+    assert glyph.property("iconName") == "info" and info.height() >= 48
+    assert scene_position(glyph).x() > scene_position(status).x()
+    assert shown("pageToolbarConnectionAiCosts") is None
+    click_center(glyph)
+    about = item("aboutPanel")
+    wait_for(about.isVisible)
+    assert item("aboutAppVersion").property("text") == backend.version
+    assert item("aboutDeviceName").property("text") == backend.deviceName
+    banner_items = tuple(descendants(about))
+    mark = next(child for child in banner_items if child.objectName() == "appBannerMark")
+    name = next(child for child in banner_items if child.objectName() == "appBannerName")
+    tagline = next(child for child in banner_items if child.objectName() == "appBannerDetail")
+    assert mark.isVisible()
+    assert QQmlExpression(QQmlEngine.contextForObject(mark), mark, "status === Image.Ready").evaluate() == (True, False)
+    assert mark.property("source").fileName() == "djconnect-in-app-avatar.svg"
+    assert scene_position(mark).x() < scene_position(name).x()
+    assert tagline.property("text") == backend.t("tagline")
+    screenshot("about")
+
+    texts = {child.property("text") for child in descendants(about)}
+    assert backend.t("client_type") not in texts
+    assert backend.t("backend_name") not in texts
+    assert backend.clientType not in texts
+    for key in ("about_app_heading", "version", "device_name", "website", "updates", "about_device_id",
+                "about_notices_heading", "copyright", "ai_costs_title", "ai_costs_period"):
+        assert backend.t(key) in texts
+    assert "GitHub" in texts
+    chrome = next(child for child in descendants(about) if child.objectName() == "pageToolbarLeading")
+    assert chrome.property("tertiary")
+    card = item("aboutConnectionCard")
+    connection_texts = {child.property("text") for child in descendants(card)}
+    for key in ("ha_connection_status", "about_connection_type", "transport", "about_connection_server", "music"):
+        assert backend.t(key) in connection_texts
+    for key in ("client_api_url_label", "backend_error", "backend_name", "music_backend"):
+        assert backend.t(key) not in connection_texts
+    address = item("aboutActiveHaAddress")
+    mode = item("aboutHaConnectionType")
+    transport = item("aboutHaConnectionTransport")
+    status = item("aboutHaConnectionStatus")
+    music = item("aboutMusicBackendStatus")
+    assert address.property("text") == backend.t("about_connection_route_unconfirmed")
+    assert music.property("text") == backend.t("about_music_unconfirmed")
+    backend._about_connection_origin = (backend._private_read_context(), "https://remote.example", False)
+    backend.aboutConnectionOriginChanged.emit()
+    wait_for(lambda: transport.property("text") == "HTTPS · TLS")
+    assert address.property("text") == "https://remote.example"
+    assert mode.property("text") == backend.t("about_connection_remote")
+    assert status.property("color") == mode.property("valueColor") == transport.property("valueColor")
+    assert address.property("color") != status.property("color")
+    backend._backend_available = False
+    backend.backendAvailableChanged.emit()
+    wait_for(lambda: address.property("text") == backend.t("ha_address_inactive"))
+    assert mode.property("text") == transport.property("text") == backend.t("ha_address_inactive")
+    assert status.property("color") != transport.property("valueColor")
+    for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutCopyDeviceId",
+                        "aboutCopyValueAction", "aboutSourceRepository", "aboutClose"):
+        action = item(action_name)
+        assert action.property("background") is None
+        assert action.width() >= 48 and action.height() >= 48
+    copy_version = next(child for child in descendants(item("aboutAppVersion"))
+                        if child.objectName() == "aboutCopyValueAction")
+    copy_version.forceActiveFocus(Qt.TabFocusReason)
+    wait_for(lambda: copy_version.property("visualFocus"))
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert app.clipboard().text() == backend.version
+    close = item("aboutClose")
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, close.mapToScene(close.boundingRect().center()).toPoint())
+    wait_for(lambda: not about.isVisible())
+    print(f"PASS width {width}: About omits client type, uses plain text, keyboard copy, touch close")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()
+    delete(backend)
