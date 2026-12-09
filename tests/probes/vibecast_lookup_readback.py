@@ -2,14 +2,15 @@
 
 import sys
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
@@ -70,6 +71,7 @@ def resolve(action, code):
 
 owner._vibecast.snapshot = sender.copy
 owner._vibecast.open = open_dialog
+owner._vibecast.hide = Mock(side_effect=lambda: sender.update(open=False))
 owner._vibecast.action = resolve
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
@@ -79,8 +81,10 @@ window, = engine.rootObjects()
 window.resize(width, 720 if width == 720 else 1920)
 window.setProperty("splashVisible", False)
 window.setProperty("activeScreen", "session")
+window.setX(0)
+window.setY(0)
 window.requestActivate()
-QTest.qWait(250)
+QTest.qWait(550)
 
 
 def item(name):
@@ -107,11 +111,28 @@ def tap(name, width_fraction=0.5):
 
 
 try:
-    click("sessionToolbarVibeCast")
+    panel = window.findChild(QObject, "sessionVibeCastPanel")
+    assert panel is not None
+    eager = width >= 900 or "--baseline" in sys.argv
+    idle_count = 1 + len(panel.findChildren(QObject))
+    assert idle_count > 750 if eager else idle_count < 75
+    launcher = item("sessionToolbarVibeCast")
+    point = launcher.mapToScene(QPointF(launcher.width() / 2, launcher.height() / 2)).toPoint()
+    start = perf_counter()
+    if width == 720:
+        QTest.mouseClick(window, Qt.LeftButton, pos=point)
+    else:
+        assert QMetaObject.invokeMethod(launcher, "clicked", Qt.DirectConnection)
+    input_ms = (perf_counter() - start) * 1000
     code = item("sessionVibeCastCode")
+    QTest.qWait(120)
+    shown_count = 1 + len(panel.findChildren(QObject))
+    assert shown_count > 750
+    geometry = (round(panel.property("width")), round(panel.property("height")),
+                round(code.width()), round(code.height()))
     code.setProperty("text", "123456")
     tap("sessionVibeCastCode", 0.25)
-    assert code.property("cursorPosition") == 1
+    assert code.property("cursorPosition") == 1 and code.hasActiveFocus()
     tap("sessionVibeCastDigit-9")
     assert code.property("text") == "193456"
     QTest.keyClick(window, Qt.Key.Key_8)
@@ -130,7 +151,9 @@ try:
     assert sender["status"] == "ready" and not sender["busy"]
     QTest.keyClick(window, Qt.Key.Key_Escape)
     QTest.qWait(120)
-    assert not code.isVisible()
+    assert not code.isVisible() if eager else not isValid(code)
+    assert (1 + len(panel.findChildren(QObject)) > 750) if eager else (1 + len(panel.findChildren(QObject)) < 75)
+    owner._vibecast.hide.assert_called_once()
     click("sessionToolbarVibeCast")
     code = item("sessionVibeCastCode")
     assert code.property("text") == ""
@@ -220,6 +243,15 @@ try:
     if width == 720:
         tap("sessionVibeCastRemoteBack")
     assert code.isVisible()
+    # Existing owner scope loss must close the UI without an additional command.
+    command_count = len(commands)
+    publish(open=False)
+    QTest.qWait(120)
+    assert not panel.property("visible") and (eager or not isValid(code))
+    assert owner._vibecast.hide.call_count == 2 and len(commands) == command_count
+    assert (1 + len(panel.findChildren(QObject)) > 750) if eager else (1 + len(panel.findChildren(QObject)) < 75)
+    print(f"{width}: VibeCast {idle_count} idle / {shown_count} shown, geometry {geometry}, "
+          f"synchronous first dispatch {input_ms:.1f} ms; code/focus/reopen/scope verified.")
 finally:
     delete(window)
     delete(engine)

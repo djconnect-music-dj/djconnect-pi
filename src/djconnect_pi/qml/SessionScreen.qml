@@ -7002,17 +7002,18 @@ Item {
         property bool startParty: false
         onChoosingInitialPartyChanged: if (!choosingInitialParty) startParty = false
         onRemoteInlineChanged: if (remoteInline) remoteOpen = false
+        function clearCode() { if (vibeCastContent && vibeCastContent.item) vibeCastContent.item.code.clear() }
         onSenderChanged: {
             if (!sender.has_share) remoteOpen = false
-            if (codeInput && (sender.display_active
-                    || ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status)))
-                codeInput.clear()
+            if (sender.display_active
+                    || ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status))
+                clearCode()
         }
         onAboutToHide: {
             submittedLookup = false
             remoteOpen = false
             startParty = false
-            codeInput.clear()
+            clearCode()
             screen.owner.closeVibeCast()
         }
         Connections {
@@ -7024,7 +7025,15 @@ Item {
             function onVisibleChanged() { if (!screen.visible) vibeCastPanel.close() }
             function onHistoricalChanged() { if (screen.historical) vibeCastPanel.close() }
         }
-        contentItem: ColumnLayout {
+        contentItem: Loader {
+            id: vibeCastContent
+            // Popup and sender ownership keep their existing lifecycle. Only
+            // the controls are absent while the compact panel is hidden.
+            active: !screen.lowMemoryProfile || vibeCastPanel.visible
+            sourceComponent: VibeCastControls {}
+        }
+        component VibeCastControls: ColumnLayout {
+            property alias code: codeInput
             spacing: 8
             FeatureIcon {
                 objectName: "sessionVibeCastGlyph"
