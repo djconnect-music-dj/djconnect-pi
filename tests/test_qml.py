@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -971,11 +972,20 @@ def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -
     directory = Path(__file__).parent
     probe = directory / "probes/ask_dj_content_delete_readback.py"
     python_paths = [str(directory), *filter(None, [os.environ.get("PYTHONPATH")])]
+    # Offscreen Qt normally exposes only an 800×800 screen, even for an
+    # oversized Window. Touch routing uses global points; the wall message
+    # bubble lies beyond that default screen's right edge.
+    platform_config = tmp_path / "qt-touch-screen.json"
+    platform_config.write_text(json.dumps({"screens": [{
+        "name": "Pi test screen", "width": 1280, "height": 2048,
+        "logicalDpi": 96, "logicalBaseDpi": 96,
+    }]}))
     for width in (720, 1200):
         result = subprocess.run(
             [sys.executable, str(probe), str(width), str(tmp_path / f"ask-dj-delete-{width}.json")],
             env={**os.environ, "PYTHONPATH": os.pathsep.join(python_paths),
-                 "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+                 "QT_QPA_PLATFORM": f"offscreen:configfile={platform_config}",
+                 "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
             text=True,
             capture_output=True,
             timeout=15,
