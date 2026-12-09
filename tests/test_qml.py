@@ -22,6 +22,26 @@ def test_qml_files_are_packaged() -> None:
     assert qml_root.joinpath("app-icon.png").is_file()
 
 
+def test_compact_page_backdrop_uses_one_canvas_without_visual_changes() -> None:
+    pytest.importorskip("PySide6")
+    qml_root = files("djconnect_pi.qml")
+    main_qml = qml_root.joinpath("Main.qml").read_text(encoding="utf-8")
+    assert 'objectName: "persistentPageBackdrop"' in main_qml and "PageMoodBackdrop {" in main_qml
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).parent / "probes/compact_page_backdrop_readback.py"), str(qml_root)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {
+        "pixel_identical_scenes": 9,
+        "compact_canvas_count": 1,
+        "wide_canvas_count": 2,
+    }
+
+
 def test_qml_has_blocking_pairing_and_splash_views() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
 

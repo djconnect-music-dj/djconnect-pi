@@ -145,23 +145,16 @@ BrandWindow {
     readonly property bool showsSessionBackdrop: activeScreen === "session" && sessionHeader.runtime_state === "active"
 
     // Keep the backdrop outside the page loaders so a slow page never exposes a different surface.
-    Item {
+    PageMoodBackdrop {
         id: pageBackdrop
         objectName: "persistentPageBackdrop"
         anchors.fill: parent
         z: -999
         visible: root.usesPageBackdrop
-        SessionMoodCanvas {
-            anchors.fill: parent
-            mood: root.appearanceMood
-            activeSession: root.sessionHeader.runtime_state === "active"
-        }
-        SessionMoodCanvas {
-            anchors.fill: parent
-            visible: !root.showsSessionBackdrop
-            mood: "chill"
-            activeSession: false
-        }
+        lowMemoryProfile: root.lowMemoryProfile
+        showsSession: root.showsSessionBackdrop
+        sessionActive: root.sessionHeader.runtime_state === "active"
+        sessionMood: root.appearanceMood
     }
     Binding { target: GlassStyle; property: "backdrop"; value: root.usesPageBackdrop ? pageBackdrop : glassUnderlay }
     Binding { target: GlassStyle; property: "texture"; value: sharedGlassCapture.item ? sharedGlassCapture.item.texture : null }
