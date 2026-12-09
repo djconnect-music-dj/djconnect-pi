@@ -95,22 +95,23 @@ Item {
             else if (count === 2 && avatar.reactionAvailable) avatar.reactionRequested("playful")
         }
     }
-    Menu {
+    FlowContextMenu {
         id: reactionMenu
         objectName: "sessionAvatarReactionMenu"
-        MenuItem {
+        FlowContextMenuItem {
             objectName: "sessionAvatarMoments"
             text: avatar.momentsLabel
             enabled: avatar.momentsAvailable
             onTriggered: avatar.momentsRequested()
         }
-        MenuItem {
+        FlowContextMenuItem {
             objectName: "sessionAvatarPlayfulReaction"
             text: avatar.playfulLabel
             enabled: avatar.reactionAvailable
             onTriggered: avatar.reactionRequested("playful")
         }
-        MenuItem {
+        FlowContextMenuItem {
+            objectName: "sessionAvatarEasterEggReaction"
             text: avatar.easterEggLabel
             enabled: avatar.reactionAvailable
             onTriggered: avatar.reactionRequested("easter_egg")

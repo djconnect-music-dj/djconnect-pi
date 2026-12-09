@@ -1871,6 +1871,29 @@ def test_gui_queue_delay_cannot_present_expired_historical_response(controller):
     assert not owner.state['timeline']['entries']
 
 
+def test_lean_screen_state_keeps_only_flow_count_and_exact_owner_scoped_anchor(controller):
+    owner, _ = controller
+    sid = "active-session"
+    owner._session = {"session_id": sid, "runtime_state": "active"}
+    moment = {"session_id": sid, "entry_id": "moment-entry", "kind": "dj_moment",
+              "moment_id": "fallback-moment", "text": "Private text."}
+    discussion = {"session_id": sid, "entry_id": "reply-entry", "kind": "conversation_dj",
+                  "text": "Private reply."}
+    owner._retained_flow = [moment, discussion]
+    assert owner.screenState["retained_flow_count"] == 2
+    assert "retained_flow" not in owner.screenState
+    assert owner.state["retained_flow"] == [moment, discussion]
+    assert owner.retainedFlowAnchor(sid, "moment-entry") == {"present": True, "moment_id": "fallback-moment"}
+    assert owner.retainedFlowAnchor(sid, "reply-entry") == {"present": True}
+    assert owner.retainedFlowAnchor("archive-session", "moment-entry") == {}
+    assert owner.retainedFlowAnchor(sid, "missing-entry") == {}
+    owner._retained_flow = [moment, dict(moment, moment_id="another-moment"), discussion]
+    assert owner.retainedFlowAnchor(sid, "moment-entry") == {"present": True}
+    owner.setForeground(False)
+    assert owner.screenState["retained_flow_count"] == 0
+    assert owner.retainedFlowAnchor(sid, "moment-entry") == {}
+
+
 def test_background_clears_authority_and_late_results_resume_with_read_only(controller):
     owner, backend = controller
     owner._session = {'session_id': 'server-session'}
@@ -4482,7 +4505,7 @@ def test_flow_loads_a_larger_authorized_tail_without_opening_saved_history(contr
     owner.refresh()
     backend.jobs.pop()()
     assert len(owner.state["flow_rows"]) == expected_count - 1
-    assert not any(row["entry_id"] == f"entry-{entry_count}" for row in owner.screenState["retained_flow"])
+    assert not any(row["entry_id"] == f"entry-{entry_count}" for row in owner.state["retained_flow"])
 
     new_session = {"session_id": "new", "runtime_state": "active",
                    "broadcast": {"session": {"session_id": "new"}}}

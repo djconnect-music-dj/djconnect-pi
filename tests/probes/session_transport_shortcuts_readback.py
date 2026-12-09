@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -17,7 +17,7 @@ from shiboken6 import delete
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.ha import Playback
-from djconnect_pi.session_transport import SessionBinding
+from djconnect_pi.session_transport import SessionBinding, SessionError
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -28,7 +28,8 @@ sid = "fixture-runtime"
 uri = "spotify:track:0000000000000000000001"
 item_id = sha256(uri.encode()).hexdigest()[:24]
 save_config(config_path, Config(
-    paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    # Exercise polling explicitly; unrelated real-time ticks must not race the held jobs.
+    session_refresh_seconds=60, paired=True, device_token="fixture", ha_url="https://fixture.invalid",
     device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
     explicit_profile_id="owner", active_profile_type="personal", active_profile_privacy_mode="private",
     release_profile="pi-zero-2w-arm64" if width == 720 else "pi5-arm64",
@@ -192,6 +193,44 @@ try:
     close_popup()
     status["playback"]["device"] = device
 
+    # A transport timeout ends the observation, shows an error and leaves retry available.
+    with patch.object(owner.transport, "playback_outputs", side_effect=SessionError("offline")):
+        click(item("sessionCurrentOutput"))
+        assert item("sessionOutputReadSpinner")
+        complete_job()
+        assert not item("sessionOutputReadSpinner")
+        assert item("sessionOutputStatus").property("text") == backend.tr_key("session_output_unavailable")
+        assert item("sessionOutputRead").isEnabled()
+        assert not owner.screenState["playback_control"]["outputs"]
+    close_popup()
+
+    # A source-confirmed playing/paused change invalidates a held output read's
+    # context even when its track, target name and native popup have not changed.
+    click(item("sessionCurrentOutput"))
+    assert item("sessionOutputReadSpinner")
+    owner._session["broadcast"]["playback"]["state"] = "paused"
+    owner.changed.emit()
+    QTest.qWait(120)
+    complete_job()
+    assert popup("sessionOutputPanel").property("opened")
+    assert not item("sessionOutputReadSpinner") and not owner.screenState["playback_control"]["outputs"]
+    notice = item("sessionOutputStatus")
+    assert notice is not None and notice.property("text") == backend.tr_key("session_output_unavailable")
+    assert item("sessionOutputRead").isEnabled()
+    status["playback"]["is_playing"] = False
+    click(item("sessionOutputRead"))
+    assert item("sessionOutputReadSpinner")
+    complete_job()
+    assert not item("sessionOutputReadSpinner")
+    assert item("sessionOutputChoices").property("count") == 2
+    assert owner.screenState["playback_control"]["outputs"]["origin"] == "test-out"
+    owner.transport.playback_output.assert_not_called()
+    close_popup()
+    status["playback"]["is_playing"] = True
+    owner._session["broadcast"]["playback"]["state"] = "playing"
+    owner.changed.emit()
+    QTest.qWait(120)
+
     # No read or command for a different observed track, even with valid display fields.
     status["playback"]["uri"] = "spotify:track:0000000000000000000002"
     begin_poll()
@@ -277,6 +316,17 @@ try:
     complete_job()
     slider = item("sessionVolumeSlider")
     assert slider is not None and slider.isEnabled()
+    track = slider.property("background")
+    fill, = track.childItems()
+    assert fill.width() > 0 and fill.property("color") == QColor("#AA8CFF"), fill.property("color")
+    # Keep the mock-read lease and show its disabled visual while an explicit refresh is held.
+    owner.refresh(manual=True)
+    QTest.qWait(120)
+    assert not slider.isEnabled() and fill.property("color") == QColor("#53658F"), fill.property("color")
+    owner._set_running()
+    owner.changed.emit()
+    QTest.qWait(120)
+    assert slider.isEnabled()
     point = position(slider, 0.75)
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
     assert item("sessionVolumePointer").property("intentLease") >= 0

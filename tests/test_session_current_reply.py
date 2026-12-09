@@ -215,7 +215,7 @@ def test_temporary_reply_feedback_only_exports_the_explicit_excerpt(controller):
     assert owner.openReplyFeedbackIssue()
     backend._copy_ask_dj_feedback.assert_called_once_with("Details", "Edited excerpt")
     backend.openFeedbackIssue.assert_called_once_with("ask_dj")
-    assert not owner.screenState["retained_flow"]
+    assert not owner.state["retained_flow"]
 
 
 def test_use_current_conversation_as_draft_returns_only_the_selected_visible_text(controller):
