@@ -7,6 +7,7 @@ GlassSurface {
     required property var backend
     required property var target
     property string keyboardName: "searchTouchKeyboard"
+    property alias lazyKeys: keys.lazyKeys
     property alias allowLineBreak: keys.allowLineBreak
     property alias submitIcon: keys.submitIcon
     property alias submitLabel: keys.submitLabel

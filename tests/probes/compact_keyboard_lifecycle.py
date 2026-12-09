@@ -1,0 +1,183 @@
+"""Native compact keyboard mounting, editing and mode retention, without network."""
+
+import sys
+from pathlib import Path
+from time import perf_counter
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+from test_session_composer import setup_composer
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_transport import SessionBinding
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width = int(sys.argv[1])
+config_path = Path(sys.argv[2])
+baseline = "--baseline" in sys.argv
+save_config(config_path, Config(
+    paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
+    explicit_profile_id="owner", active_profile_type="personal", active_profile_privacy_mode="private",
+    release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+owner = backend.djSession
+
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "session")
+window.setX(0)
+window.setY(0)
+window.requestActivate()
+
+
+def find_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        if match := find_item(child, name):
+            return match
+    return None
+
+
+def click(item):
+    assert item is not None
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint())
+
+
+def key(keyboard, label):
+    def locate(item):
+        if item.isVisible() and item.property("text") == label and item.property("down") is not None:
+            return item
+        return next((found for child in item.childItems() if (found := locate(child))), None)
+    button = locate(keyboard)
+    assert button is not None, label
+    click(button)
+
+
+try:
+    QTest.qWait(290)
+    owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
+    owner._bootstrap_owner = "owner"
+    owner._bootstrap_private = True
+    owner._running = False
+    owner._running_action = ""
+    owner._background_refresh = False
+    owner.transport.active = Mock()
+    setup_composer(owner)
+    owner._loaded = True
+    owner.changed.emit()
+    QTest.qWait(170)
+    names = ("sessionComposerKeyboard", "searchTouchKeyboard", "askDjFeedbackNoteKeyboard")
+    keyboards = [window.findChild(QObject, name) for name in names]
+    assert all(keyboards)
+    keyboard, search_keyboard, feedback_keyboard = keyboards
+    def count(kbd):
+        return 1 + len(kbd.findChildren(QObject))
+    idle = [count(kbd) for kbd in keyboards]
+    eager = baseline or width >= 900
+    assert all(n > 350 for n in idle) if eager else all(n < 10 for n in idle)
+
+    launcher = find_item(window.contentItem(), "openSessionComposer")
+    assert launcher is not None
+    start = perf_counter()
+    if width == 720:
+        click(launcher)
+    else:
+        assert QMetaObject.invokeMethod(launcher, "click")
+    open_ms = 1000 * (perf_counter() - start)
+    assert keyboard.isVisible() and count(keyboard) > 350
+    QTest.qWait(100)
+    compose = find_item(window.contentItem(), "sessionComposerInput")
+    assert compose is not None and compose.property("activeFocus")
+    shape = (round(keyboard.width()), round(keyboard.height()))
+    key(keyboard, "q")
+    assert compose.property("text") == "q" and compose.property("activeFocus")
+    key(keyboard, "⇧")
+    key(keyboard, "123")
+    key(keyboard, "é")
+    assert all(keyboard.property(name) for name in ("shifted", "numbers", "accents"))
+    key(keyboard, "⌄")
+    QTest.qWait(60)
+    assert not keyboard.isVisible() and (count(keyboard) > 350) == eager
+    assert compose.property("text") == "q"
+    click(compose)
+    QTest.qWait(120)
+    assert keyboard.isVisible() and all(keyboard.property(name) for name in ("shifted", "numbers", "accents"))
+    assert compose.property("activeFocus")
+    assert (round(keyboard.width()), round(keyboard.height())) == shape
+    key(keyboard, "Á")
+    assert compose.property("text") == "qÁ", compose.property("text")
+    panel = window.findChild(QObject, "sessionComposerPanel")
+    assert QMetaObject.invokeMethod(panel, "close")
+    QTest.qWait(100)
+    assert not keyboard.isVisible() and (count(keyboard) > 350) == eager
+
+    # Actual search popup from the toolbar (read mocks never execute).
+    if width == 720:
+        click(find_item(window.contentItem(), "sessionToolbarMore"))
+        QTest.qWait(70)
+        click(find_item(window.contentItem(), "sessionMoreSearch"))
+    else:
+        search_entry = find_item(window.contentItem(), "sessionToolbarSearch")
+        assert search_entry is not None and QMetaObject.invokeMethod(search_entry, "click")
+    QTest.qWait(140)
+    search = find_item(window.contentItem(), "sessionSearchInput")
+    assert search is not None
+    if not search_keyboard.isVisible():
+        click(search)
+        QTest.qWait(80)
+    assert search_keyboard.isVisible() and search.property("activeFocus")
+    key(search_keyboard, "q")
+    assert search.property("text") == "q" and search.property("activeFocus")
+    key(search_keyboard, "⌄")
+    QTest.qWait(70)
+    assert not search_keyboard.isVisible() and (count(search_keyboard) > 350) == eager
+    assert search.property("text") == "q"
+    search_popup = window.findChild(QObject, "sessionSearchPanel")
+    assert QMetaObject.invokeMethod(search_popup, "close")
+    QTest.qWait(90)
+    # The stock wide offscreen window does not route this secondary popup hit.
+    if width == 720:
+        feedback = window.findChild(QObject, "sessionReplyFeedbackPopup")
+        assert feedback.setProperty("answer", "Local synthetic answer")
+        assert QMetaObject.invokeMethod(feedback, "open")
+        QTest.qWait(90)
+        note = find_item(window.contentItem(), "askDjFeedbackNote")
+        click(note)
+        QTest.qWait(80)
+        assert feedback_keyboard.isVisible()
+        key(feedback_keyboard, "q")
+        assert note.property("text") == "q" and note.property("activeFocus")
+        key(feedback_keyboard, "⌄")
+        QTest.qWait(80)
+        assert not feedback_keyboard.isVisible() and (count(feedback_keyboard) > 350) == eager
+        assert note.property("text") == "q"
+        assert QMetaObject.invokeMethod(feedback, "close")
+        QTest.qWait(90)
+        assert not feedback_keyboard.isVisible()
+    print(f"{width}: idle {idle}; composer {shape}, first input {open_ms:.1f} ms; mode/focus/draft stable")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()

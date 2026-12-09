@@ -5827,6 +5827,7 @@ Item {
             TouchKeyboard {
                 id: composerKeyboard
                 objectName: "sessionComposerKeyboard"
+                lazyKeys: screen.lowMemoryProfile
                 visible: composerPanel.keyboardVisible && !composerPanel.examplesOpen
                 docked: true
                 keyHeight: screen.compact ? 44 : Math.max(44, Math.min(88, Math.floor(screen.height / 10)))
@@ -6249,6 +6250,7 @@ Item {
             }
             SearchKeyboardDock {
                 visible: searchPanel.keyboardVisible
+                lazyKeys: screen.lowMemoryProfile
                 Layout.fillWidth: true
                 target: searchInput; backend: screen.backend
                 onEdited: searchPanel.editSearch()

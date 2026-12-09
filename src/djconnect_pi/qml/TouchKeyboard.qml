@@ -9,6 +9,7 @@ ColumnLayout {
     property var target
     property var backend
     property bool docked: false
+    property bool lazyKeys: false
     property bool allowLineBreak: false
     property string submitIcon: "search"
     property string submitLabel: keyboard.tr("session_search")
@@ -63,74 +64,83 @@ ColumnLayout {
     component KeyButton: GlassButton {
         cornerRadius: keyboard.docked ? 12 : height / 2
     }
-    Repeater {
-        model: keyboard.rows()
-        RowLayout {
-            id: keyRow
-            required property string modelData
-            Layout.fillWidth: true
+    Loader {
+        Layout.fillWidth: true
+        // Text input and keyboard modes live on the shell, so only idle
+        // key controls are reclaimed. Load synchronously when revealed.
+        active: !keyboard.lazyKeys || keyboard.visible
+        sourceComponent: ColumnLayout {
             spacing: keyboard.keyGap
             Repeater {
-                model: keyRow.modelData.split("")
-                KeyButton {
+                model: keyboard.rows()
+                RowLayout {
+                    id: keyRow
                     required property string modelData
-                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 44
-                    implicitHeight: keyboard.keyHeight; padding: 4; font.pixelSize: keyboard.keyFontSize
-                    text: keyboard.shifted ? modelData.toUpperCase() : modelData
-                    focusPolicy: Qt.NoFocus
-                    onClicked: keyboard.insertKey(text)
+                    Layout.fillWidth: true
+                    spacing: keyboard.keyGap
+                    Repeater {
+                        model: keyRow.modelData.split("")
+                        KeyButton {
+                            required property string modelData
+                            Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 44
+                            implicitHeight: keyboard.keyHeight; padding: 4; font.pixelSize: keyboard.keyFontSize
+                            text: keyboard.shifted ? modelData.toUpperCase() : modelData
+                            focusPolicy: Qt.NoFocus
+                            onClicked: keyboard.insertKey(text)
+                        }
+                    }
                 }
             }
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true; spacing: keyboard.keyGap
-        KeyButton {
-            text: "⇧"; Accessible.name: keyboard.tr("keyboard_shift")
-            checked: keyboard.shifted; focusPolicy: Qt.NoFocus
-            implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 48
-            onClicked: keyboard.shifted = !keyboard.shifted
-        }
-        KeyButton {
-            text: keyboard.numbers ? "ABC" : "123"
-            Accessible.name: keyboard.tr("keyboard_symbols")
-            focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 58
-            onClicked: { keyboard.numbers = !keyboard.numbers; keyboard.accents = false }
-        }
-        KeyButton {
-            text: "é"; Accessible.name: keyboard.tr("keyboard_accents")
-            checked: keyboard.accents; focusPolicy: Qt.NoFocus
-            implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 44
-            onClicked: keyboard.accents = !keyboard.accents
-        }
-        KeyButton {
-            text: keyboard.tr("keyboard_space"); focusPolicy: Qt.NoFocus
-            implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.fillWidth: true
-            onClicked: keyboard.insertKey(" ")
-        }
-        KeyButton {
-            text: "⌫"; Accessible.name: keyboard.tr("keyboard_delete")
-            focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 54
-            onClicked: keyboard.deleteKey()
-        }
-        KeyButton {
-            objectName: "touchKeyboardLineBreak"
-            visible: keyboard.allowLineBreak
-            text: "↵"; Accessible.name: keyboard.tr("keyboard_newline")
-            focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6
-            onClicked: keyboard.insertKey("\n")
-        }
-        KeyButton {
-            iconName: keyboard.submitIcon; Accessible.name: keyboard.submitLabel
-            checked: keyboard.docked
-            selectionFill: keyboard.docked ? BrandTheme.colors.actionBlue : "transparent"
-            focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 48
-            onClicked: keyboard.submitted()
-        }
-        KeyButton {
-            text: "⌄"; Accessible.name: keyboard.tr("keyboard_hide")
-            focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 44
-            onClicked: keyboard.dismissed()
+            RowLayout {
+                Layout.fillWidth: true; spacing: keyboard.keyGap
+                KeyButton {
+                    text: "⇧"; Accessible.name: keyboard.tr("keyboard_shift")
+                    checked: keyboard.shifted; focusPolicy: Qt.NoFocus
+                    implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 48
+                    onClicked: keyboard.shifted = !keyboard.shifted
+                }
+                KeyButton {
+                    text: keyboard.numbers ? "ABC" : "123"
+                    Accessible.name: keyboard.tr("keyboard_symbols")
+                    focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 58
+                    onClicked: { keyboard.numbers = !keyboard.numbers; keyboard.accents = false }
+                }
+                KeyButton {
+                    text: "é"; Accessible.name: keyboard.tr("keyboard_accents")
+                    checked: keyboard.accents; focusPolicy: Qt.NoFocus
+                    implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 44
+                    onClicked: keyboard.accents = !keyboard.accents
+                }
+                KeyButton {
+                    text: keyboard.tr("keyboard_space"); focusPolicy: Qt.NoFocus
+                    implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.fillWidth: true
+                    onClicked: keyboard.insertKey(" ")
+                }
+                KeyButton {
+                    text: "⌫"; Accessible.name: keyboard.tr("keyboard_delete")
+                    focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 54
+                    onClicked: keyboard.deleteKey()
+                }
+                KeyButton {
+                    objectName: "touchKeyboardLineBreak"
+                    visible: keyboard.allowLineBreak
+                    text: "↵"; Accessible.name: keyboard.tr("keyboard_newline")
+                    focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6
+                    onClicked: keyboard.insertKey("\n")
+                }
+                KeyButton {
+                    iconName: keyboard.submitIcon; Accessible.name: keyboard.submitLabel
+                    checked: keyboard.docked
+                    selectionFill: keyboard.docked ? BrandTheme.colors.actionBlue : "transparent"
+                    focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 48
+                    onClicked: keyboard.submitted()
+                }
+                KeyButton {
+                    text: "⌄"; Accessible.name: keyboard.tr("keyboard_hide")
+                    focusPolicy: Qt.NoFocus; implicitHeight: keyboard.keyHeight; Layout.minimumWidth: keyboard.keyHeight; padding: 6; Layout.preferredWidth: 44
+                    onClicked: keyboard.dismissed()
+                }
+            }
         }
     }
 }
