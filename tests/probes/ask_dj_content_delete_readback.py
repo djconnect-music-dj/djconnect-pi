@@ -83,18 +83,38 @@ def open_deletion(content):
 
 
 def open_message_menu(content, *, right_click=False):
-    body = visible_item(content, "askDjMessageBody")
-    assert body is not None, width
-    hold = body.mapToScene(QPointF(body.width() / 2, body.height() / 2)).toPoint()
+    # Wait for the list's current native viewport, not merely a visible cached delegate.
+    deadline = QDeadlineTimer(1500)
+    previous = None
+    while not deadline.hasExpired():
+        body = visible_item(content, "askDjMessageBody")
+        view = visible_item(content, "askDjMessagesView")
+        if body is not None and view is not None and not view.property("moving"):
+            local = body.mapToItem(view, QPointF(body.width() / 2, body.height() / 2))
+            if 0 < local.x() < view.width() and 0 < local.y() < view.height():
+                hold = view.mapToScene(local).toPoint()
+                if previous == hold:
+                    break
+                previous = hold
+            else:
+                previous = None
+        else:
+            previous = None
+        QTest.qWait(30)
+    else:
+        raise AssertionError(f"Ask DJ message did not settle inside the {width}px viewport")
     if right_click:
         QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, hold)
     else:
         QTest.touchEvent(window, touch).press(0, hold, window).commit()
         try:
-            deadline = QDeadlineTimer(1800)
+            # The physical gesture still has to open the menu before release.
+            # Use Qt's actual long-press interval plus bounded event-loop budget.
+            hold_interval = app.styleHints().mousePressAndHoldInterval()
+            deadline = QDeadlineTimer(max(3000, 3 * hold_interval))
             while visible_item(content, "sessionFlowContext-draft") is None and not deadline.hasExpired():
                 QTest.qWait(25)
-            assert visible_item(content, "sessionFlowContext-draft") is not None, (width, hold)
+            assert visible_item(content, "sessionFlowContext-draft") is not None, (width, hold, hold_interval)
         finally:
             QTest.touchEvent(window, touch).release(0, hold, window).commit()
     QTest.qWait(100)

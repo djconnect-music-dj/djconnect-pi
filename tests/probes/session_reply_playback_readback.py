@@ -70,13 +70,18 @@ def play_response(binding, session_id, message_id, _result_id, action_id):
 
 
 def choice_position(choice, scroll):
-    position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
-    if position.y() > min(window.height() - 150, 600):
-        scroll.setProperty("contentY", scroll.property("contentY") + position.y() - 450)
+    center = QPointF(choice.width() / 2, choice.height() / 2)
+    point = choice.mapToItem(scroll, center)
+    inset = choice.height() / 2
+    if not inset <= point.y() <= scroll.height() - inset:
+        desired = scroll.property("contentY") + point.y() - scroll.height() / 2
+        origin = scroll.property("originY")
+        extent = max(0, scroll.property("contentHeight") - scroll.height())
+        scroll.setProperty("contentY", min(origin + extent, max(origin, desired)))
         QTest.qWait(120)
-        position = choice.mapToScene(QPointF(choice.width() / 2, choice.height() / 2))
-    assert 0 < position.y() < min(window.height(), 800)
-    return position.toPoint()
+        point = choice.mapToItem(scroll, center)
+    assert inset <= point.y() <= scroll.height() - inset, (width, point, scroll.height())
+    return choice.mapToScene(center).toPoint()
 
 
 try:

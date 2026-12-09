@@ -85,12 +85,12 @@ try:
             "source_url": "https://open.spotify.com/track/0123456789012345678901",
             "updated_at": "2026-12-08T17:00:00Z", "position_ms": 31000, "duration_ms": 233000,
         }
-        owner._caps.update(
-            capabilities={"session_conversation_history": True, "ask_dj_contextual_dialogue": True,
-                          "session_flow_text_search": True},
-            contract_versions={"session_history_entries": 2, "ask_dj_contextual_dialogue": 1,
-                               "session_flow_text_search": 1},
-        )
+    owner._caps.update(
+        capabilities={"session_conversation_history": True, "session_flow_text_search": True,
+                      "ask_dj_contextual_dialogue": playing},
+        contract_versions={"session_history_entries": 2, "session_flow_text_search": 1,
+                           "ask_dj_contextual_dialogue": 1},
+    )
     owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
     owner._bootstrap_owner = "owner"
     owner._bootstrap_private = True
