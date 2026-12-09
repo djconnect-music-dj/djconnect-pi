@@ -3849,80 +3849,88 @@ BrandWindow {
         color: "transparent"
         visible: root.activeScreen === "more" || root.activeScreen === "feedback"
         z: 16
+        property bool hasOpened: false
+        onVisibleChanged: if (visible) hasOpened = true
 
         ModalBlocker {}
 
-        ColumnLayout {
+        Loader {
             anchors.fill: parent
-            anchors.leftMargin: 24
-            anchors.topMargin: 24
-            anchors.rightMargin: 24
-            anchors.bottomMargin: root.edge + 126
-            spacing: 16
+            // Defer compact startup allocation, then retain the live menu so
+            // native scroll and keyboard focus survive secondary routes.
+            active: !root.lowMemoryProfile || morePanel.hasOpened || morePanel.visible
+            sourceComponent: ColumnLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 24
+                anchors.topMargin: 24
+                anchors.rightMargin: 24
+                anchors.bottomMargin: root.edge + 126
+                spacing: 16
 
-            PageToolbar { title: root.tr("more") }
+                PageToolbar { title: root.tr("more") }
 
-            ScrollView {
-                objectName: "moreMenuScroll"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: availableWidth
-                clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                GridLayout {
-                    width: parent.width
-                    columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))
-                    columnSpacing: root.wallProfile ? 22 : 16
-                    rowSpacing: columnSpacing
-                    MoreMenuButton {
-                        text: root.tr("ask_dj"); iconName: "chat"
-                        onClicked: { root.activeScreen = "askdj"; djconnect.loadAskDjHistory() }
-                    }
-                    MoreMenuButton {
-                        text: root.tr("session_history"); iconName: "headphones"
-                        objectName: "openSessionArchive"
-                        onClicked: sharedSessionScreen.openArchive()
-                    }
-                    MoreMenuButton {
-                        text: root.tr("music_dna"); iconName: "heart"
-                        onClicked: root.activeScreen = "musicdna"
-                    }
-                    MoreMenuButton {
-                        text: root.tr("playlists"); iconName: "playlists"
-                        onClicked: { root.activeScreen = "playlists"; djconnect.loadPlaylists() }
-                    }
-                    MoreMenuButton {
-                        text: root.tr("games"); iconName: "gamepad"
-                        onClicked: root.activeScreen = "games"
-                    }
-                    MoreMenuButton {
-                        text: root.tr("settings"); iconName: "settings"
-                        onClicked: root.activeScreen = "settings"
-                    }
-                    MoreMenuButton {
-                        objectName: "openLogsMenuItem"
-                        visible: djconnect.logLevel !== "OFF"
-                        text: root.tr("logs"); iconName: "logs"
-                        onClicked: djconnect.showLogs()
-                    }
-                    MoreMenuButton {
-                        text: root.tr("about"); iconName: "info"
-                        onClicked: root.aboutOpen = true
-                    }
-                    MoreMenuButton {
-                        objectName: "openLegal"
-                        text: root.tr("legal"); iconName: "document"
-                        onClicked: root.activeScreen = "legal"
-                    }
-                    MoreMenuButton {
-                        objectName: "openPrivacy"
-                        text: root.tr("privacy"); iconName: "privacy"
-                        onClicked: root.activeScreen = "privacy"
-                    }
-                    MoreMenuButton {
-                        objectName: "openFeedback"
-                        text: root.tr("feedback_share"); iconName: "chat"
-                        onClicked: root.activeScreen = "feedback"
+                ScrollView {
+                    objectName: "moreMenuScroll"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: availableWidth
+                    clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    GridLayout {
+                        width: parent.width
+                        columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))
+                        columnSpacing: root.wallProfile ? 22 : 16
+                        rowSpacing: columnSpacing
+                        MoreMenuButton {
+                            text: root.tr("ask_dj"); iconName: "chat"
+                            onClicked: { root.activeScreen = "askdj"; djconnect.loadAskDjHistory() }
+                        }
+                        MoreMenuButton {
+                            text: root.tr("session_history"); iconName: "headphones"
+                            objectName: "openSessionArchive"
+                            onClicked: sharedSessionScreen.openArchive()
+                        }
+                        MoreMenuButton {
+                            text: root.tr("music_dna"); iconName: "heart"
+                            onClicked: root.activeScreen = "musicdna"
+                        }
+                        MoreMenuButton {
+                            text: root.tr("playlists"); iconName: "playlists"
+                            onClicked: { root.activeScreen = "playlists"; djconnect.loadPlaylists() }
+                        }
+                        MoreMenuButton {
+                            text: root.tr("games"); iconName: "gamepad"
+                            onClicked: root.activeScreen = "games"
+                        }
+                        MoreMenuButton {
+                            text: root.tr("settings"); iconName: "settings"
+                            onClicked: root.activeScreen = "settings"
+                        }
+                        MoreMenuButton {
+                            objectName: "openLogsMenuItem"
+                            visible: djconnect.logLevel !== "OFF"
+                            text: root.tr("logs"); iconName: "logs"
+                            onClicked: djconnect.showLogs()
+                        }
+                        MoreMenuButton {
+                            text: root.tr("about"); iconName: "info"
+                            onClicked: root.aboutOpen = true
+                        }
+                        MoreMenuButton {
+                            objectName: "openLegal"
+                            text: root.tr("legal"); iconName: "document"
+                            onClicked: root.activeScreen = "legal"
+                        }
+                        MoreMenuButton {
+                            objectName: "openPrivacy"
+                            text: root.tr("privacy"); iconName: "privacy"
+                            onClicked: root.activeScreen = "privacy"
+                        }
+                        MoreMenuButton {
+                            objectName: "openFeedback"
+                            text: root.tr("feedback_share"); iconName: "chat"
+                            onClicked: root.activeScreen = "feedback"
+                        }
                     }
                 }
             }
