@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.1.15
+
 - Keep live playback controls responsive during passive Session refreshes and keep volume and output leases tied to fresh owner observations.
 - Keep the required Spotify link within Now Playing instead of a separate row.
 
