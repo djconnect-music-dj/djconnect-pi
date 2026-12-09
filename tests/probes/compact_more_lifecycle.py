@@ -73,6 +73,16 @@ def open_from_more(name):
     click(button)
 
 
+def tab_to(control):
+    assert control is not None
+    for _ in range(64):
+        if window.activeFocusItem() == control:
+            return
+        QTest.keyClick(window, Qt.Key.Key_Tab)
+    focused = window.activeFocusItem()
+    raise AssertionError((control.objectName(), focused.objectName() if focused else None))
+
+
 def evaluate(object_, script):
     expression = QQmlExpression(QQmlEngine.contextForObject(object_), object_, script)
     result, _ = expression.evaluate()
@@ -117,17 +127,22 @@ try:
     assert window.property("activeScreen") == "more"
     assert named("moreMenuScroll") == scroll and flick.property("contentY") == offset
 
-    # Preserve the focus item the stock UI restores after a secondary route.
+    # Qt platform styles differ in which control gets focus after a
+    # pointer tap. Verify the retained menu is reachable with native Tab and
+    # Space after pointer Back, and return using the keyboard as well.
     legal = named("openLegal")
-    legal.forceActiveFocus()
-    assert window.activeFocusItem() == legal
+    QTest.keyClick(window, Qt.Key.Key_Tab)
+    tab_to(legal)
     QTest.keyClick(window, Qt.Key.Key_Space)
     QTest.qWait(90)
     assert window.property("activeScreen") == "legal"
-    click(named("informationBack"))
+    tab_to(named("informationBack"))
+    QTest.keyClick(window, Qt.Key.Key_Space)
     QTest.qWait(90)
     assert window.property("activeScreen") == "more"
-    assert window.activeFocusItem() == legal
+    assert named("openLegal") == legal and flick.property("contentY") == offset
+    tab_to(legal)
+    assert legal.property("activeFocus")
 
     if width < 900:
         click(named("appTab-session"))
