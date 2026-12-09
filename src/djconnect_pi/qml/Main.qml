@@ -9223,49 +9223,57 @@ BrandWindow {
             NumberAnimation { duration: GlassStyle.reduceMotion ? 0 : root.motionStandard; easing.type: Easing.OutCubic }
         }
 
-        SessionMoodCanvas { anchors.fill: parent; mood: ""; activeSession: false }
-        ModalBlocker {}
+        Loader {
+            anchors.fill: parent
+            // Preserve the fade and input blocker. Compact only releases the
+            // hidden startup artwork and controls after the fade completes.
+            active: !root.lowMemoryProfile || root.splashVisible || splashPanel.opacity > 0
+            sourceComponent: Item {
+                SessionMoodCanvas { anchors.fill: parent; mood: ""; activeSession: false }
+                ModalBlocker {}
 
-        GlassCard {
-            id: launchCard
-            objectName: "launchCard"
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 48, root.wallProfile ? 560 : 430)
-            height: implicitHeight
-            padding: root.wallProfile ? 30 : 23
-            spacing: root.wallProfile ? 24 : 17
-            background: GlassSurface { introduction: true; radius: root.wallProfile ? 48 : 34 }
+                GlassCard {
+                    id: launchCard
+                    objectName: "launchCard"
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 48, root.wallProfile ? 560 : 430)
+                    height: implicitHeight
+                    padding: root.wallProfile ? 30 : 23
+                    spacing: root.wallProfile ? 24 : 17
+                    background: GlassSurface { introduction: true; radius: root.wallProfile ? 48 : 34 }
 
-            AppBanner {
-                detailText: root.tr("tagline")
-                showCardBackground: false
-                compact: !root.wallProfile
-            }
-            SessionWelcomeArtwork {
-                objectName: "launchVinylArtwork"
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(launchCard.availableWidth, root.wallProfile ? 360 : 240)
-                Layout.preferredHeight: Layout.preferredWidth
-                animate: splashPanel.animate
-            }
-            Text {
-                objectName: "launchVersion"
-                text: "v" + djconnect.version
-                color: BrandTheme.colors.muted
-                font.pixelSize: root.wallProfile ? 19 : 15
-                font.weight: Font.DemiBold
-                horizontalAlignment: Text.AlignHCenter
-                Layout.fillWidth: true
-            }
-            LoadingSpinner {
-                objectName: "launchSpinner"
-                spokes: true
-                running: splashPanel.animate
-                implicitWidth: root.wallProfile ? 31 : 27
-                implicitHeight: implicitWidth
-                Layout.alignment: Qt.AlignHCenter
-                Accessible.role: Accessible.Indicator
-                Accessible.name: root.tr("startup_message")
+                    AppBanner {
+                        detailText: root.tr("tagline")
+                        showCardBackground: false
+                        compact: !root.wallProfile
+                    }
+                    SessionWelcomeArtwork {
+                        objectName: "launchVinylArtwork"
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: Math.min(launchCard.availableWidth, root.wallProfile ? 360 : 240)
+                        Layout.preferredHeight: Layout.preferredWidth
+                        animate: splashPanel.animate
+                    }
+                    Text {
+                        objectName: "launchVersion"
+                        text: "v" + djconnect.version
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: root.wallProfile ? 19 : 15
+                        font.weight: Font.DemiBold
+                        horizontalAlignment: Text.AlignHCenter
+                        Layout.fillWidth: true
+                    }
+                    LoadingSpinner {
+                        objectName: "launchSpinner"
+                        spokes: true
+                        running: splashPanel.animate
+                        implicitWidth: root.wallProfile ? 31 : 27
+                        implicitHeight: implicitWidth
+                        Layout.alignment: Qt.AlignHCenter
+                        Accessible.role: Accessible.Indicator
+                        Accessible.name: root.tr("startup_message")
+                    }
+                }
             }
         }
     }
