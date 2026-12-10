@@ -49,7 +49,7 @@ owner._session = {"session_id": "fixture", "runtime_state": "active", "selected_
 sender = {
     "available": True, "open": False, "busy": False, "status": "ready", "has_display": False,
     "has_share": False, "share_remaining": "", "display_active": False, "can_select_screen": True,
-    "can_stop_screen": False, "can_disconnect_display": False,
+    "can_enter_code": True, "can_stop_screen": False, "can_disconnect_display": False,
 }
 
 
@@ -149,6 +149,31 @@ try:
     QTest.qWait(120)
     assert code.property("text") == "654321"
     assert sender["status"] == "ready" and not sender["busy"]
+
+    # Loss of the three-second network lease is not a change of editor mode.
+    # Enter continues to hit the fresh-authority gate even with six local digits.
+    tap("sessionVibeCastCode", 0.25)
+    cursor = code.property("cursorPosition")
+    ready_label = item("sessionVibeCastStatus").property("text")
+    mock_resolve = Mock(side_effect=resolve)
+    owner._vibecast.action = mock_resolve
+    for _ in range(3):
+        publish(can_select_screen=False, screen_status_unknown=True)
+        QTest.qWait(120)
+        assert item("sessionVibeCastCode") is code and code.hasActiveFocus()
+        assert code.property("text") == "654321" and code.property("cursorPosition") == cursor
+        assert item("sessionVibeCastStatus").property("text") == ready_label
+        assert item("sessionVibeCastDigit-9").isEnabled()
+        assert not item("sessionVibeCastResolve").isEnabled()
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        mock_resolve.assert_not_called()
+        publish(can_select_screen=True, screen_status_unknown=False)
+        assert code.hasActiveFocus() and item("sessionVibeCastResolve").isEnabled()
+    publish(can_select_screen=False, screen_status_unknown=True)
+    QTest.keyClick(window, Qt.Key.Key_9)
+    assert code.property("text") == "694321" and code.hasActiveFocus()
+    mock_resolve.assert_not_called()
+    publish(can_select_screen=True, screen_status_unknown=False)
     QTest.keyClick(window, Qt.Key.Key_Escape)
     QTest.qWait(120)
     assert not code.isVisible() if eager else not isValid(code)
@@ -166,14 +191,14 @@ try:
     assert not item("sessionVibeCastResolve").isEnabled()
     publish(status="lookup_failed", busy=False)
     assert not progress.isVisible() and not progress.property("running")
-    assert code.isEnabled()
+    assert code.isEnabled() and not code.property("text")
     assert status.property("text") == backend.t("vibecast_lookup_failed")
     code.setProperty("text", "123457")
     assert status.property("text") == backend.t("vibecast_ready")
     click("sessionVibeCastResolve")
     publish(status="lookup_failed", busy=False)
     assert status.property("text") == backend.t("vibecast_lookup_failed")
-    publish(can_select_screen=False, display_active=True, has_share=True)
+    publish(can_select_screen=False, can_enter_code=False, display_active=True, has_share=True)
     assert status.property("text") == backend.t("vibecast_display_active")
     assert item("sessionVibeCastTitle").property("text") == "VibeCast"
     assert not code.isVisible() and code.property("text") == ""
@@ -181,8 +206,15 @@ try:
     assert status.property("text") == backend.t("vibecast_screen_status_unknown") and not code.isVisible()
     publish(screen_status_unknown=False)
     assert status.property("text") == backend.t("vibecast_screen_unavailable")
-    publish(can_select_screen=True, display_active=False, has_share=False, status="ready")
+    publish(can_select_screen=True, can_enter_code=True, display_active=False, has_share=False, status="ready")
     assert code.isVisible() and not item("sessionVibeCastResolve").isEnabled()
+    code.setProperty("text", "234567")
+    publish(status="expired")
+    assert code.isVisible() and not code.property("text") and not item("sessionVibeCastResolve").isEnabled()
+    publish(status="active", has_share=True)
+    code.setProperty("text", "234567")
+    publish(status="stopped", has_share=False)
+    assert code.isVisible() and not code.property("text") and not item("sessionVibeCastResolve").isEnabled()
     approvals = []
     owner._vibecast.action = lambda action, value: approvals.append((action, value)) or True
     publish(status="confirm")

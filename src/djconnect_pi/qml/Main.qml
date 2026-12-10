@@ -140,6 +140,7 @@ BrandWindow {
     Binding { target: GlassStyle; property: "enabled"; value: root.liquidGlassEnabled }
     Binding { target: GlassStyle; property: "hardware"; value: root.wallProfile && root.GraphicsInfo.api === GraphicsInfo.OpenGL }
     Binding { target: GlassStyle; property: "awake"; value: root.visible && !root.screenBlanked }
+    readonly property real navigationBottomInset: bottomNav.visible ? root.height - bottomNav.y : 0
     readonly property bool usesPageBackdrop: ["session", "queue", "playlists", "trackinsight", "discover",
         "more", "settings", "musicdna", "askdj", "legal", "privacy", "feedback", "history", "session-history"].includes(activeScreen)
     readonly property bool showsSessionBackdrop: activeScreen === "session" && sessionHeader.runtime_state === "active"
@@ -624,6 +625,11 @@ BrandWindow {
     component NavButton: PurpleButton {
         id: navControl
         property string iconName: ""
+        // The route owns selection. A Button tap must never toggle it.
+        property bool currentTab: false
+        focusPolicy: Qt.TabFocus
+        Accessible.checkable: true
+        Accessible.checked: currentTab
 
         font.pixelSize: 15
         contentItem: ColumnLayout {
@@ -633,18 +639,19 @@ BrandWindow {
                 objectName: "navIcon-" + navControl.iconName
                 iconName: navControl.iconName
                 iconColor: !navControl.enabled ? BrandTheme.colors.disabledText
-                    : navControl.checked ? BrandTheme.colors.actionAccent
+                    : navControl.currentTab ? BrandTheme.colors.actionAccent
                     : navControl.iconName === "session" ? BrandTheme.colors.white : BrandTheme.colors.muted
-                strokeWidth: navControl.checked ? 2.8 : 2.4
-                Layout.preferredWidth: navControl.checked ? 30 : 28
-                Layout.preferredHeight: navControl.checked ? 30 : 28
+                strokeWidth: navControl.currentTab ? 2.8 : 2.4
+                Layout.preferredWidth: navControl.currentTab ? 30 : 28
+                Layout.preferredHeight: navControl.currentTab ? 30 : 28
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: true
             }
 
             Text {
+                objectName: "navLabel-" + navControl.iconName
                 text: navControl.text
-                color: navControl.enabled ? (navControl.checked ? BrandTheme.colors.actionAccent : BrandTheme.colors.muted) : BrandTheme.colors.disabledText
+                color: navControl.enabled ? (navControl.currentTab ? BrandTheme.colors.actionAccent : BrandTheme.colors.muted) : BrandTheme.colors.disabledText
                 font: navControl.font
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -655,7 +662,7 @@ BrandWindow {
         }
         background: Rectangle {
             radius: height / 2
-            color: navControl.checked ? "#700e0b2a" : (navControl.down ? "#25ffffff" : "transparent")
+            color: navControl.currentTab ? "#700e0b2a" : (navControl.down ? "#25ffffff" : "transparent")
             border.width: navControl.activeFocus ? 2 : 0
             border.color: BrandTheme.colors.focus
             Behavior on color { ColorAnimation { duration: 140 } }
@@ -1312,8 +1319,7 @@ BrandWindow {
             mediaRows.positionViewAtIndex(index, ListView.Beginning)
             mediaRows.forceLayout()
             const row = mediaRows.itemAtIndex(index)
-            if (row) mediaRows.contentY = Math.max(mediaRows.originY, Math.min(row.y - anchor.offset,
-                mediaRows.originY + Math.max(0, mediaRows.contentHeight - mediaRows.height)))
+            if (row) mediaRows.contentY = mediaInsets.clamp(row.y - anchor.offset)
         }
         function openSearch(showKeyboard) {
             if (!searchToggle.enabled) return
@@ -1429,10 +1435,11 @@ BrandWindow {
             anchors.margins: panel.compact ? 16 : 24
             anchors.leftMargin: root.mediaPageHorizontalInset
             anchors.rightMargin: root.mediaPageHorizontalInset
-            anchors.bottomMargin: panel.keyboardOpen ? 8 : 132
+            anchors.bottomMargin: panel.keyboardOpen ? 8 : root.navigationBottomInset + 20
             spacing: panel.compact ? 10 : 16
 
             AppPageToolbar {
+                id: mediaToolbar
                 title: panel.heading
                 showLeading: panel.playCommand === "start_playlist"
                 leading: [ GlassButton {
@@ -1469,6 +1476,8 @@ BrandWindow {
                 }
             }
             Control {
+                id: mediaSearchHeader
+                z: 2
                 visible: panel.searching
                 Layout.fillWidth: true
                 padding: 5
@@ -1527,9 +1536,21 @@ BrandWindow {
                 }
             }
             Item {
+                id: mediaViewport
+                readonly property real topOverlay: mediaToolbar.y + mediaToolbar.height + parent.spacing
+                    + (mediaSearchHeader.visible ? mediaSearchHeader.height + parent.spacing : 0)
+                readonly property real bottomOverlay: panel.keyboardOpen ? 0 : parent.anchors.bottomMargin
+                Layout.topMargin: -topOverlay
+                Layout.bottomMargin: -bottomOverlay
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: 0
+                PageScrollInsets {
+                    id: mediaInsets
+                    viewport: mediaRows
+                    topInset: mediaViewport.topOverlay
+                    bottomInset: mediaViewport.bottomOverlay
+                }
                 ListView {
                     id: mediaRows
                     objectName: "mediaRows"
@@ -3368,7 +3389,7 @@ BrandWindow {
 
         onVisibleChanged: {
             if (visible && settingsScroll.contentItem) {
-                settingsScroll.contentItem.contentY = 0
+                settingsScroll.insetBounds.rewind()
             } else if (!visible) djconnect.cancelMusicDnaImport()
         }
 
@@ -3389,13 +3410,15 @@ BrandWindow {
             leading: [ GlassButton { objectName: "settingsBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
         }
 
-        ScrollView {
+        PageScrollView {
             id: settingsScroll
             objectName: "settingsScroll"
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.top: settingsToolbar.bottom
-            anchors.margins: settingsPanel.width < 900 ? 18 : 24
-            anchors.bottomMargin: 130
+            anchors.top: parent.top
+            anchors.leftMargin: settingsPanel.width < 900 ? 18 : 24
+            anchors.rightMargin: anchors.leftMargin
+            topOverlay: settingsToolbar.y + settingsToolbar.height + anchors.leftMargin
+            bottomOverlay: root.navigationBottomInset + 18
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             contentWidth: availableWidth
@@ -3409,11 +3432,11 @@ BrandWindow {
                 const flick = contentItem
                 const position = item.mapToItem(flick.contentItem, 0, 0).y
                 const y = flick.contentY
-                const margin = 12
-                const targetY = position < y + margin ? position - margin
-                    : position + item.height > y + flick.height - margin ? position + item.height + margin - flick.height : y
-                flick.contentY = Math.max(flick.originY, Math.min(targetY,
-                    flick.originY + Math.max(0, flick.contentHeight - flick.height)))
+                const leading = settingsScroll.topOverlay + 12
+                const trailing = settingsScroll.bottomOverlay + 12
+                const targetY = position < y + leading ? position - leading
+                    : position + item.height > y + flick.height - trailing ? position + item.height + trailing - flick.height : y
+                flick.contentY = settingsScroll.insetBounds.clamp(targetY)
             }
 
             Connections {
@@ -3869,12 +3892,14 @@ BrandWindow {
                 anchors.leftMargin: 24
                 anchors.topMargin: 24
                 anchors.rightMargin: 24
-                anchors.bottomMargin: root.edge + 126
+                anchors.bottomMargin: root.navigationBottomInset + 20
                 spacing: 16
 
-                PageToolbar { title: root.tr("more") }
+                PageToolbar { id: moreToolbar; title: root.tr("more") }
 
-                ScrollView {
+                PageScrollView {
+                    topOverlay: moreToolbar.y + moreToolbar.height + parent.spacing
+                    bottomOverlay: parent.anchors.bottomMargin
                     objectName: "moreMenuScroll"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -3951,7 +3976,6 @@ BrandWindow {
         ModalBlocker {}
         Loader {
             anchors.fill: parent
-            anchors.bottomMargin: root.edge + 126
             // The Information page's transient reader and feedback controls
             // are unnecessary until one of their routes is shown on compact.
             active: !root.lowMemoryProfile || informationLayer.visible
@@ -3959,6 +3983,7 @@ BrandWindow {
                 objectName: "informationPage"
                 privacy: root.activeScreen === "privacy"
                 feedback: root.activeScreen === "feedback"
+                navigationBottomInset: root.navigationBottomInset
                 backend: djconnect
                 onBack: root.activeScreen = "more"
             }
@@ -4450,11 +4475,12 @@ BrandWindow {
         }
 
         ColumnLayout {
+            id: trackInsightLayout
             anchors.fill: parent
             anchors.leftMargin: 20
             anchors.topMargin: 20
             anchors.rightMargin: 20
-            anchors.bottomMargin: root.edge + 126
+            anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: 12
 
             AppPageToolbar {
@@ -4514,8 +4540,10 @@ BrandWindow {
                 }
             }
 
-            ScrollView {
+            PageScrollView {
                 id: trackInsightScroll
+                topOverlay: trackInsightToolbar.y + trackInsightToolbar.height + parent.spacing + (0)
+                bottomOverlay: parent.anchors.bottomMargin
                 objectName: "trackInsightScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -4608,7 +4636,14 @@ BrandWindow {
                         hero: true
                         visible: hasInsightSubject || hasPlaybackSubject
                         Layout.fillWidth: true
-                        padding: root.wallProfile ? 32 : 12
+                        // The content cannot size itself from the ScrollView's layout output:
+                        // its own implicit height feeds that same outer layout.
+                        readonly property real compactUsableHeight: Math.max(0,
+                            trackInsightPanel.height - trackInsightLayout.anchors.topMargin
+                            - trackInsightToolbar.height - trackInsightLayout.spacing
+                            - trackInsightLayout.anchors.bottomMargin)
+                        Layout.minimumHeight: root.wallProfile ? implicitHeight : compactUsableHeight
+                        padding: root.wallProfile ? 32 : 18
                         background: GlassSurface {
                             hero: true
                             border.color: MoodTheme.moodColor(root.appearanceMood, "focus")
@@ -4627,9 +4662,9 @@ BrandWindow {
 
                         GridLayout {
                             Layout.fillWidth: true
-                            columns: root.wallProfile ? 1 : 2
-                            rowSpacing: 18
-                            columnSpacing: 12
+                            Layout.fillHeight: !root.wallProfile
+                            columns: 1
+                            rowSpacing: root.wallProfile ? 18 : 14
 
                             TrackInsightHeroArtwork {
                                 id: trackInsightArtworkFrame
@@ -4641,7 +4676,7 @@ BrandWindow {
                                 leaseKey: [djconnect.activeProfileId, djconnect.trackInsightPlaybackItemId,
                                     trackInsightSubject.subjectTitle, trackInsightSubject.subjectArtist].join("|")
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredWidth: root.wallProfile ? 228 : 76
+                                Layout.preferredWidth: root.wallProfile ? 228 : Math.min(148, Math.max(100, trackInsightSubject.compactUsableHeight * 0.30))
                                 Layout.preferredHeight: Layout.preferredWidth
                                 radius: root.wallProfile ? 32 : 16
                             }
@@ -4657,7 +4692,7 @@ BrandWindow {
                                     color: BrandTheme.colors.text
                                     font.pixelSize: root.wallProfile ? 32 : 22
                                     font.bold: true
-                                    horizontalAlignment: root.wallProfile ? Text.AlignHCenter : Text.AlignLeft
+                                    horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
                                 }
@@ -4669,16 +4704,18 @@ BrandWindow {
                                     color: BrandTheme.colors.muted
                                     font.pixelSize: root.wallProfile ? 21 : 17
                                     textFormat: Text.PlainText
-                                    horizontalAlignment: root.wallProfile ? Text.AlignHCenter : Text.AlignLeft
+                                    horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
                                 }
                             }
 
                             Item {
-                                Layout.columnSpan: root.wallProfile ? 1 : 2
+                                objectName: "trackInsightHeroMotionArea"
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: root.wallProfile ? 76 : 43
+                                Layout.fillHeight: !root.wallProfile
+                                Layout.minimumHeight: root.wallProfile ? 76 : 108
+                                Layout.preferredHeight: root.wallProfile ? 76 : 124
                                 Loader {
                                     objectName: "trackInsightAmbientLoader"
                                     anchors.fill: parent
@@ -5455,14 +5492,14 @@ BrandWindow {
             shelfReading.clear()
             feedReading = null
             if (feedReadingRestore) feedReadingRestore.stop()
-            if (discoveryFlick) discoveryFlick.contentY = discoveryFlick.originY
+            if (discoveryFlick) discoveryScroll.insetBounds.rewind()
         }
 
         function rememberFeedReading() {
             if (!visible || !discoveryShelves || !feedReadingRestore || feedReadingRestore.running) return
             const y = discoveryFlick.contentY
             feedReading = null
-            if (y <= discoveryFlick.originY + 1) return
+            if (y <= discoveryScroll.insetBounds.start + 1) return
             for (let index = 0; index < discoveryShelves.count; ++index) {
                 const row = discoveryShelves.itemAt(index)
                 if (row && row.y + row.height > y && row.y < y + discoveryFlick.height) {
@@ -5482,9 +5519,7 @@ BrandWindow {
                 const found = musicDiscoveryPanel.sections.findIndex(section => section.id === anchor.id)
                 const index = found >= 0 ? found : Math.min(anchor.index, discoveryShelves.count - 1)
                 const row = discoveryShelves.itemAt(index)
-                const origin = discoveryFlick.originY
-                if (row) discoveryFlick.contentY = Math.max(origin,
-                    Math.min(row.y + anchor.offset, origin + Math.max(0, discoveryFlick.contentHeight - discoveryFlick.height)))
+                if (row) discoveryFlick.contentY = discoveryScroll.insetBounds.clamp(row.y + anchor.offset)
             }
         }
 
@@ -5539,10 +5574,11 @@ BrandWindow {
             anchors.leftMargin: 20
             anchors.topMargin: root.wallProfile ? 32 : 10
             anchors.rightMargin: 20
-            anchors.bottomMargin: root.edge + 126
+            anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: root.wallProfile ? 22 : 10
 
             AppPageToolbar {
+                id: discoveryToolbar
                 title: root.playbackScreenTitle("music_discovery")
                 Layout.preferredHeight: compact ? implicitHeight : 140
                 showConnection: true
@@ -5559,8 +5595,10 @@ BrandWindow {
                 }
             }
 
-            ScrollView {
+            PageScrollView {
                 id: discoveryScroll
+                topOverlay: discoveryToolbar.y + discoveryToolbar.height + parent.spacing + (0)
+                bottomOverlay: parent.anchors.bottomMargin
                 objectName: "discoveryFeed"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -6342,10 +6380,11 @@ BrandWindow {
             anchors.leftMargin: 24
             anchors.topMargin: 22
             anchors.rightMargin: 24
-            anchors.bottomMargin: root.edge + 126
+            anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: 14
 
             AppPageToolbar {
+                id: musicDnaToolbar
                 title: root.playbackScreenTitle("music_dna")
                 leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
                 showConnection: true
@@ -6433,8 +6472,10 @@ BrandWindow {
                 }
             }
 
-            ScrollView {
+            PageScrollView {
                 id: musicDnaScroll
+                topOverlay: musicDnaToolbar.y + musicDnaToolbar.height + parent.spacing + (0)
+                bottomOverlay: parent.anchors.bottomMargin
                 objectName: "musicDnaScroll"
                 visible: musicDnaPanel.showProfile
                 Layout.fillWidth: true
@@ -7291,10 +7332,11 @@ BrandWindow {
             anchors.margins: 16
             anchors.leftMargin: root.mediaPageHorizontalInset
             anchors.rightMargin: root.mediaPageHorizontalInset
-            anchors.bottomMargin: 130
+            anchors.bottomMargin: root.navigationBottomInset + 18
             spacing: 10
 
             AppPageToolbar {
+                id: askDjToolbar
                 title: root.playbackScreenTitle("ask_dj")
                 showConnection: true
                 connectionLabel: root.tr("connection_type")
@@ -7362,6 +7404,8 @@ BrandWindow {
             }
 
             Control {
+                id: askDjSearchHeader
+                z: 2
                 visible: askDjPanel.searchOpen
                 Layout.fillWidth: true
                 padding: 5
@@ -7423,8 +7467,13 @@ BrandWindow {
                 }
             }
 
-            ScrollView {
+            PageScrollView {
                 id: askDjScroll
+                topOverlay: askDjToolbar.y + askDjToolbar.height + parent.spacing
+                    + (askDjSearchHeader.visible ? askDjSearchHeader.height + parent.spacing : 0)
+                bottomOverlay: askDjPanel.chatKeyboardOpen || askDjPanel.searchKeyboardOpen
+                    || askDjPanel.helpOpen ? 0 : parent.anchors.bottomMargin
+                        + (chatOverlayBar.visible ? chatOverlayBar.height + parent.spacing : 0)
                 objectName: "askDjScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -8912,7 +8961,10 @@ BrandWindow {
             }
 
             GlassSurface {
+                id: chatOverlayBar
                 objectName: "askDjChatBar"
+                z: 2
+                overlayChrome: true
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
@@ -9052,6 +9104,7 @@ BrandWindow {
             anchors.fill: parent
             backend: djconnect
             introductionNavigationTarget: bottomNav
+            navigationBottomInset: root.navigationBottomInset
             trackInsightMoodSurface: trackInsightLoader.item && trackInsightLoader.item.canChooseSessionMood
                 ? trackInsightLoader.item : null
             pollingAllowed: root.active && !root.screenBlanked && !root.splashVisible && !vibeScapeLoader.active
@@ -9094,13 +9147,14 @@ BrandWindow {
 
     GlassSurface {
         id: bottomNav
+        objectName: "bottomNavigationOverlay"
+        overlayChrome: true
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
         width: Math.min(parent.width - 40, 760)
         height: 92
         radius: height / 2
-        color: BrandTheme.alpha(BrandTheme.colors.surface, "dd")
         border.color: BrandTheme.colors.surfaceRaised
         border.width: 1
         visible: !root.splashVisible && (djconnect.paired || djconnect.demoMode) && !djconnect.logsVisible && !djconnect.versionMismatchVisible
@@ -9125,11 +9179,11 @@ BrandWindow {
                     text: root.tr(modelData.key)
                     objectName: "appTab-" + modelData.screen
                     iconName: modelData.icon
-                    checkable: true
-                    checked: root.aboutOpen ? modelData.screen === "more" : root.activeScreen === modelData.screen || (modelData.screen === "session" && root.activeScreen === "session-history") || (modelData.screen === "more" && ["askdj", "history", "playlists", "games", "settings", "musicdna", "legal", "privacy", "feedback"].indexOf(root.activeScreen) >= 0)
+                    currentTab: root.aboutOpen ? modelData.screen === "more" : root.activeScreen === modelData.screen || (modelData.screen === "session" && root.activeScreen === "session-history") || (modelData.screen === "more" && ["askdj", "history", "playlists", "games", "settings", "musicdna", "legal", "privacy", "feedback"].indexOf(root.activeScreen) >= 0)
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     onClicked: {
+                        if (currentTab) return
                         root.aboutOpen = false
                         root.activeScreen = modelData.screen
                         if (modelData.screen === "queue") djconnect.loadQueue()
@@ -10306,23 +10360,24 @@ BrandWindow {
         Loader {
             id: aboutScrollLoader
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.top: aboutToolbar.bottom
-            anchors.margins: 24
-            anchors.bottomMargin: root.edge + 126
+            anchors.top: parent.top
+            anchors.leftMargin: 24; anchors.rightMargin: 24
             active: !root.lowMemoryProfile || root.aboutOpen
             // The outer shell still owns visibility and its existing costs
             // read gate. Only the closed compact scroll contents are released.
-            sourceComponent: ScrollView {
+            sourceComponent: PageScrollView {
                 id: aboutScroll
+                topOverlay: aboutToolbar.y + aboutToolbar.height + 24
+                bottomOverlay: root.navigationBottomInset + 22
                 objectName: "aboutScroll"
                 function scrollToStart() {
-                    if (contentItem) contentItem.contentY = 0
+                    insetBounds.rewind()
                 }
                 function jumpToCosts() {
                     const view = contentItem
                     if (!view || !aboutAiCostsCard.visible) return
                     const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
-                    view.contentY = Math.max(0, Math.min(top, view.contentHeight - view.height))
+                    view.contentY = insetBounds.clamp(top - topOverlay)
                 }
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

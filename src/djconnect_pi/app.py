@@ -14,7 +14,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -183,6 +183,7 @@ MEDIA_ARTWORK_CACHE_LIMIT = 6
 MUSIC_DNA_IMPORT_MAX_BYTES = 8 * 1024 * 1024
 QT_PIXMAP_CACHE_LIMIT_KB = 4096
 UI_WORKER_COUNT = 1
+TRACK_INSIGHT_REQUEST_TIMEOUT_MS = 30_000
 TOAST_ICON_FALLBACK = "music"
 TOAST_CONTEXT_ICONS = {
     "playback": "music",
@@ -236,15 +237,24 @@ class _DiscoveryReadResult(_ProfileReadResult):
         self.used_existing_feed = used_existing_feed
 
 
+@dataclass(frozen=True)
+class _TrackInsightRequest:
+    scope: tuple
+    manual: bool
+    deadline: float
+
+
 class _TrackInsightResult(dict):
     """Track Insight delivery scope captured before dispatch, outside the wire payload."""
 
-    def __init__(self, data, scope, proof=None, *, manual: bool = False, temporary_failure: bool = False):
+    def __init__(self, data, scope, proof=None, *, manual: bool = False, temporary_failure: bool = False,
+                 request: _TrackInsightRequest | None = None):
         super().__init__(data)
         self.scope = scope
         self.proof = proof
         self.manual = manual
         self.temporary_failure = temporary_failure
+        self.request = request
 
 
 @dataclass(frozen=True)
@@ -533,7 +543,8 @@ class DJConnectBackend(QObject):
         self._music_discovery_consent_rejected = False
         self._music_discovery_consent_epoch = 0
         self._track_insight_title = ""
-        self._track_insight_request: tuple | None = None
+        self._track_insight_request: _TrackInsightRequest | None = None
+        self._track_insight_future: Future | None = None
         self._track_insight_audio_notice = False
         self._track_insight_verified_credit: dict[str, str] = {}
         self._track_insight_artist = ""
@@ -603,6 +614,9 @@ class DJConnectBackend(QObject):
         # Bounded independent lanes: slow text generation cannot occupy Session control.
         self._session_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="djconnect-session")
         self._question_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="djconnect-question")
+        # A long analysis cannot occupy the sole UI worker. This serial lane
+        # only starts a thread on the first admitted analysis.
+        self._track_insight_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="djconnect-insight")
         self._session_controller = SessionController(self, view_active=False)
         self.client.active_session_id = self._session_controller.active_session_id
         self._shared_settings.owner_context = self._session_controller.scope_context
@@ -734,7 +748,11 @@ class DJConnectBackend(QObject):
         self._musicDiscoveryFeedbackAccepted.connect(self._remove_music_discovery_item)
         self._musicDiscoveryActionFailed.connect(self._apply_music_discovery_action_error)
         self._trackInsightReady.connect(self._apply_track_insight_data)
-        self._trackInsightRequestFinished.connect(self._finish_track_insight_request)
+        self._trackInsightRequestFinished.connect(self._complete_track_insight_request)
+        self._track_insight_request_timer = QTimer(self)
+        self._track_insight_request_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._track_insight_request_timer.setSingleShot(True)
+        self._track_insight_request_timer.timeout.connect(self._expire_pending_track_insight)
         self._track_insight_expiry_timer = QTimer(self)
         self._track_insight_expiry_timer.setSingleShot(True)
         self._track_insight_expiry_timer.timeout.connect(self._expire_track_insight)
@@ -2955,27 +2973,75 @@ class DJConnectBackend(QObject):
         if renewing and (not self.playback.is_playing or not self.trackInsightRenewalNeeded):
             return
         scope = self._track_insight_scope()
-        if self._track_insight_request == scope or (self._track_insight_result_scope == scope and not manual):
+        existing = self._track_insight_request
+        if existing and existing.scope == scope:
+            if time.monotonic() < existing.deadline:
+                return
+            self._expire_pending_track_insight()
+        if self._track_insight_result_scope == scope and not manual:
             return
         _LOGGER.info("User requested Track Insight for current track")
         if self._track_insight_result_scope is not None and self._track_insight_result_scope != scope:
             self._clear_track_insight()
+        if self._track_insight_request is not None:
+            self._finish_track_insight_request(self._track_insight_request)
         playback = deepcopy(self.playback)
         if manual:
             self._show_pending_refresh_toast("trackinsight")
-        self._track_insight_request = scope
+        request = _TrackInsightRequest(
+            scope, manual, time.monotonic() + TRACK_INSIGHT_REQUEST_TIMEOUT_MS / 1000)
+        self._track_insight_request = request
+        self._track_insight_request_timer.start(TRACK_INSIGHT_REQUEST_TIMEOUT_MS)
         if self._track_insight_error:
             self._track_insight_error = ""
             self.trackInsightChanged.emit()
         self.trackInsightLoadingChanged.emit()
-        self._run(self.tr_key("track_insight"),
-                  lambda: self._track_insight_worker(playback, scope, force_refresh=manual, renewing=renewing),
-                  done=lambda: self._trackInsightRequestFinished.emit(scope), interactive=False)
+        try:
+            future = self._run(
+                self.tr_key("track_insight"),
+                lambda: self._track_insight_worker(playback, scope, force_refresh=manual, renewing=renewing, request=request),
+                done=lambda: self._trackInsightRequestFinished.emit(request), interactive=False,
+                executor=self._track_insight_executor,
+            )
+        except RuntimeError:
+            _LOGGER.warning("Track Insight request could not be queued")
+            self._fail_pending_track_insight(request)
+            return
+        if self._track_insight_request is request:
+            self._track_insight_future = future
 
     @Slot(object)
-    def _finish_track_insight_request(self, scope: tuple) -> None:
-        if self._track_insight_request is scope:
+    def _complete_track_insight_request(self, request: _TrackInsightRequest) -> None:
+        if self._track_insight_request is request and time.monotonic() >= request.deadline:
+            self._expire_pending_track_insight()
+        else:
+            self._finish_track_insight_request(request)
+
+    @Slot()
+    def _expire_pending_track_insight(self) -> None:
+        request = self._track_insight_request
+        if request is None:
+            return
+        _LOGGER.warning("Track Insight request exceeded the client deadline")
+        self._fail_pending_track_insight(request)
+
+    def _fail_pending_track_insight(self, request: _TrackInsightRequest) -> None:
+        if self._track_insight_request is not request:
+            return
+        if self._track_insight_can_read(request.scope):
+            self._apply_track_insight_data(_TrackInsightResult(
+                {"success": False, "error": "transient"}, request.scope,
+                manual=request.manual, temporary_failure=True,
+            ))
+        self._finish_track_insight_request(request)
+
+    def _finish_track_insight_request(self, request: _TrackInsightRequest) -> None:
+        if self._track_insight_request is request:
             self._track_insight_request = None
+            self._track_insight_request_timer.stop()
+            future, self._track_insight_future = self._track_insight_future, None
+            if future is not None:
+                future.cancel()
             self._finish_pending_refresh_toast("trackinsight")
             self.trackInsightLoadingChanged.emit()
 
@@ -5991,8 +6057,9 @@ class DJConnectBackend(QObject):
         if self._apply_ask_dj_data(data) and self._profile_result_current(data):
             self._show_toast(self.tr_key("ask_dj_cleared"), 2500, "askdj")
 
-    def _track_insight_worker(self, playback: Playback, scope: tuple, *, force_refresh: bool, renewing: bool = False) -> None:
-        if not self._track_insight_can_read(scope):
+    def _track_insight_worker(self, playback: Playback, scope: tuple, *, force_refresh: bool, renewing: bool = False,
+                              request: _TrackInsightRequest | None = None) -> None:
+        if not self._track_insight_can_read(scope, request):
             return
         proof = None
         temporary_failure = False
@@ -6002,7 +6069,7 @@ class DJConnectBackend(QObject):
                 owner = self._session_controller
                 transport = owner.transport
                 snapshot = transport.track_insight_capabilities(transport.binding())
-                if not self._track_insight_can_read(scope):
+                if not self._track_insight_can_read(scope, request):
                     return
                 current_mode = owner.supports_current_track_insight(snapshot)
             if current_mode:
@@ -6012,7 +6079,10 @@ class DJConnectBackend(QObject):
                     clock = self._session_controller._clock
                     requested_at = clock.now()
                     data = self.client.current_track_insight(force_refresh=force_refresh)
-                    if data.get("success") is False:
+                    if not isinstance(data, dict):
+                        data = {"success": False, "error": "transient"}
+                        temporary_failure = True
+                    elif data.get("success") is False:
                         data = {"success": False, "error": data.get("error") or "current_track_unavailable"}
                         temporary_failure = data["error"] == "rate_limited"
                     else:
@@ -6024,12 +6094,15 @@ class DJConnectBackend(QObject):
                 return
             else:
                 data = self.client.track_insight(playback, force_refresh=force_refresh)
-            if not self._track_insight_can_read(scope):
+            if not self._track_insight_can_read(scope, request):
                 return
+            if not isinstance(data, dict):
+                data = {"success": False, "error": "transient"}
+                temporary_failure = True
             self._apply_profile_context(data)
             self._persist_backend_summary()
         except (AuthenticationError, ProtocolVersionMismatch):
-            if self._track_insight_can_read(scope):
+            if self._track_insight_can_read(scope, request):
                 raise
             return
         except (DJConnectError, SessionError, requests.RequestException) as exc:
@@ -6040,13 +6113,16 @@ class DJConnectBackend(QObject):
                 or isinstance(exc, (requests.Timeout, requests.ConnectionError))
                 and not isinstance(exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError))
             )
-        self._trackInsightReady.emit(_TrackInsightResult(
-            data, scope, proof, manual=force_refresh, temporary_failure=temporary_failure,
-        ))
+        if self._track_insight_can_read(scope, request):
+            self._trackInsightReady.emit(_TrackInsightResult(
+                data, scope, proof, manual=force_refresh, temporary_failure=temporary_failure, request=request,
+            ))
 
-    def _track_insight_can_read(self, scope) -> bool:
+    def _track_insight_can_read(self, scope, request: _TrackInsightRequest | None = None) -> bool:
         return (self._application_foreground and not self._shutting_down and self.trackInsightPlaybackAvailable
-                and scope == self._track_insight_scope())
+                and scope == self._track_insight_scope()
+                and (request is None or (
+                    request is self._track_insight_request and time.monotonic() < request.deadline)))
 
     def _music_dna_profile_worker(self, *, ticket=None, manual: bool = False, readback_scope=None) -> None:
         current = self._private_read_context()
@@ -6631,7 +6707,8 @@ class DJConnectBackend(QObject):
         self.musicDnaChanged.emit()
         self.musicDiscoveryChanged.emit()
 
-    def _run(self, label: str, worker, done=None, *, interactive=True) -> None:
+    def _run(self, label: str, worker, done=None, *, interactive=True,
+             executor: ThreadPoolExecutor | None = None) -> Future:
         if interactive:
             self._set_busy(True)
             self._set_status_text(label)
@@ -6698,7 +6775,7 @@ class DJConnectBackend(QObject):
                 if interactive:
                     self._busyReady.emit(False)
 
-        self._executor.submit(execute)
+        return (self._executor if executor is None else executor).submit(execute)
 
     def has_artwork_skip_status(self, observed_since, subject):
         receipt = self._playback_status_read
@@ -7326,10 +7403,19 @@ class DJConnectBackend(QObject):
         if not self._application_foreground or not self._profile_result_current(data):
             return
         scope = self._track_insight_scope()
-        if isinstance(data, _TrackInsightResult) and not self._track_insight_can_read(data.scope):
+        if isinstance(data, _TrackInsightResult) and not self._track_insight_can_read(data.scope, data.request):
             return
         if not isinstance(data, dict):
             return
+        try:
+            self._apply_track_insight_payload(data, scope)
+        finally:
+            # Result delivery and the worker's completion are separate queued
+            # events. A delivered result is terminal even if completion posts late.
+            if isinstance(data, _TrackInsightResult) and data.request is not None:
+                self._finish_track_insight_request(data.request)
+
+    def _apply_track_insight_payload(self, data: dict, scope: tuple) -> None:
         manual = isinstance(data, _TrackInsightResult) and data.manual
         error = str(data.get("error") or "").strip()
         if (error in {"transient", "rate_limited"} and isinstance(data, _TrackInsightResult) and data.temporary_failure
@@ -7486,7 +7572,7 @@ class DJConnectBackend(QObject):
 
     def _clear_track_insight(self, *, error: str = "", retryable: bool = False, notify: bool = False) -> None:
         request = self._track_insight_request
-        if request is not None and request != self._track_insight_scope():
+        if request is not None and request.scope != self._track_insight_scope():
             self._finish_track_insight_request(request)
         changed = any(
             (
@@ -7644,10 +7730,14 @@ class DJConnectBackend(QObject):
         self._startup_refresh_timer.stop()
         self._settings_reconcile_timer.stop()
         self._track_insight_expiry_timer.stop()
+        self._track_insight_request_timer.stop()
+        self._track_insight_request = None
+        self._track_insight_future = None
         self._session_controller.setForeground(False)
         self._session_controller.shutdownImages()
         self._session_executor.shutdown(wait=False, cancel_futures=True)
         self._question_executor.shutdown(wait=False, cancel_futures=True)
+        self._track_insight_executor.shutdown(wait=False, cancel_futures=True)
         self._executor.shutdown(wait=False, cancel_futures=True)
 
     @Slot()

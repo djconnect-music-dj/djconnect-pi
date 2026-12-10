@@ -3646,6 +3646,115 @@ def test_queued_toolbar_read_is_withdrawn_with_its_original_scope(vibecast_sende
         assert not owner.state["vibecast"]["display_active"]
 
 
+@pytest.mark.parametrize("gap", ["pending", "offline_read", "omitted", "stale", "untrusted", "stale_replacement"])
+def test_vibecast_keeps_confirmed_code_entry_without_extending_lookup_authority(vibecast_sender, monkeypatch, gap):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="available")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    first = owner.state["vibecast"]
+    assert first["can_select_screen"] and first["can_enter_code"]
+
+    clock[0] += 3.2
+    owner._vibecast.refresh_dialog_status()
+    assert len(backend.jobs) == 1
+    pending = owner.state["vibecast"]
+    assert pending["open"] and pending["can_enter_code"] and not pending["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+
+    transport = owner.transport.display_owner
+    original = transport.side_effect
+    if gap == "offline_read":
+        transport.side_effect = SessionError("offline")
+    elif gap == "omitted":
+        responses["context"].pop("live_display_status")
+    elif gap == "untrusted":
+        responses["context"]["route_trust"] = "untrusted"
+    elif gap == "stale_replacement":
+        responses["context"].update(share_id="n" * 43, share_generation=2)
+    if gap != "pending":
+        backend.jobs.pop()()
+        view = owner.state["vibecast"]
+        assert view["open"] and view["can_enter_code"] and not view["can_select_screen"]
+        assert not owner.resolveVibeCastCode("012345")
+    transport.side_effect = original
+    responses["context"].update(route_trust="paired_owner_response", share_id="s" * 43, share_generation=1)
+    attach_vibecast_observation(responses, revision=2, slot="available")
+    clock[0] += 3.2
+    owner._vibecast.refresh_dialog_status()
+    backend.jobs.pop()()
+    view = owner.state["vibecast"]
+    assert view["can_enter_code"] and view["can_select_screen"]
+    assert all(call.args[1] == "context" for call in transport.call_args_list)
+
+
+@pytest.mark.parametrize("transition", ["unavailable", "owner_epoch", "denied", "switched_share", "expired_share", "offline"])
+def test_vibecast_retires_confirmed_code_entry_on_authoritative_withdrawal(vibecast_sender, monkeypatch, transition):
+    owner, backend, responses = vibecast_sender
+    set_vibecast_runtime_fixture(owner, backend)
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="available", expires=1 if transition == "expired_share" else 60)
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    assert owner.state["vibecast"]["can_enter_code"]
+    clock[0] += 3.2
+    if transition == "owner_epoch":
+        owner._owner_epoch += 1
+        owner.changed.emit()
+    elif transition == "offline":
+        owner._connection_offline = True
+        owner.changed.emit()
+    elif transition != "expired_share":
+        if transition == "denied":
+            owner.transport.display_owner.side_effect = SessionError("denied")
+        else:
+            attach_vibecast_observation(responses, revision=2,
+                                        slot="unavailable" if transition == "unavailable" else "available")
+            if transition == "switched_share":
+                responses["context"].update(share_id="n" * 43, share_generation=2)
+        owner._vibecast.refresh_dialog_status()
+        backend.jobs.pop()()
+    view = owner.state["vibecast"]
+    assert not view["can_enter_code"]
+    assert view["open"] is (transition in {"unavailable", "expired_share", "offline"})
+    assert not owner.resolveVibeCastCode("012345")
+    assert all(call.args[1] == "context" for call in owner.transport.display_owner.call_args_list)
+
+
+def test_vibecast_does_not_show_code_entry_without_initial_authoritative_slot(vibecast_sender):
+    owner, backend, responses = vibecast_sender
+    observation = attach_vibecast_observation(responses, slot="available")
+    observation.pop("screen_slot")
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    view = owner.state["vibecast"]
+    assert view["screen_status_unknown"] and not view["can_enter_code"] and not view["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+
+
+def test_vibecast_initial_response_past_observation_deadline_cannot_open_code_entry(vibecast_sender, monkeypatch):
+    owner, backend, responses = vibecast_sender
+    clock = [10.0]
+    monkeypatch.setattr("djconnect_pi.session_vibecast.time.monotonic", lambda: clock[0])
+    attach_vibecast_observation(responses, slot="available")
+    original = owner.transport.display_owner.side_effect
+
+    def late_response(*args, **kwargs):
+        clock[0] += 3.2
+        return original(*args, **kwargs)
+
+    owner.transport.display_owner.side_effect = late_response
+    assert owner.openVibeCast()
+    backend.jobs.pop()()
+    view = owner.state["vibecast"]
+    assert view["screen_status_unknown"] and not view["can_enter_code"] and not view["can_select_screen"]
+    assert not owner.resolveVibeCastCode("012345")
+
+
 def test_vibecast_toolbar_read_failure_preserves_runtime_refresh_and_never_retries(vibecast_sender, monkeypatch):
     owner, backend, responses = vibecast_sender
     set_vibecast_runtime_fixture(owner, backend)
