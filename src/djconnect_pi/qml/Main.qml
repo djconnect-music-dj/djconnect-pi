@@ -5215,10 +5215,9 @@ BrandWindow {
             }
         }
         function scheduleRound() { roundLater.restart() }
-        onRecommendationChanged: {
-            roundedArtworkOwner = djconnect.activeProfileId
-            invalidateRoundedCover()
-        }
+        // Recommendation metadata can change while the cover URL and lease
+        // stay the same. Their own bindings invalidate pixels when necessary.
+        onRecommendationChanged: roundedArtworkOwner = djconnect.activeProfileId
         onWantsRoundedCoverChanged: invalidateRoundedCover()
         onLeaseKeyChanged: invalidateRoundedCover()
         onWidthChanged: invalidateRoundedCover()
