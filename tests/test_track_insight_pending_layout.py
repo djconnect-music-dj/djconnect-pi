@@ -1,5 +1,6 @@
 """Verify first Track Insight request, timeout and retry through the native page."""
 
+import json
 import os
 import subprocess
 import sys
@@ -10,9 +11,12 @@ import pytest
 
 @pytest.mark.parametrize("width", (720, 1200))
 def test_track_insight_pending_stays_readable_with_full_hero(tmp_path, width):
+    display = tmp_path / "offscreen.json"
+    display.write_text(json.dumps({"screens": [{"width": 1200, "height": 1920}]}), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, __file__, str(width), str(tmp_path / "fixture.json")],
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={display}",
+             "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
         text=True, capture_output=True, timeout=15, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -30,6 +34,7 @@ def probe(width, path):
 
     from djconnect_pi.app import DJConnectBackend
     from djconnect_pi.config import Config, save_config
+    from djconnect_pi.expiry_clock import ExpiryClock
     from djconnect_pi.ha import Playback
 
     QQuickStyle.setStyle("Basic")
@@ -52,11 +57,22 @@ def probe(width, path):
     backend._run = Mock()
     # The fixture has already resolved its read capability. Do not query HA.
     backend._needs_track_insight_capabilities = Mock(return_value=False)
-    backend._uses_current_track_insight = Mock(return_value=False)
-    backend.client.track_insight = Mock(return_value={
-        "track": {"title": "Fixture song", "artist": "Fixture artist"},
-        "analysis": {"summary": "Track Insight fixture analysis", "genre": "alternative metal"},
-    })
+    backend._uses_current_track_insight = Mock(return_value=True)
+    wall_clock = [1000.0]
+    backend.djSession._clock = ExpiryClock(lambda: wall_clock[0], lambda: 0)
+
+    def insight_for(playback, observation, summary, *, expiry):
+        return {
+            "success": True,
+            "subject": {"schema_version": 1, "mode": "current", "media_identity": playback.uri,
+                        "observation_id": observation, "expires_in": 20, "expires_at": expiry},
+            "track": {"title": playback.title, "artist": playback.artist},
+            "analysis": {"summary": summary, "genre": "alternative metal"},
+        }
+
+    backend.client.current_track_insight = Mock(return_value=insight_for(
+        backend.playback, "first", "Track Insight fixture analysis", expiry=1020,
+    ))
 
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("djconnect", backend)
@@ -124,11 +140,54 @@ def probe(width, path):
         queued = backend._run.call_args
         queued.args[1]()
         queued.kwargs["done"]()
-        backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=True)
+        backend.client.current_track_insight.assert_called_once_with(force_refresh=True)
         analysis = wait_for(lambda: shown("trackInsightAnalysisText"))
         assert analysis.property("text") == "Track Insight fixture analysis"
         assert not backend.trackInsightLoading and shown("trackInsightHeroPending") is None
         assert shown("trackInsightRetry") is None
+        assert wait_for(lambda: refresh.isEnabled() and not refresh.property("loading"))
+        share = wait_for(lambda: shown("trackInsightShareOpen"))
+        assert share.isEnabled()
+
+        wall_clock[0] = 1021.0
+        backend._expire_track_insight()
+        assert not backend.trackInsightText
+        wait_for(lambda: backend.trackInsightLoading)
+        stale = backend._run.call_args
+        replacement = Playback(title="Replacement song", artist="Replacement artist",
+                               uri="spotify:track:0000000000000000000002", has_playback=True,
+                               is_playing=True, duration_ms=240000)
+        backend.client.current_track_insight.return_value = insight_for(
+            replacement, "second", "Replacement fixture analysis", expiry=1040,
+        )
+        backend._apply_playback(replacement)
+        wait_for(lambda: backend.trackInsightLoading and backend._run.call_args is not stale)
+        next_request = backend._run.call_args
+        stale.args[1]()
+        stale.kwargs["done"]()
+        assert backend.trackInsightLoading and not backend.trackInsightText
+        backend.client.current_track_insight.assert_called_once_with(force_refresh=True)
+        next_request.args[1]()
+        next_request.kwargs["done"]()
+        analysis = wait_for(lambda: shown("trackInsightAnalysisText"))
+        assert analysis.property("text") == "Replacement fixture analysis"
+        assert not backend.trackInsightLoading and backend.client.current_track_insight.call_count == 2
+        assert shown("trackInsightHeroPending") is None and shown("trackInsightRetry") is None
+
+        ambient = wait_for(lambda: shown("trackInsightAmbient"))
+        assert ambient.height() >= hero.height() * 0.8, (width, ambient.height(), hero.height())
+        artwork = shown("trackInsightArtworkFrame")
+        assert y(ambient) <= y(artwork) < y(artwork, True) < y(ambient, True)
+        assert y(ambient) < y(motion) and y(motion, True) <= y(ambient, True) + 2
+        assert shown("trackInsightAmbientRibbon").height() <= 288
+        grab = ambient.grabToImage()
+        pixels = wait_for(lambda: image if not (image := grab.image()).isNull() else None)
+        assert pixels.pixelColor(pixels.width() // 3, pixels.height() // 4).alpha() > 0
+        assert refresh.isEnabled() and shown("trackInsightShareOpen").isEnabled()
+        more = shown("appTab-more")
+        QTest.mouseClick(window, Qt.LeftButton,
+                         pos=more.mapToScene(more.boundingRect().center()).toPoint())
+        wait_for(lambda: window.property("activeScreen") == "more" and not shown("trackInsightAmbient"))
         assert app is not None
     finally:
         delete(window)

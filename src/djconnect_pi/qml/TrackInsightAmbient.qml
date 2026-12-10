@@ -22,11 +22,15 @@ Item {
         x: -scene.drift - 2
         readonly property real drawnWidth: scene.width + 2 * (scene.drift + 2)
         width: Math.max(1, Math.min(768, drawnWidth))
-        height: scene.height
+        // The tall hero uses a bounded raster on Pi; the node stretches it once.
+        height: Math.max(1, Math.min(288, scene.height))
         canvasSize: Qt.size(Math.ceil(width), Math.max(1, Math.ceil(height)))
         antialiasing: true
         transform: [
-            Scale { xScale: ribbon.drawnWidth / ribbon.width },
+            Scale {
+                xScale: ribbon.drawnWidth / ribbon.width
+                yScale: scene.height / ribbon.height
+            },
             Translate { x: scene.travel }
         ]
         Connections {

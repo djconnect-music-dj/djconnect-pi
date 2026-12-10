@@ -4643,6 +4643,21 @@ BrandWindow {
                                 GradientStop { position: 1; color: MoodTheme.mix("#070b16",
                                     MoodTheme.moodColor(root.appearanceMood, "gradientEnd"), 0.13) }
                             }
+                            Loader {
+                                objectName: "trackInsightAmbientLoader"
+                                // Match the iPad light field behind the artwork and title.
+                                // The bottom row still owns only the real progress indicator.
+                                anchors.fill: parent
+                                anchors.margins: trackInsightSubject.padding
+                                opacity: 0.75
+                                active: trackInsightSubject.heroExposed
+                                sourceComponent: TrackInsightAmbient {
+                                    compact: !root.wallProfile
+                                    motionActive: trackInsightSubject.motionActive
+                                    tint: MoodTheme.moodColor(root.appearanceMood, "gradientMid")
+                                    highlight: MoodTheme.moodColor(root.appearanceMood, "gradientEnd")
+                                }
+                            }
                         }
 
                         GridLayout {
@@ -4720,17 +4735,6 @@ BrandWindow {
                                 Layout.fillHeight: !root.wallProfile
                                 Layout.minimumHeight: root.wallProfile ? 76 : 108
                                 Layout.preferredHeight: root.wallProfile ? 76 : 124
-                                Loader {
-                                    objectName: "trackInsightAmbientLoader"
-                                    anchors.fill: parent
-                                    active: trackInsightSubject.heroExposed
-                                    sourceComponent: TrackInsightAmbient {
-                                        compact: !root.wallProfile
-                                        motionActive: trackInsightSubject.motionActive
-                                        tint: MoodTheme.moodColor(root.appearanceMood, "gradientMid")
-                                        highlight: MoodTheme.moodColor(root.appearanceMood, "gradientEnd")
-                                    }
-                                }
                                 Rectangle {
                                     objectName: "trackInsightProgress"
                                     visible: trackInsightSubject.usesCurrentPlayback && djconnect.durationMilliseconds > 0
