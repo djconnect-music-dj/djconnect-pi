@@ -67,8 +67,11 @@ def open_from_more(name):
     assert button is not None and scroll is not None, (name, window.property("activeScreen"))
     flick = scroll.property("contentItem")
     position = button.mapToItem(flick.property("contentItem"), QPointF(0, 0)).y()
-    maximum = max(flick.property("originY"), flick.property("contentHeight") - flick.height())
-    flick.setProperty("contentY", min(max(0, position - 20), maximum))
+    safe_top = scroll.property("topOverlay")
+    low = flick.property("originY") - flick.property("topMargin")
+    high = max(low, flick.property("originY") + flick.property("contentHeight")
+               + flick.property("bottomMargin") - flick.height())
+    flick.setProperty("contentY", max(low, min(position - safe_top - 20, high)))
     QTest.qWait(70)
     click(button)
 
@@ -121,7 +124,7 @@ try:
     assert window.property("activeScreen") == "legal"
     offset = flick.property("contentY")
     if width < 900:
-        assert offset > 300
+        assert offset - (flick.property("originY") - flick.property("topMargin")) > 300
     click(named("informationBack"))
     QTest.qWait(90)
     assert window.property("activeScreen") == "more"

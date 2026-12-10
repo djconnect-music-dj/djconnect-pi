@@ -138,15 +138,15 @@ try:
     linked_reader = named("aboutScroll")
     assert linked_reader is not None
     content = linked_reader.property("contentItem")
-    expected = evaluate(linked_reader, """Math.max(0, Math.min(
-        aboutAiCostsCard.mapToItem(contentItem.contentItem, 0, 0).y,
-        contentItem.contentHeight - contentItem.height))""")
+    expected = evaluate(linked_reader, """insetBounds.clamp(
+        aboutAiCostsCard.mapToItem(contentItem.contentItem, 0, 0).y - topOverlay)""")
     actual = content.property("contentY")
     # The stock jump clamps before Qt settles a small final layout adjustment.
     assert abs(actual - expected) <= 16, (actual, expected)
     costs_top = named("aboutAiCosts").mapToScene(QPointF(0, 0)).y()
     viewport_top = linked_reader.mapToScene(QPointF(0, 0)).y()
-    assert viewport_top - 16 <= costs_top < viewport_top + linked_reader.height()
+    assert viewport_top + linked_reader.property("topOverlay") - 16 <= costs_top
+    assert costs_top < viewport_top + linked_reader.height() - linked_reader.property("bottomOverlay")
     if width < 900:
         assert actual > 0
     outstanding = backend._executor.submit.call_args.args[0]

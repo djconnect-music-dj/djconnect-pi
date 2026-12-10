@@ -59,7 +59,10 @@ def probe(width, config_path):
     backend._track_insight_recovery_after = None
     payload = {"track": {"title": "Fixture track", "artist": "Fixture artist", "album": "Fixture album"},
                "analysis": {"basis": "qualified_credit_and_interpretation_v1",
-                            "measured_audio": False, "summary": "No audio measurement."}}
+                            "measured_audio": False, "summary": "No audio measurement.",
+                            **{section: [f"{i + 1}. " + "Fixture detail for this section. " * 46
+                                         for i in range(8)]
+                               for section in ("production_notes", "instrumentation", "arrangement_notes", "listening_cues")}}}
     backend._apply_track_insight_data(payload)
     assert backend.trackInsightAudioNotice and backend.trackInsightVisualizer == {}
     assert backend.trackInsightPlaybackAvailable and backend.trackInsightMatchesPlayback
@@ -182,12 +185,20 @@ def probe(width, config_path):
         backend._track_insight_recovery_after = None
         backend.trackInsightPlaybackAvailableChanged.emit()
         assert hero.property("motionActive")
+        # Session/mood changes intentionally invalidate the prior analysis scope.
+        # Supply this scope's new result and wait until the real sections are laid out.
+        backend._apply_track_insight_data(payload)
+        wait_for(lambda: find("trackInsightSection-0"))
         viewport = find("trackInsightScroll").property("contentItem")
         start = viewport.property("contentY")
         tile_bottom = hero.mapToItem(viewport, QPointF(0, hero.height())).y()
-        viewport.setProperty("contentY", start + tile_bottom + 40)
-        QTest.qWait(120)
-        assert not find("trackInsightAmbient") and not find("trackInsightRoundedArtwork")
+        assert tile_bottom > 0
+        target = start + tile_bottom + 40
+        wait_for(lambda: viewport.property("originY") + viewport.property("contentHeight")
+                 + viewport.property("bottomMargin") - viewport.height() >= target)
+        viewport.setProperty("contentY", target)
+        wait_for(lambda: hero.mapToItem(viewport, QPointF(0, hero.height())).y() < 0
+                 and not find("trackInsightAmbient") and not find("trackInsightRoundedArtwork"))
         viewport.setProperty("contentY", start)
         ambient = wait_for(lambda: find("trackInsightAmbient"))
         expression = QQmlExpression(QQmlEngine.contextForObject(ambient), ambient, "GlassStyle.reduceMotion = true")

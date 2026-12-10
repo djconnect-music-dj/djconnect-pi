@@ -66,8 +66,11 @@ def open_from_more(name):
     assert button is not None and scroll is not None, (name, window.property("activeScreen"))
     flick = scroll.property("contentItem")
     position = button.mapToItem(flick.property("contentItem"), QPointF(0, 0)).y()
-    maximum = max(flick.property("originY"), flick.property("contentHeight") - flick.height())
-    flick.setProperty("contentY", min(max(0, position - 20), maximum))
+    safe_top = scroll.property("topOverlay")
+    low = flick.property("originY") - flick.property("topMargin")
+    high = max(low, flick.property("originY") + flick.property("contentHeight")
+               + flick.property("bottomMargin") - flick.height())
+    flick.setProperty("contentY", max(low, min(position - safe_top - 20, high)))
     QTest.qWait(70)
     click(button)
 
@@ -107,7 +110,11 @@ try:
     legal = named("informationPage")
     assert legal is not None and not legal.property("privacy") and not legal.property("feedback")
     assert legal.width() == window.width()
-    assert abs(legal.height() - (window.height() - window.property("edge") - 126)) < 1
+    assert legal.height() == window.height()
+    reading_scroll = named("informationScroll")
+    navigation = named("bottomNavigationOverlay")
+    assert reading_scroll.mapToScene(QPointF(0, reading_scroll.height())).y() >= navigation.mapToScene(QPointF(0, navigation.height())).y()
+    assert reading_scroll.property("bottomOverlay") >= navigation.height()
     assert named("legalOssNotice") is not None
     opened_count = 1 + len(layer.findChildren(QObject))
     assert opened_count > 900
@@ -115,7 +122,10 @@ try:
     assert reader.property("atYBeginning")
     disclosure = named("legalFontLicenseDisclosure")
     y = disclosure.mapToItem(reader.property("contentItem"), QPointF(0, 0)).y()
-    reader.setProperty("contentY", min(max(0, y - 20), reader.property("contentHeight") - reader.height()))
+    low = reader.property("originY") - reader.property("topMargin")
+    high = max(low, reader.property("originY") + reader.property("contentHeight")
+               + reader.property("bottomMargin") - reader.height())
+    reader.setProperty("contentY", max(low, min(y - reading_scroll.property("topOverlay") - 20, high)))
     QTest.qWait(80)
     click(disclosure)
     QTest.qWait(100)
