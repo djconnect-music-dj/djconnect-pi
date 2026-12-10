@@ -28,9 +28,16 @@ Item {
         if ((first || wasResting || view.atYBeginning) && !view.dragging && !view.flicking)
             rewind()
     }
-    onViewportChanged: Qt.callLater(syncRest)
-    onTopInsetChanged: Qt.callLater(syncRest)
-    Component.onCompleted: Qt.callLater(syncRest)
+    // Compact pages unload on navigation. Own the deferred polish step so
+    // it cannot survive the viewport's QML context or rewind a retired page.
+    Timer {
+        id: restAfterLayout
+        interval: 0
+        onTriggered: insets.syncRest()
+    }
+    onViewportChanged: restAfterLayout.start()
+    onTopInsetChanged: restAfterLayout.start()
+    Component.onCompleted: restAfterLayout.start()
     Binding { target: insets.viewport; property: "topMargin"; value: Math.max(0, insets.topInset); when: !!insets.viewport }
     Binding { target: insets.viewport; property: "bottomMargin"; value: Math.max(0, insets.bottomInset); when: !!insets.viewport }
 }
