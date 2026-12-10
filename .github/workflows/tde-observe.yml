@@ -31,8 +31,7 @@ jobs:
 
       - name: Generate canonical coverage input
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xinput0
+          bash .github/scripts/install-qt-runtime.sh
           python -m pip install --requirement requirements.lock
           python -m pip install --no-deps -e ".[dev]"
           coverage run -m pytest

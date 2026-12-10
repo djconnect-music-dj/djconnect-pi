@@ -25,20 +25,7 @@ jobs:
       source-path: src
       test-path: tests
       test-command: >-
-        sudo apt-get update &&
-        sudo apt-get install -y
-        libegl1
-        libgl1
-        libxkbcommon-x11-0
-        libxcb-cursor0
-        libxcb-icccm4
-        libxcb-image0
-        libxcb-keysyms1
-        libxcb-randr0
-        libxcb-render-util0
-        libxcb-shape0
-        libxcb-xinerama0
-        libxcb-xinput0 &&
+        bash .github/scripts/install-qt-runtime.sh &&
         python -m pip install --requirement requirements.lock &&
         python -m pip install --no-deps -e ".[dev]" &&
         python -m pytest
@@ -79,8 +66,7 @@ jobs:
           python-version: "3.14.10"
       - name: Generate exact-SHA coverage report
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xinput0
+          bash .github/scripts/install-qt-runtime.sh
           python -m pip install --requirement requirements.lock
           python -m pip install --no-deps -e ".[dev]"
           coverage run -m pytest
