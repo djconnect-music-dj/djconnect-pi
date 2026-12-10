@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.1.19
 
 - Let content scroll behind the translucent workbar, navigation and Ask DJ composer while still keeping the first and last item reachable. Tapping the current tab leaves its color and scroll position unchanged.
 - Give Track Insight more room on compact screens and display a retryable error instead of loading indefinitely when analysis stalls.
