@@ -65,10 +65,22 @@ def probe(source, width, role, image_name):
     image = card.findChild(QQuickItem, image_name)
     assert image is not None
     ready = QQmlExpression(engine.rootContext(), image, "Number(status) === 1")
-    for _ in range(25):
-        if ready.evaluate()[0]:
-            break
+    frame_name = {
+        "cover": "sessionRetainedContributionArtworkFrame",
+        "playback_thumbnail": "sessionRetainedPlaybackCoverFrame",
+    }.get(role)
+    frame = card.findChild(QQuickItem, frame_name) if frame_name else None
+    if frame_name:
+        assert frame is not None, frame_name
+    # Image.Ready is delivered before the RowLayout's queued polish on some Qt
+    # platforms. Wait for the real frame to participate in the completed layout.
+    for _ in range(100):
         QTest.qWait(20)
+        if ready.evaluate()[0] and (frame is None or (
+            frame.isVisible() and frame.width() > 0 and frame.height() > 0
+            and image.width() > 0 and image.height() > 0
+        )):
+            break
     assert ready.evaluate()[0], ready.error().toString()
     size = image.property("sourceSize")
     result = {"width": width, "role": role, "source_size": [size.width(), size.height()],
@@ -81,7 +93,11 @@ def probe(source, width, role, image_name):
         heading, = active
         assert heading.property("text") == expected_label and heading.property("font").pixelSize() == 18
         assert heading.parentItem().property("iconName") == ("music" if role == "playback_thumbnail" else "sparkles")
-        assert image.parentItem().width() <= image.parentItem().parentItem().width() - 8
+        assert frame.isVisible() and frame.width() >= 32 and frame.height() >= 32
+        inset = image.mapToItem(frame, QPointF())
+        actual = (inset.x(), inset.y(), frame.width() - inset.x() - image.width(),
+                  frame.height() - inset.y() - image.height())
+        assert all(abs(value - 8) < 0.1 for value in actual), (width, role, actual)
         assert image.mapToItem(card, QPointF()).x() < heading.mapToItem(card, QPointF()).x()
         date = card.findChild(QQuickItem, "sessionHistoryEntryDate")
         footer = card.findChild(QQuickItem, "sessionContributionAttribution")
@@ -100,6 +116,7 @@ def probe(source, width, role, image_name):
             track.forceActiveFocus()
             QTest.keyClick(window, Qt.Key.Key_Return)
             assert asks == [("session", "test")]
+            page.forceActiveFocus()
         else:
             assert card.findChild(QQuickItem, "sessionRetainedBody").property("text") == edition["text"]
             card.setProperty("entryArtwork", {})
@@ -126,8 +143,12 @@ def probe(source, width, role, image_name):
     QTest.qWait(20)
     assert image.property("source").isEmpty(), "withdrawal must remove source"
     print(json.dumps(result), flush=True)
-    window.close()
-    card.deleteLater()
+    window.hide()
+    delete(ready)
+    delete(component)
+    delete(card)
+    delete(window)
+    delete(engine)
 
 def probe_optional_roles(source, width):
     engine = QQmlEngine()
@@ -188,8 +209,10 @@ def probe_optional_roles(source, width):
         assert all(card.findChild(QQuickItem, name) is None for name in names)
         print(f"{width}: optional role transitions preserve body, reflow geometry and discard withdrawn controls.")
     finally:
-        window.close()
+        window.hide()
+        delete(component)
         delete(card)
+        delete(window)
         delete(engine)
 
 

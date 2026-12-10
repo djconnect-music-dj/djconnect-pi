@@ -1126,18 +1126,20 @@ def test_qml_ask_dj_generic_explore_is_context_only(tmp_path: Path, width: int) 
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/persona_reaction_readback.py"
-    for width in (720, 1200):
-        result = subprocess.run(
-            [sys.executable, str(probe), str(width), str(tmp_path / f"persona-{width}.json")],
-            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-            text=True,
-            capture_output=True,
-            timeout=22,
-            check=False,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
+    # This fixture drives actual platform press/hold/multi-tap timing, including
+    # onscreen software-rendered popups. Keep each profile independent.
+    result = subprocess.run(
+        [sys.executable, "-u", str(probe), str(width), str(tmp_path / f"persona-{width}.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=45,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("outcome", ["uncertain", "speaker"])

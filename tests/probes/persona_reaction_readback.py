@@ -3,7 +3,7 @@
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from time import sleep, time
+from time import monotonic, sleep, time
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
@@ -98,7 +98,10 @@ def watch(ticket, identifier, payload, current, admit, withdraw):
                      "audible": "not_proven"},
     }
     assert admit(result, {"expires_at": expiry}) is not None
+    deadline = monotonic() + 10
     while current():
+        if monotonic() >= deadline:
+            raise AssertionError("Synthetic reaction watch remained active past its eight-second lease")
         sleep(0.01)
     withdraw()
 
@@ -404,6 +407,8 @@ try:
     assert moments.property("visible") and not menu.property("visible")
     assert calls == ["playful", "easter_egg"]
 
+    print(f"{width}: waiting avatar gestures, menu and DJ Moments confirmed")
+
     # Moments and persona are independent closed gates. A paused waiting
     # avatar used to disappear when only the persona lane was qualified.
     QMetaObject.invokeMethod(moments, "close")
@@ -445,6 +450,8 @@ try:
         QTest.qWait(waiting.property("reactionTapInterval") + 100)
         assert calls[before:] == [expected], (width, point, calls[before:])
         tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+
+    print(f"{width}: paused avatar fixed-cadence gestures confirmed")
 
     # The larger avatar is a separate live current contribution delegate;
     # validate the visible delegate and the same transport action, not a QML
