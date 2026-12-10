@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.1.18
+
+- Align DJ Session with iPad: give playback controls more space on the 10-inch display, animate artwork only while playing, and refine progress, favorite, shuffle, repeat and skip controls.
+- Improve Flow cards, source attribution, artwork, search, contribution removal and Ask DJ feedback while retaining the current session. The Flow/Horizon selector now scrolls with the page.
+- Use session or toolbar mood colors in Track Insight and Music DNA, retain rounded artwork on glass, and give Discover and playback popovers a visible anchor.
+- Match the iPad settings order, simplify compact About, and use the available portrait space for games.
+
 ## 4.1.17
 
 - Reduce startup rendering on the compact Pi by sharing the page backdrop and releasing the startup splash after it fades.

@@ -16,6 +16,9 @@ Item {
     property int reactionScopeGeneration: 0
     property int pressedReactionGeneration: 0
     property int tapCount: 0
+    // Allow the platform's normal multi-tap cadence on touch and mouse, but
+    // keep the delayed Moments single bounded even on extreme desktop settings.
+    readonly property int reactionTapInterval: Math.max(300, Math.min(650, Qt.styleHints.mouseDoubleClickInterval))
     signal momentsRequested()
     signal reactionRequested(string kind)
     implicitWidth: 52
@@ -26,9 +29,13 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: momentsLabel
     Accessible.description: reactionAvailable ? reactionHint : ""
-    Accessible.onPressAction: if (momentsAvailable) momentsRequested()
-    Keys.onReturnPressed: if (momentsAvailable) momentsRequested()
-    Keys.onSpacePressed: if (momentsAvailable) momentsRequested()
+    Accessible.onPressAction: activatePrimary()
+    Keys.onReturnPressed: activatePrimary()
+    Keys.onSpacePressed: activatePrimary()
+    function activatePrimary() {
+        if (momentsAvailable) momentsRequested()
+        else if (reactionAvailable) openReactionMenu()
+    }
     Keys.onPressed: function(event) {
         if (activeFocusOnTab && (event.key === Qt.Key_Menu
                 || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))) {
@@ -82,12 +89,15 @@ Item {
         property int pressedGeneration: 0
         enabled: avatar.activeFocusOnTab
         acceptedButtons: Qt.RightButton
+        // Mouse-button filters do not exclude a touchscreen contact.
+        // Leave touch to the primary tap/long-press recognizer only.
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onPressedChanged: if (pressed) pressedGeneration = avatar.reactionScopeGeneration
         onTapped: if (pressedGeneration === avatar.reactionScopeGeneration) avatar.openReactionMenu()
     }
     Timer {
         id: tapSequence
-        interval: 300
+        interval: avatar.reactionTapInterval
         onTriggered: {
             const count = avatar.tapCount
             avatar.tapCount = 0

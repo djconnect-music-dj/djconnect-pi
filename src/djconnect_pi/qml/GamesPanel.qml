@@ -8,6 +8,7 @@ Rectangle {
     id: root
     objectName: "gamesPanel"
     readonly property bool compact: width < 900
+    readonly property bool fillsPortrait: !compact && height > width
     property bool routeOpen: false
     property bool foreground: false
     readonly property bool gameplayActive: routeOpen && visible && foreground
@@ -48,7 +49,46 @@ Rectangle {
     property int gameIndex: 0
     property string gameId: games[gameIndex].id
     property string gameTitle: root.tr(games[gameIndex].titleKey)
-    readonly property int boardHeight: gameId === "asteroids" ? 340 : 170
+    readonly property int baseBoardHeight: gameId === "asteroids" ? 340 : 170
+    readonly property real boardHeight: fillsPortrait && gameViewport.width > 8
+        ? Math.max(baseBoardHeight, 320 * (gameViewport.height - 8) / (gameViewport.width - 8))
+        : baseBoardHeight
+    readonly property real boardCenterY: 86 + (boardHeight - baseBoardHeight) / 2
+    property real previousBoardHeight: 0
+    property string previousBoardGame: ""
+    onBoardHeightChanged: {
+        if (previousBoardHeight > 0 && previousBoardGame === gameId)
+            resizePlayingField(previousBoardHeight, boardHeight)
+        previousBoardHeight = boardHeight
+        previousBoardGame = gameId
+    }
+    onGameIdChanged: {
+        previousBoardHeight = boardHeight
+        previousBoardGame = gameId
+    }
+    function resizePlayingField(before, after) {
+        if (before === after) return
+        function remap(y, top, bottomGap) {
+            return top + (y - top) * (after - top - bottomGap) / (before - top - bottomGap)
+        }
+        if (gameId === "pong") {
+            paddleY = remap(paddleY, 19, 19)
+            ballY = remap(ballY, 6, 6)
+        } else if (gameId === "fly") {
+            planeY = remap(planeY, 14, 14)
+            obstacleY = remap(obstacleY, 24, 24)
+        } else if (gameId === "pacman") {
+            // Preserve rows, exact intersections and collected pellet ids on resize.
+            pacmanY = remap(pacmanY, pacmanPelletOriginY, 21)
+            ghostY = remap(ghostY, pacmanPelletOriginY, 21)
+        } else {
+            asteroidY = remap(asteroidY, 0, 0)
+            if (asteroidBulletActive) asteroidBulletY = remap(asteroidBulletY, 36, 50)
+        }
+        for (const star of stars) star.y = remap(star.y, 0, 0)
+        for (const explosion of explosions) explosion.y = remap(explosion.y, 0, 0)
+        if (gameCanvas) gameCanvas.requestPaint()
+    }
     readonly property string gameMood: games[gameIndex].mood
     readonly property color gameTint: MoodTheme.moodColor(gameMood, "gradientStart")
     readonly property bool horizontalControls: gameId === "asteroids" || gameId === "pacman"
@@ -135,7 +175,7 @@ Rectangle {
     readonly property real pacmanPelletOriginX: compact ? 20 : 40
     readonly property real pacmanPelletOriginY: compact ? 24 : 21
     readonly property real pacmanPelletSpacingX: (320 - 2 * pacmanPelletOriginX) / (pacmanPelletColumns - 1)
-    readonly property real pacmanPelletSpacingY: (compact ? 140 : 128) / (pacmanPelletRows - 1)
+    readonly property real pacmanPelletSpacingY: ((compact ? 140 : 128) + boardHeight - baseBoardHeight) / (pacmanPelletRows - 1)
     readonly property int pelletCount: pacmanPelletColumns * pacmanPelletRows
     readonly property var powerPellets: [0, pacmanPelletColumns - 1, pelletCount - pacmanPelletColumns, pelletCount - 1]
     readonly property int pacmanPowerTicks: 300
@@ -173,15 +213,15 @@ Rectangle {
         flashTimer.stop()
         flash = false
         score = 0
-        paddleY = 86
+        paddleY = boardCenterY
         ballX = 160
-        ballY = 86
+        ballY = boardCenterY
         ballVX = 3
         ballVY = 2
         shipX = 160
         asteroidBulletActive = false
         cannonRecoilTicks = 0
-        planeY = 86
+        planeY = boardCenterY
         flyShotActive = false
         skyCrashTicks = 0
         paddleMissTicks = 0
@@ -340,7 +380,7 @@ Rectangle {
     }
 
     function clampedVerticalPosition(y, margin) {
-        return Math.max(margin, Math.min(170 - margin, y))
+        return Math.max(margin, Math.min(boardHeight - margin, y))
     }
 
     function move(direction) {
@@ -420,7 +460,7 @@ Rectangle {
             paddleMissTicks -= 1
             if (paddleMissTicks === 0) {
                 ballX = 160
-                ballY = 86
+                ballY = boardCenterY
                 ballVX = 3
                 ballVY = Math.random() > 0.5 ? 2 : -2
                 wallPulseTicks = 0
@@ -451,7 +491,7 @@ Rectangle {
         if (gameId === "pong") {
             ballX += ballVX
             ballY += ballVY
-            if (ballY < 6 || ballY > 164) {
+            if (ballY < 6 || ballY > boardHeight - 6) {
                 ballY = clampedVerticalPosition(ballY, 6)
                 ballVY *= -1
                 wallPulseTicks = 8
@@ -559,7 +599,7 @@ Rectangle {
                     setScore(score + 5)
                     playSfx("ghost")
                     ghostX = 250
-                    ghostY = 86
+                    ghostY = boardCenterY
                 } else {
                     setScore(0)
                     playSfx("death")
@@ -656,10 +696,11 @@ Rectangle {
         }
 
         GlassCard {
+            objectName: "gameContentCard"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
-            Layout.maximumHeight: implicitHeight
+            Layout.maximumHeight: root.fillsPortrait ? Number.POSITIVE_INFINITY : implicitHeight
             padding: root.compact ? 12 : 20
             spacing: root.compact ? 8 : 18
 
@@ -689,9 +730,11 @@ Rectangle {
             }
 
             Item {
+                id: gameViewport
+                objectName: "gameViewport"
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 120
-                Layout.preferredHeight: Math.max(Layout.minimumHeight, (parent.width - 8) * root.boardHeight / 320 + 8)
-                Layout.maximumHeight: Layout.preferredHeight
+                Layout.preferredHeight: Math.max(Layout.minimumHeight, (parent.width - 8) * root.baseBoardHeight / 320 + 8)
+                Layout.maximumHeight: root.fillsPortrait ? Number.POSITIVE_INFINITY : Layout.preferredHeight
                 Rectangle {
                     anchors.fill: gameCanvas
                     anchors.margins: -4
@@ -741,7 +784,7 @@ Rectangle {
                             ctx.setLineDash([rx(5), rx(7)])
                             ctx.beginPath()
                             ctx.moveTo(rx(160), ry(3))
-                            ctx.lineTo(rx(160), ry(167))
+                            ctx.lineTo(rx(160), ry(root.boardHeight - 3))
                             ctx.stroke()
                             ctx.setLineDash([])
                             ctx.fillStyle = MoodTheme.moodColor(root.gameMood, "gradientEnd")
@@ -999,6 +1042,7 @@ Rectangle {
             }
 
             Text {
+                objectName: "gameInstructions"
                 text: root.gameId === "pong" ? root.tr("game_help_pong")
                     : root.gameId === "asteroids" ? root.tr("game_help_asteroids")
                     : root.gameId === "fly" ? root.tr("game_help_fly")
@@ -1009,7 +1053,7 @@ Rectangle {
                 Layout.fillWidth: true
             }
         }
-        Item { visible: !root.compact; Layout.fillHeight: true }
+        Item { visible: !root.compact && !root.fillsPortrait; Layout.fillHeight: true }
     }
 
     Component.onCompleted: resetGame()

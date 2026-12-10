@@ -58,6 +58,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "track_insight_verified_credits": "Geverifieerde credits",
         "track_insight_interpretation": "Duiding",
         "track_insight_genre": "Genre",
+        "track_insight_mood": "Stemming",
+        "track_insight_texture": "Textuur",
         "track_insight_vibe": "Sfeer",
         "track_insight_production": "Productie",
         "track_insight_instrumentation": "Instrumentatie",
@@ -355,6 +357,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "track_insight_verified_credits": "Verified credits",
         "track_insight_interpretation": "Interpretation",
         "track_insight_genre": "Genre",
+        "track_insight_mood": "Mood",
+        "track_insight_texture": "Texture",
         "track_insight_vibe": "Vibe",
         "track_insight_production": "Production",
         "track_insight_instrumentation": "Instrumentation",
@@ -653,6 +657,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_reason": "Warum", "music_discovery_not_for_me": "Nichts für mich",
         "music_discovery_less_like_this": "Weniger davon", "music_discovery_hide_artist": "Künstler ausblenden",
         "track_insight_summary": "Zusammenfassung", "track_insight_genre": "Genre", "track_insight_vibe": "Stimmung",
+        "track_insight_mood": "Stimmung",
+        "track_insight_texture": "Textur",
         "track_insight_analysis_heading": "Analyse",
         "track_insight_analysis_unavailable": (
             "Für diesen Titel sind keine Audiomessungen verfügbar. Hintergrundinformationen und Einordnung sind von Audiomessungen getrennt."
@@ -780,6 +786,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_reason": "Pourquoi", "music_discovery_not_for_me": "Pas pour moi",
         "music_discovery_less_like_this": "Moins comme ça", "music_discovery_hide_artist": "Masquer l'artiste",
         "track_insight_summary": "Résumé", "track_insight_genre": "Genre", "track_insight_vibe": "Ambiance",
+        "track_insight_mood": "Ambiance",
+        "track_insight_texture": "Texture",
         "track_insight_analysis_heading": "Analyse",
         "track_insight_analysis_unavailable": (
             "Aucune mesure audio n’est disponible pour ce morceau. Le contexte et l’interprétation sont distincts des mesures audio."
@@ -903,6 +911,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "music_discovery_reason": "Por qué", "music_discovery_not_for_me": "No es para mí",
         "music_discovery_less_like_this": "Menos así", "music_discovery_hide_artist": "Ocultar artista",
         "track_insight_summary": "Resumen", "track_insight_genre": "Género", "track_insight_vibe": "Ambiente",
+        "track_insight_mood": "Ambiente",
+        "track_insight_texture": "Textura",
         "track_insight_analysis_heading": "Análisis",
         "track_insight_analysis_unavailable": (
             "No hay mediciones de audio disponibles para esta canción. La información de contexto y la interpretación son independientes de las mediciones de audio."
@@ -1549,6 +1559,20 @@ def format_duration_minutes(language: str, total_minutes: int) -> str:
     return translate(language, "session_duration_subminute")
 
 
+def format_archive_duration(language: str, total_minutes: int) -> str:
+    """Full units for the saved Sessions list; keep compact durations elsewhere."""
+    hours, minutes = divmod(max(0, total_minutes), 60)
+    if not hours and not minutes:
+        return translate(language, "session_archive_duration_subminute")
+    def unit(name, value):
+        suffix = "one" if value == 1 else "many"
+        return translate(language, f"session_archive_duration_{name}_{suffix}", count=value)
+    if hours and minutes:
+        return translate(language, "session_archive_duration_join",
+                         hours=unit("hour", hours), minutes=unit("minute", minutes))
+    return unit("hour", hours) if hours else unit("minute", minutes)
+
+
 _HISTORY_SEARCH_TRANSLATIONS = {
     "session_history_title": ("Session history", "Sessiegeschiedenis", "Session-Verlauf", "Historique de session", "Historial de sesión"),
     "session_history_view_readonly": ("Session history · read only", "Sessiegeschiedenis · alleen-lezen", "Session-Verlauf · schreibgeschützt", "Historique de session · lecture seule", "Historial de sesión · solo lectura"),
@@ -1557,6 +1581,14 @@ _HISTORY_SEARCH_TRANSLATIONS = {
         "ddd, MMMM d, yyyy", "ddd d MMMM yyyy", "ddd, d. MMMM yyyy",
         "ddd d MMMM yyyy", "ddd, d 'de' MMMM 'de' yyyy",
     ),
+    "session_archive_duration_hour_one": ("{count} hour", "{count} uur", "{count} Stunde", "{count} heure", "{count} hora"),
+    "session_archive_duration_hour_many": ("{count} hours", "{count} uur", "{count} Stunden", "{count} heures", "{count} horas"),
+    "session_archive_duration_minute_one": ("{count} minute", "{count} minuut", "{count} Minute", "{count} minute", "{count} minuto"),
+    "session_archive_duration_minute_many": ("{count} minutes", "{count} minuten", "{count} Minuten", "{count} minutes", "{count} minutos"),
+    "session_archive_duration_join": ("{hours} and {minutes}", "{hours} en {minutes}", "{hours} und {minutes}", "{hours} et {minutes}", "{hours} y {minutes}"),
+    "session_archive_duration_subminute": ("Less than 1 minute", "Minder dan 1 minuut", "Unter 1 Minute", "Moins de 1 minute", "Menos de 1 minuto"),
+    "session_archive_tracks": ("Registered tracks", "Geregistreerde nummers", "Erfasste Titel", "Titres enregistrés", "Canciones registradas"),
+    "session_archive_moments": ("Published DJ contributions", "Gepubliceerde DJ-bijdragen", "Veröffentlichte DJ-Beiträge", "Interventions DJ publiées", "Intervenciones del DJ publicadas"),
     "session_archive_start_unknown": (
         "start time unknown", "begintijd onbekend", "Startzeit unbekannt",
         "heure de début inconnue", "hora de inicio desconocida",
@@ -1651,6 +1683,7 @@ _HISTORY_SEARCH_TRANSLATIONS = {
     "session_duration_hours": ("%1 h", "%1 u", "%1 Std.", "%1 h", "%1 h"),
     "session_duration_minutes": ("%1 min", "%1 min", "%1 Min.", "%1 min", "%1 min"),
     "session_duration_subminute": ("Less than 1 min", "Minder dan 1 min", "Unter 1 Min.", "Moins de 1 min", "Menos de 1 min"),
+    "session_search_select_result": ("Select result", "Selecteer resultaat", "Treffer auswählen", "Sélectionner le résultat", "Seleccionar resultado"),
     "session_open_entry": ("Open contribution", "Open bijdrage", "Beitrag öffnen", "Ouvrir la contribution", "Abrir contribución"),
     "ask_dj_open_saved_session": ("Open session", "Open sessie", "Session öffnen", "Ouvrir la session", "Abrir sesión"),
     "ask_dj_saved_session_open_failed": (
@@ -2080,7 +2113,6 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "session_send": ("Send", "Versturen", "Senden", "Envoyer", "Enviar"),
     "session_ask_about": ("Ask about this", "Vraag hierover", "Hierzu fragen", "Poser une question", "Preguntar sobre esto"),
     "session_question_selected": ("About the selected contribution", "Over de geselecteerde bijdrage", "Über den ausgewählten Beitrag", "À propos de la contribution sélectionnée", "Sobre la contribución seleccionada"),
-    "session_retained_flow": ("Saved contributions · read only", "Opgeslagen bijdragen · alleen-lezen", "Gespeicherte Beiträge · schreibgeschützt", "Contributions enregistrées · lecture seule", "Contribuciones guardadas · solo lectura"),
     "session_archive_older": ("Older sessions", "Oudere sessies", "Ältere Sessions", "Sessions plus anciennes", "Sesiones anteriores"),
     "session_archive_newer": ("Newer sessions", "Nieuwere sessies", "Neuere Sessions", "Sessions plus récentes", "Sesiones más recientes"),
     "session_archive_newest": ("Most recent sessions", "Nieuwste sessies", "Neueste Sessions", "Sessions les plus récentes", "Sesiones más recientes del archivo"),
@@ -2368,11 +2400,11 @@ _SESSION_FORECAST_TRANSLATIONS = {
     "session_forecast_tab": ("Horizon", "Horizon", "Horizon", "Horizon", "Horizon"),
     "session_forecast": ("Horizon · about 15 min", "Horizon · ±15 min", "Horizon · ca. 15 Min.", "Horizon · env. 15 min", "Horizon · unos 15 min"),
     "session_forecast_notice": (
-        "Music and contributions may change.",
-        "Muziek en bijdragen kunnen veranderen.",
-        "Musik und Beiträge können sich ändern.",
-        "La musique et les interventions peuvent changer.",
-        "La música y las intervenciones pueden cambiar.",
+        "A direction for the next few minutes",
+        "Een richting voor de komende minuten",
+        "Eine Richtung für die nächsten Minuten",
+        "Une direction pour les prochaines minutes",
+        "Una dirección para los próximos minutos",
     ),
     "session_owner_read_only": ("Following the active session. Personal functions require personal Profile access.", "Je volgt de actieve sessie. Privéfuncties vereisen toegang tot een persoonlijk profiel.", "Die aktive Session wird angezeigt. Private Funktionen erfordern Zugriff auf ein persönliches Profil.", "La session active est affichée. Les fonctions privées nécessitent un accès à un profil personnel.", "Se muestra la sesión activa. Las funciones privadas requieren acceso a un perfil personal."),
     "session_profile_recheck": ("Check profile again", "Controleer profiel opnieuw", "Profil erneut prüfen", "Vérifier à nouveau le profil", "Volver a comprobar el perfil"),
@@ -2799,7 +2831,15 @@ for _key, _values in _PLAYBACK_CONTROL_TRANSLATIONS.items():
 
 # Confirmed erasure is separate from read-only archived contribution navigation.
 _SESSION_DELETE_TRANSLATIONS = {
-    "session_saved_contributions": ("Saved contributions", "Opgeslagen bijdragen", "Gespeicherte Beiträge", "Contributions enregistrées", "Contribuciones guardadas"),
+    "session_contribution_delete_title": (
+        "Delete this contribution?", "Wil je deze bijdrage verwijderen?", "Diesen Beitrag löschen?",
+        "Supprimer cette contribution ?", "¿Eliminar esta contribución?",
+    ),
+    "session_contribution_delete_keeps_session": (
+        "The session and music playback are kept.", "De sessie en muziekweergave blijven behouden.",
+        "Die Sitzung und Musikwiedergabe bleiben erhalten.", "La session et la lecture musicale sont conservées.",
+        "Se conservan la sesión y la reproducción de música.",
+    ),
     "session_content_delete_action": ("Delete contribution", "Bijdrage verwijderen", "Beitrag löschen", "Supprimer la contribution", "Eliminar contribución"),
     "session_content_delete_blocked_request": (
         "Resolve this DJ request before deleting other contributions.",

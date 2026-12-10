@@ -534,6 +534,9 @@ with (
         assert w.property("activeScreen") == "settings"
         edge_swipe()
         assert w.property("activeScreen") == "more"
+        w.setProperty("activeScreen", "legal")
+        edge_swipe()
+        assert w.property("activeScreen") == "more"
         w.setProperty("activeScreen", "session-history")
         edge_swipe()
         assert w.property("activeScreen") == "session"

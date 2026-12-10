@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import "BrandTheme.js" as BrandTheme
 import "MoodTheme.js" as MoodTheme
 
@@ -13,54 +14,88 @@ GlassCard {
     padding: compact ? 14 : 22
     spacing: 10
 
-    Canvas {
-        id: graphic
-        objectName: "musicDnaHelix"
-        readonly property string startColor: MoodTheme.moodColor(heroCard.mood, "gradientStart")
-        readonly property string midColor: MoodTheme.moodColor(heroCard.mood, "gradientMid")
-        readonly property string endColor: MoodTheme.moodColor(heroCard.mood, "gradientEnd")
-        property real phase: 0
-        onPhaseChanged: requestPaint()
-        onStartColorChanged: requestPaint()
-        onMidColorChanged: requestPaint()
-        onEndColorChanged: requestPaint()
+    Item {
         Layout.fillWidth: true
         Layout.preferredHeight: heroCard.compact ? 142 : 220
         Accessible.ignored: true
 
-        Timer {
-            interval: 80
-            repeat: true
-            running: heroCard.animate && heroCard.visible
-            onTriggered: graphic.phase = (graphic.phase + 0.075) % (2 * Math.PI)
+        Shape {
+            id: helixBackdrop
+            objectName: "musicDnaHelixBackdrop"
+            anchors.fill: parent
+            readonly property real radius: Math.min(heroCard.compact ? 18 : 28, width / 2, height / 2)
+            ShapePath {
+                strokeWidth: -1
+                fillGradient: LinearGradient {
+                    x1: 0; y1: 0
+                    x2: helixBackdrop.width; y2: helixBackdrop.height
+                    GradientStop { position: 0; color: BrandTheme.alpha(graphic.startColor, "29") }
+                    GradientStop { position: 0.5; color: BrandTheme.alpha(graphic.midColor, "38") }
+                    GradientStop { position: 1; color: BrandTheme.alpha(graphic.endColor, "3D") }
+                }
+                startX: helixBackdrop.radius; startY: 0
+                PathLine { x: helixBackdrop.width - helixBackdrop.radius; y: 0 }
+                PathArc { x: helixBackdrop.width; y: helixBackdrop.radius; radiusX: helixBackdrop.radius; radiusY: helixBackdrop.radius }
+                PathLine { x: helixBackdrop.width; y: helixBackdrop.height - helixBackdrop.radius }
+                PathArc { x: helixBackdrop.width - helixBackdrop.radius; y: helixBackdrop.height; radiusX: helixBackdrop.radius; radiusY: helixBackdrop.radius }
+                PathLine { x: helixBackdrop.radius; y: helixBackdrop.height }
+                PathArc { x: 0; y: helixBackdrop.height - helixBackdrop.radius; radiusX: helixBackdrop.radius; radiusY: helixBackdrop.radius }
+                PathLine { x: 0; y: helixBackdrop.radius }
+                PathArc { x: helixBackdrop.radius; y: 0; radiusX: helixBackdrop.radius; radiusY: helixBackdrop.radius }
+            }
         }
 
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            const amplitude = Math.min(width * 0.25, height * 1.12)
-            for (let index = 0; index < 28; index++) {
-                const progress = index / 27
-                const y = height * (0.10 + progress * 0.80)
-                const displacement = amplitude * Math.sin(progress * 4 * Math.PI + phase)
-                const left = width / 2 + displacement
-                const right = width / 2 - displacement
-                const color = progress < 0.5 ? MoodTheme.mix(startColor, midColor, progress * 2)
-                    : MoodTheme.mix(midColor, endColor, progress * 2 - 1)
-                ctx.strokeStyle = BrandTheme.alpha(color, "58")
-                ctx.fillStyle = color
-                ctx.lineWidth = 1
-                ctx.beginPath()
-                ctx.moveTo(left, y)
-                ctx.lineTo(right, y)
-                ctx.stroke()
-                ctx.beginPath()
-                ctx.arc(left, y, 3.8, 0, 2 * Math.PI)
-                ctx.fill()
-                ctx.fillStyle = BrandTheme.alpha(color, "A8")
-                ctx.beginPath()
-                ctx.arc(right, y, 2.8, 0, 2 * Math.PI)
-                ctx.fill()
+        Canvas {
+            id: graphic
+            objectName: "musicDnaHelix"
+            readonly property string paletteMood: MoodTheme.key(heroCard.mood) === "default"
+                ? "chill" : MoodTheme.key(heroCard.mood)
+            // The iPad's DNA-specific progression is also used by the mood toast;
+            // it intentionally differs from the broader page-background palette.
+            readonly property string startColor: MoodTheme.moodColor(paletteMood, "toastStart")
+            readonly property string midColor: MoodTheme.moodColor(paletteMood, "toastMid")
+            readonly property string endColor: MoodTheme.moodColor(paletteMood, "toastEnd")
+            property real phase: 0
+            onPhaseChanged: requestPaint()
+            onStartColorChanged: requestPaint()
+            onMidColorChanged: requestPaint()
+            onEndColorChanged: requestPaint()
+            anchors.fill: parent
+
+            Timer {
+                interval: 80
+                repeat: true
+                running: heroCard.animate && heroCard.visible
+                onTriggered: graphic.phase = (graphic.phase + 0.075) % (2 * Math.PI)
+            }
+
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                const amplitude = Math.min(width * 0.25, height * 1.12)
+                for (let index = 0; index < 28; index++) {
+                    const progress = index / 27
+                    const y = height * (0.10 + progress * 0.80)
+                    const displacement = amplitude * Math.sin(progress * 4 * Math.PI + phase)
+                    const left = width / 2 + displacement
+                    const right = width / 2 - displacement
+                    const color = progress < 0.5 ? MoodTheme.mix(startColor, midColor, progress * 2)
+                        : MoodTheme.mix(midColor, endColor, progress * 2 - 1)
+                    ctx.strokeStyle = BrandTheme.alpha(color, "58")
+                    ctx.fillStyle = color
+                    ctx.lineWidth = 1
+                    ctx.beginPath()
+                    ctx.moveTo(left, y)
+                    ctx.lineTo(right, y)
+                    ctx.stroke()
+                    ctx.beginPath()
+                    ctx.arc(left, y, 3.8, 0, 2 * Math.PI)
+                    ctx.fill()
+                    ctx.fillStyle = BrandTheme.alpha(color, "A8")
+                    ctx.beginPath()
+                    ctx.arc(right, y, 2.8, 0, 2 * Math.PI)
+                    ctx.fill()
+                }
             }
         }
     }

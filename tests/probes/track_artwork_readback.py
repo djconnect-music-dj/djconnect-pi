@@ -3,6 +3,7 @@
 import sys
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
@@ -14,6 +15,7 @@ from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_playback_artwork import rounded_inline_cover
 from djconnect_pi.session_playback_control import reference
 
 
@@ -92,6 +94,18 @@ def observe_track(number, title, *, session=True):
 
 
 observe_track(1, "Manual artwork")
+rounded_only = "--rounded-cover-only" in sys.argv
+if rounded_only:
+    fixture_cover = config_path.with_name(f"inline-cover-{width}.png")
+    image = QImage(128, 128, QImage.Format_RGB32)
+    image.fill(QColor("#27bc47"))
+    assert image.save(str(fixture_cover))
+    fixture_cover_item = owner._session["broadcast"]["playback"]["item_id"]
+    rounded_source = rounded_inline_cover(image, compact=width == 720)
+    owner._playback_artwork.snapshot = lambda: {
+        "source": fixture_cover.as_uri(), "inline_source": rounded_source,
+        "session_id": "fixture-session", "item_id": fixture_cover_item,
+    }
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
@@ -143,8 +157,99 @@ def assert_transport_help(name, label):
     wait_until(lambda: tooltip.evaluate() == (label, False), 1_000)
 
 
+def rounded_cover_case():
+    def image_ready(image):
+        return image is not None and QQmlExpression(
+            QQmlEngine.contextForObject(image), image, "status === Image.Ready",
+        ).evaluate() == (True, False)
+
+    frame = wait_until(lambda: item("sessionTrackArtworkFrame"))
+    inline_cover = wait_until(lambda: (cover if image_ready(cover := item("sessionTrackArtwork")) else None))
+    QTest.qWait(250)
+    grab = inline_cover.grabToImage()
+    assert grab is not None
+    rounded = wait_until(lambda: (img if not (img := grab.image()).isNull() else None))
+    assert rounded.width() > 80 and rounded.height() > 80
+    assert abs(rounded.width() - rounded.height()) <= 1
+    assert rounded.pixelColor(rounded.width() // 2, rounded.height() // 2).name() == "#27bc47", rounded.pixelColor(rounded.width() // 2, rounded.height() // 2).getRgb()
+    for x in (0, rounded.width() - 1):
+        for y in (0, rounded.height() - 1):
+            assert rounded.pixelColor(x, y).alpha() == 0, (width, x, y)
+    assert frame.width() > inline_cover.width() and frame.height() > inline_cover.height()
+
+    def rest():
+        assert not frame.property("breathes") and frame.property("scale") == 1
+        QTest.qWait(150)
+        assert frame.property("scale") == 1
+
+    def fresh_status(playing):
+        at = monotonic()
+        owner.record_artwork_status(owner.artwork_status_ticket(), at, at, {
+            "success": True, "backend_available": True, "music_backend_available": True,
+            "music_backend": "spotify_direct", "music_backend_revision": 0,
+            "playback": {"uri": backend.playback.uri, "has_playback": True, "is_playing": playing,
+                         "device": {"id": "fixture-device", "name": "Fixture speaker", "active": True}},
+        })
+
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    rest()  # A paired broadcast/local indicator is not the qualified status.
+    subject = ("binding", 1, ("fixture-session", backend.trackInsightPlaybackItemId, "",
+                             "spotify_direct", 0, "Fixture speaker"), "fixture-device")
+    control = owner._playback_control
+    with patch.object(control, "_artwork_status_scope", return_value=subject):
+        control.sync_artwork_presentation()
+        fresh_status(True)
+        wait_until(lambda: frame.property("scale") < 0.999, 1200)
+        assert frame.property("scale") >= 0.97
+        playback = owner._session["broadcast"]["playback"]
+        playback["state"] = "paused"
+        owner.changed.emit()
+        rest()  # Pause wins immediately even while last fresh status is still playing.
+        assert image_ready(item("sessionTrackArtwork"))
+        playback["state"] = "playing"
+        owner.changed.emit()
+        fresh_status(False)
+        rest()
+        fresh_status(True)
+        wait_until(lambda: frame.property("scale") < 0.999, 1200)
+        motion = QQmlExpression(QQmlEngine.contextForObject(frame), frame, "GlassStyle.reduceMotion = true")
+        assert motion.evaluate() == (True, False)
+        rest()
+        motion.setExpression("GlassStyle.reduceMotion = false")
+        assert motion.evaluate() == (False, False)
+        fresh_status(True)
+        wait_until(lambda: frame.property("scale") < 0.999, 1200)
+        scroller = item("sessionHistoryScroll").property("contentItem")
+        original_offset = scroller.property("contentY")
+        tile_bottom = frame.mapToItem(scroller, QPointF(0, frame.height())).y()
+        scroller.setProperty("contentY", original_offset + tile_bottom + 40)
+        rest()
+        assert not frame.property("active") and inline_cover.property("source").isEmpty()
+        assert item("sessionPlaybackVinyl") is None
+        scroller.setProperty("contentY", original_offset)
+        wait_until(lambda: image_ready(inline_cover))
+        fresh_status(True)
+        wait_until(lambda: frame.property("scale") < 0.999, 1200)
+        window.setProperty("screenBlanked", True)
+        rest()
+        assert frame.property("active") is False
+        assert inline_cover.property("source").isEmpty()
+        window.setProperty("screenBlanked", False)
+        wait_until(lambda: image_ready(inline_cover))
+        window.setProperty("activeScreen", "more")
+        QTest.qWait(150)
+        assert frame.property("active") is False
+        assert inline_cover.property("source").isEmpty()
+
+    print(f"{width}: rounded alpha corners and playing-only artwork breathing verified")
+
+
 try:
     wait_until(lambda: window.isActive() and not item("launchSplash"))
+    if rounded_only:
+        rounded_cover_case()
+        sys.exit(0)
     cover = wait_until(lambda: item("sessionArtworkPlayback"))
     expand = wait_until(lambda: item("sessionExpandTrackArtwork"))
     metadata = wait_until(lambda: item("sessionPlaybackMetadata"))

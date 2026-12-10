@@ -36,6 +36,7 @@ Window {{
     property bool trackTitleEnabled: true
     property string composition: "central"
     property int writes: 0
+    property int artworkRequests: 0
     property int forgets: 0
     property bool forgotWithCleanup: false
     property int closes: 0
@@ -75,6 +76,7 @@ Window {{
             fixture.writes++
         }}
         function setTrackTitle(value) {{ fixture.trackTitleEnabled = value }}
+        function newArtwork() {{ fixture.artworkRequests++ }}
         function setup(width, height, orientation) {{
             fixture.submittedWidth = width
             fixture.submittedHeight = height
@@ -86,7 +88,7 @@ Window {{
     MusicCanvasPanel {{
         controller: canvas
         translate: key => ({{canvas_composition: "Compositie", canvas_cadence: "Kunstwerk wisselen",
-                            canvas_matte: "Passe-partout"}})[key] || key
+                            canvas_matte: "Passe-partout", canvas_new_artwork: "Kunstwerk vernieuwen"}})[key] || key
         Component.onCompleted: open()
     }}
 }}
@@ -215,15 +217,43 @@ assert settings.isVisible() and not fields.property("active")
 assert window.property("writes") == 0
 new_artwork = item_named("musicCanvasNewArtwork")
 assert item_named("musicCanvasPreviewArea").isVisible() and new_artwork.isVisible()
+group = item_named("musicCanvasArtworkLabelGroup", new_artwork)
+glyph = item_named("musicCanvasArtworkGlyph", new_artwork)
+label = item_named("musicCanvasArtworkLabel", new_artwork)
+assert group is not None and glyph is not None and label is not None
+assert glyph.isVisible() and glyph.property("iconName") == "image"
+assert label.isVisible() and label.property("text") == "Kunstwerk vernieuwen"
+
+
+def local(item, point=None):
+    return item.mapToItem(new_artwork, QPointF() if point is None else point)
+
+
+def geometry():
+    return (group.width(), group.height(), local(group), local(glyph), local(label))
+
+
+assert abs(local(group, group.boundingRect().center()).x() - new_artwork.width() / 2) < 1
+assert local(glyph, QPointF(glyph.width(), 0)).x() < local(label).x()
+idle_geometry = geometry()
+click(new_artwork, new_artwork.width() / 2)
+assert window.property("artworkRequests") == 1
 window.setProperty("artworkPending", True)
 QTest.qWait(120)
 assert not new_artwork.isEnabled() and new_artwork.opacity() == 1
 progress = item_named("buttonBusyIndicator", new_artwork)
-assert progress.isVisible()
+assert progress.isVisible() and progress.property("running")
 assert spinner_color(progress) == new_artwork.property("foregroundColor")
+assert glyph.isVisible() and label.isVisible() and geometry() == idle_geometry
+assert local(progress).x() > local(group, QPointF(group.width(), 0)).x()
+assert abs(local(progress, QPointF(progress.width(), 0)).x()
+           - (new_artwork.width() - new_artwork.property("rightPadding"))) < 1
+QTest.mouseClick(window, Qt.LeftButton, pos=new_artwork.mapToScene(new_artwork.boundingRect().center()).toPoint())
+assert window.property("artworkRequests") == 1
 window.setProperty("artworkPending", False)
 QTest.qWait(120)
 assert new_artwork.isEnabled() and item_named("buttonBusyIndicator", new_artwork) is None
+assert geometry() == idle_geometry
 done = item_named("musicCanvasDone")
 assert done.isVisible() and done.property("primary")
 assert done.mapToScene(QPointF()).y() > new_artwork.mapToScene(QPointF()).y()

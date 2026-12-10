@@ -349,7 +349,9 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "seekPointer.commitTarget(lease, Math.round(value))" in playback_position
     assert "Math.abs(target - djconnect.compactPlaybackPositionMilliseconds) < 500" in playback_position
     assert "djconnect.commitPlaybackSeekMilliseconds(ticket, target)" in playback_position
-    assert "djconnect.progressLabel" in main_qml
+    assert 'objectName: playbackPosition.controlPage ? "controlPlaybackTime" : "nowPlaybackTime"' in playback_position
+    assert "playbackPosition.playbackTime(playbackPosition.displayedPositionMs)" in playback_position
+    assert "playbackPosition.playbackTime(djconnect.durationMilliseconds)" in playback_position
     assert 'iconName: djconnect.playing ? "pause" : "play"' in main_qml
     assert 'iconName: "previous"' in main_qml
     assert 'iconName: "next"' in main_qml
@@ -557,7 +559,7 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     # These content cards now use the shared material instead of transparent boxes.
     assert panel.count("GlassSurface {") >= 4
     assert "hero: true" in panel
-    assert "GlassArtworkFrame {" in panel
+    assert "TrackInsightHeroArtwork {" in panel
     assert 'color: BrandTheme.colors.surface' not in panel
     assert 'objectName: "trackInsightSubjectHero"' in panel
     assert 'objectName: "trackInsightAnalysisCard"' in panel
@@ -578,6 +580,9 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert "djconnect.trackInsightText" in panel
     assert "djconnect.trackInsightItems" in panel
     assert "djconnect.trackInsightSections" in panel
+    assert "TrackInsightAmbient {" in panel
+    assert 'objectName: "trackInsightPlaybackTime"' not in panel
+    assert 'objectName: "trackInsightProgress"' in panel
     assert "id: trackInsightVisualizer" in panel
     assert "djconnect.trackInsightVisualizer.available === true" in panel
     assert "property var visualizerData: djconnect.trackInsightVisualizer" in panel
@@ -624,7 +629,7 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert 'text: root.tr("music_discovery_enable")' in discover_block
     assert "orientation: ListView.Horizontal" in discover_block
     assert "model: shelf.modelData.items" in discover_block
-    assert "onClicked: discoveryDetail.showRecommendation(modelData)" in discover_block
+    assert "onClicked: discoveryDetail.showRecommendation(modelData, recommendationArtwork)" in discover_block
     detail = discover_block[discover_block.index("id: discoveryDetail"):]
     assert "djconnect.playMusicDiscoveryItem" not in discover_block[:discover_block.index("id: discoveryDetail")]
     assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload, discoveryDetail.item._media_key" in detail
@@ -738,7 +743,7 @@ def test_qml_screen_blanking_wakes_on_tap() -> None:
     session_qml = files("djconnect_pi.qml").joinpath("SessionScreen.qml").read_text(encoding="utf-8")
     close_search = session_qml[session_qml.index("function closeSearchForSleep()"):session_qml.index("function restoreSearchControlFocus()")]
     assert "pendingArchiveSearchReturn = null" in close_search
-    assert "searchPanel.close()" in close_search
+    assert "if (searchPanel.showing) searchPanel.closeSearch()" in close_search
     assert "djconnect.refresh()" in record_activity
     assert "function restartIdleTimer()" in main_qml
     assert "onActiveScreenChanged: {" in main_qml
@@ -1056,6 +1061,17 @@ def test_qml_saved_session_search_returns_to_results_in_one_tap(tmp_path: Path, 
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_playback_split_only_on_portrait_wide_profile(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_playback_split_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
 @pytest.mark.parametrize("width", (720, 1200))
 def test_qml_session_introduction_tracks_the_highlighted_control(width: int) -> None:
     probe = Path(__file__).parent / "probes/session_introduction_highlight.py"
@@ -1085,18 +1101,45 @@ def test_qml_session_idle_avatar_offers_moments_with_retained_flow(tmp_path: Pat
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("width", [720, 1200])
+def test_qml_avatar_native_touch_cadence(width: int) -> None:
+    probe = Path(__file__).parent / "probes/avatar_touch_cadence.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_ask_dj_generic_explore_is_context_only(tmp_path: Path, width: int) -> None:
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).parent / "probes" / "ask_dj_context_explore_readback.py"),
+         str(width), str(tmp_path / "ask-dj-context.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True, capture_output=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/persona_reaction_readback.py"
-    for width in (720, 1200):
-        result = subprocess.run(
-            [sys.executable, str(probe), str(width), str(tmp_path / f"persona-{width}.json")],
-            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-            text=True,
-            capture_output=True,
-            timeout=15,
-            check=False,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
+    # This fixture drives actual platform press/hold/multi-tap timing, including
+    # onscreen software-rendered popups. Keep each profile independent.
+    result = subprocess.run(
+        [sys.executable, "-u", str(probe), str(width), str(tmp_path / f"persona-{width}.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=45,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("outcome", ["uncertain", "speaker"])
@@ -1173,6 +1216,17 @@ def test_qml_music_canvas_opens_each_screen_with_presentation_settings_collapsed
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_flow_contribution_reveal_and_context_confirm_one_exact_entry(width: int) -> None:
+    probe = Path(__file__).parent / "probes/flow_contribution_context_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_flow_delete_swipe_checks_direction_at_release() -> None:
     probe = Path(__file__).parent / "probes/flow_delete_swipe_readback.py"
     for width in (720, 1200):
@@ -1241,3 +1295,24 @@ def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: P
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_track_insight_keeps_genre_without_inventing_audio_measurements(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/track_insight_body_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_compact_moment_attribution_preserves_exact_source_destinations(width: int) -> None:
+    probe = Path(__file__).parent / "probes/session_attribution_compact_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width)],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -9344,3 +9344,81 @@ def test_control_volume_requires_observed_volume_and_writable_output(tmp_path: P
     assert backend.controlVolumeAvailable is (observation == "zero")
     if observation == "zero":
         assert backend.volume == 0
+
+@pytest.mark.parametrize(("payload", "expected"), [
+    ({"analysis": {"genre": "Analysis"}, "genre": "Payload"}, "Analysis"),
+    ({"analysis": {"metrics": {"genre": "Nested metrics"}}, "metrics": {"genre": "Outer metrics"}}, "Nested metrics"),
+    ({"metrics": {"genre": "Metrics"}, "genre": "Payload"}, "Metrics"),
+    ({"genre": "Payload", "sections": [{"id": "genre", "value": "Section"}]}, "Payload"),
+    ({"sections": [{"title": "GENRE", "summary": "Section"}]}, "Section"),
+    ({"track": {"genres": [" ", "alternative metal", "gothic rock", "rock", "other"]}}, "alternative metal, gothic rock, rock"),
+    ({"track": {"genres": [42, {}, "[debug]"]}}, ""),
+])
+def test_track_insight_body_uses_apple_genre_priority(payload, expected):
+    from djconnect_pi.app import _track_insight_body_descriptors
+
+    track_payload = {"track": {"genres": ["Catalogue fallback"]}, **payload}
+    analysis = {"basis": "unmeasured_metadata_only_v1", "mood": "Unknown", **payload.get("analysis", {})}
+    assert _track_insight_body_descriptors(track_payload, analysis, credit=False) == (
+        [{"id": "genre", "title": "genre", "value": expected}] if expected else []
+    )
+
+
+@pytest.mark.parametrize("measured", [False, True])
+def test_track_insight_body_preserves_legitimate_metadata_and_clears_with_scope(tmp_path, measured):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    try:
+        analysis = {"summary": "No measurements" if not measured else "Richer saved analysis",
+                    "genre": "alternative metal", "mood": "melancholic", "texture": "layered",
+                    "vibe": "dramatic", "energy": 0.6}
+        if not measured:
+            analysis.update(basis="unmeasured_metadata_only_v1", measured_audio=False)
+        backend._apply_track_insight_data({
+            "track": {"title": "My Immortal", "artist": "Evanescence", "album": "Fallen"},
+            "analysis": analysis,
+        })
+        result = {item["id"]: item["value"] for item in backend.trackInsightBodyDescriptors}
+        assert result["genre"] == "alternative metal"
+        assert set(result) == ({"genre", "mood", "vibe", "texture"} if measured else {"genre"})
+        assert bool(backend.trackInsightShareMeters) is measured
+        assert not any(section["id"] in {"genre", "vibe"} for section in backend.trackInsightSections)
+        backend._apply_track_insight_data({"error": "current_track_unavailable"})
+        assert not backend.trackInsightBodyDescriptors
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(("context", "icon"), [
+    ("trackinsight", "trackInsight"), ("musicdna", "heart"), ("discover", "discover"),
+])
+@pytest.mark.parametrize("completion", ["success", "error", "withdrawn", "replacement"])
+def test_pending_manual_refresh_notice_lasts_until_completion(tmp_path, context, icon, completion):
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend.showToast("Older toast")
+    assert backend._toast_timer.isActive()
+
+    backend._show_pending_refresh_toast(context)
+    assert backend.toastVisible
+    assert backend.toastText == backend.t("refreshing")
+    assert backend.toastIcon == icon
+    assert not backend._toast_timer.isActive()
+    backend._finish_pending_refresh_toast("unrelated")
+    assert backend.toastVisible
+
+    if completion == "success":
+        backend._show_toast("Updated", 2200, context)
+    elif completion == "error":
+        backend._show_toast("Refresh failed", 2200, context)
+    elif completion == "replacement":
+        backend.showToast("Another action")
+
+    backend._finish_pending_refresh_toast(context)
+    if completion == "withdrawn":
+        assert not backend.toastVisible
+        assert not backend._toast_timer.isActive()
+    else:
+        expected = {"success": "Updated", "error": "Refresh failed", "replacement": "Another action"}
+        assert backend.toastText == expected[completion]
+        assert backend._toast_timer.isActive()

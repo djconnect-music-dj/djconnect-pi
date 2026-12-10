@@ -12,6 +12,7 @@ ColumnLayout {
     property string spotifyURL: ""
     property string sourceHeading: ""
     property bool individualSourceLinks: false
+    property bool compactCredits: false
     readonly property bool ready: !requiresSpotify || (spotifyLogo.status === Image.Ready && spotifyURL.length > 0)
     readonly property Item spotifyFocusTarget: spotifyLogo
     readonly property var spotifyDestinations: {
@@ -148,6 +149,7 @@ ColumnLayout {
                 djconnect.translationVersion
                 return djconnect.t("session_attribution_source")
             }
+            readonly property string creditLabel: displayLicense ? linkLabel + " · " + displayLicense : linkLabel
             function labelForLink(url) {
                 const title = (modelData.link_titles || {})[url]
                 if (title) return providerName && title !== providerName ? title + " · " + providerName : title
@@ -157,8 +159,21 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
 
+            SourceLink {
+                id: compactCredit
+                readonly property alias destinationMenu: sourceMenu
+                visible: attribution.compactCredits && sourceRow.sourceUrls.length > 0
+                compact: true
+                grouped: sourceRow.sourceUrls.length > 1
+                text: sourceRow.creditLabel
+                targetUrl: visible && !grouped ? sourceRow.sourceUrls[0] : ""
+                width: Math.min(implicitWidth, sourceRow.width)
+                onGroupRequested: sourceMenu.open()
+                onVisibleChanged: if (!visible && attribution.compactCredits) sourceMenu.close()
+            }
             Repeater {
-                model: attribution.individualSourceLinks || sourceRow.sourceUrls.length === 1
+                model: !attribution.compactCredits
+                    && (attribution.individualSourceLinks || sourceRow.sourceUrls.length === 1)
                     ? sourceRow.sourceUrls : []
                 SourceLink {
                     required property string modelData
@@ -170,7 +185,7 @@ ColumnLayout {
             GlassButton {
                 id: sourceGroup
                 objectName: "sessionAttributionSourceGroup"
-                visible: !attribution.individualSourceLinks && sourceRow.sourceUrls.length > 1
+                visible: !attribution.compactCredits && !attribution.individualSourceLinks && sourceRow.sourceUrls.length > 1
                 text: sourceRow.linkLabel
                 iconName: "chevron_down"
                 tertiary: true
@@ -178,36 +193,49 @@ ColumnLayout {
                 width: Math.min(implicitWidth, sourceRow.width)
                 onClicked: sourceMenu.open()
                 onVisibleChanged: if (!visible) sourceMenu.close()
-
-                Menu {
-                    id: sourceMenu
-                    objectName: "sessionAttributionSourceMenu"
-                    margins: 8
-                    y: sourceGroup.height
-                    width: Math.min(attribution.width, 420)
-                    Instantiator {
-                        model: sourceRow.sourceUrls
-                        onObjectAdded: (index, item) => sourceMenu.insertItem(index, item)
-                        onObjectRemoved: (index, item) => sourceMenu.removeItem(item)
-                        MenuItem {
-                            id: destination
-                            required property string modelData
-                            objectName: "sessionAttributionSourceDestination"
-                            text: attribution.destinationLabel(modelData)
-                            Accessible.description: modelData
-                            contentItem: Text {
-                                text: destination.text
-                                textFormat: Text.PlainText
-                                wrapMode: Text.WrapAnywhere
-                                color: destination.palette.text
-                            }
-                            onTriggered: Qt.openUrlExternally(modelData)
+            }
+            Menu {
+                id: sourceMenu
+                objectName: "sessionAttributionSourceMenu"
+                margins: 8
+                parent: attribution.compactCredits ? compactCredit : sourceGroup
+                y: parent.height
+                width: Math.min(attribution.width, 420)
+                Instantiator {
+                    model: sourceRow.sourceUrls.length > 1 ? sourceRow.sourceUrls : []
+                    onObjectAdded: (index, item) => sourceMenu.insertItem(index, item)
+                    onObjectRemoved: (index, item) => sourceMenu.removeItem(item)
+                    MenuItem {
+                        id: destination
+                        required property string modelData
+                        objectName: "sessionAttributionSourceDestination"
+                        text: attribution.compactCredits
+                            ? ((sourceRow.modelData.link_titles || {})[modelData] || attribution.destinationLabel(modelData))
+                            : attribution.destinationLabel(modelData)
+                        Accessible.description: modelData
+                        contentItem: Text {
+                            text: destination.text
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WrapAnywhere
+                            color: destination.palette.text
                         }
+                        onTriggered: Qt.openUrlExternally(modelData)
                     }
                 }
             }
             Text {
-                visible: !sourceRow.sourceUrls.length && text.length > 0
+                visible: attribution.compactCredits && !sourceRow.sourceUrls.length
+                    && !!(sourceRow.providerName || sourceRow.displayLicense)
+                    && (!sourceRow.spotifyBrandCoversSource || !!sourceRow.displayLicense)
+                text: [sourceRow.providerName, sourceRow.displayLicense].filter(value => !!value).join(" · ")
+                width: Math.min(implicitWidth, sourceRow.width)
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.text
+                font.pixelSize: 16
+                wrapMode: Text.Wrap
+            }
+            Text {
+                visible: !attribution.compactCredits && !sourceRow.sourceUrls.length && text.length > 0
                     && (!sourceRow.spotifyBrandCoversSource || !!sourceRow.displayLicense)
                 text: sourceRow.providerName
                 width: Math.min(implicitWidth, sourceRow.width)
@@ -218,7 +246,7 @@ ColumnLayout {
             }
             Text {
                 objectName: "sessionSourceLicense"
-                visible: !!sourceRow.displayLicense
+                visible: !attribution.compactCredits && !!sourceRow.displayLicense
                 text: sourceRow.displayLicense ? (sourceRow.providerName || sourceRow.sourceUrls.length ? "· " : "")
                     + sourceRow.displayLicense : ""
                 width: Math.min(implicitWidth, sourceRow.width)
@@ -235,24 +263,30 @@ ColumnLayout {
     component SourceLink: Text {
         id: sourceLink
         required property string targetUrl
-        objectName: "sessionAttributionSourceLink"
+        property bool compact: false
+        property bool grouped: false
+        signal groupRequested()
+        objectName: grouped ? "sessionAttributionCompactGroup" : "sessionAttributionSourceLink"
         textFormat: Text.PlainText
-        color: BrandTheme.colors.cyan
+        color: compact ? BrandTheme.colors.text : BrandTheme.colors.cyan
         font.pixelSize: 16
-        font.underline: true
+        font.underline: !compact || activeFocus
         wrapMode: Text.Wrap
         verticalAlignment: Text.AlignVCenter
-        height: Math.max(implicitHeight, 44)
-        activeFocusOnTab: visible && targetUrl.length > 0
-        Accessible.role: Accessible.Link
+        height: Math.max(implicitHeight, compact ? 28 : 44)
+        activeFocusOnTab: visible && (grouped || targetUrl.length > 0)
+        Accessible.role: grouped ? Accessible.Button : Accessible.Link
         Accessible.name: text
+        Accessible.description: compact && !grouped ? targetUrl : ""
         Accessible.onPressAction: activate()
         Keys.onReturnPressed: activate()
         Keys.onSpacePressed: activate()
         TapHandler { onTapped: sourceLink.activate() }
 
         function activate() {
-            if (visible && targetUrl.length) Qt.openUrlExternally(targetUrl)
+            if (!visible || !enabled) return
+            if (grouped) groupRequested()
+            else if (targetUrl.length) Qt.openUrlExternally(targetUrl)
         }
     }
 }

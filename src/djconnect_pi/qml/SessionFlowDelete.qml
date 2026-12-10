@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 
 GlassButton {
@@ -12,15 +13,17 @@ GlassButton {
     property Item contextText: null
     property string scope: ""
     property var contextActions: []
+    property bool compactContributionMenu: false
     property bool revealed: false
     readonly property real revealWidth: revealed ? width + 8 : 0
-    readonly property bool canReveal: gesturesOnly && allowed && enabled && card.visible
-    readonly property bool canOpenContext: canReveal || (gesturesOnly && contextActions.length > 0 && card.visible)
+    readonly property bool canReveal: gesturesOnly && scope.length > 0 && allowed && enabled && card.visible
+    readonly property bool canOpenContext: scope.length > 0 && card.visible && (canReveal || contextActions.length > 0)
 
     signal deleteRequested()
     signal contextActionRequested(string name)
 
     parent: gesturesOnly ? card : card.contentItem
+    primary: gesturesOnly && revealed
     anchors.right: gesturesOnly && parent === card ? parent.right : undefined
     anchors.rightMargin: 4
     anchors.verticalCenter: gesturesOnly && parent === card ? parent.verticalCenter : undefined
@@ -31,6 +34,7 @@ GlassButton {
     Accessible.name: actionLabel
 
     onCanRevealChanged: if (!canReveal) dismiss()
+    onCanOpenContextChanged: if (!canOpenContext && contextMenu) contextMenu.close()
     onContextActionsChanged: if (contextMenu) contextMenu.close()
     onScopeChanged: dismiss()
     onRevealedChanged: {
@@ -57,7 +61,9 @@ GlassButton {
     }
 
     function openContext(source, position) {
-        if (canOpenContext) contextMenu.popup(card, source.mapToItem(card, position))
+        if (!canOpenContext) return
+        if (revealed) revealed = false
+        contextMenu.popup(card, source.mapToItem(card, position))
     }
 
     DragHandler {
@@ -91,7 +97,7 @@ GlassButton {
             if (pressedScope !== deletionAction.scope) return
             const text = deletionAction.contextText
             if (!text || !text.contains(text.mapFromItem(deletionAction.card, point.position)))
-                contextMenu.popup(card, point.position)
+                deletionAction.openContext(deletionAction.card, point.position)
         }
     }
 
@@ -101,15 +107,40 @@ GlassButton {
         acceptedButtons: Qt.RightButton
         property string pressedScope: ""
         onPressedChanged: if (pressed) pressedScope = deletionAction.scope
-        onTapped: if (pressedScope === deletionAction.scope) contextMenu.popup(card, point.position)
+        onTapped: if (pressedScope === deletionAction.scope) deletionAction.openContext(deletionAction.card, point.position)
     }
 
     FlowContextMenu {
         id: contextMenu
         objectName: "sessionFlowContextMenu"
+        dim: deletionAction.compactContributionMenu
+        width: Math.min(deletionAction.compactContributionMenu ? 300 : 380,
+                        (Overlay.overlay ? Overlay.overlay.width : 420) - 24)
         FlowContextMenuItem {
+            id: removeContribution
+            objectName: "sessionFlowContext-delete"
             visible: deletionAction.canReveal
+            enabled: visible
             text: deletionAction.actionLabel
+            contentItem: RowLayout {
+                spacing: 10
+                FeatureIcon {
+                    iconName: "trash"
+                    iconColor: BrandTheme.colors.actionDanger
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    Accessible.ignored: true
+                }
+                Text {
+                    text: removeContribution.text
+                    textFormat: Text.PlainText
+                    font: removeContribution.font
+                    color: BrandTheme.colors.actionDanger
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    Accessible.ignored: true
+                }
+            }
             onTriggered: deletionAction.requestDelete()
         }
         Instantiator {

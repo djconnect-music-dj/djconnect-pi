@@ -3,7 +3,7 @@
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from time import sleep, time
+from time import monotonic, sleep, time
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
@@ -24,10 +24,12 @@ from djconnect_pi.paired_websocket import (
     PairedReply,
 )
 from djconnect_pi.requested_moments import ACTION_OPERATIONS, READ_OPERATIONS
+from djconnect_pi.session_history_view import live_presentations
 from djconnect_pi.session_transport import SessionBinding
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
+app.styleHints().setMouseDoubleClickInterval(500)
 width = int(sys.argv[1])
 config_path = Path(sys.argv[2])
 save_config(config_path, Config(
@@ -96,7 +98,10 @@ def watch(ticket, identifier, payload, current, admit, withdraw):
                      "audible": "not_proven"},
     }
     assert admit(result, {"expires_at": expiry}) is not None
+    deadline = monotonic() + 10
     while current():
+        if monotonic() >= deadline:
+            raise AssertionError("Synthetic reaction watch remained active past its eight-second lease")
         sleep(0.01)
     withdraw()
 
@@ -203,7 +208,7 @@ try:
         for _ in range(count):
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
             QTest.qWait(65)
-        QTest.qWait(375)
+        QTest.qWait(avatar.property("reactionTapInterval") + 80)
 
     touch_device = QTest.createTouchDevice()
 
@@ -212,7 +217,7 @@ try:
         QTest.touchEvent(window, touch_device).press(0, point, window).commit()
         QTest.qWait(35)
         QTest.touchEvent(window, touch_device).release(0, point, window).commit()
-        QTest.qWait(375)
+        QTest.qWait(avatar.property("reactionTapInterval") + 80)
 
     badge = avatar.findChild(QObject, "sessionAvatarActionBadge")
     badge_icon = avatar.findChild(QObject, "sessionAvatarActionBadgeIcon")
@@ -224,7 +229,7 @@ try:
     assert avatar.property("tapCount") == 1
     backend._shared_settings_state["text_reaction_context"]["revision"] = 8
     backend.sharedSettingsChanged.emit()
-    QTest.qWait(375)
+    QTest.qWait(avatar.property("reactionTapInterval") + 80)
     assert avatar.property("reactionAvailable") and avatar.property("tapCount") == 0
     assert not calls and not moments.property("visible")
 
@@ -284,16 +289,16 @@ try:
     assert owner.transport.moments_action.call_args.kwargs["selection"]["type_id"] == "album"
     result = find_item(window.contentItem(), "sessionLiveMomentBody")
     assert result is not None and result.property("text") == "Dit is alleen het gekozen albumverhaal."
-    source_link = find_item(window.contentItem(), "sessionAttributionSourceLink")
-    assert source_link is not None, "A Moment's sources should be directly visible"
-    source_links = [
-        item.property("targetUrl") for item in source_link.parentItem().childItems()
-        if item.objectName() == "sessionAttributionSourceLink" and item.isVisible()
-    ]
-    assert source_links == ["https://fixture.invalid/album-notes", "https://fixture.invalid/recording-notes"]
-    assert source_link.property("text") == "Original album credits · Fixture archive"
+    source_group = find_item(window.contentItem(), "sessionAttributionCompactGroup")
+    assert source_group is not None, "A Moment's source credit should be directly visible"
+    assert source_group.property("text") == "Fixture archive"
+    scope = QQmlExpression(QQmlEngine.contextForObject(source_group), source_group,
+        "destinationMenu.itemAt(0).Accessible.description + '|' + destinationMenu.itemAt(1).Accessible.description")
+    assert scope.evaluate() == ("https://fixture.invalid/album-notes|https://fixture.invalid/recording-notes", False)
     kind = find_item(window.contentItem(), "sessionLiveMomentType")
-    assert kind is not None and kind.property("text") == backend.t("session_moment_album_story")
+    assert kind is None
+    heading = find_item(window.contentItem(), "sessionContributionTitle")
+    assert heading is not None and heading.property("text") == backend.t("session_dj_contribution")
     moment_date = find_item(window.contentItem(), "sessionLiveMomentDate")
     assert (moment_date is not None) == (width == 1200)
     if moment_date is not None:
@@ -311,7 +316,7 @@ try:
         QTest.qWait(950)
         QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
         QTest.qWait(100)
-        copy_item = find_item(window.contentItem(), "sessionCopyText")
+        copy_item = find_item(window.contentItem(), "sessionFlowContext-copy")
         assert copy_item is not None
         tap(copy_item)
         assert app.clipboard().text() == result.property("text")
@@ -401,6 +406,87 @@ try:
     tap(find_item(window.contentItem(), "sessionAvatarMoments"))
     assert moments.property("visible") and not menu.property("visible")
     assert calls == ["playful", "easter_egg"]
+
+    print(f"{width}: waiting avatar gestures, menu and DJ Moments confirmed")
+
+    # Moments and persona are independent closed gates. A paused waiting
+    # avatar used to disappear when only the persona lane was qualified.
+    QMetaObject.invokeMethod(moments, "close")
+    QTest.qWait(250)
+    policy["commands"].append(PERSONA_REACTION_OBSERVE)
+    owner._caps.pop("ask_dj_moments")
+    owner._session["broadcast"] = {
+        "session": {"session_id": "original-session"},
+        "playback": {"state": "paused", "item_id": "fixture-track", "title": "Fixture title",
+                     "updated_at": datetime.now(UTC).isoformat()},
+    }
+    owner.changed.emit()
+    owner.requestedMoments.changed.emit()
+    QTest.qWait(120)
+    waiting = find_item(window.contentItem(), "sessionWaitingAvatar")
+    assert waiting is not None and waiting.property("reactionAvailable") and not waiting.property("momentsAvailable")
+    assert waiting.property("reactionTapInterval") == 500
+    waiting.forceActiveFocus(Qt.TabFocusReason)
+    QTest.keyClick(window, Qt.Key_Return)
+    assert menu.property("visible"), "Reaction-only avatar is usable by keyboard"
+    QMetaObject.invokeMethod(menu, "close")
+    QTest.qWait(200)
+    if waiting.mapToScene(QPointF()).y() > window.height() - 100:
+        scroll.setProperty("contentY", scroll.property("contentY") + 300)
+        QTest.qWait(150)
+
+    # A platform-valid cadence (> the old fixed 300 ms) must dispatch only
+    # playful/easter_egg at both Session display sizes.
+    for count, expected in ((2, "playful"), (3, "easter_egg")):
+        point = waiting.mapToScene(QPointF(waiting.width() / 2, waiting.height() / 2)).toPoint()
+        before = len(calls)
+        sequence = QTest.touchEvent(window, touch_device, False)
+        for index in range(count):
+            sequence.press(0, point, window).commit()
+            QTest.qWait(30)
+            sequence.release(0, point, window).commit()
+            if index < count - 1:
+                QTest.qWait(330)
+        QTest.qWait(waiting.property("reactionTapInterval") + 100)
+        assert calls[before:] == [expected], (width, point, calls[before:])
+        tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+
+    print(f"{width}: paused avatar fixed-cadence gestures confirmed")
+
+    # The larger avatar is a separate live current contribution delegate;
+    # validate the visible delegate and the same transport action, not a QML
+    # handler directly. A real current projection requires matching playback.
+    snapshot = owner._session["broadcast"]
+    snapshot["playback"]["state"] = "playing"
+    snapshot["dj_moments"] = [{
+        "session_id": "original-session", "moment_id": "current-fixture", "type": "track",
+        "content": "Fixture contribution.", "playback_item_id": "fixture-track",
+        "presentation_intent": {"visibility": "owner_only"},
+    }]
+    snapshot["session_flow"] = {"items": [{"item_type": "dj_moment", "moment_id": "current-fixture"}]}
+    snapshot["native_delivery"] = {
+        "schema_version": 1, "session_id": "original-session", "revision": "fixture-admission",
+        "revocation_scope": "session", "current_moment_id": "current-fixture",
+        "active_flow_moment_ids": ["current-fixture"], "admissions": [{
+            "moment_id": "current-fixture", "qualification": "qualified", "executable_actions": [],
+            "source_expires_at": None, "display_expires_at": datetime.fromtimestamp(time() + 90, UTC).isoformat(),
+            "current_display_allowed": True, "active_flow_display_allowed": True,
+        }],
+    }
+    owner._moments = live_presentations(owner._session, now=owner._clock.now())
+    assert len(owner._moments) == 1 and owner._moments[0]["current"]
+    owner.changed.emit()
+    QTest.qWait(180)
+    current_avatar = find_item(window.contentItem(), "sessionCurrentMomentIdentity")
+    assert current_avatar is not None and current_avatar.property("reactionAvailable")
+    top = current_avatar.mapToScene(QPointF()).y()
+    if top < 150 or top > window.height() - 100:
+        scroll.setProperty("contentY", max(0, scroll.property("contentY") + top - 250))
+        QTest.qWait(150)
+    before = len(calls)
+    tap(current_avatar, 2)
+    assert calls[before:] == ["playful"]
+    tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
 finally:
     owner.dismissPersonaReaction()
     window.close()

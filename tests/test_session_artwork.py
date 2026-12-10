@@ -247,6 +247,36 @@ def test_prepared_playback_thumbnail_is_bound_to_its_original_entry_and_audience
     assert retained_artwork_lease(entry, audience, "nl", expiry - 1) is None
 
 
+@pytest.mark.parametrize(("example", "view", "audience"), [
+    ("playback_cover", "flow", "active_flow"),
+    ("older_entry_refresh", "timeline", "historical"),
+])
+def test_retained_contribution_uses_only_its_ready_entry_grant_or_explicit_prepare(controller, example, view, audience):
+    owner, _ = controller
+    entry = thumbnail_entry(example)
+    artwork = entry["session_media"]["artwork"]
+    entry.update(kind="dj_moment", spotify_source_url=artwork["source_url"])
+    artwork["role"] = "cover"
+    now = timestamp(artwork["expires_at"]) - 1
+    lease = retained_artwork_lease(entry, audience, "nl", now)
+    assert lease["role"] == "cover" and lease["entry_id"] == entry["entry_id"]
+    assert retained_artwork_lease(entry, "reply", "nl", now) is None
+    assert retained_artwork_lease(entry, "historical" if audience == "active_flow" else "active_flow", "nl", now) is None
+    other = deepcopy(entry)
+    other["session_media"]["entry_id"] = "another-contribution"
+    assert retained_artwork_lease(other, audience, "nl", now) is None
+    other["session_media"]["entry_id"] = entry["entry_id"]
+    other["session_media"]["artwork"]["role"] = "playback_thumbnail"
+    assert retained_artwork_lease(other, audience, "nl", now) is None
+    sid, eid, _response, _host, queued = setup_retained_preparation(owner, entry, view)
+    assert owner.retainedEntryArtwork[eid]["can_prepare"] and not queued
+    assert owner.prepareRetainedEntryArtwork(view, sid, eid)
+    assert len(queued) == 1
+    owner.observeRetainedEntryArtwork(view, sid, [])
+    queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_not_called()
+
+
 def test_retained_thumbnail_rejects_other_entry_track_and_edition():
     entry = thumbnail_entry("playback_cover")
     art = entry["session_media"]["artwork"]

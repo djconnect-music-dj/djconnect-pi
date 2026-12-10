@@ -9,11 +9,14 @@ GlassPopup {
     required property var translate
     required property var deletion
     property bool compact: true
+    property bool contributionConfirmation: false
+    readonly property bool contributionPreview: contributionConfirmation && deletion.status === "confirm"
     anchors.centerIn: parent
     width: Math.min(parent.width - 40, 560); padding: 24; modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     onAboutToHide: panel.owner.cancelContentDelete()
+    onClosed: panel.contributionConfirmation = false
     background: GlassSurface { elevated: true }
     function statusText() {
         switch (deletion.status) {
@@ -31,9 +34,18 @@ GlassPopup {
     contentItem: ColumnLayout {
         spacing: 14
         Text {
+            objectName: "sessionContentDeletePrompt"
             Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
             color: BrandTheme.colors.text; font.pixelSize: panel.compact ? 20 : 24
-            text: panel.statusText()
+            font.bold: panel.contributionPreview
+            text: panel.contributionPreview ? panel.translate("session_contribution_delete_title") : panel.statusText()
+        }
+        Text {
+            objectName: "sessionContentDeletePreserved"
+            visible: panel.contributionPreview
+            Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+            color: BrandTheme.colors.text; font.pixelSize: panel.compact ? 17 : 20
+            text: panel.translate("session_contribution_delete_keeps_session")
         }
         Text {
             visible: panel.deletion.status === "confirm"
