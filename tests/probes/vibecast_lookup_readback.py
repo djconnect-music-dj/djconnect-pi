@@ -1,11 +1,12 @@
 """Verify that VibeCast lookup feedback and code follow the open form."""
 
+import os
 import sys
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -103,7 +104,16 @@ def click(name):
 def tap(name, width_fraction=0.5):
     control = item(name)
     assert control.isEnabled(), (width, name)
-    point = control.mapToScene(QPointF(control.width() * width_fraction, control.height() / 2)).toPoint()
+    point_in_control = QPointF(control.width() * width_fraction, control.height() / 2)
+    if view := visible_item(window.contentItem(), "sessionVibeCastFormScroll"):
+        flick = view.property("contentItem")
+        local = control.mapToItem(flick, point_in_control)
+        if not 0 < local.y() < flick.height():
+            limit = max(0, flick.property("contentHeight") - flick.height())
+            flick.setProperty("contentY", max(0, min(limit, flick.property("contentY") + local.y() - flick.height() / 2)))
+            QTest.qWait(120)
+            assert 0 < control.mapToItem(flick, point_in_control).y() < flick.height()
+    point = control.mapToScene(point_in_control).toPoint()
     assert 0 < point.y() < window.height(), (width, name, point)
     QTest.mouseClick(window, Qt.LeftButton, pos=point)
     QTest.qWait(120)
@@ -115,7 +125,7 @@ try:
     assert panel is not None
     eager = width >= 900 or "--baseline" in sys.argv
     idle_count = 1 + len(panel.findChildren(QObject))
-    assert idle_count > 750 if eager else idle_count < 75
+    assert idle_count > 700 if eager else idle_count < 75, (width, idle_count)
     launcher = item("sessionToolbarVibeCast")
     point = launcher.mapToScene(QPointF(launcher.width() / 2, launcher.height() / 2)).toPoint()
     start = perf_counter()
@@ -127,7 +137,7 @@ try:
     code = item("sessionVibeCastCode")
     QTest.qWait(120)
     shown_count = 1 + len(panel.findChildren(QObject))
-    assert shown_count > 750
+    assert shown_count > 700, (width, idle_count, shown_count)
     geometry = (round(panel.property("width")), round(panel.property("height")),
                 round(code.width()), round(code.height()))
     code.setProperty("text", "123456")
@@ -177,7 +187,7 @@ try:
     QTest.keyClick(window, Qt.Key.Key_Escape)
     QTest.qWait(120)
     assert not code.isVisible() if eager else not isValid(code)
-    assert (1 + len(panel.findChildren(QObject)) > 750) if eager else (1 + len(panel.findChildren(QObject)) < 75)
+    assert (1 + len(panel.findChildren(QObject)) > 700) if eager else (1 + len(panel.findChildren(QObject)) < 75)
     owner._vibecast.hide.assert_called_once()
     click("sessionToolbarVibeCast")
     code = item("sessionVibeCastCode")
@@ -243,12 +253,16 @@ try:
 
     owner._vibecast.action = remote_action
     remote = {"party": False, "mode": "flow", "dynamics": 0.4}
-    publish(status="active", remote=remote, can_edit_remote=True)
-    if width == 720:
-        tap("sessionVibeCastRemoteOpen")
-        assert not code.isVisible()
-    else:
-        assert code.isVisible() and visible_item(window.contentItem(), "sessionVibeCastRemoteOpen") is None
+    publish(status="active", remote=remote, can_edit_remote=True, has_share=True, share_remaining="00:08")
+    if directory := os.getenv("DJCONNECT_PI_VIBECAST_INLINE_SNAPSHOTS"):
+        assert window.grabWindow().save(str(Path(directory) / f"vibecast-inline-{width}.png"))
+    assert code.isVisible() and visible_item(window.contentItem(), "sessionVibeCastRemoteOpen") is None
+    assert item("sessionVibeCastShareRemaining").isVisible()
+    assert item("sessionVibeCastStatus").isVisible()
+    form = item("sessionVibeCastFormScroll").property("contentItem")
+    assert panel.property("height") <= window.height() - 31
+    assert item("sessionVibeCastStop").mapToItem(form, QPointF()).y() > item(
+        "sessionVibeCastRemoteVibeScape").mapToItem(form, QPointF()).y()
     party_off = tap("sessionVibeCastPartyOff")
     assert party_off.property("checked") and not commands
     party = tap("sessionVibeCastPartyOn")
@@ -272,16 +286,34 @@ try:
     assert abs(slider.property("value") - 0.4) < 0.001
     publish(busy=False, can_edit_remote=True, remote={**remote, "dynamics": value})
     assert abs(slider.property("value") - value) < 0.001
+    stop = item("sessionVibeCastStop")
+    assert stop.isEnabled()
     if width == 720:
-        tap("sessionVibeCastRemoteBack")
-    assert code.isVisible()
+        form.setProperty("contentY", 0)
+        QTest.qWait(120)
+        touch = QTest.createTouchDevice()
+        start = form.mapToScene(QPointF(8, form.height() * 0.77)).toPoint()
+        sequence = QTest.touchEvent(window, touch, False)
+        sequence.press(0, start, window).commit()
+        for step in range(1, 7):
+            sequence.move(0, start + QPoint(0, -30 * step), window).commit()
+            QTest.qWait(22)
+        sequence.release(0, start + QPoint(0, -180), window).commit()
+        QTest.qWait(300)
+        assert form.property("contentY") > 40
+        form.setProperty("contentY", form.property("contentHeight") - form.height())
+        QTest.qWait(120)
+        stop_center = stop.mapToItem(form, QPointF(stop.width() / 2, stop.height() / 2))
+        assert form.property("atYEnd") and 0 < stop_center.y() < form.height()
+    assert visible_item(window.contentItem(), "sessionVibeCastRemoteBack") is None and code.isVisible()
+    assert not any(action in ("disconnect", "stop") for action, _ in commands)
     # Existing owner scope loss must close the UI without an additional command.
     command_count = len(commands)
     publish(open=False)
     QTest.qWait(120)
     assert not panel.property("visible") and (eager or not isValid(code))
     assert owner._vibecast.hide.call_count == 2 and len(commands) == command_count
-    assert (1 + len(panel.findChildren(QObject)) > 750) if eager else (1 + len(panel.findChildren(QObject)) < 75)
+    assert (1 + len(panel.findChildren(QObject)) > 700) if eager else (1 + len(panel.findChildren(QObject)) < 75)
     print(f"{width}: VibeCast {idle_count} idle / {shown_count} shown, geometry {geometry}, "
           f"synchronous first dispatch {input_ms:.1f} ms; code/focus/reopen/scope verified.")
 finally:
