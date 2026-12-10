@@ -107,7 +107,7 @@ def verify_seek_glyphs(back, forward):
         head = [x for x in range(size) for y in range(size // 6) if image.pixelColor(x, y).alpha() >= 128]
         assert head
         centers.append(sum(head) / len(head) / size)
-    assert centers[0] < 0.48 < 0.52 < centers[1], centers
+    assert centers[0] < 0.48 and centers[1] > 0.52, centers
 
 
 def verify_grid(surface):
