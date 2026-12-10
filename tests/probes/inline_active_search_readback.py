@@ -173,4 +173,10 @@ try:
     assert not host.isVisible()
     print(f"{width}x{height}: inline type/retry/match/close, exact anchor, scope-late read discarded; no live calls")
 finally:
-    delete(screen); delete(window); delete(engine); backend.shutdown(); delete(backend)
+    window.hide()
+    delete(component)
+    delete(screen)
+    delete(window)
+    delete(engine)
+    backend.shutdown()
+    delete(backend)

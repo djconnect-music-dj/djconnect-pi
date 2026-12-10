@@ -102,6 +102,8 @@ try:
     backend._question_executor.submit.assert_not_called()
     print(f"{width}x{height}: nearby recovery, single action, real Review click with zero posts, fallback and owner/session withdrawal")
 finally:
+    window.hide()
+    delete(component)
     delete(screen)
     delete(window)
     delete(engine)

@@ -250,8 +250,9 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Button {
+        GlassButton {
             objectName: "sharedReload"
+            tertiary: true
             text: editor.tr(editor.outcomeUncertain ? "shared_check_outcome" : "shared_reload")
             Layout.fillWidth: true
             Layout.minimumHeight: 54

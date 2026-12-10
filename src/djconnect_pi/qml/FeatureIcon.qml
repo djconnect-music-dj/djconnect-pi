@@ -206,8 +206,16 @@ Canvas {
                 roundRect(5,7,22,16,4);line(11,23,9,27)
             } else if (iconName === "presence_balanced") {
                 roundRect(4,6,16,13,3);line(9,19,7,23);roundRect(13,13,15,12,3);line(22,25,25,28)
-            } else if (iconName === "presence_presenter" || iconName === "persona_festival_dj") {
+            } else if (iconName === "presence_presenter") {
                 microphone()
+            } else if (iconName === "persona_festival_dj") {
+                // A stage microphone is diagonal; the separately selectable presenter uses an upright mic.
+                circle(23, 8, 4.7, true)
+                ctx.beginPath()
+                ctx.moveTo(px(19), py(11)); ctx.lineTo(px(23), py(15))
+                ctx.lineTo(px(9), py(26)); ctx.lineTo(px(6), py(23))
+                ctx.closePath(); ctx.stroke()
+                line(7, 25, 4, 28); line(15, 21, 15, 29)
             } else if (iconName === "persona_home_dj") {
                 line(4,15,16,5);line(16,5,28,15);line(8,13,8,27);line(8,27,24,27);line(24,27,24,13)
                 line(13,27,13,19);line(13,19,19,19);line(19,19,19,27)

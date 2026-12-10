@@ -3828,14 +3828,6 @@ Item {
                     }
                 }
             }
-            Text {
-                objectName: "sessionRetainedFlowLabel"
-                visible: !screen.historical && screen.displayedFlow.length > 0
-                    && !screen.displayedFlow.some(function(row) { return row.bulletin })
-                text: screen.tr(screen.canDeleteUnrelatedContent || screen.contentDeletion.status_available
-                    ? "session_saved_contributions" : "session_retained_flow"); textFormat: Text.PlainText
-                color: BrandTheme.colors.muted; font.pixelSize: 18; wrapMode: Text.WordWrap; Layout.fillWidth: true
-            }
             Repeater {
                 id: conversationRows
                 objectName: "sessionConversationRows"

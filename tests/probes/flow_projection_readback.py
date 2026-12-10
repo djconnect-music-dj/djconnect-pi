@@ -107,6 +107,7 @@ try:
     rows = window.findChild(QObject, "sessionLiveMomentRows")
     assert rows and rows.property("count") == 3
     assert window.findChild(QObject, "sessionConversationRows").property("count") >= 24
+    assert window.findChild(QObject, "sessionRetainedFlowLabel") is None
     screen = window.findChild(QObject, "djSessionScreen")
     flow_rows = window.findChild(QObject, "sessionConversationRows")
     initial_delegates = [moment_at(flow_rows, i) for i in range(flow_rows.property("count"))]

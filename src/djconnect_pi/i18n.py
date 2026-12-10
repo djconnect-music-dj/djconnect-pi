@@ -2113,7 +2113,6 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "session_send": ("Send", "Versturen", "Senden", "Envoyer", "Enviar"),
     "session_ask_about": ("Ask about this", "Vraag hierover", "Hierzu fragen", "Poser une question", "Preguntar sobre esto"),
     "session_question_selected": ("About the selected contribution", "Over de geselecteerde bijdrage", "Über den ausgewählten Beitrag", "À propos de la contribution sélectionnée", "Sobre la contribución seleccionada"),
-    "session_retained_flow": ("Saved contributions · read only", "Opgeslagen bijdragen · alleen-lezen", "Gespeicherte Beiträge · schreibgeschützt", "Contributions enregistrées · lecture seule", "Contribuciones guardadas · solo lectura"),
     "session_archive_older": ("Older sessions", "Oudere sessies", "Ältere Sessions", "Sessions plus anciennes", "Sesiones anteriores"),
     "session_archive_newer": ("Newer sessions", "Nieuwere sessies", "Neuere Sessions", "Sessions plus récentes", "Sesiones más recientes"),
     "session_archive_newest": ("Most recent sessions", "Nieuwste sessies", "Neueste Sessions", "Sessions les plus récentes", "Sesiones más recientes del archivo"),
@@ -2832,7 +2831,6 @@ for _key, _values in _PLAYBACK_CONTROL_TRANSLATIONS.items():
 
 # Confirmed erasure is separate from read-only archived contribution navigation.
 _SESSION_DELETE_TRANSLATIONS = {
-    "session_saved_contributions": ("Saved contributions", "Opgeslagen bijdragen", "Gespeicherte Beiträge", "Contributions enregistrées", "Contribuciones guardadas"),
     "session_contribution_delete_title": (
         "Delete this contribution?", "Wil je deze bijdrage verwijderen?", "Diesen Beitrag löschen?",
         "Supprimer cette contribution ?", "¿Eliminar esta contribución?",

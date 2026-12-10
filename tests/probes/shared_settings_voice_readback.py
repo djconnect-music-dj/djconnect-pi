@@ -8,6 +8,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -20,6 +21,7 @@ Window {{
     visible: true
     width: {width}; height: 900
     property var patch
+    property int reloads: 0
     property bool writableVoice: true
     property bool speakerAvailable: false
     QtObject {{
@@ -38,7 +40,7 @@ Window {{
             ]}}
         }})
         function t(key) {{ return key }}
-        function pollSharedSettings() {{}}
+        function pollSharedSettings() {{ fixture.reloads++ }}
         function saveSharedSettings(patch) {{ fixture.patch = patch }}
     }}
     SharedSettingsPanel {{
@@ -71,6 +73,14 @@ def evaluate(script, target=editor):
     assert not expression.hasError(), expression.error().toString()
     return value
 
+
+QTest.qWait(50)
+reload = find_item(editor, "sharedReload")
+background = reload.property("background")
+assert background.property("radius") == reload.height() / 2 and reload.height() > 0
+before_reload = window.property("reloads")
+assert QMetaObject.invokeMethod(reload, "click")
+assert window.property("reloads") == before_reload + 1
 
 gender = find_item(editor, "shared_choice_gender")
 assert gender is not None and evaluate('selectedIndex("voice")') == 1
