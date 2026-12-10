@@ -1292,6 +1292,24 @@ def test_qml_spotify_attribution_ignores_a_tap_across_track_changes(width: int) 
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_horizon_banner_suspends_fully_clipped_motion(tmp_path: Path, width: int) -> None:
+    pytest.importorskip("PySide6")
+    display = tmp_path / "qt-horizon-screen.json"
+    display.write_text(json.dumps({"screens": [{"width": 1280, "height": 2048}]}), encoding="utf-8")
+    probe = Path(__file__).parent / "probes/horizon_banner_viewport_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "horizon.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={display}",
+             "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/vibecast_lookup_readback.py"
     for width in (720, 1200):

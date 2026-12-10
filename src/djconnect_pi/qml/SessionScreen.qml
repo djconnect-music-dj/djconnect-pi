@@ -2331,6 +2331,7 @@ Item {
                 Layout.preferredHeight: modeSwitch.height
             }
             Loader {
+                id: forecastContentLoader
                 objectName: "sessionForecastContentLoader"
                 Layout.fillWidth: true
                 active: forecastScroll.visible
@@ -2346,12 +2347,20 @@ Item {
                 id: horizonBanner
                 // Bundled Apple HorizonHero with its luminosity palettes pre-rendered for Pi.
                 readonly property string mood: MoodTheme.key(screen.state.mood)
-                readonly property bool animating: visible && forecastScroll.liveForecastVisible
+                readonly property bool motionEligible: visible && forecastScroll.liveForecastVisible
                     && screen.state.playback.state === "playing" && !screen.connectionOffline
                     && GlassStyle.awake && !GlassStyle.reduceMotion && Qt.application.state === Qt.ApplicationActive
                 readonly property int motionExtent: screen.compact ? 2 : 4
                 property real phase: 0
-                onAnimatingChanged: if (!animating) phase = 0
+                onMotionEligibleChanged: if (!motionEligible) phase = 0
+                readonly property bool withinViewport: {
+                    const flick = forecastScroll.contentItem
+                    if (!flick || !parent || flick.height <= 0 || height <= 0) return false
+                    // Use the entire viewport: the glass overlays are transparent.
+                    const top = forecastColumn.y + forecastContentLoader.y + parent.y + y - flick.contentY
+                    return top < flick.height && top + height > 0
+                }
+                readonly property bool animating: motionEligible && withinViewport
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(96, Math.min(148, width * 0.155))
                 radius: 22
