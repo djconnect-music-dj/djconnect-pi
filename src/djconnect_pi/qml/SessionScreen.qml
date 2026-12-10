@@ -3311,7 +3311,8 @@ Item {
                             Layout.column: 0
                             commandName: "toggle_favorite"
                             buttonSize: 44
-                            tertiary: true
+                            tint: GlassStyle.enabled ? BrandTheme.colors.white : BrandTheme.colors.actionAccent
+                            foregroundColor: BrandTheme.colors.white
                             visible: !!playbackProgressRow.favoriteScope
                                 && (typeof playbackProgressRow.favorite === "boolean" || waiting)
                             checked: playbackProgressRow.favorite === true
@@ -3319,7 +3320,6 @@ Item {
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
                             helpText: screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
-                            background: Item {}
                         }
                         SessionPlaybackShortcut {
                             id: insightShortcut
