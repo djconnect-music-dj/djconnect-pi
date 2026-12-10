@@ -1300,6 +1300,20 @@ def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Pa
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+@pytest.mark.parametrize("surface", ("standalone", "session"))
+def test_qml_ask_dj_receipt_expires_without_changing_recovery(tmp_path: Path, width: int, surface: str) -> None:
+    probe = Path(__file__).parent / "probes/ask_dj_ack_readback.py"
+    args = [sys.executable, str(probe), str(width), str(tmp_path / "receipt.json")]
+    if surface == "session":
+        args.append("--session")
+    result = subprocess.run(
+        args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/track_artwork_readback.py"
     for width in (720, 1200):

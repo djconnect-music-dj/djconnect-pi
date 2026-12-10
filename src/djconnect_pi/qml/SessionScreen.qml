@@ -4335,12 +4335,28 @@ Item {
                 ctx.stroke()
             }
         }
+        // Acknowledge the transition briefly, independently of the retained question
+        // and its recovery state. Like standalone Ask DJ, repeated reads do not replay it.
+        Timer {
+            id: composerAcknowledgement
+            interval: 2500
+            property bool observing: false
+            readonly property bool accepted: screen.state.question_status === "accepted"
+            readonly property string sessionId: screen.state.session_id || ""
+            onAcceptedChanged: {
+                if (!accepted) stop()
+                else if (observing) start()
+            }
+            onSessionIdChanged: stop()
+            Component.onCompleted: observing = true
+        }
         ColumnLayout {
             id: composerColumn
             anchors.fill: parent; anchors.margins: 8; spacing: 4
             Text {
                 objectName: "sessionComposerStatus"
                 visible: !screen.inlineQuestionRecovery && screen.state.question_status.length > 0
+                    && (!composerAcknowledgement.accepted || composerAcknowledgement.running)
                     && (screen.state.question_status !== "sending" || !pendingQuestionCard.visible)
                 text: screen.tr("session_question_" + (screen.state.question_status || "sending"))
                 Layout.fillWidth: true; Layout.leftMargin: 16
