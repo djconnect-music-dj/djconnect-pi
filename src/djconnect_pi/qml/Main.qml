@@ -5176,8 +5176,9 @@ BrandWindow {
         property Item verticalViewport: null
         property bool roundArtistCover: false
         property bool roundDetailCover: false
+        property bool roundTrackTile: false
         readonly property bool roundTrackCover: !!verticalViewport
-            && (recommendation.kind === "track" || roundArtistCover || roundDetailCover)
+            && (recommendation.kind === "track" || roundArtistCover || roundDetailCover || roundTrackTile)
         property string roundedArtworkOwner: ""
         readonly property bool roundOwnerCurrent: roundedArtworkOwner === djconnect.activeProfileId
         readonly property bool wantsRoundedCover: active && roundTrackCover && roundOwnerCurrent && !expired
@@ -6267,6 +6268,7 @@ BrandWindow {
         id: dnaRow
         required property var entry
         property bool trackArtwork: false
+        property Item artworkViewport: null
         readonly property string title: entry.labelKey ? root.tr(entry.labelKey) : entry.title || ""
         readonly property string value: entry.valueKey ? root.tr(entry.valueKey)
             : entry.value || (typeof entry.count === "number"
@@ -6288,6 +6290,8 @@ BrandWindow {
             objectName: "musicDnaTrackArtwork"
             visible: dnaRow.trackArtwork || !!dnaRow.entry.imageUrl
             recommendation: dnaRow.entry
+            roundTrackTile: dnaRow.trackArtwork
+            verticalViewport: dnaRow.trackArtwork ? dnaRow.artworkViewport : null
             displayIcon: "music"
             padding: 0; radius: 12
             Layout.preferredWidth: 52; Layout.preferredHeight: 52
@@ -6708,6 +6712,7 @@ BrandWindow {
                                     required property var modelData
                                     entry: modelData
                                     trackArtwork: dnaCard.showsTrackArtwork || !!modelData.trackArtwork
+                                    artworkViewport: musicDnaScroll.contentItem
                                 }
                             }
                             Repeater {
@@ -6831,6 +6836,7 @@ BrandWindow {
                                             required property var modelData
                                             entry: modelData
                                             trackArtwork: dnaCard.showsTrackArtwork
+                                            artworkViewport: musicDnaScroll.contentItem
                                         }
                                     }
                                 }

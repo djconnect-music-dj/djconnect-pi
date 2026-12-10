@@ -643,14 +643,14 @@ def test_qml_music_discovery_nav_and_panel() -> None:
 
 
 @pytest.mark.parametrize("width", (720, 1200))
-@pytest.mark.parametrize("artist_covers", (False, True), ids=("mood", "artist-covers"))
-def test_qml_music_dna_matches_mood_and_artist_shelf_pixels(
-    tmp_path: Path, width: int, artist_covers: bool,
+@pytest.mark.parametrize("surface", ("mood", "artist-covers", "track-covers"))
+def test_qml_music_dna_matches_mood_and_library_artwork_pixels(
+    tmp_path: Path, width: int, surface: str,
 ) -> None:
     probe = Path(__file__).parent / "probes/music_dna_mood_readback.py"
     args = [sys.executable, str(probe), str(width), str(tmp_path / "music-dna.json")]
-    if artist_covers:
-        args.append("--artist-covers")
+    if surface != "mood":
+        args.append(f"--{surface}")
     result = subprocess.run(
         args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         capture_output=True, text=True, timeout=20, check=False,
