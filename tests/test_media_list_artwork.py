@@ -57,11 +57,7 @@ def probe(width, path):
         kind = "track" if route == "queue" else "playlist"
         rows = [{"title": f"Fixture {index}", "uri": f"spotify:{kind}:{index:022}",
                  "imageUrl": url if index == 0 else "", "index": index} for index in range(32)]
-        if route == "queue":
-            backend._queue_items = rows
-        else:
-            backend._playlist_items = rows
-        backend.mediaListsChanged.emit()
+        backend._mediaListReady.emit(route, rows, backend._private_read_context())
 
     publish("queue", green)
     publish("playlists", green)
@@ -110,6 +106,15 @@ def probe(width, path):
             window.setProperty("activeScreen", route)
             tile = wait_for(first_tile)
             pixels(tile, "#26bd48")
+            view = wait_for(lambda: find(window.contentItem(), "mediaRows"))
+            old_y = view.property("contentY")
+            model_changed = Mock()
+            view.modelChanged.connect(model_changed)
+            for _ in range(3):
+                publish(route, green)
+                QTest.qWait(40)
+            model_changed.assert_not_called()
+            assert first_tile() is tile and view.property("contentY") == old_y
             old_pixels = tile.property("roundedSource")
             publish(route, blue)
             tile = wait_for(lambda: tile_for_url(blue))

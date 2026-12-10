@@ -6909,12 +6909,15 @@ class DJConnectBackend(QObject):
         if not isinstance(items, list):
             return
         if kind == "queue":
-            self._queue_items = items
+            previous, self._queue_items = self._queue_items, items
         elif kind == "playlists":
-            self._playlist_items = items
+            previous, self._playlist_items = self._playlist_items, items
         else:
             return
-        self.mediaListsChanged.emit()
+        # Keep the new read object for the artwork worker's identity fence.
+        # An equivalent projection has nothing for the visible list to redraw.
+        if items != previous:
+            self.mediaListsChanged.emit()
 
     @Slot(str, object, object)
     def _apply_cached_media_list(self, kind: str, original: object, cached: object) -> None:
