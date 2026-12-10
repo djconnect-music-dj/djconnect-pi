@@ -111,6 +111,47 @@ def verify_seek_glyphs(back, forward):
     assert centers[0] < 0.48 and centers[1] > 0.52, centers
 
 
+def verify_option_state():
+    shuffle = visible("sessionPlaybackShuffle")
+    repeat = visible("sessionPlaybackRepeat")
+
+    def confirm_state(shuffle_enabled, repeat_mode):
+        observed.update(shuffle=shuffle_enabled, repeat=repeat_mode)
+        owner.changed.emit()
+        assert shuffle.property("checked") == shuffle_enabled
+        assert repeat.property("checked") == (repeat_mode != "off")
+        assert repeat.property("iconName") == ("repeat_one" if repeat_mode == "track" else "repeat")
+
+    def configured_icon(button):
+        icon_name = button.property("iconName")
+        return next(icon for icon in button.property("contentItem").childItems()
+                    if icon.property("iconName") == icon_name)
+
+    confirm_state(False, "off")
+    for button in (shuffle, repeat):
+        tone = configured_icon(button).property("iconColor")
+        assert tone.name() == "#ffffff" and abs(tone.alphaF() - 0.68) < 0.01
+    confirm_state(True, "track")
+    QTest.qWait(50)
+    for button in (shuffle, repeat):
+        icon = configured_icon(button)
+        assert icon.property("iconColor").name() == "#d638f5"
+        grab = icon.grabToImage()
+        for _ in range(45):
+            if not (image := grab.image()).isNull():
+                break
+            QTest.qWait(20)
+        assert not image.isNull()
+        assert any(pixel.alpha() > 225 and all(abs(value - expected) <= 5 for value, expected in
+                   zip((pixel.red(), pixel.green(), pixel.blue()), (214, 56, 245), strict=True))
+                   for x in range(image.width()) for y in range(image.height())
+                   if (pixel := image.pixelColor(x, y))), "Selected glyph did not paint in the brand accent"
+    confirm_state(False, "context")
+    assert configured_icon(shuffle).property("iconColor").name() == "#ffffff"
+    assert configured_icon(repeat).property("iconColor").name() == "#d638f5"
+    confirm_state(False, "off")
+
+
 def verify_grid(surface):
     rows = [tuple(visible("sessionPlayback" + name) for name in names) for names in (
         ("SeekBack", "SeekForward"),
@@ -187,6 +228,7 @@ try:
         assert popup.property("aboveSource") < popup.property("edgeMargin")
         assert not visible_item(window.contentItem(), "sessionPlaybackPopoverPointer")
     assert visible("sessionTransportPosition").property("text")
+    verify_option_state()
     verify_grid("anchored")
     assert QMetaObject.invokeMethod(popup, "close")
     QTest.qWait(260)
@@ -201,6 +243,7 @@ try:
     QTest.qWait(260)
     click(visible("sessionExpandTrackArtwork"))
     click(visible("trackArtworkControlsToggle"))
+    verify_option_state()
     verify_grid("artwork")
     assert not visible_item(visible("trackArtworkTransportControls"), "sessionPlaybackFavorite")
     owner.transport.playback_command.assert_not_called()

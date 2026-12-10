@@ -4709,6 +4709,7 @@ Item {
                 KeyNavigation.tab: transportControls.overArtwork ? null : seekBackTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
                 commandName: "repeat"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
                 iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
                 checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
                 helpText: {
@@ -4728,6 +4729,7 @@ Item {
                 KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
                 commandName: "shuffle"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
                 checked: transportControls.overlayState.shuffle === true
                 helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
                     : checked ? "shuffle_on" : "shuffle_off")
