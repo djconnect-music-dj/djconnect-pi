@@ -4519,11 +4519,7 @@ BrandWindow {
                             }
                             if (!trackInsightPanel.canChooseVisualMood)
                                 return
-                            const anchor = trackInsightMoodButton.mapToItem(trackInsightPanel, 0, trackInsightMoodButton.height)
-                            trackInsightMoodPopup.x = Math.max(12, Math.min(anchor.x,
-                                trackInsightPanel.width - trackInsightMoodPopup.width - 12))
-                            trackInsightMoodPopup.y = anchor.y + 8
-                            trackInsightMoodPopup.open()
+                            trackInsightMoodPopup.openFrom(trackInsightMoodButton)
                         }
                     }
                 ]
@@ -5093,12 +5089,33 @@ BrandWindow {
         GlassPopup {
             id: trackInsightMoodPopup
             objectName: "trackInsightVisualMoodPopup"
+            parent: trackInsightPanel
+            property point invoker: Qt.point(-1, -1)
+            function openFrom(button) {
+                invoker = button.mapToItem(trackInsightPanel, button.width / 2, button.height)
+                open()
+            }
+            x: Math.max(12, Math.min(invoker.x - width / 2, trackInsightPanel.width - width - 12))
+            y: invoker.y + 12
             width: Math.min(trackInsightPanel.width - 24, 440)
             padding: 18
             modal: true
             dim: false
+            focus: true
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-            background: GlassSurface { popover: true; elevated: true }
+            onClosed: invoker = Qt.point(-1, -1)
+            background: GlassSurface {
+                id: visualMoodSurface
+                popover: true
+                elevated: true
+                GlassPopoutPointer {
+                    objectName: "trackInsightVisualMoodPointer"
+                    edge: trackInsightMoodPopup.invoker.x < 0 ? "" : "top"
+                    anchorX: trackInsightMoodPopup.invoker.x - trackInsightMoodPopup.x
+                    fillColor: visualMoodSurface.glassEnabled ? visualMoodSurface.surfaceFill : visualMoodSurface.resolvedTint
+                    strokeColor: visualMoodSurface.border.color
+                }
+            }
 
             contentItem: ColumnLayout {
                 spacing: 12
