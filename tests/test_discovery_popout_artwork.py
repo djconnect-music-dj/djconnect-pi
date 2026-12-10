@@ -9,15 +9,16 @@ from pathlib import Path
 import pytest
 
 
+@pytest.mark.parametrize("kind", ("track", "artist", "album"))
 @pytest.mark.parametrize("width", (720, 1200))
-def test_discovery_popout_keeps_artwork_on_metadata_only_changes(tmp_path, width):
+def test_discovery_popout_keeps_rounded_artwork_on_metadata_only_changes(tmp_path, width, kind):
     screen = tmp_path / "qt-discover-screen.json"
     screen.write_text(json.dumps({"screens": [{
         "name": "Pi test screen", "width": 1280, "height": 2048,
         "logicalDpi": 96, "logicalBaseDpi": 96,
     }]}))
     result = subprocess.run(
-        [sys.executable, __file__, str(width), str(tmp_path / "fixture.json")],
+        [sys.executable, __file__, str(width), str(tmp_path / "fixture.json"), kind],
         env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={screen}",
              "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
         text=True, capture_output=True, timeout=15, check=False,
@@ -25,7 +26,7 @@ def test_discovery_popout_keeps_artwork_on_metadata_only_changes(tmp_path, width
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def probe(width, path):
+def probe(width, path, kind):
     from time import time
     from unittest.mock import Mock, patch
 
@@ -66,7 +67,7 @@ def probe(width, path):
     expires_at = int(time() * 1000) + 60_000
     base = {
         "sectionId": "s1", "sectionTitle": "Your Tracks", "discoveryItemId": "i1", "title": "Fixture song",
-        "kind": "track", "id": "track1", "_media_key": "track-key", "imageUrl": green, "playable": False,
+        "kind": kind, "id": "artwork-1", "_media_key": "fixture-key", "imageUrl": green, "playable": False,
         "imageExpiresAt": expires_at, "subtitle": "Fixture artist", "reason": "Fixture reason", "source": "fixture",
     }
 
@@ -167,4 +168,4 @@ def probe(width, path):
 
 
 if __name__ == "__main__":
-    probe(int(sys.argv[1]), Path(sys.argv[2]))
+    probe(int(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

@@ -5166,8 +5166,9 @@ BrandWindow {
         property Item horizontalViewport: null
         property Item verticalViewport: null
         property bool roundArtistCover: false
+        property bool roundDetailCover: false
         readonly property bool roundTrackCover: !!verticalViewport
-            && (recommendation.kind === "track" || roundArtistCover)
+            && (recommendation.kind === "track" || roundArtistCover || roundDetailCover)
         property string roundedArtworkOwner: ""
         readonly property bool roundOwnerCurrent: roundedArtworkOwner === djconnect.activeProfileId
         readonly property bool wantsRoundedCover: active && roundTrackCover && roundOwnerCurrent && !expired
@@ -6054,6 +6055,7 @@ BrandWindow {
                         spacing: 12
                         DiscoveryArtwork {
                             objectName: "discoveryDetailArtwork"
+                            roundDetailCover: true
                             verticalViewport: detailScroll.contentItem
                             recommendation: discoveryDetail.item || ({})
                             playbackPending: musicDiscoveryPanel.recommendationStarting(discoveryDetail.item)
