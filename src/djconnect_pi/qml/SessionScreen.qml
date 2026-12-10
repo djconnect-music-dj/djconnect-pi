@@ -4618,14 +4618,15 @@ Item {
                     width: playbackPositionSlider.availableWidth
                     height: 6
                     radius: height / 2
-                    color: MoodTheme.mix(BrandTheme.colors.muted,
-                        MoodTheme.moodColor(screen.state.mood, "gradientMid"), 0.55)
+                    // Apple tints the played portion with the primary action
+                    // fill; the remaining rail softly lifts the underlying glass.
+                    color: BrandTheme.alpha(BrandTheme.colors.white, "2e")
                     Rectangle {
                         width: parent.width * playbackPositionSlider.position
                         height: parent.height
                         x: playbackPositionSlider.mirrored ? parent.width - width : 0
                         radius: parent.radius
-                        color: BrandTheme.colors.purple
+                        color: BrandTheme.colors.primaryActionFill
                     }
                 }
                 handle: Rectangle {

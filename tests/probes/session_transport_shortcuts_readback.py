@@ -288,14 +288,28 @@ try:
     assert seek is not None and seek.isEnabled() and seek.opacity() == 1
     assert seek.height() == disabled_height
     thumb = seek.property("handle")
-    grab = thumb.grabToImage()
-    for _ in range(25):
-        if not (image := grab.image()).isNull():
-            break
-        QTest.qWait(20)
-    assert not image.isNull()
+    def grab_pixels(target):
+        grab = target.grabToImage()
+        for _ in range(25):
+            if not (image := grab.image()).isNull():
+                return image
+            QTest.qWait(20)
+        raise AssertionError("Playback scrubber failed to paint")
+
+    image = grab_pixels(thumb)
     assert image.pixelColor(image.width() // 2, image.height() // 2) == QColor("white")
     assert image.pixelColor(0, 0).alpha() == 0
+    rail = seek.property("background")
+    for mood in ("groove", "party"):
+        owner._session["selected_mood"] = mood
+        owner.changed.emit()
+        QTest.qWait(50)
+        image = grab_pixels(rail)
+        row = image.height() // 2
+        filled = image.pixelColor(image.width() // 10, row)
+        remaining = image.pixelColor(image.width() * 9 // 10, row)
+        assert filled == QColor("#642c80"), (width, mood, filled.getRgb())
+        assert remaining.getRgb() == (255, 255, 255, 46), (width, mood, remaining.getRgb())
     click(seek, 0.75)
     complete_job()
     owner.transport.playback_seek_offset.assert_called_once()
