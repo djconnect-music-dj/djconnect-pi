@@ -1613,31 +1613,17 @@ BrandWindow {
                         }
                         contentItem: RowLayout {
                             spacing: panel.compact ? 12 : 17
-                            Rectangle {
-                                id: mediaArt
+                            MediaListArtwork {
+                                objectName: "mediaArtworkTile"
+                                backend: djconnect
+                                artworkSource: mediaRow.modelData.imageUrl || ""
+                                scopeKey: [djconnect.activeProfileId, panel.playCommand,
+                                    mediaRow.modelData.uri || mediaRow.modelData.value || ""].join("|")
+                                fallbackIcon: panel.iconName
+                                inViewport: mediaText.onScreen && panel.visible && !root.screenBlanked
                                 Layout.preferredWidth: panel.compact ? 60 : 74
                                 Layout.preferredHeight: Layout.preferredWidth
                                 radius: panel.compact ? 14 : 19
-                                color: "#22FFFFFF"
-                                clip: true
-                                FeatureIcon {
-                                    anchors.centerIn: parent
-                                    width: parent.width * 0.52; height: width
-                                    visible: cover.status !== Image.Ready
-                                    iconName: panel.iconName
-                                    iconColor: BrandTheme.colors.muted
-                                }
-                                Image {
-                                    id: cover
-                                    anchors.fill: parent
-                                    source: mediaRow.modelData.imageUrl || ""
-                                    sourceSize.width: mediaArt.width
-                                    sourceSize.height: mediaArt.height
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: false
-                                    visible: status === Image.Ready
-                                }
                             }
                             ColumnLayout {
                                 id: mediaText

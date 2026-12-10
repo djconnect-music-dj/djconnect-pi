@@ -1,0 +1,140 @@
+"""Read back the actual Queue/Playlists artwork from the native Qt scene."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_media_list_artwork_rounds_visible_tiles_only(tmp_path, width):
+    result = subprocess.run(
+        [sys.executable, __file__, str(width), str(tmp_path / "fixture.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True, capture_output=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def probe(width, path):
+    from unittest.mock import Mock, patch
+
+    from PySide6.QtCore import QTimer, QUrl
+    from PySide6.QtGui import QColor, QGuiApplication, QImage
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtTest import QTest
+    from shiboken6 import delete, isValid
+
+    from djconnect_pi.app import DJConnectBackend
+    from djconnect_pi.config import Config, save_config
+
+    QQuickStyle.setStyle("Basic")
+    app = QGuiApplication([])
+    save_config(path, Config(paired=True, device_token="synthetic", ha_url="https://fixture.invalid",
+                             release_profile="pi-zero-2w-arm64" if width == 720 else "pi5-arm64",
+                             active_profile_id="original-owner", active_profile_type="personal"))
+    with patch.object(QTimer, "singleShot"):
+        backend = DJConnectBackend(path)
+    for timer in backend.findChildren(QTimer):
+        timer.stop()
+    for pool in (backend._executor, backend._session_executor, backend._question_executor):
+        pool.submit = Mock()
+
+    def asset(name, color):
+        image = QImage(120, 120, QImage.Format.Format_RGB32)
+        image.fill(QColor(color))
+        target = path.with_name(name)
+        assert image.save(str(target))
+        return target.as_uri()
+
+    green = asset("green.png", "#26bd48")
+    blue = asset("blue.png", "#2780cf")
+
+    def publish(route, url):
+        kind = "track" if route == "queue" else "playlist"
+        rows = [{"title": f"Fixture {index}", "uri": f"spotify:{kind}:{index:022}",
+                 "imageUrl": url if index == 0 else "", "index": index} for index in range(32)]
+        if route == "queue":
+            backend._queue_items = rows
+        else:
+            backend._playlist_items = rows
+        backend.mediaListsChanged.emit()
+
+    publish("queue", green)
+    publish("playlists", green)
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("djconnect", backend)
+    engine.rootContext().setContextProperty("startWindowed", True)
+    engine.load(str(Path(__file__).resolve().parents[1] / "src/djconnect_pi/qml/Main.qml"))
+    window, = engine.rootObjects()
+    window.resize(width, 720 if width == 720 else 1920)
+    window.requestActivate()
+    window.setProperty("splashVisible", False)
+
+    def find(parent, name):
+        if parent.isVisible() and parent.objectName() == name:
+            return parent
+        return next((child for item in parent.childItems() if (child := find(item, name))), None)
+
+    def wait_for(check):
+        for _ in range(90):
+            if found := check():
+                return found
+            QTest.qWait(20)
+        raise AssertionError("Native media artwork did not reach expected state")
+
+    def first_tile():
+        row = find(window.contentItem(), "mediaItemRow-0")
+        return find(row, "mediaArtworkTile") if row is not None else None
+
+    def tile_for_url(url):
+        tile = first_tile()
+        return tile if tile is not None and tile.property("artworkSource") == QUrl(url) else None
+
+    def pixels(tile, center):
+        tile = wait_for(lambda: tile if isValid(tile) and tile.property("roundedSource").toString() else None)
+        cover = wait_for(lambda: find(tile, "mediaArtworkRounded"))
+        grab = cover.grabToImage()
+        image = wait_for(lambda: current if not (current := grab.image()).isNull() else None)
+        edge = image.pixelColor(0, 0)
+        assert image.width() == (60 if width == 720 else 74)
+        assert edge.alpha() == 0
+        assert image.pixelColor(image.width() // 2, image.height() // 2).name() == center
+
+    try:
+        wait_for(lambda: window.isActive() and find(window.contentItem(), "launchSplash") is None)
+        for route in ("queue", "playlists"):
+            window.setProperty("activeScreen", route)
+            tile = wait_for(first_tile)
+            pixels(tile, "#26bd48")
+            old_pixels = tile.property("roundedSource")
+            publish(route, blue)
+            tile = wait_for(lambda: tile_for_url(blue))
+            assert tile.property("roundedSource") != old_pixels
+            pixels(tile, "#2780cf")
+            view = wait_for(lambda: find(window.contentItem(), "mediaRows"))
+            old_y = view.property("contentY")
+            view.setProperty("contentY", min(view.property("contentHeight") - view.height(), old_y + 480))
+            wait_for(lambda tile=tile: not isValid(tile) or not tile.property("cropAllowed"))
+            if isValid(tile):
+                assert not tile.property("roundedSource").toString()
+            view.setProperty("contentY", old_y)
+            tile = wait_for(first_tile)
+            pixels(tile, "#2780cf")
+            publish(route, "")
+            tile = wait_for(lambda: tile_for_url(""))
+            assert not tile.property("roundedSource").toString()
+            assert wait_for(lambda tile=tile: find(tile, "mediaArtworkFallback"))
+            assert not find(tile, "mediaArtworkRounded")
+        assert app is not None
+    finally:
+        delete(window)
+        delete(engine)
+        backend.shutdown()
+
+
+if __name__ == "__main__":
+    probe(int(sys.argv[1]), Path(sys.argv[2]))
