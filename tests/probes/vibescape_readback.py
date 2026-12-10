@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -248,9 +248,15 @@ with (
             QTest.mouseMove(w, control_point)
             QTest.qWait(3100)
             assert visit.property("controlsVisible") and visit.property("controlsHovered")
+            hidden = QSignalSpy(visit.controlsVisibleChanged)
             QTest.mouseMove(w, canvas_point)
-            QTest.qWait(3100)
-            assert not visit.property("controlsVisible")
+            assert not visit.property("controlsHovered") and not visit.property("controlsEngaged")
+            # A fixed qWait can return while the elapsed QML timer is queued,
+            # e.g. after a scheduling pause. Require the real hide signal.
+            if not hidden.count():
+                assert hidden.wait(4000), "controls did not auto-hide after pointer exit"
+            assert hidden.count() == 1 and not visit.property("controlsVisible")
+            assert not strip.isEnabled()
             QTest.mouseMove(w, margin_point)
             QTest.qWait(50)
             assert visit.property("controlsVisible") and visit.property("controlsHovered")
