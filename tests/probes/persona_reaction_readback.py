@@ -194,9 +194,17 @@ try:
     }
     owner.changed.emit()
     backend.sharedSettingsChanged.emit()
-    QTest.qWait(120)
-    avatar = find_item(window.contentItem(), "sessionWaitingAvatar")
-    assert avatar is not None and avatar.property("reactionAvailable")
+    # The fading splash intentionally blocks input even after splashVisible
+    # becomes false. Wait for the real pointer surface, not a fixed deadline
+    # close to the wide profile's startup fade duration.
+    for _ in range(100):
+        avatar = find_item(window.contentItem(), "sessionWaitingAvatar")
+        if (window.isActive() and avatar is not None and avatar.property("reactionAvailable")
+                and find_item(window.contentItem(), "launchSplash") is None):
+            break
+        QTest.qWait(20)
+    else:
+        raise AssertionError("Session avatar did not become ready after the startup splash")
     history = find_item(window.contentItem(), "sessionHistoryScroll")
     scroll = history.property("contentItem")
     if avatar.mapToScene(QPointF()).y() > 600:
