@@ -1047,6 +1047,9 @@ Rectangle {
             GameDirectionPad {
                 objectName: "gameDirectionPad"
                 Layout.alignment: Qt.AlignHCenter
+                // iPad separates the stacked controller from both the canvas and its hint.
+                Layout.topMargin: root.fillsPortrait ? 16 : 0
+                Layout.bottomMargin: Layout.topMargin
                 Layout.preferredWidth: root.compact ? 138 : 238
                 Layout.preferredHeight: Layout.preferredWidth
                 horizontal: root.horizontalControls

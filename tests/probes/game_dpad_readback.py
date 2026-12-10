@@ -92,6 +92,9 @@ try:
     def bottom(item):
         return item.mapToScene(QPointF(0, item.height())).y()
 
+    def top(item):
+        return item.mapToScene(QPointF(0, 0)).y()
+
     canvas = find(game, "gameCanvas")
     assert canvas.width() > 0 and abs(canvas.width() / 320 - canvas.height() / game.property("boardHeight")) < 0.001
     blanking = []
@@ -123,7 +126,9 @@ try:
         assert bottom(card) <= height - (120 if width < 900 else 130) + 1
         if portrait:
             assert math.isclose(bottom(card), height - 130, abs_tol=1)
-            assert viewport.height() > height * 0.66
+            assert viewport.height() > height * 0.64
+            gap_above, gap_below = top(pad) - bottom(viewport), top(instructions) - bottom(pad)
+            assert gap_above >= 32 and gap_below >= 32, (name, gap_above, gap_below)
             assert logical_height > base_height
             assert abs(center(canvas).y() - center(viewport).y()) <= 1
             assert math.isclose(canvas.height(), viewport.height() - 8, abs_tol=1)
