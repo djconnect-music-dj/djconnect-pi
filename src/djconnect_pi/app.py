@@ -2211,8 +2211,9 @@ class DJConnectBackend(QObject):
     @Slot(QImage, float, result=str)
     def roundVisibleArtwork(self, pixels: QImage, corner_fraction: float) -> str:
         # This receives only an already-displayed local crop, never a URL.
+        # A square artist crop uses a radius of half its side for a circle.
         if (self._shutting_down or pixels.isNull() or max(pixels.width(), pixels.height()) > 224
-                or not 0 < corner_fraction <= 0.4):
+                or not 0 < corner_fraction <= 0.5):
             return ""
         return rounded_rendition(pixels, limit=224, fraction=corner_fraction)
 
@@ -6908,12 +6909,15 @@ class DJConnectBackend(QObject):
         if not isinstance(items, list):
             return
         if kind == "queue":
-            self._queue_items = items
+            previous, self._queue_items = self._queue_items, items
         elif kind == "playlists":
-            self._playlist_items = items
+            previous, self._playlist_items = self._playlist_items, items
         else:
             return
-        self.mediaListsChanged.emit()
+        # Keep the new read object for the artwork worker's identity fence.
+        # An equivalent projection has nothing for the visible list to redraw.
+        if items != previous:
+            self.mediaListsChanged.emit()
 
     @Slot(str, object, object)
     def _apply_cached_media_list(self, kind: str, original: object, cached: object) -> None:
@@ -7548,7 +7552,6 @@ class DJConnectBackend(QObject):
 
     def _schedule_track_insight_expiry(self) -> None:
         self._track_insight_expiry_timer.stop()
-        self._compact_progress_timer.stop()
         if self._track_insight_deadline is not None:
             remaining_ms = 1000 * (self._track_insight_deadline - self._session_controller._clock.now())
             self._track_insight_expiry_timer.start(max(1, math.ceil(remaining_ms)))
@@ -7730,6 +7733,7 @@ class DJConnectBackend(QObject):
         self._startup_refresh_timer.stop()
         self._settings_reconcile_timer.stop()
         self._track_insight_expiry_timer.stop()
+        self._compact_progress_timer.stop()
         self._track_insight_request_timer.stop()
         self._track_insight_request = None
         self._track_insight_future = None

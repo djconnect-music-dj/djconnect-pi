@@ -42,6 +42,21 @@ def test_compact_page_backdrop_uses_one_canvas_without_visual_changes() -> None:
     }
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_background_drift_only_on_presented_pages(tmp_path: Path, width: int) -> None:
+    pytest.importorskip("PySide6")
+    probe = Path(__file__).parent / "probes/page_background_motion_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_has_blocking_pairing_and_splash_views() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
 
@@ -333,7 +348,11 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "height: 14" in main_qml
     assert "id: ambient" not in main_qml
     assert main_qml.count("AppBackground {}") >= 4
-    assert "id: mediaArt" in main_qml
+    assert "MediaListArtwork {" in main_qml
+    media_artwork_qml = qml_root.joinpath("MediaListArtwork.qml").read_text(encoding="utf-8")
+    assert 'objectName: "mediaArtworkRaw"' in media_artwork_qml
+    assert 'objectName: "mediaArtworkRounded"' in media_artwork_qml
+    assert 'source: tile.cropAllowed ? tile.artworkSource : ""' in media_artwork_qml
     assert "id: mediaText" in main_qml
     assert 'objectName: "mediaPlayIndicator"' in main_qml
     assert 'objectName: "mediaSearchInput"' in main_qml
@@ -630,7 +649,8 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert 'text: root.tr("music_discovery_enable")' in discover_block
     assert "orientation: ListView.Horizontal" in discover_block
     assert "model: shelf.modelData.items" in discover_block
-    assert "onClicked: discoveryDetail.showRecommendation(modelData, recommendationArtwork)" in discover_block
+    assert "model: musicDiscoveryPanel.shelfLayout" in discover_block
+    assert "onClicked: discoveryDetail.showRecommendation(recommendation, recommendationArtwork)" in discover_block
     detail = discover_block[discover_block.index("id: discoveryDetail"):]
     assert "djconnect.playMusicDiscoveryItem" not in discover_block[:discover_block.index("id: discoveryDetail")]
     assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload, discoveryDetail.item._media_key" in detail
@@ -640,6 +660,22 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert 'labelsForCodes(item.reasonSources, "music_discovery_source_")' in detail
     assert "item.qualityScore" in detail
     assert "modelData.relevance" not in discover_block
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+@pytest.mark.parametrize("surface", ("mood", "artist-covers", "track-covers"))
+def test_qml_music_dna_matches_mood_and_library_artwork_pixels(
+    tmp_path: Path, width: int, surface: str,
+) -> None:
+    probe = Path(__file__).parent / "probes/music_dna_mood_readback.py"
+    args = [sys.executable, str(probe), str(width), str(tmp_path / "music-dna.json")]
+    if surface != "mood":
+        args.append(f"--{surface}")
+    result = subprocess.run(
+        args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_qml_music_dna_enable_is_available_in_disabled_screen() -> None:
@@ -1256,6 +1292,24 @@ def test_qml_spotify_attribution_ignores_a_tap_across_track_changes(width: int) 
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_horizon_banner_suspends_fully_clipped_motion(tmp_path: Path, width: int) -> None:
+    pytest.importorskip("PySide6")
+    display = tmp_path / "qt-horizon-screen.json"
+    display.write_text(json.dumps({"screens": [{"width": 1280, "height": 2048}]}), encoding="utf-8")
+    probe = Path(__file__).parent / "probes/horizon_banner_viewport_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "horizon.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={display}",
+             "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/vibecast_lookup_readback.py"
     for width in (720, 1200):
@@ -1284,6 +1338,20 @@ def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Pa
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+@pytest.mark.parametrize("surface", ("standalone", "session"))
+def test_qml_ask_dj_receipt_expires_without_changing_recovery(tmp_path: Path, width: int, surface: str) -> None:
+    probe = Path(__file__).parent / "probes/ask_dj_ack_readback.py"
+    args = [sys.executable, str(probe), str(width), str(tmp_path / "receipt.json")]
+    if surface == "session":
+        args.append("--session")
+    result = subprocess.run(
+        args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: Path) -> None:
     probe = Path(__file__).parent / "probes/track_artwork_readback.py"
     for width in (720, 1200):
@@ -1296,6 +1364,17 @@ def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: P
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_horizon_preview_preserves_both_rounded_cover_scopes(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/track_artwork_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json"), "--horizon-cover-only"],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
 
 @pytest.mark.parametrize("width", (720, 1200))
 def test_qml_track_insight_keeps_genre_without_inventing_audio_measurements(tmp_path: Path, width: int) -> None:

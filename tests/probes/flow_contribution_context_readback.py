@@ -131,7 +131,24 @@ try:
     assert window.property("prepared") == target and not window.property("confirmed")
     assert visible("sessionContentDeletePrompt").property("text") == "Wil je deze bijdrage verwijderen?"
     assert visible("sessionContentDeletePreserved").property("text") == "De sessie en muziekweergave blijven behouden."
-    assert visible("sessionContentDeleteClose").property("text") == "Annuleren"
+    cancel = visible("sessionContentDeleteClose")
+    confirm = visible("sessionContentDeleteConfirm")
+    assert cancel.property("text") == "Annuleren"
+    assert confirm.property("iconName") == "", "Contribution confirmation already has a named destructive action"
+    assert confirm.property("foregroundColor").name() == "#ff453a"
+    assert visible("sessionContentDeletePreserved").property("color").name() == "#bec8e6"
+
+    def paint_button(button):
+        material = button.property("background")
+        assert material.property("radius") == button.height() / 2
+        grab = material.grabToImage()
+        for _ in range(25):
+            if not (image := grab.image()).isNull():
+                return image.pixelColor(image.width() // 3, image.height() // 2)
+            QTest.qWait(20)
+        raise AssertionError("Confirmation pill did not paint")
+
+    assert paint_button(confirm) == paint_button(cancel)
     click("sessionContentDeleteClose")
     assert not window.property("prepared") and not window.property("confirmed")
     for dx, dy in ((0, 100), (-85, 100), (95, 10)):

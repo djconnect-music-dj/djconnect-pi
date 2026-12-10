@@ -204,7 +204,7 @@ Item {
         copyHost: screen
         copyMenu: sessionCopyMenu
         copyAllowed: sourceView === "timeline" ? screen.historyViewOpen
-            : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+            : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive && !entry.inline_history_only
         copyScope: JSON.stringify([screen.composerContext, sourceView, entry.session_id, entry.entry_id])
         readonly property var selectedPhoto: screen.savedImpressionPhoto || ({})
         savedPhotoAvailable: selectedPhoto.available === true && selectedPhoto.view === sourceView
@@ -287,6 +287,9 @@ Item {
     // their presentation copy when the low-memory profile is showing Horizon.
     readonly property bool flowProjectionVisible: visible && !historical
         && (!lowMemoryProfile || !showForecast)
+    readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
+        && !historical && !searchPanel.inlineFiltering
+    onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
     property var displayedFlow: []
     onProjectedFlowChanged: syncDisplayedFlow()
@@ -1820,7 +1823,17 @@ Item {
             && !screen.state.flow_retry_earlier
             ? screen.composerContext + "|" + (screen.state.flow_history_hint ? "expanded" : "tail") : ""
         property string flowScrollContext: ""
+        property string newestReaderContext: ""
         property real flowScrollStart: 0
+        property int readerDirection: 0
+        function observeReaderMovement() {
+            if (!newestReaderContext) return
+            const flick = historyScroll.contentItem
+            const displacement = flick.contentY + flick.verticalOvershoot - flowScrollStart
+            if (Math.abs(displacement) >= 3) readerDirection = displacement > 0 ? 1 : -1
+        }
+        function onContentYChanged() { observeReaderMovement() }
+        function onVerticalOvershootChanged() { observeReaderMovement() }
         property string automaticLoadContext: ""
         property string archiveDragScope: ""
         property string timelineDragScope: ""
@@ -1851,6 +1864,9 @@ Item {
         function onMovementStarted() {
             flowScrollContext = screen.visible ? flowLoadContext : ""
             flowScrollStart = historyScroll.contentItem.contentY
+            newestReaderContext = screen.flowReaderVisible && screen.state.flow_reader_enabled
+                ? screen.composerContext : ""
+            readerDirection = 0
             if (screen.submittedQuestion) screen.stopSubmittedQuestionFollowing()
             if (flowReturnRestore.fallbackOffset !== null) screen.clearFlowReturn()
         }
@@ -1863,6 +1879,17 @@ Item {
             timelineDragScope = ""
             const flick = historyScroll.contentItem
             const draggedTowardEarlier = flick.contentY > dragStart
+            const readerContext = newestReaderContext
+            newestReaderContext = ""
+            if (readerContext && readerContext === screen.composerContext && screen.flowReaderVisible) {
+                if (readerDirection > 0 && screen.state.flow_reader_older
+                        && (flick.atYEnd || oldestFlowRowVisible(flick)))
+                    screen.owner.readFlowPage("older")
+                else if (readerDirection < 0 && screen.state.flow_reader_newer
+                        && (flick.atYBeginning || flick.contentY <= historyScroll.insetBounds.start + 80))
+                    screen.owner.readFlowPage("newer")
+                return
+            }
             if (draggedTowardEarlier && archiveScope && archiveScope === screen.historyPullScope && historyScroll.archiveAutoPageAllowed
                     && flick.contentY + flick.height >= flick.originY + flick.contentHeight - 100) {
                 screen.loadMoreArchive()
@@ -2331,6 +2358,7 @@ Item {
                 Layout.preferredHeight: modeSwitch.height
             }
             Loader {
+                id: forecastContentLoader
                 objectName: "sessionForecastContentLoader"
                 Layout.fillWidth: true
                 active: forecastScroll.visible
@@ -2346,12 +2374,20 @@ Item {
                 id: horizonBanner
                 // Bundled Apple HorizonHero with its luminosity palettes pre-rendered for Pi.
                 readonly property string mood: MoodTheme.key(screen.state.mood)
-                readonly property bool animating: visible && forecastScroll.liveForecastVisible
+                readonly property bool motionEligible: visible && forecastScroll.liveForecastVisible
                     && screen.state.playback.state === "playing" && !screen.connectionOffline
                     && GlassStyle.awake && !GlassStyle.reduceMotion && Qt.application.state === Qt.ApplicationActive
                 readonly property int motionExtent: screen.compact ? 2 : 4
                 property real phase: 0
-                onAnimatingChanged: if (!animating) phase = 0
+                onMotionEligibleChanged: if (!motionEligible) phase = 0
+                readonly property bool withinViewport: {
+                    const flick = forecastScroll.contentItem
+                    if (!flick || !parent || flick.height <= 0 || height <= 0) return false
+                    // Use the entire viewport: the glass overlays are transparent.
+                    const top = forecastColumn.y + forecastContentLoader.y + parent.y + y - flick.contentY
+                    return top < flick.height && top + height > 0
+                }
+                readonly property bool animating: motionEligible && withinViewport
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(96, Math.min(148, width * 0.155))
                 radius: 22
@@ -3311,7 +3347,8 @@ Item {
                             Layout.column: 0
                             commandName: "toggle_favorite"
                             buttonSize: 44
-                            tertiary: true
+                            tint: GlassStyle.enabled ? BrandTheme.colors.white : BrandTheme.colors.actionAccent
+                            foregroundColor: BrandTheme.colors.white
                             visible: !!playbackProgressRow.favoriteScope
                                 && (typeof playbackProgressRow.favorite === "boolean" || waiting)
                             checked: playbackProgressRow.favorite === true
@@ -3319,7 +3356,6 @@ Item {
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
                             helpText: screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
-                            background: Item {}
                         }
                         SessionPlaybackShortcut {
                             id: insightShortcut
@@ -3883,12 +3919,12 @@ Item {
                             readonly property var playbackOffer: screen.replyPlaybackOffer
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
-                            selectionAvailable: screen.state.composer_available
-                            musicOriginDiscoveryAvailable: screen.state.composer_available
+                            selectionAvailable: !modelData.inline_history_only && screen.state.composer_available
+                            musicOriginDiscoveryAvailable: !modelData.inline_history_only && screen.state.composer_available
                             onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
                             selectionBusy: screen.owner.busy || screen.owner.questionBusy
-                            explorationAvailable: screen.state.contribution_exploration
-                            feedbackAvailable: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+                            explorationAvailable: !modelData.inline_history_only && screen.state.contribution_exploration
+                            feedbackAvailable: !modelData.inline_history_only && screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
                                 && screen.state.retained_conversation_actions_available
                             draftAvailable: feedbackAvailable && screen.state.composer_available
                             draftEnabled: screen.conversationDraftEnabled
@@ -3909,7 +3945,7 @@ Item {
                                 if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
                                     replyFeedbackPopup.open()
                             }
-                            deletionAvailable: screen.liveViewOpen && screen.canDeleteUnrelatedContent
+                            deletionAvailable: !modelData.inline_history_only && screen.liveViewOpen && screen.canDeleteUnrelatedContent
                                 && !screen.showForecast && !screen.vibeScapeActive && !screen.connectionOffline
                                 && modelData.session_id === screen.state.session_id && !!modelData.entry_id
                             flowDeletionScope: screen.composerContext + "|" + modelData.entry_id
@@ -3945,7 +3981,7 @@ Item {
             GlassButton {
                 id: flowLoadOlder
                 objectName: "sessionFlowLoadOlder"
-                visible: !screen.historical && !!screen.state.flow_more
+                visible: !screen.historical && !screen.state.flow_reader_enabled && !!screen.state.flow_more
                 text: screen.tr(screen.state.flow_retry_earlier ? "session_flow_retry_earlier" : "session_more")
                 wrapText: true
                 enabled: !screen.owner.busy && !screen.owner.questionBusy
@@ -3953,17 +3989,25 @@ Item {
             }
             GlassButton {
                 objectName: "sessionFlowContinueHistory"
-                visible: !screen.historical && !!screen.state.flow_history_hint
+                visible: !screen.historical && !screen.state.flow_reader_enabled && !!screen.state.flow_history_hint
                 text: screen.tr("session_history_previous")
                 enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
                 onClicked: if (!screen.owner.continueFlowHistory(screen.state.session_id)) screen.openCurrentHistory()
             }
             GlassButton {
                 objectName: "sessionReadCurrentHistory"
-                visible: !screen.historical && (screen.state.history_available || screen.backend.demoMode)
+                visible: !screen.historical && !screen.state.flow_reader_enabled && (screen.state.history_available || screen.backend.demoMode)
                     && screen.state.session_id.length > 0
                 text: screen.tr("session_history_first"); enabled: !screen.owner.busy
                 onClicked: screen.openCurrentHistory()
+            }
+            Text {
+                objectName: "sessionFlowReaderLoading"
+                visible: screen.flowReaderVisible && screen.state.flow_reader_enabled && screen.state.flow_reader_busy
+                text: screen.tr("loading")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                Layout.fillWidth: true
             }
             Text {
                 objectName: "sessionArchiveWindowReset"
@@ -4335,12 +4379,28 @@ Item {
                 ctx.stroke()
             }
         }
+        // Acknowledge the transition briefly, independently of the retained question
+        // and its recovery state. Like standalone Ask DJ, repeated reads do not replay it.
+        Timer {
+            id: composerAcknowledgement
+            interval: 2500
+            property bool observing: false
+            readonly property bool accepted: screen.state.question_status === "accepted"
+            readonly property string sessionId: screen.state.session_id || ""
+            onAcceptedChanged: {
+                if (!accepted) stop()
+                else if (observing) start()
+            }
+            onSessionIdChanged: stop()
+            Component.onCompleted: observing = true
+        }
         ColumnLayout {
             id: composerColumn
             anchors.fill: parent; anchors.margins: 8; spacing: 4
             Text {
                 objectName: "sessionComposerStatus"
                 visible: !screen.inlineQuestionRecovery && screen.state.question_status.length > 0
+                    && (!composerAcknowledgement.accepted || composerAcknowledgement.running)
                     && (screen.state.question_status !== "sending" || !pendingQuestionCard.visible)
                 text: screen.tr("session_question_" + (screen.state.question_status || "sending"))
                 Layout.fillWidth: true; Layout.leftMargin: 16
@@ -4579,19 +4639,16 @@ Item {
             visible: !transportControls.overArtwork && playbackSources.ready && positionText.text.length > 0
             Layout.fillWidth: true
             spacing: 4
-            SessionPlaybackPositionBar {
-                objectName: "sessionTransportProgress"
-                visible: !playbackPositionSlider.visible
-                Layout.fillWidth: true
-            }
             Slider {
                 id: playbackPositionSlider
                 objectName: "sessionPlaybackPositionSlider"
                 readonly property int transportEpoch: screen.state.playback_control.transport_epoch || 0
                 readonly property string outputId: screen.backend.outputDeviceId
-                visible: (screen.state.playback_control.overlay_commands || []).includes("seek_to")
-                    && screen.backend.playbackSeekOutputKnown && to > 0
+                visible: to > 0
                 enabled: visible && !!screen.state.playback_control.enabled
+                    && (screen.state.playback_control.overlay_commands || []).includes("seek_to")
+                    && screen.backend.playbackSeekOutputKnown
+                opacity: enabled ? 1 : 0.55
                 to: screen.state.playback.duration_ms || 0
                 stepSize: 1000
                 Layout.fillWidth: true
@@ -4605,24 +4662,24 @@ Item {
                     width: playbackPositionSlider.availableWidth
                     height: 6
                     radius: height / 2
-                    color: MoodTheme.mix(BrandTheme.colors.muted,
-                        MoodTheme.moodColor(screen.state.mood, "gradientMid"), 0.55)
-                    opacity: playbackPositionSlider.enabled ? 1 : 0.5
+                    // Apple tints the played portion with the primary action
+                    // fill; the remaining rail softly lifts the underlying glass.
+                    color: BrandTheme.alpha(BrandTheme.colors.white, "2e")
                     Rectangle {
                         width: parent.width * playbackPositionSlider.position
                         height: parent.height
                         x: playbackPositionSlider.mirrored ? parent.width - width : 0
                         radius: parent.radius
-                        color: BrandTheme.colors.purple
+                        color: BrandTheme.colors.primaryActionFill
                     }
                 }
                 handle: Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: implicitWidth
+                    implicitWidth: 26
+                    implicitHeight: 20
                     x: playbackPositionSlider.leftPadding + playbackPositionSlider.visualPosition
                         * (playbackPositionSlider.availableWidth - width)
                     y: playbackPositionSlider.topPadding + (playbackPositionSlider.availableHeight - height) / 2
-                    radius: width / 2
+                    radius: height / 2
                     color: "white"
                     border.width: playbackPositionSlider.activeFocus ? 2 : 0
                     border.color: BrandTheme.colors.purple
@@ -4709,6 +4766,7 @@ Item {
                 KeyNavigation.tab: transportControls.overArtwork ? null : seekBackTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
                 commandName: "repeat"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
                 iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
                 checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
                 helpText: {
@@ -4728,6 +4786,7 @@ Item {
                 KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
                 commandName: "shuffle"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
                 checked: transportControls.overlayState.shuffle === true
                 helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
                     : checked ? "shuffle_on" : "shuffle_off")
@@ -5002,13 +5061,16 @@ Item {
         objectName: "sessionTransportPanel"
         compactWidth: 320
         wideWidth: 320
+        // Keep the compact transport card below its opener where it normally fits,
+        // with targets above the 44 px minimum and no change to the full-art overlay.
+        padding: screen.compact ? 16 : 20
         onOpened: if (transportLoader.item) transportLoader.item.focusFirstControl()
         onAboutToHide: if (screen.owner) screen.owner.cancelPlaybackIntent()
         contentItem: Loader {
             id: transportLoader
             active: transportPanel.visible
             sourceComponent: SessionTransportControls {
-                buttonSize: Math.min(screen.compact ? 64 : 72, (transportPanel.availableWidth - 24) / 3)
+                buttonSize: Math.min(screen.compact ? 58 : 72, (transportPanel.availableWidth - 24) / 3)
             }
         }
     }
@@ -5319,6 +5381,8 @@ Item {
                     || outputsPanel.refreshingChoices || outputsPanel.switchingOutput)
                 clip: true; spacing: 8; model: outputsPanel.choices
                 keyNavigationEnabled: false
+                // A late inventory read may not rewind newer user scrolling.
+                onMovementStarted: outputsPanel.refreshAnchor = null
                 function rememberPosition() {
                     if (moving) return null
                     for (let index = 0; index < count; index++) {
@@ -7271,27 +7335,25 @@ Item {
         focus: true
         anchors.centerIn: parent
         width: Math.min(screen.width - 32, 520)
+        height: Math.min(screen.height - 32, vibeCastContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
         modal: true
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
         readonly property var remote: sender.remote || ({})
-        readonly property bool remoteInline: !screen.compact && !!sender.has_share && sender.status !== "confirm"
-        readonly property bool choosingInitialParty: !remoteOpen && sender.status === "confirm"
+        readonly property bool remoteInline: !!sender.has_share && sender.status !== "confirm"
+        readonly property bool choosingInitialParty: sender.status === "confirm"
             && !sender.has_share && !!sender.can_select_screen
         property bool submittedLookup: false
         property string previousSenderStatus: ""
-        property bool remoteOpen: false
         property bool startParty: false
         onChoosingInitialPartyChanged: if (!choosingInitialParty) startParty = false
-        onRemoteInlineChanged: if (remoteInline) remoteOpen = false
         function clearCode(preserveLookup) {
             const showLookupError = preserveLookup && submittedLookup
             if (vibeCastContent && vibeCastContent.item) vibeCastContent.item.code.clear()
             if (showLookupError) submittedLookup = true
         }
         onSenderChanged: {
-            if (!sender.has_share) remoteOpen = false
             const statusChanged = previousSenderStatus !== sender.status
             const rejectedLookup = statusChanged && sender.status === "lookup_failed"
             previousSenderStatus = sender.status || ""
@@ -7303,7 +7365,6 @@ Item {
         onAboutToHide: {
             submittedLookup = false
             previousSenderStatus = ""
-            remoteOpen = false
             startParty = false
             clearCode()
             screen.owner.closeVibeCast()
@@ -7317,12 +7378,22 @@ Item {
             function onVisibleChanged() { if (!screen.visible) vibeCastPanel.close() }
             function onHistoricalChanged() { if (screen.historical) vibeCastPanel.close() }
         }
-        contentItem: Loader {
-            id: vibeCastContent
-            // Popup and sender ownership keep their existing lifecycle. Only
-            // the controls are absent while the compact panel is hidden.
-            active: !screen.lowMemoryProfile || vibeCastPanel.visible
-            sourceComponent: VibeCastControls {}
+        onAboutToShow: vibeCastFormScroll.contentItem.contentY = 0
+        contentItem: ScrollView {
+            id: vibeCastFormScroll
+            objectName: "sessionVibeCastFormScroll"
+            clip: true
+            contentWidth: availableWidth
+            contentHeight: vibeCastContent.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            Loader {
+                id: vibeCastContent
+                width: vibeCastFormScroll.availableWidth
+                // Popup and sender ownership keep their existing lifecycle. Only
+                // the controls are absent while the compact panel is hidden.
+                active: !screen.lowMemoryProfile || vibeCastPanel.visible
+                sourceComponent: VibeCastControls {}
+            }
         }
         component VibeCastControls: ColumnLayout {
             property alias code: codeInput
@@ -7390,7 +7461,7 @@ Item {
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"
-                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.can_enter_code
+                visible: !!vibeCastPanel.sender.can_enter_code
                     && ((vibeCastPanel.submittedLookup && vibeCastPanel.sender.busy)
                         || ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
                             "share_changed", "screen_unavailable"].includes(vibeCastPanel.sender.status))
@@ -7527,7 +7598,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastApprove"
-                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.status === "confirm"
+                visible: vibeCastPanel.sender.status === "confirm"
                 enabled: !screen.connectionOffline && !!vibeCastPanel.sender.can_select_screen
                 text: screen.tr("vibecast_approve"); primary: true
                 iconName: "vibecast"
@@ -7535,39 +7606,11 @@ Item {
                 Layout.fillWidth: true
                 onClicked: screen.owner.approveVibeCast(vibeCastPanel.choosingInitialParty && vibeCastPanel.startParty)
             }
-            GlassButton {
-                objectName: "sessionVibeCastDisconnect"
-                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
-                    && vibeCastPanel.sender.status !== "confirm"
-                text: screen.tr(vibeCastPanel.sender.can_stop_screen
-                    ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
-                Layout.fillWidth: true
-                onClicked: screen.owner.disconnectVibeCastDisplay()
-            }
-            GlassButton {
-                objectName: "sessionVibeCastStop"
-                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.has_share
-                enabled: !vibeCastPanel.sender.busy && !screen.connectionOffline
-                text: screen.tr("vibecast_stop_all")
-                tint: BrandTheme.colors.danger
-                Layout.fillWidth: true
-                onClicked: screen.owner.stopVibeCast()
-            }
-            GlassButton {
-                objectName: "sessionVibeCastRemoteOpen"
-                visible: screen.compact && !vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
-                    && vibeCastPanel.sender.status !== "confirm"
-                enabled: !vibeCastPanel.sender.busy
-                text: screen.tr("vibecast_remote_control")
-                Layout.fillWidth: true
-                onClicked: vibeCastPanel.remoteOpen = true
-            }
             ColumnLayout {
-                visible: (vibeCastPanel.remoteInline || vibeCastPanel.remoteOpen) && !!vibeCastPanel.remote.mode
+                visible: vibeCastPanel.remoteInline && !!vibeCastPanel.remote.mode
                 enabled: !!vibeCastPanel.sender.can_edit_remote
                 Layout.fillWidth: true
                 Text {
-                    visible: vibeCastPanel.remoteInline
                     text: screen.tr("vibecast_remote_control")
                     color: BrandTheme.colors.text
                     font.pixelSize: 20
@@ -7636,7 +7679,7 @@ Item {
             }
             Text {
                 objectName: "sessionVibeCastRemoteNotice"
-                visible: (vibeCastPanel.remoteInline || vibeCastPanel.remoteOpen) && !!vibeCastPanel.sender.remote_notice
+                visible: vibeCastPanel.remoteInline && !!vibeCastPanel.sender.remote_notice
                 text: {
                     if (!visible) return ""
                     const notice = vibeCastPanel.sender.remote_notice
@@ -7647,15 +7690,26 @@ Item {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
+            GlassButton {
+                objectName: "sessionVibeCastDisconnect"
+                visible: vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
+                    && vibeCastPanel.sender.status !== "confirm"
+                text: screen.tr(vibeCastPanel.sender.can_stop_screen
+                    ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
+                Layout.fillWidth: true
+                onClicked: screen.owner.disconnectVibeCastDisplay()
+            }
+            GlassButton {
+                objectName: "sessionVibeCastStop"
+                visible: vibeCastPanel.sender.has_share
+                enabled: !vibeCastPanel.sender.busy && !screen.connectionOffline
+                text: screen.tr("vibecast_stop_all")
+                tint: BrandTheme.colors.danger
+                Layout.fillWidth: true
+                onClicked: screen.owner.stopVibeCast()
+            }
             RowLayout {
                 Layout.fillWidth: true
-                GlassButton {
-                    objectName: "sessionVibeCastRemoteBack"
-                    visible: vibeCastPanel.remoteOpen
-                    text: screen.tr("vibecast_remote_back")
-                    Layout.fillWidth: true
-                    onClicked: vibeCastPanel.remoteOpen = false
-                }
                 GlassButton {
                     objectName: "sessionVibeCastRefresh"
                     text: screen.tr("refresh")

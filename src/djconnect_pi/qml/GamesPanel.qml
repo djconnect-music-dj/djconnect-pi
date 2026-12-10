@@ -53,6 +53,23 @@ Rectangle {
     readonly property real boardHeight: fillsPortrait && gameViewport.width > 8
         ? Math.max(baseBoardHeight, 320 * (gameViewport.height - 8) / (gameViewport.width - 8))
         : baseBoardHeight
+    // Like iPad, expand the Meteor playfield horizontally rather than
+    // drawing its tall base board as a narrow strip in a short viewport.
+    readonly property real meteorExtraWidth: gameId === "asteroids" && compact && gameViewport.height > 8
+        ? Math.max(0, baseBoardHeight * (gameViewport.width - 8) / (gameViewport.height - 8) - 320) : 0
+    readonly property real boardWidth: 320 + Math.floor(Math.min(784, meteorExtraWidth) / 28) * 28
+    property real previousMeteorWidth: 320
+    onBoardWidthChanged: {
+        const before = previousMeteorWidth
+        const after = boardWidth
+        previousMeteorWidth = after
+        if (gameId !== "asteroids" || before === after) return
+        shipX = 24 + (shipX - 24) * (after - 48) / (before - 48)
+        asteroidX = 40 + (asteroidX - 40) * (after - 80) / (before - 80)
+        for (const star of stars || []) star.x = star.x * after / before
+        for (const explosion of explosions || []) explosion.x = explosion.x * after / before
+        if (gameCanvas) gameCanvas.requestPaint()
+    }
     readonly property real boardCenterY: 86 + (boardHeight - baseBoardHeight) / 2
     property real previousBoardHeight: 0
     property string previousBoardGame: ""
@@ -218,7 +235,7 @@ Rectangle {
         ballY = boardCenterY
         ballVX = 3
         ballVY = 2
-        shipX = 160
+        shipX = boardWidth / 2
         asteroidBulletActive = false
         cannonRecoilTicks = 0
         planeY = boardCenterY
@@ -237,7 +254,7 @@ Rectangle {
     }
 
     function resetAsteroid() {
-        asteroidX = 40 + Math.random() * 240
+        asteroidX = 40 + Math.random() * (boardWidth - 80)
         asteroidY = 42
         asteroidSpeed = 1.05 + Math.random() * 0.8
         asteroidSize = 10 + Math.random() * 8
@@ -334,7 +351,7 @@ Rectangle {
             for (let index = 0; index < 36; index++) {
                 const layer = index % 3
                 stars.push({
-                    x: 10 + (index * 73) % 300, y: (index * 97 + 31) % boardHeight,
+                    x: (10 + (index * 73) % 300) * boardWidth / 320, y: (index * 97 + 31) % boardHeight,
                     speed: [5, 11, 20][layer] / 30, phase: index * 1.71,
                     radius: [0.5, 0.8, 1.15][layer], opacity: [0.32, 0.5, 0.76][layer],
                     trail: [0, 0, 5.5][layer]
@@ -389,7 +406,7 @@ Rectangle {
         if (gameId === "pong") {
             paddleY = clampedVerticalPosition(paddleY + direction * 12, 19)
         } else if (gameId === "asteroids") {
-            shipX = Math.max(24, Math.min(296, shipX + direction * 14))
+            shipX = Math.max(24, Math.min(boardWidth - 24, shipX + direction * 14))
         } else if (gameId === "fly") {
             planeY = clampedVerticalPosition(planeY + direction * 12, 14)
         } else {
@@ -404,7 +421,7 @@ Rectangle {
         if (gameId === "pacman") {
             setPacmanTurn(direction, 0)
         } else if (gameId === "asteroids") {
-            shipX = Math.max(24, Math.min(296, shipX + direction * 14))
+            shipX = Math.max(24, Math.min(boardWidth - 24, shipX + direction * 14))
         }
         gameCanvas.requestPaint()
     }
@@ -430,12 +447,12 @@ Rectangle {
 
     function handleTouch(x, y) {
         if (!startGame()) return
-        var gx = x / gameCanvas.width * 320
+        var gx = x / gameCanvas.width * boardWidth
         var gy = y / gameCanvas.height * boardHeight
         if (gameId === "pong") {
             paddleY = clampedVerticalPosition(gy, 19)
         } else if (gameId === "asteroids") {
-            shipX = Math.max(24, Math.min(296, gx))
+            shipX = Math.max(24, Math.min(boardWidth - 24, gx))
         } else if (gameId === "fly") {
             planeY = clampedVerticalPosition(gy, 14)
         } else {
@@ -746,9 +763,9 @@ Rectangle {
                     id: gameCanvas
                     objectName: "gameCanvas"
                     readonly property real boardScale: Math.max(0, Math.min(
-                        (parent.width - 8) / 320, (parent.height - 8) / root.boardHeight))
+                        (parent.width - 8) / root.boardWidth, (parent.height - 8) / root.boardHeight))
                     anchors.centerIn: parent
-                    width: 320 * boardScale
+                    width: root.boardWidth * boardScale
                     height: root.boardHeight * boardScale
                     antialiasing: true
                     clip: true
@@ -1030,6 +1047,9 @@ Rectangle {
             GameDirectionPad {
                 objectName: "gameDirectionPad"
                 Layout.alignment: Qt.AlignHCenter
+                // iPad separates the stacked controller from both the canvas and its hint.
+                Layout.topMargin: root.fillsPortrait ? 16 : 0
+                Layout.bottomMargin: Layout.topMargin
                 Layout.preferredWidth: root.compact ? 138 : 238
                 Layout.preferredHeight: Layout.preferredWidth
                 horizontal: root.horizontalControls

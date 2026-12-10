@@ -1,5 +1,6 @@
 """Drive the real game controls through the application's activity catcher."""
 import math
+import os
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -91,6 +92,9 @@ try:
     def bottom(item):
         return item.mapToScene(QPointF(0, item.height())).y()
 
+    def top(item):
+        return item.mapToScene(QPointF(0, 0)).y()
+
     canvas = find(game, "gameCanvas")
     assert canvas.width() > 0 and abs(canvas.width() / 320 - canvas.height() / game.property("boardHeight")) < 0.001
     blanking = []
@@ -108,13 +112,23 @@ try:
         QTest.qWait(30)
         logical_height = game.property("boardHeight")
         base_height = 340 if name == "asteroids" else 170
-        assert math.isclose(canvas.width() / canvas.height(), 320 / logical_height)
+        logical_width = game.property("boardWidth")
+        assert math.isclose(canvas.width() / canvas.height(), logical_width / logical_height)
+        if width == 720 and name == "asteroids":
+            print(f"{width}×{height}: Meteor Run uses {canvas.width():.1f}/{viewport.width():.1f} px width "
+                  f"at equal scale ({logical_width:.0f}×{logical_height:.0f} logical board)")
+            assert canvas.width() >= (viewport.width() - 8) * 0.97, (canvas.width(), viewport.width())
+            assert logical_width > 320
+        else:
+            assert logical_width == 320
         assert instructions.isVisible() and instructions.height() > 0
         assert bottom(viewport) < bottom(pad) < bottom(instructions) <= bottom(card)
         assert bottom(card) <= height - (120 if width < 900 else 130) + 1
         if portrait:
             assert math.isclose(bottom(card), height - 130, abs_tol=1)
-            assert viewport.height() > height * 0.66
+            assert viewport.height() > height * 0.64
+            gap_above, gap_below = top(pad) - bottom(viewport), top(instructions) - bottom(pad)
+            assert gap_above >= 32 and gap_below >= 32, (name, gap_above, gap_below)
             assert logical_height > base_height
             assert abs(center(canvas).y() - center(viewport).y()) <= 1
             assert math.isclose(canvas.height(), viewport.height() - 8, abs_tol=1)
@@ -123,10 +137,20 @@ try:
             assert viewport.height() <= (viewport.width() - 8) * logical_height / 320 + 9
         print(width, height, name, "card", round(card.height()), "viewport", round(viewport.height()),
               "canvas", round(canvas.height()), "pad", round(pad.height()))
+        if name == "asteroids" and (directory := os.getenv("DJCONNECT_PI_GAMES_SNAPSHOT_DIR")):
+            assert window.grabWindow().save(str(Path(directory) / f"meteor-field-{width}.png"))
         canvas_corner = canvas.mapToScene(QPointF(canvas.width(), canvas.height()))
         assert canvas_corner.x() <= window.width() and canvas_corner.y() <= window.height()
         click(window, center(start))
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
+        if name == "asteroids":
+            left = canvas.mapToScene(QPointF(1, canvas.height() / 2)).toPoint()
+            right = canvas.mapToScene(QPointF(canvas.width() - 1, canvas.height() / 2)).toPoint()
+            click(window, left)
+            assert game.property("shipX") == 24
+            click(window, right)
+            assert game.property("shipX") == logical_width - 24
+            game.setProperty("asteroidBulletActive", False)
         if name == "pong":
             click(window, canvas.mapToScene(QPointF(canvas.width() / 2, canvas.height() / 4)).toPoint())
             assert abs(game.property("paddleY") - logical_height / 4) <= 1
@@ -235,6 +259,20 @@ try:
 
     click(window, center(find(game, "gameSelect-asteroids")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
+    if width == 720:
+        full_width = game.property("boardWidth")
+        game.setProperty("shipX", 24 + (full_width - 48) * 0.75)
+        game.setProperty("score", 17)
+        window.resize(650, height)
+        QTest.qWait(120)
+        narrowed = game.property("boardWidth")
+        assert narrowed < full_width
+        assert math.isclose(game.property("shipX"), 24 + (narrowed - 48) * 0.75)
+        assert game.property("playing") and game.property("score") == 17
+        window.resize(width, height)
+        QTest.qWait(120)
+        assert game.property("boardWidth") == full_width
+        assert math.isclose(game.property("shipX"), 24 + (full_width - 48) * 0.75)
     stars = game.property("stars")
     assert stars.property("length").toInt() == 36
     near_star = stars.property(2)
@@ -265,7 +303,7 @@ try:
     assert game.property("asteroidBulletY") == meteor_height - 50
     assert game.property("cannonRecoilTicks") == 6
     flash_position = canvas.mapToScene(QPointF(
-        canvas.width() * game.property("shipX") / 320, canvas.height() * (meteor_height - 55) / meteor_height,
+        canvas.width() * game.property("shipX") / game.property("boardWidth"), canvas.height() * (meteor_height - 55) / meteor_height,
     )).toPoint()
     QTest.qWait(70)
     assert window.grabWindow().pixelColor(flash_position).lightness() > 235
@@ -282,7 +320,7 @@ try:
     assert 10 <= game.property("asteroidSize") <= 18
     impact = game.property("explosions").property(0)
     spark_position = canvas.mapToScene(QPointF(
-        canvas.width() * (impact.property("x").toNumber() + 6) / 320,
+        canvas.width() * (impact.property("x").toNumber() + 6) / game.property("boardWidth"),
         canvas.height() * impact.property("y").toNumber() / meteor_height,
     )).toPoint()
     QTest.qWait(70)

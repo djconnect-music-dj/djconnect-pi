@@ -946,7 +946,7 @@ class SessionTransport:
         return self._request(binding, "GET", "session/history", self._page(cursor, limit))
 
     def timeline(self, binding, session_id: str, *, cursor: str = "", limit: int = 20,
-                 window: str | None = "tail", anchor_entry_id: str = "", isolated=False):
+                 window: str | None = "tail", anchor_entry_id: str = "", isolated=False, scope_current=None):
         if window not in {None, "tail", "anchor"} or (cursor and window is not None):
             raise SessionError("invalid")
         page = self._page(cursor, limit)
@@ -955,7 +955,31 @@ class SessionTransport:
         if window == "anchor":
             page["anchor_entry_id"] = identifier(anchor_entry_id)
         route = "session/history/" + quote(identifier(session_id), safe="")
+        if scope_current is not None:
+            return self._request(binding, "GET", route, page, isolated=isolated, scope_current=scope_current)
         return self._request(binding, "GET", route, page, isolated=isolated)
+
+    def timeline_before(self, binding, session_id: str, *, anchor_entry_id: str, revision: str,
+                        limit: int = 20, cursor: str = "", scope_current=None):
+        return self._timeline_direction(binding, session_id, "before", anchor_entry_id, revision,
+                                        limit, cursor, scope_current)
+
+    def timeline_after(self, binding, session_id: str, *, anchor_entry_id: str, revision: str,
+                       limit: int = 20, cursor: str = "", scope_current=None):
+        return self._timeline_direction(binding, session_id, "after", anchor_entry_id, revision,
+                                        limit, cursor, scope_current)
+
+    def _timeline_direction(self, binding, session_id, window, anchor_entry_id, revision,
+                            limit, cursor, scope_current):
+        anchor = identifier(anchor_entry_id)
+        if (len(anchor) > 256 or not isinstance(revision, str) or not 1 <= len(revision) <= 1024
+                or any(ord(char) < 32 for char in revision)
+                or not isinstance(cursor, str) or len(cursor) > 4096):
+            raise SessionError("invalid")
+        page = self._page(cursor, limit)
+        page.update(window=window, anchor_entry_id=anchor, revision=revision)
+        return self._request(binding, "GET", "session/history/" + quote(identifier(session_id), safe=""), page,
+                             scope_current=scope_current)
 
     def search(self, binding, session_id: str, query: str, *, cursor: str = "", limit: int = 20):
         if not isinstance(query, str):

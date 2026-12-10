@@ -48,6 +48,8 @@ for n in range(24):
     owner._append_demo_entry("dj_moment", f"Overlay fixture {n} " * 12)
 owner.changed.emit()
 engine = QQmlApplicationEngine()
+qml_warnings = []
+engine.warnings.connect(lambda warnings: qml_warnings.extend(warning.toString() for warning in warnings))
 engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
 engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
@@ -77,6 +79,10 @@ def tap(target):
 
 
 def overlay(scroll, top, bottom):
+    # A compact loader can expose a visible ScrollView before its layout
+    # and internally owned Flickable are ready. Keep the geometry assertions
+    # below; only wait for the real viewport to exist before inspecting it.
+    wait_for(lambda: scroll.height() > 0 and scroll.property("contentItem") is not None)
     flick = scroll.property("contentItem")
     assert scroll.height() > 0
     assert y(scroll) <= y(top) + 2
@@ -105,6 +111,14 @@ try:
     horizon_flick = overlay(horizon, workbar, nav)
     wait_for(lambda: horizon_flick.property("atYBeginning"))
     assert y(modes) >= y(workbar) + workbar.height() - 2
+    horizon_flick.setProperty("contentY", horizon_flick.property("contentY") + y(modes) - y(workbar) - 8)
+    QTest.qWait(70)
+    assert y(workbar) < y(modes) < y(workbar) + workbar.height()
+    horizon_flick.setProperty("contentY", horizon_flick.property("contentY") + workbar.height() + modes.height() + 20)
+    QTest.qWait(70)
+    assert y(modes) + modes.height() < y(workbar)
+    horizon_flick.setProperty("contentY", horizon_flick.property("originY") - horizon_flick.property("topMargin"))
+    QTest.qWait(70)
     tap(item("sessionFlowMode"))
     wait_for(flow.isVisible)
     QTest.qWait(240) # finish the deferred reading-position restore
@@ -167,8 +181,30 @@ try:
         wait_for(lambda: motion.height() >= 76)
     if len(sys.argv) > 3:
         assert window.grabWindow().save(str(Path(sys.argv[3]) / f"insight-hero-{width}.png"))
+    hero_height, motion_height = hero.height(), motion.height()
+    for route, name in (("settings", "settingsScroll"), ("legal", "informationScroll"),
+                        ("privacy", "informationScroll"), ("discover", "discoveryFeed")):
+        window.setProperty("activeScreen", route)
+        viewport = item(name)
+        toolbar = item("pageToolbar")
+        overlay(viewport, toolbar, nav)
+        assert toolbar.property("z") > viewport.property("z"), route
+        print(f"{width} {route}: viewport [{y(viewport):.0f},{y(viewport)+viewport.height():.0f}] "
+              f"behind toolbar [{y(toolbar):.0f},{y(toolbar)+toolbar.height():.0f}]", flush=True)
+    for route in ("queue", "playlists"):
+        window.setProperty("activeScreen", route)
+        viewport = item("mediaRows")
+        toolbar = item("pageToolbar")
+        wait_for(lambda viewport=viewport: viewport.height() > 0)
+        assert y(viewport) <= y(toolbar) + 2
+        assert y(viewport) + viewport.height() >= y(nav) + nav.height()
+        assert viewport.property("topMargin") >= toolbar.height()
+        assert viewport.property("bottomMargin") >= nav.height()
+    QTest.qWait(120)
+    invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
+    assert not invalid_insets, invalid_insets
     print(f"{width}: real scroll behind fixed workbar/docks, moving selector, nav hit, "
-          f"insight hero {hero.height():.0f}px / animation {motion.height():.0f}px")
+          f"insight hero {hero_height:.0f}px / animation {motion_height:.0f}px")
 finally:
     delete(window)
     delete(engine)

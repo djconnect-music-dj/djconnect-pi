@@ -870,6 +870,9 @@ BrandWindow {
     component AppBackground: Item {
         id: appCanvas
         property bool sessionCanvas: false
+        // An explicitly hidden capture source is still presented through glass.
+        readonly property bool presented: visible
+            || (appCanvas === glassUnderlay && sharedGlassCapture.active && !root.usesPageBackdrop)
         anchors.fill: parent
 
         Rectangle {
@@ -895,19 +898,19 @@ BrandWindow {
             scale: 0.94
 
             SequentialAnimation on scale {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: 1.08; duration: 7200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.94; duration: 7200; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftX {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: parent.width * 0.035; duration: 18000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 18000; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftY {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: parent.height * 0.018; duration: 21000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 21000; easing.type: Easing.InOutSine }
@@ -927,19 +930,19 @@ BrandWindow {
             scale: 1.05
 
             SequentialAnimation on scale {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.92; duration: 8200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 1.05; duration: 8200; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftX {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: -parent.width * 0.028; duration: 20000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 20000; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftY {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: -parent.height * 0.014; duration: 17000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 17000; easing.type: Easing.InOutSine }
@@ -956,7 +959,7 @@ BrandWindow {
                 GradientStop { position: 1.0; color: root.moodColor("overlayEnd") }
             }
             SequentialAnimation on opacity {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas
+                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.62; duration: 5200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.42; duration: 5200; easing.type: Easing.InOutSine }
@@ -1613,31 +1616,17 @@ BrandWindow {
                         }
                         contentItem: RowLayout {
                             spacing: panel.compact ? 12 : 17
-                            Rectangle {
-                                id: mediaArt
+                            MediaListArtwork {
+                                objectName: "mediaArtworkTile"
+                                backend: djconnect
+                                artworkSource: mediaRow.modelData.imageUrl || ""
+                                scopeKey: [djconnect.activeProfileId, panel.playCommand,
+                                    mediaRow.modelData.uri || mediaRow.modelData.value || ""].join("|")
+                                fallbackIcon: panel.iconName
+                                inViewport: mediaText.onScreen && panel.visible && !root.screenBlanked
                                 Layout.preferredWidth: panel.compact ? 60 : 74
                                 Layout.preferredHeight: Layout.preferredWidth
                                 radius: panel.compact ? 14 : 19
-                                color: "#22FFFFFF"
-                                clip: true
-                                FeatureIcon {
-                                    anchors.centerIn: parent
-                                    width: parent.width * 0.52; height: width
-                                    visible: cover.status !== Image.Ready
-                                    iconName: panel.iconName
-                                    iconColor: BrandTheme.colors.muted
-                                }
-                                Image {
-                                    id: cover
-                                    anchors.fill: parent
-                                    source: mediaRow.modelData.imageUrl || ""
-                                    sourceSize.width: mediaArt.width
-                                    sourceSize.height: mediaArt.height
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: false
-                                    visible: status === Image.Ready
-                                }
                             }
                             ColumnLayout {
                                 id: mediaText
@@ -4007,6 +3996,8 @@ BrandWindow {
         readonly property bool hasLiveSession: root.trackInsightHasLiveSession
         readonly property bool hasAnalysis: djconnect.trackInsightText.length > 0
             || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0
+        readonly property bool showCompactInitialProgress: root.width < 900 && djconnect.trackInsightLoading
+            && !hasAnalysis && trackInsightSubject.hasPlaybackSubject
         readonly property bool canRequestAnalysis: visible && root.active && !root.screenBlanked && !root.splashVisible
             && (djconnect.trackInsightPlaybackAvailable || (djconnect.demoMode && hasAnalysis))
             && !djconnect.trackInsightLoading
@@ -4519,11 +4510,7 @@ BrandWindow {
                             }
                             if (!trackInsightPanel.canChooseVisualMood)
                                 return
-                            const anchor = trackInsightMoodButton.mapToItem(trackInsightPanel, 0, trackInsightMoodButton.height)
-                            trackInsightMoodPopup.x = Math.max(12, Math.min(anchor.x,
-                                trackInsightPanel.width - trackInsightMoodPopup.width - 12))
-                            trackInsightMoodPopup.y = anchor.y + 8
-                            trackInsightMoodPopup.open()
+                            trackInsightMoodPopup.openFrom(trackInsightMoodButton)
                         }
                     }
                 ]
@@ -4535,6 +4522,7 @@ BrandWindow {
                     objectName: "trackInsightRefresh"
                     text: root.tr("refresh_track_insight")
                     loading: djconnect.trackInsightLoading
+                    Accessible.name: loading ? root.tr("loading") : text
                     enabled: trackInsightPanel.canRequestAnalysis
                     onClicked: djconnect.refreshTrackInsight()
                 }
@@ -4658,6 +4646,21 @@ BrandWindow {
                                 GradientStop { position: 1; color: MoodTheme.mix("#070b16",
                                     MoodTheme.moodColor(root.appearanceMood, "gradientEnd"), 0.13) }
                             }
+                            Loader {
+                                objectName: "trackInsightAmbientLoader"
+                                // Match the iPad light field behind the artwork and title.
+                                // The bottom row still owns only the real progress indicator.
+                                anchors.fill: parent
+                                anchors.margins: trackInsightSubject.padding
+                                opacity: 0.75
+                                active: trackInsightSubject.heroExposed
+                                sourceComponent: TrackInsightAmbient {
+                                    compact: !root.wallProfile
+                                    motionActive: trackInsightSubject.motionActive
+                                    tint: MoodTheme.moodColor(root.appearanceMood, "gradientMid")
+                                    highlight: MoodTheme.moodColor(root.appearanceMood, "gradientEnd")
+                                }
+                            }
                         }
 
                         GridLayout {
@@ -4710,23 +4713,31 @@ BrandWindow {
                                 }
                             }
 
+                            RowLayout {
+                                objectName: "trackInsightHeroPending"
+                                visible: trackInsightPanel.showCompactInitialProgress
+                                Layout.alignment: Qt.AlignHCenter
+                                spacing: 8
+                                BrandBusyIndicator {
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    running: parent.visible
+                                    Accessible.ignored: true
+                                }
+                                Text {
+                                    text: root.tr("loading")
+                                    color: BrandTheme.colors.muted
+                                    font.pixelSize: 16
+                                    Accessible.role: Accessible.StaticText
+                                }
+                            }
+
                             Item {
                                 objectName: "trackInsightHeroMotionArea"
                                 Layout.fillWidth: true
                                 Layout.fillHeight: !root.wallProfile
                                 Layout.minimumHeight: root.wallProfile ? 76 : 108
                                 Layout.preferredHeight: root.wallProfile ? 76 : 124
-                                Loader {
-                                    objectName: "trackInsightAmbientLoader"
-                                    anchors.fill: parent
-                                    active: trackInsightSubject.heroExposed
-                                    sourceComponent: TrackInsightAmbient {
-                                        compact: !root.wallProfile
-                                        motionActive: trackInsightSubject.motionActive
-                                        tint: MoodTheme.moodColor(root.appearanceMood, "gradientMid")
-                                        highlight: MoodTheme.moodColor(root.appearanceMood, "gradientEnd")
-                                    }
-                                }
                                 Rectangle {
                                     objectName: "trackInsightProgress"
                                     visible: trackInsightSubject.usesCurrentPlayback && djconnect.durationMilliseconds > 0
@@ -4759,6 +4770,7 @@ BrandWindow {
                         Layout.alignment: Qt.AlignHCenter
                         visible: trackInsightSubject.hasPlaybackSubject && !djconnect.demoMode
                             && !trackInsightPanel.hasAnalysis && djconnect.trackInsightError.length === 0
+                            && !trackInsightPanel.showCompactInitialProgress
                         enabled: trackInsightPanel.canRequestAnalysis
                         onClicked: djconnect.refreshTrackInsight()
                     }
@@ -5093,12 +5105,33 @@ BrandWindow {
         GlassPopup {
             id: trackInsightMoodPopup
             objectName: "trackInsightVisualMoodPopup"
+            parent: trackInsightPanel
+            property point invoker: Qt.point(-1, -1)
+            function openFrom(button) {
+                invoker = button.mapToItem(trackInsightPanel, button.width / 2, button.height)
+                open()
+            }
+            x: Math.max(12, Math.min(invoker.x - width / 2, trackInsightPanel.width - width - 12))
+            y: invoker.y + 12
             width: Math.min(trackInsightPanel.width - 24, 440)
             padding: 18
             modal: true
             dim: false
+            focus: true
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-            background: GlassSurface { popover: true; elevated: true }
+            onClosed: invoker = Qt.point(-1, -1)
+            background: GlassSurface {
+                id: visualMoodSurface
+                popover: true
+                elevated: true
+                GlassPopoutPointer {
+                    objectName: "trackInsightVisualMoodPointer"
+                    edge: trackInsightMoodPopup.invoker.x < 0 ? "" : "top"
+                    anchorX: trackInsightMoodPopup.invoker.x - trackInsightMoodPopup.x
+                    fillColor: visualMoodSurface.glassEnabled ? visualMoodSurface.surfaceFill : visualMoodSurface.resolvedTint
+                    strokeColor: visualMoodSurface.border.color
+                }
+            }
 
             contentItem: ColumnLayout {
                 spacing: 12
@@ -5149,8 +5182,10 @@ BrandWindow {
         property Item horizontalViewport: null
         property Item verticalViewport: null
         property bool roundArtistCover: false
+        property bool roundDetailCover: false
+        property bool roundTrackTile: false
         readonly property bool roundTrackCover: !!verticalViewport
-            && (recommendation.kind === "track" || roundArtistCover)
+            && (recommendation.kind === "track" || roundArtistCover || roundDetailCover || roundTrackTile)
         property string roundedArtworkOwner: ""
         readonly property bool roundOwnerCurrent: roundedArtworkOwner === djconnect.activeProfileId
         readonly property bool wantsRoundedCover: active && roundTrackCover && roundOwnerCurrent && !expired
@@ -5182,7 +5217,8 @@ BrandWindow {
             const target = artwork
             const ratio = Math.min(1, 224 / Math.max(cover.width, cover.height))
             const size = Qt.size(Math.max(1, Math.floor(cover.width * ratio)), Math.max(1, Math.floor(cover.height * ratio)))
-            const fraction = Math.min(0.4, Math.max(0, radius - contentInset) / Math.min(cover.width, cover.height))
+            const fraction = roundArtistCover ? 0.5
+                : Math.min(0.4, Math.max(0, radius - contentInset) / Math.min(cover.width, cover.height))
             attemptedRound = generation
             rounding = true
             if (!cover.grabToImage(function(result) {
@@ -5198,10 +5234,9 @@ BrandWindow {
             }
         }
         function scheduleRound() { roundLater.restart() }
-        onRecommendationChanged: {
-            roundedArtworkOwner = djconnect.activeProfileId
-            invalidateRoundedCover()
-        }
+        // Recommendation metadata can change while the cover URL and lease
+        // stay the same. Their own bindings invalidate pixels when necessary.
+        onRecommendationChanged: roundedArtworkOwner = djconnect.activeProfileId
         onWantsRoundedCoverChanged: invalidateRoundedCover()
         onLeaseKeyChanged: invalidateRoundedCover()
         onWidthChanged: invalidateRoundedCover()
@@ -5420,7 +5455,10 @@ BrandWindow {
         }
         onCanRenewArtworkChanged: Qt.callLater(scheduleArtworkRenewal)
         onNextArtworkExpiryChanged: Qt.callLater(scheduleArtworkRenewal)
-        Component.onCompleted: Qt.callLater(scheduleArtworkRenewal)
+        Component.onCompleted: {
+            syncShelfLayout()
+            Qt.callLater(scheduleArtworkRenewal)
+        }
 
         function scheduleArtworkRenewal() {
             artworkRenewalTimer.stop()
@@ -5481,12 +5519,28 @@ BrandWindow {
             }
             return groups
         }
-        onSectionsChanged: {
-            const visibleIds = new Set(sections.map(section => section.id))
+        // Keep model identity separate from hydrated recommendation fields.
+        // A metadata-only read updates the existing tiles without remounting artwork.
+        property var shelfLayout: []
+        property string shelfLayoutKey: ""
+        function recommendationKey(recommendation) {
+            return JSON.stringify([recommendation.kind, recommendation._media_key
+                || [recommendation.id, recommendation.title, recommendation.subtitle]])
+        }
+        function syncShelfLayout() {
+            const next = sections.map(section => ({id: section.id, items: section.items.map(item => ({
+                discoveryItemId: item.discoveryItemId, key: musicDiscoveryPanel.recommendationKey(item)
+            }))}))
+            const key = JSON.stringify(next)
+            if (shelfLayoutKey === key) return
+            shelfLayoutKey = key
+            shelfLayout = next
+            const visibleIds = new Set(next.map(section => section.id))
             for (const id of shelfReading.keys())
                 if (!visibleIds.has(id)) shelfReading.delete(id)
             if (feedReading && feedReadingRestore) feedReadingRestore.restart()
         }
+        onSectionsChanged: syncShelfLayout()
 
         function clearDiscoveryReading() {
             shelfReading.clear()
@@ -5714,11 +5768,16 @@ BrandWindow {
 
                         Repeater {
                             id: discoveryShelves
-                            model: musicDiscoveryPanel.sections
+                            model: musicDiscoveryPanel.shelfLayout
 
                             delegate: GlassSurface {
                                 id: shelf
                                 required property var modelData
+                                required property int index
+                                readonly property var liveSection: {
+                                    const section = musicDiscoveryPanel.sections[index]
+                                    return section && section.id === modelData.id ? section : ({})
+                                }
                                 objectName: "discoveryShelf-" + shelf.modelData.id
                                 Layout.fillWidth: true
                                 implicitHeight: shelfContent.implicitHeight + 2 * inset
@@ -5733,7 +5792,7 @@ BrandWindow {
 
                                     Text {
                                         visible: text.length > 0
-                                        text: shelf.modelData.title
+                                        text: shelf.liveSection.title || ""
                                         textFormat: Text.PlainText
                                         color: BrandTheme.colors.text
                                         font.pixelSize: root.wallProfile ? 24 : 20
@@ -5788,12 +5847,16 @@ BrandWindow {
                                         delegate: Button {
                                             id: recommendationCard
                                             required property var modelData
+                                            readonly property var recommendation: (shelf.liveSection.items || []).find(item =>
+                                                item.discoveryItemId === modelData.discoveryItemId
+                                                && musicDiscoveryPanel.recommendationKey(item) === modelData.key) || ({})
                                             objectName: "discoveryRecommendation"
+                                            enabled: !!recommendation.discoveryItemId
                                             width: shelfItems.tileWidth
                                             height: Math.min(shelfItems.height, recommendationContent.implicitHeight)
                                             padding: 0
-                                            Accessible.name: modelData.title
-                                            onClicked: discoveryDetail.showRecommendation(modelData, recommendationArtwork)
+                                            Accessible.name: recommendation.title || ""
+                                            onClicked: discoveryDetail.showRecommendation(recommendation, recommendationArtwork)
                                             background: Item {}
 
                                             contentItem: ColumnLayout {
@@ -5804,13 +5867,13 @@ BrandWindow {
                                                     objectName: "discoveryCardArtwork"
                                                     horizontalViewport: shelfItems
                                                     verticalViewport: discoveryFlick
-                                                    recommendation: recommendationCard.modelData
+                                                    recommendation: recommendationCard.recommendation
                                                     Layout.fillWidth: true
                                                     Layout.preferredHeight: shelfItems.tileWidth
-                                                    playbackPending: musicDiscoveryPanel.recommendationStarting(recommendationCard.modelData)
+                                                    playbackPending: musicDiscoveryPanel.recommendationStarting(recommendationCard.recommendation)
                                                 }
                                                 Text {
-                                                    text: recommendationCard.modelData.title
+                                                    text: recommendationCard.recommendation.title || ""
                                                     textFormat: Text.PlainText
                                                     color: BrandTheme.colors.text
                                                     font: titleMetrics.font
@@ -5820,8 +5883,8 @@ BrandWindow {
                                                     Layout.fillWidth: true
                                                 }
                                                 Text {
-                                                    text: recommendationCard.modelData.subtitle
-                                                    visible: text.length > 0 && !(recommendationCard.modelData.kind === "artist"
+                                                    text: recommendationCard.recommendation.subtitle || ""
+                                                    visible: text.length > 0 && !(recommendationCard.recommendation.kind === "artist"
                                                         && text.trim().toLowerCase() === "artist")
                                                     textFormat: Text.PlainText
                                                     color: BrandTheme.colors.muted
@@ -5830,7 +5893,7 @@ BrandWindow {
                                                     Layout.fillWidth: true
                                                 }
                                                 Text {
-                                                    text: recommendationCard.modelData.reason
+                                                    text: recommendationCard.recommendation.reason || ""
                                                     visible: text.length > 0
                                                     textFormat: Text.PlainText
                                                     color: BrandTheme.colors.muted
@@ -5842,10 +5905,10 @@ BrandWindow {
                                                 }
                                                 Text {
                                                     objectName: "discoveryCardKind"
-                                                    text: musicDiscoveryPanel.kindLabel(recommendationCard.modelData.kind)
-                                                    visible: text.length > 0 && recommendationCard.modelData.kind !== "artist"
-                                                        && !(recommendationCard.modelData.sectionId === "rediscover"
-                                                            && recommendationCard.modelData.kind === "track")
+                                                    text: musicDiscoveryPanel.kindLabel(recommendationCard.recommendation.kind)
+                                                    visible: text.length > 0 && recommendationCard.recommendation.kind !== "artist"
+                                                        && !(recommendationCard.recommendation.sectionId === "rediscover"
+                                                            && recommendationCard.recommendation.kind === "track")
                                                     color: BrandTheme.colors.text
                                                     font: kindMetrics.font
                                                     Layout.fillWidth: true
@@ -5884,7 +5947,7 @@ BrandWindow {
             }
             readonly property var item: selected ? musicDiscoveryPanel.visibleRecommendations.find(function(candidate) {
                 return candidate.sectionId === selected.sectionId && candidate.discoveryItemId === selected.discoveryItemId
-                    && recommendationKey(candidate) === selected.key
+                    && musicDiscoveryPanel.recommendationKey(candidate) === selected.key
             }) : null
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
             readonly property string actionError: {
@@ -5982,11 +6045,6 @@ BrandWindow {
                     close()
             }
 
-            function recommendationKey(recommendation) {
-                return JSON.stringify([recommendation.kind, recommendation._media_key
-                    || [recommendation.id, recommendation.title, recommendation.subtitle]])
-            }
-
             function showRecommendation(recommendation, source) {
                 if (source && parent) {
                     const top = source.mapToItem(parent, 0, 0)
@@ -5994,7 +6052,7 @@ BrandWindow {
                     sourceRect = Qt.rect(top.x, top.y, bottom.x - top.x, bottom.y - top.y)
                 }
                 selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId,
-                    key: recommendationKey(recommendation), mediaKey: recommendation._media_key || ""}
+                    key: musicDiscoveryPanel.recommendationKey(recommendation), mediaKey: recommendation._media_key || ""}
                 if (item) open()
             }
 
@@ -6038,6 +6096,7 @@ BrandWindow {
                         spacing: 12
                         DiscoveryArtwork {
                             objectName: "discoveryDetailArtwork"
+                            roundDetailCover: true
                             verticalViewport: detailScroll.contentItem
                             recommendation: discoveryDetail.item || ({})
                             playbackPending: musicDiscoveryPanel.recommendationStarting(discoveryDetail.item)
@@ -6239,6 +6298,7 @@ BrandWindow {
         id: dnaRow
         required property var entry
         property bool trackArtwork: false
+        property Item artworkViewport: null
         readonly property string title: entry.labelKey ? root.tr(entry.labelKey) : entry.title || ""
         readonly property string value: entry.valueKey ? root.tr(entry.valueKey)
             : entry.value || (typeof entry.count === "number"
@@ -6260,6 +6320,8 @@ BrandWindow {
             objectName: "musicDnaTrackArtwork"
             visible: dnaRow.trackArtwork || !!dnaRow.entry.imageUrl
             recommendation: dnaRow.entry
+            roundTrackTile: dnaRow.trackArtwork
+            verticalViewport: dnaRow.trackArtwork ? dnaRow.artworkViewport : null
             displayIcon: "music"
             padding: 0; radius: 12
             Layout.preferredWidth: 52; Layout.preferredHeight: 52
@@ -6680,6 +6742,7 @@ BrandWindow {
                                     required property var modelData
                                     entry: modelData
                                     trackArtwork: dnaCard.showsTrackArtwork || !!modelData.trackArtwork
+                                    artworkViewport: musicDnaScroll.contentItem
                                 }
                             }
                             Repeater {
@@ -6714,9 +6777,11 @@ BrandWindow {
                                             required property var modelData
                                             width: 96
                                             DiscoveryArtwork {
-                                                objectName: roundArtistCover ? "musicDnaFavoriteArtistArtwork" : ""
+                                                objectName: dnaCard.modelData.key === "music_dna_card_favorite_artists"
+                                                    ? "musicDnaFavoriteArtistArtwork" : "musicDnaPeriodArtistArtwork"
                                                 recommendation: artistTile.modelData
-                                                roundArtistCover: dnaCard.modelData.key === "music_dna_card_favorite_artists"
+                                                roundArtistCover: ["music_dna_card_favorite_artists", "music_dna_card_top_artists"]
+                                                    .includes(dnaCard.modelData.key)
                                                 horizontalViewport: roundArtistCover ? dnaArtistShelf : null
                                                 verticalViewport: roundArtistCover ? musicDnaScroll.contentItem : null
                                                 displayIcon: "session_persona"
@@ -6801,6 +6866,7 @@ BrandWindow {
                                             required property var modelData
                                             entry: modelData
                                             trackArtwork: dnaCard.showsTrackArtwork
+                                            artworkViewport: musicDnaScroll.contentItem
                                         }
                                     }
                                 }

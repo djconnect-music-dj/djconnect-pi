@@ -2,7 +2,8 @@
 from hashlib import sha256
 from re import fullmatch
 
-from .session_playback_artwork import PROXY_PATH, PlaybackArtwork
+from .session_forecast_image import fetch_proxy_pixels
+from .session_playback_artwork import PROXY_PATH, PlaybackArtwork, rounded_rendition
 from .session_projection import text, timestamp
 
 WINDOW_SECONDS = 45
@@ -88,6 +89,16 @@ class HorizonPreviewArtwork(PlaybackArtwork):
 
     def _valid(self, generation):
         return super()._valid(generation) and (self.binding, self.desired) == self.owner.horizon_artwork_lease()
+
+    def fetch(self, binding, lease, allowed):
+        path = lease["path"]
+        if not PROXY_PATH.fullmatch(path):
+            return ""
+        # Horizon has one 84–100 px cover, not the current track's dual hero/inline renditions.
+        result = fetch_proxy_pixels(
+            binding, path, allowed, rendition=lambda image: rounded_rendition(image, limit=128, fraction=0.11),
+        )
+        return result[1] if result else ""
 
     def public_pixels(self, pixels):
         return {"source": pixels, **{key: self.desired[key] for key in ("session_id", "preview_id", "source_url")}}

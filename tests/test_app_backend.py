@@ -8219,6 +8219,33 @@ def test_delayed_queue_artwork_cannot_replace_a_newer_queue_snapshot(tmp_path: P
     assert backend.queueItems == [{"title": "Updated track"}]
 
 
+@pytest.mark.parametrize("kind", ["queue", "playlists"])
+def test_equivalent_media_reads_do_not_republish_but_advance_artwork_identity(tmp_path: Path, kind: str) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    ticket = backend._private_read_context()
+    changed = Mock()
+    backend.mediaListsChanged.connect(changed)
+    original = [{"title": "Track", "imageUrl": "file:///original"}]
+    equivalent = [original[0].copy()]
+    backend._mediaListReady.emit(kind, original, ticket)
+    backend._mediaListReady.emit(kind, equivalent, ticket)
+    changed.assert_called_once_with()
+
+    cached = [{"title": "Track", "imageUrl": "file:///cache"}]
+    backend._mediaArtworkReady.emit(kind, original, cached)
+    changed.assert_called_once_with()
+    backend._mediaArtworkReady.emit(kind, equivalent, cached)
+    assert changed.call_count == 2
+
+    backend.cfg.active_profile_id = "different"
+    backend._clear_profile_scoped_caches()
+    backend._mediaListReady.emit(kind, original, ticket)
+    backend._mediaArtworkReady.emit(kind, equivalent, cached)
+    assert backend.queueItems == backend.playlistItems == [] and changed.call_count == 3
+    backend.shutdown()
+
+
 def test_media_lists_and_queued_readbacks_are_withdrawn_on_profile_change(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

@@ -32,6 +32,11 @@ for timer in backend.findChildren(QTimer):
 for pool in (backend._executor, backend._session_executor, backend._question_executor):
     pool.submit = Mock()
 backend._set_backend_available(True)
+session_only = "--session" in sys.argv
+owner = backend.djSession
+if session_only:
+    backend.enterDemoMode()
+    owner._demo_action("start", "chill")
 
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
@@ -40,7 +45,7 @@ engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main
 window, = engine.rootObjects()
 window.resize(width, 1920 if width == 1200 else 720)
 window.setProperty("splashVisible", False)
-window.setProperty("activeScreen", "askdj")
+window.setProperty("activeScreen", "session" if session_only else "askdj")
 window.requestActivate()
 
 
@@ -58,12 +63,50 @@ UNCERTAIN = "session_question_uncertain"
 
 
 def status():
-    item = visible_item(window.contentItem(), "askDjDeliveryStatus")
+    name = "sessionComposerStatus" if session_only else "askDjDeliveryStatus"
+    item = visible_item(window.contentItem(), name)
     return item.property("text") if item is not None else ""
 
 
 try:
     QTest.qWait(220)
+    if session_only:
+        def update(value):
+            owner._question_status = value
+            owner.changed.emit()
+            QTest.qWait(80)
+
+        dock = visible_item(window.contentItem(), "sessionComposerDock")
+        assert dock and status() == ""
+        height = dock.height()
+        owner._question_receipt = {"session_id": owner._session["session_id"], "client_message_id": "first"}
+        update("accepted")
+        assert status() == "Vraag verstuurd" and dock.height() > height
+        QTest.qWait(1400)
+        owner.changed.emit()  # A passive read repeats the exact receipt.
+        QTest.qWait(1300)
+        assert not status(), "Session composer receipt outlived its short display window"
+        assert owner.screenState["question_status"] == "accepted"
+        assert owner._question_receipt["client_message_id"] == "first"
+        assert dock.height() == height
+
+        window.setProperty("activeScreen", "more")
+        QTest.qWait(180)
+        window.setProperty("activeScreen", "session")
+        QTest.qWait(220)
+        assert status() != "Vraag verstuurd", "Reopening Session revived an old receipt"
+
+        update("sending")
+        owner._question_receipt["client_message_id"] = "second"
+        update("accepted")
+        assert status() == "Vraag verstuurd"
+        update("uncertain")
+        QTest.qWait(2700)
+        assert "niet bevestigd" in status()
+        assert owner.screenState["question_status"] == "uncertain"
+        backend._question_executor.submit.assert_not_called()
+        print(f"{width}: Session ACK expiry, no replay, next receipt and persistent recovery verified.")
+        sys.exit(0)
     request = backend._ask_dj_context_request = object()
     ticket = backend._private_read_context()
     backend._apply_ask_dj_context_rows(ticket, request, ("", [], ""))

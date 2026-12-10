@@ -1,10 +1,15 @@
+import base64
 from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QImage
 
-from djconnect_pi.session_horizon_preview import HorizonPreview
+from djconnect_pi.session_horizon_preview import HorizonPreview, HorizonPreviewArtwork
 
 
 def expiry(value):
@@ -90,3 +95,58 @@ def test_horizon_preview_withdraws_when_the_original_qualification_changes(obser
         preview["expires_at"] = expiry(100)
     horizon.receive(session, scope, playback, 101)
     assert not horizon.snapshot(scope, 101)
+
+
+def test_horizon_artwork_fetch_returns_only_the_rounded_bounded_preview(observation):
+    session, playback = observation
+    preview = session["broadcast"]["horizon_moment"]
+    path = "/api/djconnect/v1/image_proxy/" + "X" * 24
+    preview["track"]["artwork_url"] = path
+    horizon = HorizonPreview()
+    scope = ("owner",)
+    horizon.receive(session, scope, playback, 100)
+    lease = horizon.artwork(scope, 100)
+    binding = SimpleNamespace(ha_url="https://owner-ha.invalid")
+    image = QImage(450, 450, QImage.Format.Format_RGB32)
+    image.fill(QColor("#166c9c"))
+
+    class FixtureResponse:
+        status_code = 200
+
+        def __enter__(self):
+            data = QBuffer()
+            assert data.open(QIODevice.OpenModeFlag.WriteOnly) and image.save(data, "PNG")
+            self.body = bytes(data.data())
+            self.headers = {"Content-Type": "image/png", "Content-Length": str(len(self.body))}
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def iter_content(self, size):
+            yield self.body
+
+    client = Mock()
+    client.__enter__ = Mock(return_value=client)
+    client.__exit__ = Mock(return_value=False)
+    client.get.return_value = FixtureResponse()
+    owner = SimpleNamespace()
+    with patch("djconnect_pi.session_forecast_image.requests.Session", return_value=client):
+        pixels = HorizonPreviewArtwork.fetch(owner, binding, lease, lambda: True)
+        assert not HorizonPreviewArtwork.fetch(owner, binding, lease, lambda: False)
+        assert not HorizonPreviewArtwork.fetch(owner, binding, {
+            **lease, "path": preview["track"]["source_url"],
+        }, lambda: True)
+    client.get.assert_called_once()
+    assert client.get.call_args.args == (binding.ha_url + path,)
+    assert client.get.call_args.kwargs["allow_redirects"] is False
+    assert client.get.call_args.kwargs["headers"] == {
+        "Accept": "image/png,image/jpeg", "Cache-Control": "no-store",
+    }
+    mapped = HorizonPreviewArtwork.public_pixels(SimpleNamespace(desired=lease), pixels)
+    assert mapped["preview_id"] == preview["preview_id"] and mapped["source_url"] == preview["track"]["source_url"]
+    assert isinstance(mapped["source"], str) and mapped["source"].startswith("data:image/png;base64,")
+    rounded = QImage.fromData(base64.b64decode(mapped["source"].partition(",")[2]))
+    assert rounded.width() == rounded.height() == 128
+    assert rounded.pixelColor(0, 0).alpha() == 0
+    assert rounded.pixelColor(64, 64).name() == "#166c9c"

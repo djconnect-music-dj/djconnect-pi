@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.20
+
+- Point the Track Insight mood popout at its toolbar control.
+- Match the Session Favorites glass button to iPad.
+- Keep active VibeCast controls inline on the compact Pi.
+- Use the available compact screen width in Meteor Run.
+- Keep rounded Discover artwork stable during metadata refreshes.
+
 ## 4.1.19
 
 - Let content scroll behind the translucent workbar, navigation and Ask DJ composer while still keeping the first and last item reachable. Tapping the current tab leaves its color and scroll position unchanged.
