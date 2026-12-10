@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -36,6 +36,22 @@ owner.transport.playback_command = Mock(side_effect=AssertionError("No playback 
 backend._music_dna_enabled = True
 backend._music_dna_loaded = True
 backend._shared_settings_state = {"available": True, "values": {"mood": "groove"}}
+artist_covers = "--artist-covers" in sys.argv
+if artist_covers:
+    cards = []
+    for key, group, color in (("favorite_artists", "", "#26964c"), ("top_artists", "long_term", "#b32368")):
+        path = config_path.with_name(f"{key}.png")
+        fixture = QImage(128, 128, QImage.Format.Format_RGB32)
+        fixture.fill(QColor(color))
+        assert fixture.save(str(path))
+        cards.append({
+            "key": "music_dna_card_" + key, "icon": "session_persona",
+            "groups": [{"key": "music_dna_card_" + group, "shelf": True, "rows": [{
+                "title": key, "imageUrl": path.as_uri(), "payload": key,
+                "imageSourceUrl": "https://open.spotify.com/artist/" + ("A" if group else "B") * 22,
+            }]}],
+        })
+    backend._music_dna_sections = cards
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
@@ -70,6 +86,31 @@ def rendered(item):
     raise AssertionError(item.objectName())
 
 try:
+    if artist_covers:
+        scroll = visible("musicDnaScroll").property("contentItem")
+        results = []
+        for key, color in (("favorite_artists", "#26964c"), ("top_artists", "#b32368")):
+            card = visible("music_dna_card_" + key)
+            if card.mapToItem(scroll, 0, 0).y() + card.height() > scroll.height():
+                scroll.setProperty("contentY", min(card.y(), scroll.property("contentHeight") - scroll.height()))
+            def current_cover(card=card):
+                for name in ("discoveryRoundedTrackCover", "discoveryArtworkImage"):
+                    if (cover := visible_item(card, name)) and cover.opacity() > 0:
+                        return cover
+                return None
+
+            for _ in range(50):
+                if chosen := current_cover():
+                    break
+                QTest.qWait(40)
+            assert chosen is not None, key
+            pixels = rendered(chosen)
+            assert pixels.pixelColor(pixels.width() // 2, pixels.height() // 2).name() == color
+            x, y = round(pixels.width() * 0.06), round(pixels.height() * 0.21)
+            results.append((key, pixels.pixelColor(0, 0).alpha(), pixels.pixelColor(x, y).alpha()))
+        assert results == [("favorite_artists", 0, 0), ("top_artists", 0, 0)], results
+        owner.transport.playback_command.assert_not_called()
+        sys.exit(0)
     hero = visible("musicDnaActiveHero")
     graphic = visible("musicDnaHelix")
     backdrop = visible("musicDnaHelixBackdrop")

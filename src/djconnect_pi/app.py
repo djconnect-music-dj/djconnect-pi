@@ -2211,8 +2211,9 @@ class DJConnectBackend(QObject):
     @Slot(QImage, float, result=str)
     def roundVisibleArtwork(self, pixels: QImage, corner_fraction: float) -> str:
         # This receives only an already-displayed local crop, never a URL.
+        # A square artist crop uses a radius of half its side for a circle.
         if (self._shutting_down or pixels.isNull() or max(pixels.width(), pixels.height()) > 224
-                or not 0 < corner_fraction <= 0.4):
+                or not 0 < corner_fraction <= 0.5):
             return ""
         return rounded_rendition(pixels, limit=224, fraction=corner_fraction)
 

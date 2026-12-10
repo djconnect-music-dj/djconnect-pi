@@ -5209,7 +5209,8 @@ BrandWindow {
             const target = artwork
             const ratio = Math.min(1, 224 / Math.max(cover.width, cover.height))
             const size = Qt.size(Math.max(1, Math.floor(cover.width * ratio)), Math.max(1, Math.floor(cover.height * ratio)))
-            const fraction = Math.min(0.4, Math.max(0, radius - contentInset) / Math.min(cover.width, cover.height))
+            const fraction = roundArtistCover ? 0.5
+                : Math.min(0.4, Math.max(0, radius - contentInset) / Math.min(cover.width, cover.height))
             attemptedRound = generation
             rounding = true
             if (!cover.grabToImage(function(result) {
@@ -6741,9 +6742,11 @@ BrandWindow {
                                             required property var modelData
                                             width: 96
                                             DiscoveryArtwork {
-                                                objectName: roundArtistCover ? "musicDnaFavoriteArtistArtwork" : ""
+                                                objectName: dnaCard.modelData.key === "music_dna_card_favorite_artists"
+                                                    ? "musicDnaFavoriteArtistArtwork" : "musicDnaPeriodArtistArtwork"
                                                 recommendation: artistTile.modelData
-                                                roundArtistCover: dnaCard.modelData.key === "music_dna_card_favorite_artists"
+                                                roundArtistCover: ["music_dna_card_favorite_artists", "music_dna_card_top_artists"]
+                                                    .includes(dnaCard.modelData.key)
                                                 horizontalViewport: roundArtistCover ? dnaArtistShelf : null
                                                 verticalViewport: roundArtistCover ? musicDnaScroll.contentItem : null
                                                 displayIcon: "session_persona"

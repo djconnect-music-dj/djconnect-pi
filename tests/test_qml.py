@@ -642,6 +642,22 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert "modelData.relevance" not in discover_block
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+@pytest.mark.parametrize("artist_covers", (False, True), ids=("mood", "artist-covers"))
+def test_qml_music_dna_matches_mood_and_artist_shelf_pixels(
+    tmp_path: Path, width: int, artist_covers: bool,
+) -> None:
+    probe = Path(__file__).parent / "probes/music_dna_mood_readback.py"
+    args = [sys.executable, str(probe), str(width), str(tmp_path / "music-dna.json")]
+    if artist_covers:
+        args.append("--artist-covers")
+    result = subprocess.run(
+        args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_music_dna_enable_is_available_in_disabled_screen() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
     settings_block = main_qml[main_qml.index("id: settingsPanel") : main_qml.index("MediaListPanel {")]
