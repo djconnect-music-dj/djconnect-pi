@@ -67,9 +67,15 @@ def main():
         drift = next(obj.parent() for obj in animations if obj.parent().property("driftX") is not None)
         assert drift.property("driftX") is not None
         before = drift.property("driftX")
-        QTest.qWait(200)
-        assert any(obj.property("running") for obj in animations) is wide
-        assert (drift.property("driftX") != before) is wide
+        if wide:
+            wait_for(lambda: all(obj.property("running") for obj in animations))
+            # The software renderer on a busy runner may not deliver a frame
+            # within 200 ms. Require actual motion within the bounded Qt loop.
+            wait_for(lambda: drift.property("driftX") != before)
+        else:
+            QTest.qWait(200)
+            assert not any(obj.property("running") for obj in animations)
+            assert drift.property("driftX") == before
         backend.cfg.paired = True
         backend.pairedChanged.emit()
         window.setProperty("activeScreen", "session")
@@ -82,10 +88,9 @@ def main():
             backend.cfg.paired = False
             backend.pairedChanged.emit()
             wait_for(lambda: now.property("visible"))
-            QTest.qWait(200)
             assert background("pairingPanel") is now
-            assert all(obj.property("running") for obj in animations)
-            assert drift.property("driftX") != before
+            wait_for(lambda: all(obj.property("running") for obj in animations))
+            wait_for(lambda: drift.property("driftX") != before)
         else:
             wait_for(lambda: background("pairingPanel") is None)
         assert not errors, errors
