@@ -23,6 +23,8 @@ def test_track_insight_pending_stays_readable_with_full_hero(tmp_path, width):
 
 
 def probe(width, path):
+    from dataclasses import replace
+    from time import monotonic
     from unittest.mock import Mock, patch
 
     from PySide6.QtCore import QPointF, Qt, QTimer
@@ -188,6 +190,45 @@ def probe(width, path):
         QTest.mouseClick(window, Qt.LeftButton,
                          pos=more.mapToScene(more.boundingRect().center()).toPoint())
         wait_for(lambda: window.property("activeScreen") == "more" and not shown("trackInsightAmbient"))
+        if width == 720:
+            # A request queued in Insight can legitimately complete after leaving
+            # that page. It must not stop independently qualified playback ticks.
+            playing = replace(replacement, progress_ms=12_250, output_device_id="fixture-speaker",
+                              output_device_active=True)
+            backend._apply_playback(playing)
+            def assert_progress_survives(route, slider_name):
+                window.setProperty("activeScreen", "trackinsight")
+                backend.refreshTrackInsight()
+                wait_for(lambda: backend.trackInsightLoading)
+                held = backend._run.call_args
+                assert held.kwargs["executor"] is backend._track_insight_executor
+                window.setProperty("activeScreen", route)
+                slider = wait_for(lambda: shown(slider_name))
+                backend._compactProgressReady.emit(playing, backend._about_music_scope(), monotonic())
+                wait_for(lambda: slider.property("value") > playing.progress_ms)
+                held.args[1]()
+                held.kwargs["done"]()
+                assert backend.trackInsightText == "Replacement fixture analysis"
+                assert not backend.trackInsightLoading and backend._track_insight_expiry_timer.isActive()
+                last = slider.property("value")
+                assert backend._compact_progress_timer.isActive(), f"{route} ticker stopped after Insight success"
+                wait_for(lambda: slider.property("value") > last)
+                assert backend.positionMilliseconds == playing.progress_ms
+                before_expiry = slider.property("value")
+                backend._expire_track_insight()  # Early wake reschedules without stopping the progress ticker.
+                wait_for(lambda: slider.property("value") > before_expiry)
+                assert backend._track_insight_expiry_timer.isActive()
+
+                return slider
+
+            assert_progress_survives("now", "nowPlaybackProgress")
+            slider = assert_progress_survives("control", "controlPlaybackProgress")
+
+            wall_clock[0] = 1041.0
+            before_expiry = slider.property("value")
+            backend._expire_track_insight()
+            assert not backend.trackInsightText and not backend._track_insight_expiry_timer.isActive()
+            wait_for(lambda: slider.property("value") > before_expiry)
         assert app is not None
     finally:
         delete(window)

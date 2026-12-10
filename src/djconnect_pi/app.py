@@ -7549,7 +7549,6 @@ class DJConnectBackend(QObject):
 
     def _schedule_track_insight_expiry(self) -> None:
         self._track_insight_expiry_timer.stop()
-        self._compact_progress_timer.stop()
         if self._track_insight_deadline is not None:
             remaining_ms = 1000 * (self._track_insight_deadline - self._session_controller._clock.now())
             self._track_insight_expiry_timer.start(max(1, math.ceil(remaining_ms)))
@@ -7731,6 +7730,7 @@ class DJConnectBackend(QObject):
         self._startup_refresh_timer.stop()
         self._settings_reconcile_timer.stop()
         self._track_insight_expiry_timer.stop()
+        self._compact_progress_timer.stop()
         self._track_insight_request_timer.stop()
         self._track_insight_request = None
         self._track_insight_future = None
