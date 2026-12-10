@@ -333,7 +333,11 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "height: 14" in main_qml
     assert "id: ambient" not in main_qml
     assert main_qml.count("AppBackground {}") >= 4
-    assert "id: mediaArt" in main_qml
+    assert "MediaListArtwork {" in main_qml
+    media_artwork_qml = qml_root.joinpath("MediaListArtwork.qml").read_text(encoding="utf-8")
+    assert 'objectName: "mediaArtworkRaw"' in media_artwork_qml
+    assert 'objectName: "mediaArtworkRounded"' in media_artwork_qml
+    assert 'source: tile.cropAllowed ? tile.artworkSource : ""' in media_artwork_qml
     assert "id: mediaText" in main_qml
     assert 'objectName: "mediaPlayIndicator"' in main_qml
     assert 'objectName: "mediaSearchInput"' in main_qml
