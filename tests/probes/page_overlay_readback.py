@@ -79,6 +79,10 @@ def tap(target):
 
 
 def overlay(scroll, top, bottom):
+    # A compact loader can expose a visible ScrollView before its layout
+    # and internally owned Flickable are ready. Keep the geometry assertions
+    # below; only wait for the real viewport to exist before inspecting it.
+    wait_for(lambda: scroll.height() > 0 and scroll.property("contentItem") is not None)
     flick = scroll.property("contentItem")
     assert scroll.height() > 0
     assert y(scroll) <= y(top) + 2
@@ -191,6 +195,7 @@ try:
         window.setProperty("activeScreen", route)
         viewport = item("mediaRows")
         toolbar = item("pageToolbar")
+        wait_for(lambda viewport=viewport: viewport.height() > 0)
         assert y(viewport) <= y(toolbar) + 2
         assert y(viewport) + viewport.height() >= y(nav) + nav.height()
         assert viewport.property("topMargin") >= toolbar.height()
