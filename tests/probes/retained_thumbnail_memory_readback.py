@@ -11,6 +11,8 @@ from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
     QIODevice,
+    QPointF,
+    Qt,
     QUrl,
 )
 from PySide6.QtGui import QGuiApplication, QImage
@@ -43,11 +45,17 @@ def probe(source, width, role, image_name):
     component.setData(source, QUrl.fromLocalFile(str(folder / "RetainedMemoryFixture.qml")))
     assert component.isReady(), [x.toString() for x in component.errors()]
     edition = {
-        "kind": "playback_observed", "role": "system", "session_id": "session", "entry_id": "test",
-        "spotify_source_url": expected_url, "historical_playback": {"title": "Test"},
+        "kind": "dj_moment" if role == "cover" else "conversation_dj" if role == "captured_reply_subject" else "playback_observed",
+        "role": "system", "session_id": "session", "entry_id": "test",
+        "title": "Redundant artist/category", "text": "Exact contribution body",
+        "requires_spotify_attribution": role in {"cover", "playback_thumbnail"},
+        "spotify_source_url": expected_url,
+        "historical_playback": {"title": "Test", "artist": "Fixture artist", "album": "Fixture album"}
+        if role == "playback_thumbnail" else {},
     }
     card = component.createWithInitialProperties({
         "entry": edition, "translate": engine.evaluate("(function(k) { return k; })"),
+        "compactPhoto": width == 720, "dateText": "9 dec. 2026", "selectionAvailable": True, "explorationAvailable": True,
         "entryArtwork": {"role":role, "source":data, "source_url":expected_url, "width":1920, "height":1080, "alt":"Test cover"},
     })
     assert card is not None, [x.toString() for x in component.errors()]
@@ -67,6 +75,43 @@ def probe(source, width, role, image_name):
               "implicit":[image.implicitWidth(),image.implicitHeight()]}
     assert max(result["implicit"]) <= 129, result
     assert abs(image.implicitWidth() / image.implicitHeight() - 1920 / 1080) < 0.05, result
+    if role in {"cover", "playback_thumbnail"}:
+        expected_label = "session_history_playback" if role == "playback_thumbnail" else "session_dj_contribution"
+        active = [item for item in card.findChildren(QQuickItem, "sessionContributionTitle") if item.isVisible()]
+        heading, = active
+        assert heading.property("text") == expected_label and heading.property("font").pixelSize() == 18
+        assert heading.parentItem().property("iconName") == ("music" if role == "playback_thumbnail" else "sparkles")
+        assert image.parentItem().width() <= image.parentItem().parentItem().width() - 8
+        assert image.mapToItem(card, QPointF()).x() < heading.mapToItem(card, QPointF()).x()
+        date = card.findChild(QQuickItem, "sessionHistoryEntryDate")
+        footer = card.findChild(QQuickItem, "sessionContributionAttribution")
+        logo = footer.property("spotifyFocusTarget")
+        assert logo.isVisible() and footer.property("spotifyURL") == expected_url
+        assert date.mapToItem(card, QPointF()).y() < logo.mapToItem(card, QPointF()).y()
+        if role == "playback_thumbnail":
+            assert card.findChild(QQuickItem, "sessionRetainedTellMore") is None
+            reply, = [f for f in card.findChildren(QQuickItem, "sessionRetainedAskAbout") if f.isVisible()]
+            track = card.findChild(QQuickItem, "sessionRetainedTrackTitle")
+            assert reply.mapToItem(card, QPointF()).x() > track.mapToItem(card, QPointF()).x()
+            assert card.findChild(QQuickItem, "sessionRetainedTrackArtist").property("text") == "Fixture artist"
+            assert card.findChild(QQuickItem, "sessionRetainedTrackAlbum").property("text") == "Fixture album"
+            asks = []
+            card.tellMore.connect(lambda sid, eid: asks.append((sid, eid)))
+            track.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Return)
+            assert asks == [("session", "test")]
+        else:
+            assert card.findChild(QQuickItem, "sessionRetainedBody").property("text") == edition["text"]
+            card.setProperty("entryArtwork", {})
+            card.setProperty("entry", {**edition, "requires_spotify_attribution": False, "spotify_source_url": ""})
+            QTest.qWait(40)
+            assert not logo.isVisible() and image.property("source").isEmpty()
+            fallback = card.findChild(QQuickItem, "sessionRetainedContributionAvatar")
+            assert fallback and fallback.isVisible() and fallback.width() <= 44
+            card.setProperty("entryArtwork", {"role": role, "source": data, "source_url": expected_url,
+                                              "width": 1920, "height": 1080, "alt": "Test cover"})
+            card.setProperty("entry", edition)
+            QTest.qWait(100)
     page.setVisible(False)
     QTest.qWait(20)
     assert image.property("source").isEmpty(), "hidden page must release the decoded image"
@@ -152,6 +197,7 @@ width = int(sys.argv[1])
 source = (folder / "SessionRetainedEntry.qml").read_bytes()
 for role, name in (
     ("playback_thumbnail", "sessionRetainedPlaybackCover"),
+    ("cover", "sessionRetainedContributionArtwork"),
     ("captured_reply_subject", "sessionRetainedReplyArtwork"),
 ):
     probe(source, width, role, name)

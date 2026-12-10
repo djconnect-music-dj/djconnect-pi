@@ -44,6 +44,9 @@ def retained_artwork_lease(entry, audience, language, now, session_deadline=None
                     or (subject_type == "album" and (album not in (None, subject["uri"]) or art.get("edition_basis") != "original_bound"))
                     or (subject_type == "artist" and (album is not None or art.get("edition_basis") != "not_applicable"))):
                 return None
+        elif entry.get("kind") == "dj_moment":
+            if not _contribution_artwork_matches(art, subject_type, album, audience):
+                return None
         elif not _playback_thumbnail_matches(entry, art, subject_type, source_url, album, audience):
             return None
         captured, expires = timestamp(art["captured_at"]), timestamp(art["expires_at"])
@@ -74,6 +77,23 @@ def retained_artwork_lease(entry, audience, language, now, session_deadline=None
     except (KeyError, TypeError, AttributeError, ValueError):
         return None
     return None
+
+
+def _contribution_artwork_matches(art, subject_type, album, audience):
+    # Already granted exact entry, never use a playback/captured-reply role or
+    # reinterpret a moment/current-only grant as a historic asset.
+    if (audience not in ("active_flow", "historical")
+            or art.get("historical_display_allowed") is not (audience == "historical")
+            or art.get("active_flow_display_allowed") is not (audience == "active_flow")
+            or type(art.get("current_display_allowed")) is not bool
+            or (audience == "historical" and art["current_display_allowed"] is not False)):
+        return False
+    role, edition = art.get("role"), art.get("edition_basis")
+    if subject_type == "artist":
+        return role == "contextual_artist" and edition == "not_applicable" and album is None
+    if subject_type == "album":
+        return role == "cover" and edition == "original_bound" and album is None
+    return role == "cover" and (edition == "provider_resolved_now" or edition == "original_bound" and album is not None)
 
 
 def _spotify_playback_observation(entry):
@@ -141,6 +161,14 @@ class RetainedArtworkPreparation(ForecastImages):
         if entry.get("kind") == "conversation_dj":
             if (capability.get("captured_reply_subjects") is not True or entry.get("role") != "assistant"
                     or not text(entry.get("text")).strip()):
+                return None, None
+        elif entry.get("kind") == "dj_moment":
+            # The private provider reference deliberately isn't in the retained
+            # projection. Only expose the existing explicit prepare affordance
+            # for visibly Spotify-linked contributions; Core decides eligibility.
+            if audience not in ("active_flow", "historical") or not re.fullmatch(
+                    r"https://open\.spotify\.com/(track|album|artist)/[A-Za-z0-9]{22}",
+                    text(entry.get("spotify_source_url"), 100)):
                 return None, None
         elif (audience != "historical" or not re.fullmatch(r"spotify:album:[A-Za-z0-9]{22}",
                 text(_spotify_playback_observation(entry).get("album_uri"), 36))):

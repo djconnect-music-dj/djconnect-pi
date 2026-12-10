@@ -1983,11 +1983,23 @@ def test_archive_timing_labels_unconfirmed_times_and_adds_the_end_date_after_mid
         "interrupted_at": "2026-10-19T14:35:00Z",
     }
     complete = owner.formatArchiveTiming(interrupted)
-    assert "26 u 1 min" in complete and complete.count("2026") == 2
+    assert "26 uur en 1 minuut" in complete and complete.count("2026") == 2
     missing_start = owner.formatArchiveTiming({**interrupted, "started_at": ""})
     assert "begintijd onbekend" in missing_start and missing_start.count("2026") == 2
     reversed_order = owner.formatArchiveTiming({**interrupted, "interrupted_at": "2026-10-18T12:33:00Z"})
     assert "eindtijd onbekend" in reversed_order and reversed_order.count("2026") == 1
+
+
+@pytest.mark.parametrize(("language", "minutes", "expected"), [
+    ("nl", 0, "Minder dan 1 minuut"), ("nl", 1, "1 minuut"), ("nl", 15, "15 minuten"),
+    ("nl", 60, "1 uur"), ("nl-NL", 607, "10 uur en 7 minuten"),
+    ("en", 61, "1 hour and 1 minute"), ("de", 607, "10 Stunden und 7 Minuten"),
+    ("fr", 607, "10 heures et 7 minutes"), ("es", 607, "10 horas y 7 minutos"),
+])
+def test_localized_full_archive_duration(language, minutes, expected):
+    from djconnect_pi.i18n import format_archive_duration
+
+    assert format_archive_duration(language, minutes) == expected
 
 
 def paged_timeline(owner):

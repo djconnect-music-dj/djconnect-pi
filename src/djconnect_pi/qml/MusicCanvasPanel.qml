@@ -632,6 +632,7 @@ GlassSheet {
             }
         }
         GlassButton {
+            id: refreshArtwork
             objectName: "musicCanvasNewArtwork"
             visible: !!panel.target.artwork_available
             Layout.alignment: Qt.AlignHCenter
@@ -642,6 +643,57 @@ GlassSheet {
             busy: !!panel.target.artwork_pending
             enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
             opacity: enabled || busy ? 1 : 0.4
+            implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
+            Accessible.description: busy ? panel.tr("working") : ""
+            // Match the Apple action: keep the icon/title centered as a
+            // single group. The spinner overlays a reserved trailing slot.
+            contentItem: Item {
+                readonly property int sideInset: 34
+                implicitWidth: artworkLabel.implicitWidth + sideInset * 2
+                implicitHeight: artworkLabel.implicitHeight
+                RowLayout {
+                    id: artworkLabel
+                    objectName: "musicCanvasArtworkLabelGroup"
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, Math.max(0, parent.width - parent.sideInset * 2))
+                    spacing: 10
+                    FeatureIcon {
+                        objectName: "musicCanvasArtworkGlyph"
+                        iconName: refreshArtwork.iconName
+                        iconColor: refreshArtwork.foregroundColor
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        Accessible.ignored: true
+                    }
+                    Text {
+                        objectName: "musicCanvasArtworkLabel"
+                        text: refreshArtwork.text
+                        textFormat: Text.PlainText
+                        color: refreshArtwork.foregroundColor
+                        font: refreshArtwork.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        wrapMode: Text.Wrap
+                        Layout.minimumWidth: 0
+                        Layout.fillWidth: true
+                        Accessible.ignored: true
+                    }
+                }
+                Loader {
+                    active: refreshArtwork.busy && refreshArtwork.visible
+                    visible: active
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 26
+                    height: 26
+                    sourceComponent: BrandBusyIndicator {
+                        objectName: "buttonBusyIndicator"
+                        palette.dark: refreshArtwork.foregroundColor
+                        running: true
+                        Accessible.ignored: true
+                    }
+                }
+            }
             onClicked: panel.controller.newArtwork()
         }
         GlassButton {

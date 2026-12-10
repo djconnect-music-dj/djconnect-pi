@@ -71,7 +71,8 @@ engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
 engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
 window, = engine.rootObjects()
-window.resize(width, 1920 if width == 1200 else 720)
+height = int(sys.argv[3]) if len(sys.argv) > 3 else (1920 if width == 1200 else 720)
+window.resize(width, height)
 window.setProperty("splashVisible", False)
 window.setProperty("activeScreen", "games")
 window.requestActivate()
@@ -82,8 +83,16 @@ try:
     game = find(content, "gamesPanel")
     start = find(game, "gameStart")
     pad = find(game, "gameDirectionPad")
+    card = find(game, "gameContentCard")
+    viewport = find(game, "gameViewport")
+    instructions = find(game, "gameInstructions")
+    portrait = width >= 900 and height > width
+
+    def bottom(item):
+        return item.mapToScene(QPointF(0, item.height())).y()
+
     canvas = find(game, "gameCanvas")
-    assert canvas.width() > 0 and abs(canvas.width() / 320 - canvas.height() / 170) < 0.001
+    assert canvas.width() > 0 and abs(canvas.width() / 320 - canvas.height() / game.property("boardHeight")) < 0.001
     blanking = []
     start_visibility = []
     window.screenBlankedChanged.connect(lambda: blanking.append(window.property("screenBlanked")))
@@ -97,15 +106,30 @@ try:
         click(window, center(find(game, f"gameSelect-{name}")))
         assert game.property("gameId") == name and start.isVisible()
         QTest.qWait(30)
-        logical_height = 340 if name == "asteroids" else 170
+        logical_height = game.property("boardHeight")
+        base_height = 340 if name == "asteroids" else 170
         assert math.isclose(canvas.width() / canvas.height(), 320 / logical_height)
+        assert instructions.isVisible() and instructions.height() > 0
+        assert bottom(viewport) < bottom(pad) < bottom(instructions) <= bottom(card)
+        assert bottom(card) <= height - (120 if width < 900 else 130) + 1
+        if portrait:
+            assert math.isclose(bottom(card), height - 130, abs_tol=1)
+            assert viewport.height() > height * 0.66
+            assert logical_height > base_height
+            assert abs(center(canvas).y() - center(viewport).y()) <= 1
+            assert math.isclose(canvas.height(), viewport.height() - 8, abs_tol=1)
+        else:
+            assert logical_height == base_height
+            assert viewport.height() <= (viewport.width() - 8) * logical_height / 320 + 9
+        print(width, height, name, "card", round(card.height()), "viewport", round(viewport.height()),
+              "canvas", round(canvas.height()), "pad", round(pad.height()))
         canvas_corner = canvas.mapToScene(QPointF(canvas.width(), canvas.height()))
         assert canvas_corner.x() <= window.width() and canvas_corner.y() <= window.height()
         click(window, center(start))
         assert game.property("playing"), (width, name, window.isActive(), game.property("gameplayActive"))
         if name == "pong":
             click(window, canvas.mapToScene(QPointF(canvas.width() / 2, canvas.height() / 4)).toPoint())
-            assert abs(game.property("paddleY") - 42.5) <= 1
+            assert abs(game.property("paddleY") - logical_height / 4) <= 1
         point = center(find(pad, f"gamePad-{direction}"))
         QTest.mouseMove(window, point)
         QTest.qWait(40)
@@ -123,6 +147,32 @@ try:
                 assert game.property(controlled) == -1
         assert not start_visibility, (width, name, start_visibility)
     assert not blanking, blanking
+
+    if portrait:
+        for name, entity in (("pong", "paddleY"), ("fly", "planeY")):
+            click(window, center(find(game, f"gameSelect-{name}")))
+            click(window, canvas.mapToScene(QPointF(canvas.width() * 0.5, canvas.height() * 0.8)).toPoint())
+            assert abs(game.property(entity) - game.property("boardHeight") * 0.8) < 1
+            assert game.property(entity) > 170
+        click(window, center(find(game, "gameSelect-pacman")))
+        click(window, center(start))
+        resize_timer = next(timer for timer in game.findChildren(QObject)
+                            if timer.metaObject().className() == "QQmlTimer" and timer.property("interval") == 33)
+        assert QMetaObject.invokeMethod(resize_timer, "stop", Qt.DirectConnection)
+        game.setProperty("score", 17)
+        assert game.setProperty("pellets", engine.evaluate("[0, 3]"))
+        initial_height = game.property("boardHeight")
+        initial_y = game.property("pacmanY")
+        window.resize(width, height - 240)
+        QTest.qWait(70)
+        assert game.property("boardHeight") < initial_height
+        assert game.property("pacmanY") < initial_y
+        assert game.property("playing") and game.property("score") == 17
+        assert game.property("pellets").toVariant() == [0, 3]
+        window.resize(width, height)
+        QTest.qWait(70)
+        assert math.isclose(game.property("pacmanY"), initial_y, abs_tol=0.001)
+        assert QMetaObject.invokeMethod(resize_timer, "start", Qt.DirectConnection)
 
     for name in ("pong", "asteroids", "fly", "pacman"):
         click(window, center(find(game, f"gameSelect-{name}")))
@@ -163,7 +213,7 @@ try:
 
     click(window, center(find(game, "gameSelect-pong")))
     assert QMetaObject.invokeMethod(game, "startGame", Qt.DirectConnection)
-    for boundary, velocity in ((6, -2), (164, 2)):
+    for boundary, velocity in ((6, -2), (game.property("boardHeight") - 6, 2)):
         game.setProperty("ballX", 160)
         game.setProperty("ballY", boundary)
         game.setProperty("ballVY", velocity)
@@ -180,7 +230,7 @@ try:
         assert (game.property("ballX"), game.property("ballY")) == (28, 32)
         assert game.property("playing") and not start.isVisible()
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
-    assert (game.property("ballX"), game.property("ballY")) == (160, 86)
+    assert (game.property("ballX"), game.property("ballY")) == (160, game.property("boardCenterY"))
     assert game.property("playing") and not start.isVisible()
 
     click(window, center(find(game, "gameSelect-asteroids")))
@@ -205,16 +255,17 @@ try:
         assert math.isclose(game.property("asteroidY"), 61.5 + bonus)
 
     game.setProperty("asteroidX", game.property("shipX"))
-    game.setProperty("asteroidY", 280)
+    meteor_height = game.property("boardHeight")
+    game.setProperty("asteroidY", meteor_height - 60)
     game.setProperty("asteroidShape", 3)
     frame_timer = next(timer for timer in game.findChildren(QObject)
                        if timer.metaObject().className() == "QQmlTimer" and timer.property("interval") == 33)
     assert QMetaObject.invokeMethod(frame_timer, "stop", Qt.DirectConnection)
     assert QMetaObject.invokeMethod(game, "fire", Qt.DirectConnection)
-    assert game.property("asteroidBulletY") == 290
+    assert game.property("asteroidBulletY") == meteor_height - 50
     assert game.property("cannonRecoilTicks") == 6
     flash_position = canvas.mapToScene(QPointF(
-        canvas.width() * game.property("shipX") / 320, canvas.height() * 285 / 340,
+        canvas.width() * game.property("shipX") / 320, canvas.height() * (meteor_height - 55) / meteor_height,
     )).toPoint()
     QTest.qWait(70)
     assert window.grabWindow().pixelColor(flash_position).lightness() > 235
@@ -232,7 +283,7 @@ try:
     impact = game.property("explosions").property(0)
     spark_position = canvas.mapToScene(QPointF(
         canvas.width() * (impact.property("x").toNumber() + 6) / 320,
-        canvas.height() * impact.property("y").toNumber() / 340,
+        canvas.height() * impact.property("y").toNumber() / meteor_height,
     )).toPoint()
     QTest.qWait(70)
     spark = window.grabWindow().pixelColor(spark_position)
@@ -242,7 +293,7 @@ try:
     game.setProperty("asteroidY", 150)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 81 and game.property("asteroidY") > 150
-    game.setProperty("asteroidY", 320)
+    game.setProperty("asteroidY", meteor_height - 20)
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 0 and game.property("asteroidY") == 42
     assert game.property("playing") and not start.isVisible()

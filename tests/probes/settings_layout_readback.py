@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -80,13 +80,13 @@ def screenshot(suffix):
 try:
     scroll = item("settingsScroll")
     groups = item("settingsGroups")
-    good = item("settingsDisplayGroup")
+    good = item("settingsAppGroup")
     wait_for(lambda: good.width() > 0 and not item("launchSplash").isVisible())
     QTest.qWait(160)
     assert groups.property("columns") == (1 if width == 720 else 2)
     cards = [item(name) for name in (
-        "settingsDisplayGroup", "settingsConnectionGroup", "settingsProfileHeading",
-        "settingsMusicDnaGroup", "settingsMaintenanceGroup", "settingsDeviceGroup",
+        "settingsAppGroup", "settingsProfileHeading", "settingsMusicDnaGroup",
+        "settingsDisplayGroup", "settingsConnectionGroup", "settingsMaintenanceGroup", "settingsDeviceGroup",
     )]
     positions = [scene_position(card) for card in cards]
     assert len({round(position.x()) for position in positions}) == (1 if width == 720 else 2)
@@ -106,6 +106,13 @@ try:
         control = item(control_name)
         assert control.height() >= 44, (control_name, control.width(), control.height())
         assert control.width() >= 48, control_name
+    expected_app_order = ["settingsLanguage", "glassAppearanceToggle", "settingsDemoMode",
+                          "settingsPairAgain", "settingsLogLevel"]
+    app_children = {child.objectName(): child for child in descendants(good)}
+    app_y = [scene_position(app_children[name]).y() for name in expected_app_order]
+    assert all(a < b for a, b in itertools.pairwise(app_y)), app_y
+    assert "settingsBrightness" not in app_children
+    assert "settingsRebootDevice" not in app_children
     assert item("settingsLanguage").property("currentValue") == language
     assert not item("settingsOpenLocalTerminal").isEnabled()
     # Complete the synthetic on-open profile read without a real request.
@@ -180,6 +187,23 @@ try:
     wait_for(lambda: not visible_options())
     assert language_picker.property("currentValue") == language
 
+    dna_status = item("musicDnaSettingsStatusText")
+    backend._music_dna_loaded = False
+    backend._music_dna_busy = True
+    backend._music_dna_error = ""
+    backend.musicDnaChanged.emit()
+    wait_for(lambda: dna_status.property("text") == backend.t("music_dna_loading_profile"))
+    assert not any(action.isEnabled() for action in export_actions)
+    backend._music_dna_busy = False
+    backend.musicDnaChanged.emit()
+    wait_for(lambda: dna_status.property("text") == backend.t("music_dna_profile_unavailable"))
+    backend._music_dna_error = "Fixture: could not read profile"
+    backend.musicDnaChanged.emit()
+    wait_for(lambda: dna_status.property("text") == "Fixture: could not read profile")
+    backend._music_dna_error = ""
+    backend._music_dna_loaded = True
+    backend.musicDnaChanged.emit()
+
     back = item("settingsBack")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, back.mapToScene(back.boundingRect().center()).toPoint())
     wait_for(lambda: window.property("activeScreen") == "more")
@@ -240,6 +264,21 @@ try:
     transport = item("aboutHaConnectionTransport")
     status = item("aboutHaConnectionStatus")
     music = item("aboutMusicBackendStatus")
+    for section, label_text, value in (
+        (about, backend.t("version"), item("aboutAppVersion")),
+        (card, backend.t("about_connection_server"), address),
+        (about, "GitHub", item("aboutSourceRepository")),
+    ):
+        label = next(child for child in descendants(section)
+                     if child.property("text") == label_text)
+        label_position, value_position = label.mapToScene(QPointF()), value.mapToScene(QPointF())
+        if width < 900:
+            assert abs(label_position.x() - value_position.x()) <= 1
+            assert value_position.y() >= label_position.y() + label.height()
+        else:
+            assert value_position.x() > label_position.x() + label.width() - 1, (label_text, label_position, label.width(), value_position)
+            assert label_position.y() < value_position.y() + value.height()
+            assert value_position.y() < label_position.y() + label.height()
     assert address.property("text") == backend.t("about_connection_route_unconfirmed")
     assert music.property("text") == backend.t("about_music_unconfirmed")
     backend._about_connection_origin = (backend._private_read_context(), "https://remote.example", False)
@@ -249,26 +288,21 @@ try:
     assert mode.property("text") == backend.t("about_connection_remote")
     assert status.property("color") == mode.property("valueColor") == transport.property("valueColor")
     assert address.property("color") != status.property("color")
+    assert not any(child.objectName() in ("aboutCopyValueAction", "aboutCopyDeviceId", "aboutCopyActiveHaAddress")
+                   for child in descendants(about))
     backend._backend_available = False
     backend.backendAvailableChanged.emit()
     wait_for(lambda: address.property("text") == backend.t("ha_address_inactive"))
     assert mode.property("text") == transport.property("text") == backend.t("ha_address_inactive")
     assert status.property("color") != transport.property("valueColor")
-    for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutCopyDeviceId",
-                        "aboutCopyValueAction", "aboutSourceRepository", "aboutClose"):
+    for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutSourceRepository", "aboutClose"):
         action = item(action_name)
         assert action.property("background") is None
         assert action.width() >= 48 and action.height() >= 48
-    copy_version = next(child for child in descendants(item("aboutAppVersion"))
-                        if child.objectName() == "aboutCopyValueAction")
-    copy_version.forceActiveFocus(Qt.TabFocusReason)
-    wait_for(lambda: copy_version.property("visualFocus"))
-    QTest.keyClick(window, Qt.Key.Key_Space)
-    assert app.clipboard().text() == backend.version
     close = item("aboutClose")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, close.mapToScene(close.boundingRect().center()).toPoint())
     wait_for(lambda: not about.isVisible())
-    print(f"PASS width {width}: About omits client type, uses plain text, keyboard copy, touch close")
+    print(f"PASS width {width}: About omits client type, retains plain values without copy links, touch close")
 finally:
     delete(window)
     delete(engine)

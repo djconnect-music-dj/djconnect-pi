@@ -129,6 +129,7 @@ from .session_history_view import (
     presented_history,
     retained_contribution_preview,
 )
+from .session_playback_artwork import rounded_rendition
 from .session_playback_control import (
     MODE_CONFIRMATION_DELAY,
     OUTPUT_CONFIRMATION_DELAYS,
@@ -278,6 +279,8 @@ class _AskDjBusyQuestion:
 
 
 COMPACT_PROGRESS_MAX_AGE_MS = 6000
+ASK_DJ_ACK_KEY = "session_question_accepted"
+ASK_DJ_ACK_DISPLAY_MS = 2500
 MEDIA_START_READBACK_DELAY_MS = 1100
 
 
@@ -446,6 +449,7 @@ class DJConnectBackend(QObject):
         self._toast_text = ""
         self._toast_icon = TOAST_ICON_FALLBACK
         self._toast_visible = False
+        self._pending_refresh_toast = ""
         self._translation_version = 0
         self._version_mismatch_visible = False
         self._version_mismatch_generation = 0
@@ -482,6 +486,11 @@ class DJConnectBackend(QObject):
         self._ask_dj_history_revision = 0
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
+        self._ask_dj_ack_timer = QTimer(self)
+        self._ask_dj_ack_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._ask_dj_ack_timer.setInterval(ASK_DJ_ACK_DISPLAY_MS)
+        self._ask_dj_ack_timer.setSingleShot(True)
+        self._ask_dj_ack_timer.timeout.connect(self.askDjChanged.emit)
         self._ask_dj_unconfirmed_submission = None
         self._ask_dj_delete_capabilities = None
         self._ask_dj_deleted_ids = set()
@@ -533,6 +542,7 @@ class DJConnectBackend(QObject):
         self._track_insight_text = ""
         self._track_insight_error = ""
         self._track_insight_items: list[dict[str, object]] = []
+        self._track_insight_body_descriptors: list[dict[str, str]] = []
         self._track_insight_sections: list[dict[str, object]] = []
         self._track_insight_visualizer: dict[str, object] = {}
         self._application_foreground = True
@@ -1625,13 +1635,23 @@ class DJConnectBackend(QObject):
         return self._track_insight_items
 
     @Property("QVariantList", notify=trackInsightChanged)
+    def trackInsightBodyDescriptors(self) -> list[dict[str, str]]:
+        return self._track_insight_body_descriptors
+
+    @Property("QVariantList", notify=trackInsightChanged)
     def trackInsightShareMeters(self) -> list[dict[str, object]]:
         return [item for item in self._track_insight_items if "shareFraction" in item]
 
     @Property("QVariantList", notify=trackInsightChanged)
     def trackInsightSections(self) -> list[dict[str, object]]:
         shown = (self._track_insight_text, self._track_insight_verified_credit.get("context"))
-        return _track_insight_detail_sections(self._track_insight_sections, shown)
+        descriptors = {entry["id"]: entry["value"] for entry in self._track_insight_body_descriptors}
+        return [
+            section for section in _track_insight_detail_sections(self._track_insight_sections, shown)
+            if (section.get("id") not in {"mood", "vibe", "texture"} or section["id"] in descriptors)
+            and not (section.get("id") in descriptors and section.get("body") == descriptors[section["id"]]
+                     and not any(section.get(key) for key in ("details", "source", "confidence")))
+        ]
 
     @Property("QVariantMap", notify=trackInsightChanged)
     def trackInsightVisualizer(self) -> dict[str, object]:
@@ -2169,6 +2189,14 @@ class DJConnectBackend(QObject):
     @Slot(QImage, result=str)
     def sampleArtworkTint(self, pixels: QImage) -> str:
         return "" if self._shutting_down else displayed_artwork_tint(pixels)
+
+    @Slot(QImage, float, result=str)
+    def roundVisibleArtwork(self, pixels: QImage, corner_fraction: float) -> str:
+        # This receives only an already-displayed local crop, never a URL.
+        if (self._shutting_down or pixels.isNull() or max(pixels.width(), pixels.height()) > 224
+                or not 0 < corner_fraction <= 0.4):
+            return ""
+        return rounded_rendition(pixels, limit=224, fraction=corner_fraction)
 
     @Property(int, notify=moodChanged)
     def moodValue(self) -> int:
@@ -2863,6 +2891,9 @@ class DJConnectBackend(QObject):
             self._application_foreground = foreground
             self._music_dna_foreground_epoch += 1
             if not foreground:
+                if self._ask_dj_ack_timer.isActive():
+                    self._ask_dj_ack_timer.stop()
+                    self.askDjChanged.emit()
                 self.cancelPlaybackSeek()
                 self.closeAskDjHelp()
                 self._invalidate_ai_backend_status()
@@ -2931,7 +2962,7 @@ class DJConnectBackend(QObject):
             self._clear_track_insight()
         playback = deepcopy(self.playback)
         if manual:
-            self.showToastForContext(self.tr_key("refreshing"), "trackinsight")
+            self._show_pending_refresh_toast("trackinsight")
         self._track_insight_request = scope
         if self._track_insight_error:
             self._track_insight_error = ""
@@ -2945,6 +2976,7 @@ class DJConnectBackend(QObject):
     def _finish_track_insight_request(self, scope: tuple) -> None:
         if self._track_insight_request is scope:
             self._track_insight_request = None
+            self._finish_pending_refresh_toast("trackinsight")
             self.trackInsightLoadingChanged.emit()
 
     def _playback_seek_context(self, playback: Playback) -> tuple | None:
@@ -4285,6 +4317,7 @@ class DJConnectBackend(QObject):
                 self._set_ask_dj_busy(False)
 
         self._clear_ask_dj_catalogue_reply(notify=False)
+        self._ask_dj_ack_timer.stop()
         self._set_ask_dj_busy(True)
         self._question_executor.submit(execute)
         return True
@@ -4314,7 +4347,11 @@ class DJConnectBackend(QObject):
     def askDjDeliveryKey(self) -> str:
         if self.askDjHistoryDenied:
             return "ask_dj_history_access_denied"
-        return "ask_dj_clear_unconfirmed" if self._ask_dj_clear_unconfirmed else self._ask_dj_delivery_key
+        if self._ask_dj_clear_unconfirmed:
+            return "ask_dj_clear_unconfirmed"
+        if self._ask_dj_delivery_key == ASK_DJ_ACK_KEY and not self._ask_dj_ack_timer.isActive():
+            return ""
+        return self._ask_dj_delivery_key
 
     @Property(str, notify=askDjChanged)
     def askDjUnconfirmedQuestion(self) -> str:
@@ -4381,13 +4418,19 @@ class DJConnectBackend(QObject):
         if (not self._application_foreground or self._shutting_down or self._demo_mode
                 or ticket != self._private_read_context()):
             return
+        same_ack = (self._ask_dj_delivery_key == ASK_DJ_ACK_KEY and key == ASK_DJ_ACK_KEY
+                    and self._ask_dj_delivery_message_id == message_id)
+        if not same_ack:
+            self._ask_dj_ack_timer.stop()
+            if key == ASK_DJ_ACK_KEY and (not message_id or not self._ask_dj_has_answer(message_id)):
+                self._ask_dj_ack_timer.start()
         self._ask_dj_delivery_key = key
         self._ask_dj_delivery_message_id = message_id
         self._ask_dj_unconfirmed_submission = unconfirmed
         if key != "session_question_busy":
             self._ask_dj_busy_question = None
         self.askDjChanged.emit()
-        if key:
+        if key and key != ASK_DJ_ACK_KEY:
             self._show_toast(self.tr_key(key), 5000, "askdj")
 
     def _ask_dj_can_dispatch_action(self) -> bool:
@@ -4715,7 +4758,7 @@ class DJConnectBackend(QObject):
             return
         self._set_music_dna_busy(True)
         if show_toast:
-            self.showToastForContext(self.tr_key("refreshing"), "musicdna")
+            self._show_pending_refresh_toast("musicdna")
         if action == "settings":
             scope = self._music_dna_readback_scope()
 
@@ -4863,7 +4906,7 @@ class DJConnectBackend(QObject):
             self._music_discovery_consent_rejected = False
         self._set_music_discovery_busy(True)
         if action == "refresh":
-            self.showToastForContext(self.tr_key("refreshing"), "discover")
+            self._show_pending_refresh_toast("discover")
         if action == "accept":
             scope = self._music_dna_readback_scope()
 
@@ -5315,21 +5358,32 @@ class DJConnectBackend(QObject):
             buffer.deleteLater()
             sink.deleteLater()
 
-    def _show_toast(self, text: str, duration_ms: int = 2000, context: str = "") -> None:
+    def _show_toast(self, text: str, duration_ms: int = 2000, context: str = "", *, pending_refresh: bool = False) -> None:
         text = text.strip()
         if not text:
             return
+        self._pending_refresh_toast = context if pending_refresh else ""
         self._toast_text = text
         self._toast_icon = _toast_icon_for_context(context)
         self._toast_visible = True
         self.toastChanged.emit()
-        self._toast_timer.setInterval(duration_ms)
-        self._toast_timer.start()
+        self._toast_timer.stop()
+        if not pending_refresh:
+            self._toast_timer.start(duration_ms)
+
+    def _show_pending_refresh_toast(self, context: str) -> None:
+        self._show_toast(self.tr_key("refreshing"), context=context, pending_refresh=True)
+
+    def _finish_pending_refresh_toast(self, context: str) -> None:
+        # Only dismiss a pending notice; a completion or an unrelated toast takes precedence.
+        if self._pending_refresh_toast == context:
+            self.hideToast()
 
     @Slot()
     def hideToast(self) -> None:
         if not self._toast_visible and not self._toast_text:
             return
+        self._pending_refresh_toast = ""
         self._toast_visible = False
         self._toast_text = ""
         self._toast_icon = TOAST_ICON_FALLBACK
@@ -6923,6 +6977,7 @@ class DJConnectBackend(QObject):
             self._ask_dj_deleted_request_ids.clear()
         self._ask_dj_withdrawn_ids.clear()
         self._ask_dj_withdrawn_entries.clear()
+        self._ask_dj_ack_timer.stop()
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
         self._ask_dj_unconfirmed_submission = None
@@ -7046,12 +7101,16 @@ class DJConnectBackend(QObject):
         if self._music_dna_busy == value:
             return
         self._music_dna_busy = value
+        if not value:
+            self._finish_pending_refresh_toast("musicdna")
         self.musicDnaChanged.emit()
 
     def _set_music_discovery_busy(self, value: bool) -> None:
         if self._music_discovery_busy == value:
             return
         self._music_discovery_busy = value
+        if not value:
+            self._finish_pending_refresh_toast("discover")
         self.musicDiscoveryChanged.emit()
 
     def _set_favorite_busy(self, value: bool) -> None:
@@ -7321,6 +7380,7 @@ class DJConnectBackend(QObject):
         self._track_insight_items = list(message.get("items")) if isinstance(message.get("items"), list) else []
         self._track_insight_sections = list(analysis.get("sections")) if isinstance(analysis.get("sections"), list) else []
         raw_analysis = track.get("analysis", {}) if isinstance(track, dict) else {}
+        self._track_insight_body_descriptors = track.get("bodyDescriptors", []) if isinstance(track, dict) else []
         self._track_insight_verified_credit = track.get("verifiedCredit", {}) if isinstance(track, dict) else {}
         metadata_only = raw_analysis.get("basis") == "unmeasured_metadata_only_v1"
         summary_key = message.get("trackInsightSummaryKey")
@@ -7453,6 +7513,7 @@ class DJConnectBackend(QObject):
         self._track_insight_audio_notice = False
         self._track_insight_verified_credit = {}
         self._track_insight_items = []
+        self._track_insight_body_descriptors = []
         self._track_insight_sections = []
         self._track_insight_visualizer = {}
         self._track_insight_result_scope = None
@@ -7575,6 +7636,7 @@ class DJConnectBackend(QObject):
         self.closeAskDjHelp()
         self._edge_back_gesture.cancel()
         _LOGGER.info("Stopping DJConnect Pi client backend")
+        self._ask_dj_ack_timer.stop()
         self._poll_timer.stop()
         self._event_timer.stop()
         self._shared_settings_timer.stop()
@@ -8416,6 +8478,7 @@ def _track_insight_text(item: dict[str, object]) -> str:
 def _track_insight_data(item: dict[str, object]) -> dict[str, object]:
     payload = _track_insight_payload(item)
     analysis = payload.get("analysis") if isinstance(payload.get("analysis"), dict) else {}
+    verified_credit = track_insight_verified_credit(analysis)
     visualizer = _first_dict(
         payload.get("visualisation"),
         payload.get("visualization"),
@@ -8427,7 +8490,8 @@ def _track_insight_data(item: dict[str, object]) -> dict[str, object]:
     return {
         "track": payload.get("track") if isinstance(payload.get("track"), dict) else {},
         "analysis": _track_insight_allowed_analysis(analysis),
-        "verifiedCredit": track_insight_verified_credit(analysis),
+        "verifiedCredit": verified_credit,
+        "bodyDescriptors": _track_insight_body_descriptors(payload, analysis, credit=bool(verified_credit)),
         "music_dna": payload.get("music_dna") if isinstance(payload.get("music_dna"), dict) else {},
         "visual_profile": payload.get("visual_profile") if isinstance(payload.get("visual_profile"), dict) else {},
         "visualizer": visualizer,
@@ -8437,6 +8501,49 @@ def _track_insight_data(item: dict[str, object]) -> dict[str, object]:
         "cache": payload.get("cache") if isinstance(payload.get("cache"), dict) else {},
         "error": str(payload.get("error") or item.get("error") or "").strip(),
     }
+
+
+def _track_insight_body_descriptors(
+    payload: dict[str, object], analysis: dict[str, object], *, credit: bool,
+) -> list[dict[str, str]]:
+    """Read the same descriptive fields as Apple without using them as audio measurements."""
+    metrics = _first_dict(analysis.get("metrics"), payload.get("metrics"))
+    track = _first_dict(payload.get("track"))
+    sections = payload.get("sections")
+
+    def label(value: object) -> str:
+        if not isinstance(value, str):
+            return ""
+        value = value.strip()
+        if len(value) > 16_384 or (value[:1], value[-1:]) in {("{", "}"), ("[", "]")}:
+            return ""
+        return value
+
+    def section_value(key: str, titles: tuple[str, ...]) -> str:
+        if isinstance(sections, list):
+            for section in sections[:32]:
+                if (
+                    isinstance(section, dict)
+                    and (label(section.get("id")).lower() == key or label(section.get("title")).lower() in titles)
+                    and (value := label(section.get("value")) or label(section.get("summary")))
+                ):
+                    return value
+        return ""
+
+    def descriptor(key, titles, fallback=""):
+        return next((value for value in (label(analysis.get(key)), label(metrics.get(key)),
+                     label(payload.get(key)), section_value(key, titles), fallback) if value), "")
+
+    genres = track.get("genres")
+    genre_labels = [value for genre in genres[:32] if (value := label(genre))] if isinstance(genres, list) else []
+    compact_genres = ", ".join(genre_labels[:3])
+    fields = [("genre", descriptor("genre", ("genre",), compact_genres))]
+    if (not _track_insight_unmeasured(analysis) and not label(analysis.get("basis"))
+            and not credit):
+        fields.extend((key, descriptor(key, titles)) for key, titles in (
+            ("mood", ("mood", "stemming")), ("vibe", ("vibe",)), ("texture", ("texture", "textuur")),
+        ))
+    return [{"id": key, "title": key, "value": value} for key, value in fields if value]
 
 
 def _track_insight_allowed_analysis(analysis: dict[str, object]) -> dict[str, object]:

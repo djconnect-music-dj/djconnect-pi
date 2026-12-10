@@ -1,0 +1,81 @@
+"""Render independently supplied genre and legitimately available analysis cards."""
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width, path = int(sys.argv[1]), Path(sys.argv[2])
+save_config(path, Config(language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+                         log_file=str(path.with_suffix(".log"))))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "trackinsight")
+
+def visible_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    return next((found for child in parent.childItems() if (found := visible_item(child, name))), None)
+
+def visible(name):
+    return visible_item(window.contentItem(), name)
+
+def texts(parent):
+    text = parent.property("text")
+    return ([text] if isinstance(text, str) else []) + [s for child in parent.childItems() for s in texts(child)]
+
+try:
+    track = {"title": "My Immortal", "artist": "Evanescence", "album": "Fallen", "genres": ["alternative metal"]}
+    backend._apply_track_insight_data({"track": track, "analysis": {
+        "summary": "Voor dit nummer zijn geen audiometingen beschikbaar.",
+        "basis": "unmeasured_metadata_only_v1", "measured_audio": False,
+        "energy": 0.6, "mood": "not measured",
+    }})
+    QTest.qWait(180)
+    assert visible("trackInsightAnalysisCard") is not None
+    genre = visible("trackInsightDescriptor-genre")
+    assert genre is not None and {"Genre", "alternative metal"} <= set(texts(genre))
+    assert visible("trackInsightMetric-0") is None and visible("trackInsightDescriptor-mood") is None
+
+    backend._apply_track_insight_data({"track": track, "analysis": {
+        "summary": "Gekwalificeerde beschrijving", "energy": 0.6, "genre": "rock",
+        "mood": "melancholisch", "texture": "gelaagd", "vibe": "dramatisch",
+        "production_notes": ["Bruikbare productienotitie"],
+    }})
+    QTest.qWait(150)
+    assert "rock" in texts(visible("trackInsightDescriptor-genre"))
+    assert "60%" in texts(visible("trackInsightMetric-0"))
+    for name in ("mood", "texture", "vibe"):
+        assert visible("trackInsightDescriptor-" + name) is not None
+    grid = visible("trackInsightMetricsGrid")
+    assert grid is not None and grid.height() > 0
+    assert any("Bruikbare productienotitie" in line for line in texts(window.contentItem()))
+    backend._apply_track_insight_data({"error": "current_track_unavailable"})
+    QTest.qWait(60)
+    assert visible("trackInsightDescriptor-genre") is None and visible("trackInsightMetricsGrid") is None
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()

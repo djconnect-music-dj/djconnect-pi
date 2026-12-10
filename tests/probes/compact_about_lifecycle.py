@@ -127,12 +127,10 @@ try:
     assert transport.ai_costs.call_count == 1 and backend.aboutAiCosts["state"] == "ready"
     assert named("aboutAiCostsAmount") is not None
 
-    copy_version = find(named("aboutAppVersion"), lambda item: item.objectName() == "aboutCopyValueAction")
-    copy_version.forceActiveFocus(Qt.FocusReason.TabFocusReason)
-    QTest.qWait(30)
-    assert copy_version.property("visualFocus")
-    QTest.keyClick(window, Qt.Key.Key_Space)
-    assert app.clipboard().text() == backend.version
+    for name in ("aboutCopyValueAction", "aboutCopyDeviceId", "aboutCopyActiveHaAddress"):
+        assert find(reader, lambda item, target=name: item.objectName() == target) is None
+    assert find(reader, lambda item: item.isVisible() and item.property("text") == backend.t("about_copy_action")) is None
+    assert named("aboutDeviceId").property("text") == backend.deviceId
     close_about(reader)
 
     evaluate(window, "openAboutAiCosts(); true")
@@ -161,7 +159,7 @@ try:
     assert named("aboutScroll").property("contentItem").property("atYBeginning")
     assert named("aboutClose").isVisible() and backend._about_ai_costs_visible
     print(f"{width}: About {closed_count} QObjects closed / {opened_count} open; "
-          "owner facts, keyboard copy, costs route/read fence, close and reopen work.")
+          "owner facts without copy links, costs route/read fence, close and reopen work.")
 finally:
     delete(window)
     delete(engine)

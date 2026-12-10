@@ -171,10 +171,16 @@ Canvas {
                     ctx.scale(-1, 1)
                 }
                 ctx.beginPath()
-                ctx.arc(px(16), py(17), s * 0.34, -0.42 * Math.PI, 1.35 * Math.PI)
+                ctx.lineCap = "round"
+                ctx.arc(px(16), py(17), s * 0.34, -0.32 * Math.PI, 1.29 * Math.PI)
                 ctx.stroke()
-                line(24, 3, 24, 9)
-                line(19, 9, 24, 9)
+                // Mirror only the rounded ring and its tangent arrowhead.
+                ctx.beginPath()
+                ctx.moveTo(px(14), py(5.5))
+                ctx.lineTo(px(10.3), py(12.8))
+                ctx.lineTo(px(5.6), py(7.1))
+                ctx.closePath()
+                ctx.fill()
                 ctx.restore()
                 ctx.font = "bold " + Math.round(s * 0.33) + "px sans-serif"
                 ctx.textAlign = "center"

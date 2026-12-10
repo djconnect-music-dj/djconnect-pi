@@ -1,0 +1,124 @@
+"""Real Qt Ask DJ receipt expires without modifying submission or recovery state."""
+
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_transport import SessionError
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width = int(sys.argv[1])
+config_path = Path(sys.argv[2])
+save_config(config_path, Config(
+    language="nl", paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    active_profile_id="fixture", explicit_profile_id="fixture", active_profile_type="personal",
+    active_profile_privacy_mode="private", screen_timeout_seconds=30,
+    release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(config_path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend._set_backend_available(True)
+
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, 1920 if width == 1200 else 720)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "askdj")
+window.requestActivate()
+
+
+def visible_item(parent, name):
+    if parent.isVisible() and parent.objectName() == name:
+        return parent
+    for child in parent.childItems():
+        match = visible_item(child, name)
+        if match is not None:
+            return match
+    return None
+
+ACK = "session_question_accepted"
+UNCERTAIN = "session_question_uncertain"
+
+
+def status():
+    item = visible_item(window.contentItem(), "askDjDeliveryStatus")
+    return item.property("text") if item is not None else ""
+
+
+try:
+    QTest.qWait(220)
+    request = backend._ask_dj_context_request = object()
+    ticket = backend._private_read_context()
+    backend._apply_ask_dj_context_rows(ticket, request, ("", [], ""))
+    backend._ask_dj_history_loading = False
+    backend._set_ask_dj_busy(False)
+    transport = backend.djSession.transport
+    transport.private_scope_owner = Mock(return_value="fixture")
+    transport.standalone_question = Mock(side_effect=SessionError("uncertain"))
+    transport.standalone_history = Mock()
+    content = window.contentItem()
+
+    backend._apply_ask_dj_delivery(ticket, ACK, "receipt-one")
+    QTest.qWait(150)
+    assert status() == "Vraag verstuurd"
+    QTest.qWait(1500)
+    backend._apply_ask_dj_delivery(ticket, ACK, "receipt-one")
+    QTest.qWait(1350)
+    assert status() == "", "accepted status outlived its short display window"
+    assert backend._ask_dj_delivery_message_id == "receipt-one", "timeout must not clear the request anchor"
+    backend._question_executor.submit.assert_not_called()
+
+    backend._apply_ask_dj_delivery(ticket, ACK, "receipt-two")
+    QTest.qWait(60)
+    assert status() == "Vraag verstuurd"
+    assert visible_item(content, "askDjDeliveryRefresh") is None
+    backend._apply_ask_dj_data({"success": True, "history_scope": "profile", "owner_profile_id": "fixture",
+        "messages": [{"id": "unrelated-reply", "role": "assistant", "client_message_id": "other", "text": "Ander antwoord."}]})
+    QTest.qWait(60)
+    assert status() == "Vraag verstuurd"
+    backend._apply_ask_dj_data({"success": True, "history_scope": "profile", "owner_profile_id": "fixture",
+        "messages": [{"id": "answer", "role": "assistant", "client_message_id": "receipt-two", "text": "Het antwoord."}]})
+    QTest.qWait(90)
+    assert status() == ""
+    backend._apply_ask_dj_delivery(ticket, ACK, "receipt-two")
+    QTest.qWait(50)
+    assert status() == ""
+
+    backend._apply_ask_dj_delivery(ticket, ACK, "older-receipt")
+    assert backend.sendAskDjQuestion("Een nieuwe vraag")
+    window.setProperty("askDjPendingQuestion", "Een nieuwe vraag")
+    QTest.qWait(150)
+    assert backend.askDjBusy and status() == ""
+    QTest.qWait(2550)
+    assert backend.askDjBusy and window.property("askDjPendingQuestion") == "Een nieuwe vraag"
+    backend._question_executor.submit.assert_called_once()
+    backend._question_executor.submit.call_args.args[0]()
+    transport.standalone_question.assert_called_once()
+    assert backend.askDjDeliveryKey == UNCERTAIN and backend.askDjUnconfirmedQuestion == "Een nieuwe vraag"
+    QTest.qWait(2700)
+    assert backend.askDjDeliveryKey == UNCERTAIN and "niet bevestigd" in status()
+    assert visible_item(content, "askDjDeliveryRefresh").isEnabled()
+    backend._question_executor.submit.assert_called_once()
+    transport.standalone_history.assert_not_called()
+    print(f"{width}: bounded ACK; matching reply, held request, and persistent uncertain recovery all verified.")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()

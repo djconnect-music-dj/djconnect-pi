@@ -52,6 +52,26 @@ for mood, label in (("chill", "Sessie met Zilverviool"), ("groove", "Sessie met 
     owner._demo_action("start", mood)
     owner._append_demo_entry("dj_moment", label)
     owner._demo_action("end", None)
+# Demo rows do not carry Core's final summary; supply already-admitted archive
+# presentation data to verify rendering separately from the retained wire tests.
+original_archive = owner._archive_view
+def synthetic_archive():
+    rows = original_archive()
+    if rows:
+        rows[0].update(
+            created_at="2026-10-18T19:34:00Z",
+            started_at="2026-10-18T19:34:00Z",
+            ended_at="",
+            interrupted_at="2026-10-19T05:41:00Z",
+            lifecycle_status="INTERRUPTED",
+            summary_metrics=[
+                {"label": "session_summary_tracks", "value": 44, "coverage": "complete"},
+                {"label": "session_summary_moments", "value": 7, "coverage": "complete"},
+                {"label": "session_summary_mood", "value": "energy", "coverage": "complete"},
+            ],
+        )
+    return rows
+owner._archive_view = synthetic_archive
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
@@ -84,7 +104,22 @@ try:
     backdrop = expect("persistentPageBackdrop")
     assert window.property("usesPageBackdrop") is True
     click(window, "openSessionArchive")
-    expect("sessionArchiveRow")
+    row = expect("sessionArchiveRow")
+    title = visible_item(row, "sessionArchiveRowTitle")
+    assert "10 uur en 7 minuten" in title.property("text")
+    assert title.property("contentWidth") <= title.width() + 1
+    assert visible_item(row, "sessionArchiveRowStatus") is not None
+    mark = visible_item(row, "sessionArchiveMoodMark")
+    assert mark.property("moodKey") == "energy"
+    def texts(item):
+        text = item.property("text")
+        return ([text] if isinstance(text, str) else []) + [
+            s for child in item.childItems() for s in texts(child)
+        ]
+    copy = texts(row)
+    assert "Geregistreerde nummers: 44" in copy
+    assert "Gepubliceerde DJ-bijdragen: 7" in copy
+    assert not any(t.startswith("Stemming:") for t in copy)
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
     click(window, "sessionToolbarSearch")

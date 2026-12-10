@@ -42,7 +42,8 @@ if playing:
     cover.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
                      '<rect width="100" height="100" fill="#3266ba"/></svg>')
     owner._playback_artwork.snapshot = lambda: {
-        "source": cover.as_uri(), "session_id": "fixture-idle", "item_id": "playing-track",
+        "source": cover.as_uri(), "inline_source": cover.as_uri(),
+        "session_id": "fixture-idle", "item_id": "playing-track",
     }
 
 engine = QQmlApplicationEngine()

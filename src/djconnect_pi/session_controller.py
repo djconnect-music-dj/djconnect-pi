@@ -23,7 +23,12 @@ from PySide6.QtCore import (
 
 from .config import effective_session_refresh_seconds, save_config
 from .expiry_clock import ExpiryClock
-from .i18n import format_duration_minutes, locale_for_language, translate
+from .i18n import (
+    format_archive_duration,
+    format_duration_minutes,
+    locale_for_language,
+    translate,
+)
 from .moment_speaker import MomentSpeaker
 from .music_canvas import MusicCanvas
 from .persona_reaction import PersonaReaction
@@ -634,6 +639,9 @@ class SessionController(QObject):
 
     @Slot("QVariantMap", result=str)
     def formatSavedDuration(self, session):
+        return self._saved_duration(session, format_duration_minutes)
+
+    def _saved_duration(self, session, formatter):
         status = session.get("lifecycle_status")
         if status not in ("ENDED", "INTERRUPTED"):
             return ""
@@ -641,15 +649,18 @@ class SessionController(QObject):
         end = _saved_end_timestamp(session)
         if start is None or end is None or end < start:
             return ""
-        return format_duration_minutes(self.backend.cfg.language, int((end - start) // 60))
+        return formatter(self.backend.cfg.language, int((end - start) // 60))
 
     @Slot("QVariantMap", result=str)
     def formatArchiveTiming(self, session):
-        timing = self.archiveTiming(session)
+        timing = self._archive_timing(session, format_archive_duration)
         return "{title} ({start} – {end})".format(**timing) if timing else ""
 
     @Slot("QVariantMap", result="QVariantMap")
     def archiveTiming(self, session):
+        return self._archive_timing(session, format_duration_minutes)
+
+    def _archive_timing(self, session, formatter):
         language = self.backend.cfg.language
         locale = QLocale(locale_for_language(language))
         date_format = translate(language, "session_archive_date_format")
@@ -659,7 +670,7 @@ class SessionController(QObject):
             return {}
         date = QDateTime.fromMSecsSinceEpoch(int(anchor * 1000)).toLocalTime()
         title = locale.toString(date, date_format)
-        duration = self.formatSavedDuration(session)
+        duration = self._saved_duration(session, formatter)
         if duration:
             title += " – " + duration
         start_label = (locale.toString(date, "HH:mm") if started is not None
@@ -3064,6 +3075,15 @@ class SessionController(QObject):
 
     @Slot(str, str)
     def search(self, session_id, query):
+        self._start_text_search(session_id, query)
+
+    @Slot(str, str)
+    def searchInline(self, session_id, query):
+        scope = None if self.backend.demoMode else self._active_conversation_scope()
+        if self.backend.demoMode or (scope and scope[1] == session_id and self._search_supported()):
+            self._start_text_search(session_id, query, inline_flow=True)
+
+    def _start_text_search(self, session_id, query, *, inline_flow=False):
         if self._interactive_read_or_write:
             return
         query = query.strip()
@@ -3071,7 +3091,7 @@ class SessionController(QObject):
             return
         self._view_epoch += 1
         self._search = {}
-        self._launch("search", {"session_id": session_id, "query": query, "cursor": ""})
+        self._launch("search", {"session_id": session_id, "query": query, "cursor": "", "inline_flow": inline_flow})
 
     @Slot()
     def clearArchiveSearch(self):
@@ -3170,20 +3190,23 @@ class SessionController(QObject):
     def moreSearch(self):
         if self._search.get("next_cursor") and self._search.get("_pages", 1) < 5:
             self._launch("search_more", {"session_id": self._search["session_id"],
-                "query": self._search["query"], "pages": self._search.get("_pages", 1) + 1})
+                "query": self._search["query"], "pages": self._search.get("_pages", 1) + 1,
+                "inline_flow": self._search.get("_inline_flow", False)})
 
     @Slot()
     def prefetchSearch(self):
         if (self._search.get("next_cursor") and self._search.get("_pages", 1) < 5
                 and len(self._search.get("matches", ())) < 100):
             self._launch("search_more", {"session_id": self._search["session_id"],
-                "query": self._search["query"], "pages": 5, "match_target": 100}, background=True)
+                "query": self._search["query"], "pages": 5, "match_target": 100,
+                "inline_flow": self._search.get("_inline_flow", False)}, background=True)
 
     @Slot()
     def refreshSearch(self):
         if "matches" in self._search and self._search.get("query"):
             self._launch("search_refresh", {"session_id": self._search["session_id"],
-                "query": self._search["query"], "pages": self._search.get("_pages", 1)})
+                "query": self._search["query"], "pages": self._search.get("_pages", 1),
+                "inline_flow": self._search.get("_inline_flow", False)})
 
     def _read_history(self, binding, value, view_epoch):
         try:
@@ -3487,7 +3510,8 @@ class SessionController(QObject):
         question_epoch = self._question_epoch
         if not background:
             self._saved_open_retry = None
-        if action != "refresh" and not keep_saved_error:
+        if action != "refresh" and not keep_saved_error and not (
+                action in {"search", "search_more", "search_refresh"} and value.get("inline_flow")):
             self._error = ""
         if action == "question":
             self._clear_question_recovery()
@@ -3783,6 +3807,7 @@ class SessionController(QObject):
                     result["reading_anchor"] = value.get("entry_id", "")
                 elif action in {"search", "search_more", "search_refresh"}:
                     result["search_target"] = {"session_id": value["session_id"], "query": value["query"]}
+                    result["inline_flow_search"] = value.get("inline_flow") is True
                     result["search"] = self._read_search(binding, value, view_epoch)
                 elif action == "archive_search":
                     result["archive_reuse_deadline"] = self._clock.now() + _ARCHIVE_BACK_REUSE_SECONDS
@@ -4168,6 +4193,29 @@ class SessionController(QObject):
                 if confirmed:
                     self.questionConfirmed.emit(confirmed)
                 return
+        if result.get("inline_flow_search"):
+            target = result["search_target"]
+            scope = self._active_conversation_scope()
+            if (result.get("view_epoch") != self._view_epoch or not self._search_supported()
+                    or scope != (result["binding"], target["session_id"])):
+                self.changed.emit()
+                return
+            if result.get("error") in {"denied", "unpaired"}:
+                self.invalidate()
+                return
+            if result.get("error") == "context_changed":
+                self.changed.emit()
+                return
+            if "error" in result:
+                self._search = {**target, "error": result["error"]}
+            else:
+                self._search = {**self._filter_withdrawn_history(result["search"], "matches"), "_inline_flow": True}
+            # An optional query must not mark live playback/Flow disconnected or
+            # alter the Saved Sessions renderer's cursor/error state.
+            self._expire()
+            self.changed.emit()
+            self.searchUpdated.emit()
+            return
         history_action = result["action"] in _HISTORY_READ_ACTIONS
         if (result["action"] in _CONNECTION_READ_ACTIONS
                 and result.get("view_epoch") == self._view_epoch):

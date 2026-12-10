@@ -109,7 +109,7 @@ def fetch_pixels(binding, lease, allowed):
     return fetch_proxy_pixels(binding, path, allowed)
 
 
-def fetch_proxy_pixels(binding, path, allowed):
+def fetch_proxy_pixels(binding, path, allowed, *, rendition=None):
     """Bounded, headerless image fetch. The caller admits the exact proxy path."""
     if not isinstance(binding.ha_url, str): return ''
     try:
@@ -139,12 +139,12 @@ def fetch_proxy_pixels(binding, path, allowed):
                     if not check() or len(body) + len(chunk) > MAX_BYTES: return ''
                     body.extend(chunk)
         if not body or not check() or (length is not None and len(body) != int(length)): return ''
-        return decode_pixels(body, mime, check)
+        return decode_pixels(body, mime, check, rendition=rendition)
     except (requests.RequestException, TypeError, ValueError, OverflowError):
         return ''
 
 
-def decode_pixels(body, mime, allowed, expected_size=None):
+def decode_pixels(body, mime, allowed, expected_size=None, *, rendition=None):
     """Pure bounded static-image decode; HTTP authorization stays route-specific."""
     if mime not in ('image/png', 'image/jpeg') or not body or len(body) > MAX_BYTES or not allowed(): return ''
     if mime == 'image/png' and (not body.startswith(b'\x89PNG\r\n\x1a\n') or b'acTL' in body): return ''
@@ -155,9 +155,16 @@ def decode_pixels(body, mime, allowed, expected_size=None):
     if (bytes(reader.format()) not in (b'png', b'jpeg', b'jpg') or not 0 < size.width() <= 2048
             or not 0 < size.height() <= 2048 or size.width() * size.height() > 4_000_000
             or (expected_size is not None and (size.width(), size.height()) != expected_size)
-            or reader.imageCount() > 1 or reader.read().isNull() or not allowed()):
+            or reader.imageCount() > 1):
         return ''
-    return 'data:' + mime + ';base64,' + base64.b64encode(body).decode('ascii')
+    image = reader.read()
+    if image.isNull() or not allowed():
+        return ''
+    source = 'data:' + mime + ';base64,' + base64.b64encode(body).decode('ascii')
+    if rendition is None:
+        return source
+    preview = rendition(image)
+    return (source, preview) if allowed() else ''
 
 
 class ForecastImages(QObject):

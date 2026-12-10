@@ -114,7 +114,7 @@ try:
     assert screen.property("showForecast") is True
     notice = screen.findChild(QObject, "sessionForecastNotice")
     assert notice is not None and notice.isVisible()
-    assert notice.property("text") == "Muziek en bijdragen kunnen veranderen."
+    assert notice.property("text") == "Een richting voor de komende minuten"
     assert len(removed) == (count if compact else 0), removed
     assert rows.property("count") == (0 if compact else count)
     assert all(not isValid(delegate) for delegate in removed_delegates)
