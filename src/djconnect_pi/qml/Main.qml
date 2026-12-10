@@ -5448,7 +5448,10 @@ BrandWindow {
         }
         onCanRenewArtworkChanged: Qt.callLater(scheduleArtworkRenewal)
         onNextArtworkExpiryChanged: Qt.callLater(scheduleArtworkRenewal)
-        Component.onCompleted: Qt.callLater(scheduleArtworkRenewal)
+        Component.onCompleted: {
+            syncShelfLayout()
+            Qt.callLater(scheduleArtworkRenewal)
+        }
 
         function scheduleArtworkRenewal() {
             artworkRenewalTimer.stop()
@@ -5509,12 +5512,28 @@ BrandWindow {
             }
             return groups
         }
-        onSectionsChanged: {
-            const visibleIds = new Set(sections.map(section => section.id))
+        // Keep model identity separate from hydrated recommendation fields.
+        // A metadata-only read updates the existing tiles without remounting artwork.
+        property var shelfLayout: []
+        property string shelfLayoutKey: ""
+        function recommendationKey(recommendation) {
+            return JSON.stringify([recommendation.kind, recommendation._media_key
+                || [recommendation.id, recommendation.title, recommendation.subtitle]])
+        }
+        function syncShelfLayout() {
+            const next = sections.map(section => ({id: section.id, items: section.items.map(item => ({
+                discoveryItemId: item.discoveryItemId, key: musicDiscoveryPanel.recommendationKey(item)
+            }))}))
+            const key = JSON.stringify(next)
+            if (shelfLayoutKey === key) return
+            shelfLayoutKey = key
+            shelfLayout = next
+            const visibleIds = new Set(next.map(section => section.id))
             for (const id of shelfReading.keys())
                 if (!visibleIds.has(id)) shelfReading.delete(id)
             if (feedReading && feedReadingRestore) feedReadingRestore.restart()
         }
+        onSectionsChanged: syncShelfLayout()
 
         function clearDiscoveryReading() {
             shelfReading.clear()
@@ -5742,11 +5761,16 @@ BrandWindow {
 
                         Repeater {
                             id: discoveryShelves
-                            model: musicDiscoveryPanel.sections
+                            model: musicDiscoveryPanel.shelfLayout
 
                             delegate: GlassSurface {
                                 id: shelf
                                 required property var modelData
+                                required property int index
+                                readonly property var liveSection: {
+                                    const section = musicDiscoveryPanel.sections[index]
+                                    return section && section.id === modelData.id ? section : ({})
+                                }
                                 objectName: "discoveryShelf-" + shelf.modelData.id
                                 Layout.fillWidth: true
                                 implicitHeight: shelfContent.implicitHeight + 2 * inset
@@ -5761,7 +5785,7 @@ BrandWindow {
 
                                     Text {
                                         visible: text.length > 0
-                                        text: shelf.modelData.title
+                                        text: shelf.liveSection.title || ""
                                         textFormat: Text.PlainText
                                         color: BrandTheme.colors.text
                                         font.pixelSize: root.wallProfile ? 24 : 20
@@ -5816,12 +5840,16 @@ BrandWindow {
                                         delegate: Button {
                                             id: recommendationCard
                                             required property var modelData
+                                            readonly property var recommendation: (shelf.liveSection.items || []).find(item =>
+                                                item.discoveryItemId === modelData.discoveryItemId
+                                                && musicDiscoveryPanel.recommendationKey(item) === modelData.key) || ({})
                                             objectName: "discoveryRecommendation"
+                                            enabled: !!recommendation.discoveryItemId
                                             width: shelfItems.tileWidth
                                             height: Math.min(shelfItems.height, recommendationContent.implicitHeight)
                                             padding: 0
-                                            Accessible.name: modelData.title
-                                            onClicked: discoveryDetail.showRecommendation(modelData, recommendationArtwork)
+                                            Accessible.name: recommendation.title || ""
+                                            onClicked: discoveryDetail.showRecommendation(recommendation, recommendationArtwork)
                                             background: Item {}
 
                                             contentItem: ColumnLayout {
@@ -5832,13 +5860,13 @@ BrandWindow {
                                                     objectName: "discoveryCardArtwork"
                                                     horizontalViewport: shelfItems
                                                     verticalViewport: discoveryFlick
-                                                    recommendation: recommendationCard.modelData
+                                                    recommendation: recommendationCard.recommendation
                                                     Layout.fillWidth: true
                                                     Layout.preferredHeight: shelfItems.tileWidth
-                                                    playbackPending: musicDiscoveryPanel.recommendationStarting(recommendationCard.modelData)
+                                                    playbackPending: musicDiscoveryPanel.recommendationStarting(recommendationCard.recommendation)
                                                 }
                                                 Text {
-                                                    text: recommendationCard.modelData.title
+                                                    text: recommendationCard.recommendation.title || ""
                                                     textFormat: Text.PlainText
                                                     color: BrandTheme.colors.text
                                                     font: titleMetrics.font
@@ -5848,8 +5876,8 @@ BrandWindow {
                                                     Layout.fillWidth: true
                                                 }
                                                 Text {
-                                                    text: recommendationCard.modelData.subtitle
-                                                    visible: text.length > 0 && !(recommendationCard.modelData.kind === "artist"
+                                                    text: recommendationCard.recommendation.subtitle || ""
+                                                    visible: text.length > 0 && !(recommendationCard.recommendation.kind === "artist"
                                                         && text.trim().toLowerCase() === "artist")
                                                     textFormat: Text.PlainText
                                                     color: BrandTheme.colors.muted
@@ -5858,7 +5886,7 @@ BrandWindow {
                                                     Layout.fillWidth: true
                                                 }
                                                 Text {
-                                                    text: recommendationCard.modelData.reason
+                                                    text: recommendationCard.recommendation.reason || ""
                                                     visible: text.length > 0
                                                     textFormat: Text.PlainText
                                                     color: BrandTheme.colors.muted
@@ -5870,10 +5898,10 @@ BrandWindow {
                                                 }
                                                 Text {
                                                     objectName: "discoveryCardKind"
-                                                    text: musicDiscoveryPanel.kindLabel(recommendationCard.modelData.kind)
-                                                    visible: text.length > 0 && recommendationCard.modelData.kind !== "artist"
-                                                        && !(recommendationCard.modelData.sectionId === "rediscover"
-                                                            && recommendationCard.modelData.kind === "track")
+                                                    text: musicDiscoveryPanel.kindLabel(recommendationCard.recommendation.kind)
+                                                    visible: text.length > 0 && recommendationCard.recommendation.kind !== "artist"
+                                                        && !(recommendationCard.recommendation.sectionId === "rediscover"
+                                                            && recommendationCard.recommendation.kind === "track")
                                                     color: BrandTheme.colors.text
                                                     font: kindMetrics.font
                                                     Layout.fillWidth: true
@@ -5912,7 +5940,7 @@ BrandWindow {
             }
             readonly property var item: selected ? musicDiscoveryPanel.visibleRecommendations.find(function(candidate) {
                 return candidate.sectionId === selected.sectionId && candidate.discoveryItemId === selected.discoveryItemId
-                    && recommendationKey(candidate) === selected.key
+                    && musicDiscoveryPanel.recommendationKey(candidate) === selected.key
             }) : null
             readonly property bool actionBusy: djconnect.musicDiscoveryBusy || djconnect.musicDiscoveryPlayingId.length > 0
             readonly property string actionError: {
@@ -6010,11 +6038,6 @@ BrandWindow {
                     close()
             }
 
-            function recommendationKey(recommendation) {
-                return JSON.stringify([recommendation.kind, recommendation._media_key
-                    || [recommendation.id, recommendation.title, recommendation.subtitle]])
-            }
-
             function showRecommendation(recommendation, source) {
                 if (source && parent) {
                     const top = source.mapToItem(parent, 0, 0)
@@ -6022,7 +6045,7 @@ BrandWindow {
                     sourceRect = Qt.rect(top.x, top.y, bottom.x - top.x, bottom.y - top.y)
                 }
                 selected = {sectionId: recommendation.sectionId, discoveryItemId: recommendation.discoveryItemId,
-                    key: recommendationKey(recommendation), mediaKey: recommendation._media_key || ""}
+                    key: musicDiscoveryPanel.recommendationKey(recommendation), mediaKey: recommendation._media_key || ""}
                 if (item) open()
             }
 

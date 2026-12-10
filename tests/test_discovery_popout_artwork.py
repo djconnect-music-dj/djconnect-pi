@@ -123,26 +123,41 @@ def probe(width, path, kind):
         wait_for(lambda: window.isActive() and item("launchSplash") is None)
         detail, url = open_detail()
         generation = detail.property("roundedGeneration")
+        shelf_artwork = wait_for(lambda: item("discoveryCardArtwork"))
+        shelf_artwork_url = wait_for(lambda: shelf_artwork.property("roundedSource").toString()) if kind == "track" else ""
+        shelf_artwork_generation = shelf_artwork.property("roundedGeneration")
+
         for score in (71, 72, 73):
-            publish(qualityScore=score, reasonSources=["spotify_top_artists"])
+            publish(qualityScore=score, reasonSources=["spotify_top_artists"], reason=f"Updated reason {score}")
             assert item("discoveryDetailArtwork") is detail
             assert detail.property("roundedSource").toString() == url
             assert detail.property("roundedGeneration") == generation
             assert detail.property("expiresAt") == expires_at
             QTest.qWait(40)
             assert detail.property("roundedSource").toString() == url
+            assert item("discoveryCardArtwork") is shelf_artwork, "Metadata-only read recreated the visible shelf tile"
+            assert shelf_artwork.property("recommendation")["reason"] == f"Updated reason {score}"
+            if kind == "track":
+                assert shelf_artwork.property("roundedSource").toString() == shelf_artwork_url
+                assert shelf_artwork.property("roundedGeneration") == shelf_artwork_generation
         round_cover = detail.property("imageItem")
         pixels(round_cover, "#26bd48")
 
         publish(imageUrl=blue)
+        assert item("discoveryCardArtwork") is shelf_artwork
+        assert shelf_artwork.property("roundedGeneration") > shelf_artwork_generation
+        assert not shelf_artwork.property("roundedSource").toString()
         assert detail.property("roundedGeneration") > generation
         assert not detail.property("roundedSource").toString()
         wait_for(lambda: detail.property("roundedSource").toString()
                  and detail.property("roundedSource").toString() != url and round_cover.isVisible())
         assert detail.findChild(type(round_cover), "discoveryArtworkImage").property("source") == QUrl(blue)
         pixels(round_cover, "#2780cf")
+        if kind == "track":
+            pixels(shelf_artwork.property("imageItem"), "#2780cf")
 
         publish(imageUrl="", imageExpiresAt=expires_at)
+        assert not shelf_artwork.property("roundedSource").toString()
         assert not detail.property("roundedSource").toString()
         publish(imageUrl=blue)
         wait_for(lambda: detail.property("roundedSource").toString())

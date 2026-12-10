@@ -630,7 +630,8 @@ def test_qml_music_discovery_nav_and_panel() -> None:
     assert 'text: root.tr("music_discovery_enable")' in discover_block
     assert "orientation: ListView.Horizontal" in discover_block
     assert "model: shelf.modelData.items" in discover_block
-    assert "onClicked: discoveryDetail.showRecommendation(modelData, recommendationArtwork)" in discover_block
+    assert "model: musicDiscoveryPanel.shelfLayout" in discover_block
+    assert "onClicked: discoveryDetail.showRecommendation(recommendation, recommendationArtwork)" in discover_block
     detail = discover_block[discover_block.index("id: discoveryDetail"):]
     assert "djconnect.playMusicDiscoveryItem" not in discover_block[:discover_block.index("id: discoveryDetail")]
     assert "djconnect.playMusicDiscoveryItem(discoveryDetail.item.payload, discoveryDetail.item._media_key" in detail
