@@ -187,6 +187,12 @@ try:
     else:
         raise AssertionError("Session playback surface not ready")
     progress = visible("sessionPlaybackProgress")
+    if width == 1200:
+        grid = visible("sessionPlaybackGrid")
+        metadata = visible("sessionPlaybackMetadata")
+        assert grid.property("wideDisplaySplit")
+        usable = metadata.property("availableWidth") - grid.property("columnSpacing")
+        assert visible("sessionArtworkPlayback").width() == int(usable * 0.4)
     insight = visible("sessionPlaybackInsight")
     favorite = visible("sessionPlaybackFavorite")
     assert abs(center(insight).x() - center(favorite).x()) <= 1
@@ -217,16 +223,23 @@ try:
     QTest.qWait(260)
     assert popup.property("opened")
     edge = popup.property("sourceEdge")
-    if edge:
-        pointer = visible("sessionPlaybackPopoverPointer")
-        assert edge in {"top", "bottom"}
-        assert abs(center(pointer).x() - center(progress).x()) <= 2
-        assert (center(pointer).y() > center(progress).y()) == (edge == "top")
+    assert edge in {"top", "bottom"}, (width, popup.property("sourceRect"), popup.property("height"))
+    pointer = visible("sessionPlaybackPopoverPointer")
+    assert abs(center(pointer).x() - center(progress).x()) <= 2
+    assert (center(pointer).y() > center(progress).y()) == (edge == "top")
+    source = popup.property("sourceRect")
+    if edge == "top":
+        assert popup.property("y") >= source.bottom() + popup.property("pointingGap")
     else:
-        assert width == 720
-        assert popup.property("belowSource") > popup.property("lastTop")
-        assert popup.property("aboveSource") < popup.property("edgeMargin")
-        assert not visible_item(window.contentItem(), "sessionPlaybackPopoverPointer")
+        assert popup.property("y") + popup.property("height") <= source.top() - popup.property("pointingGap")
+    assert popup.property("y") >= popup.property("edgeMargin")
+    assert popup.property("y") + popup.property("height") <= window.height() - popup.property("edgeMargin")
+    print(f"{width}: {edge} pointer, opener y={source.top()}–{source.bottom()}, "
+          f"popup y={popup.property('y')}, height={popup.property('height')}", flush=True)
+    for name in ("sessionPlaybackSeekBack", "sessionPlaybackSeekForward", "sessionPlaybackPrevious",
+                 "sessionPlaybackNext", "sessionPlaybackToggle", "sessionPlaybackShuffle", "sessionPlaybackRepeat"):
+        button = visible(name)
+        assert button.width() >= 44 and button.height() >= 44
     assert visible("sessionTransportPosition").property("text")
     verify_option_state()
     verify_grid("anchored")

@@ -5016,13 +5016,16 @@ Item {
         objectName: "sessionTransportPanel"
         compactWidth: 320
         wideWidth: 320
+        // Keep the compact transport card below its opener where it normally fits,
+        // with targets above the 44 px minimum and no change to the full-art overlay.
+        padding: screen.compact ? 16 : 20
         onOpened: if (transportLoader.item) transportLoader.item.focusFirstControl()
         onAboutToHide: if (screen.owner) screen.owner.cancelPlaybackIntent()
         contentItem: Loader {
             id: transportLoader
             active: transportPanel.visible
             sourceComponent: SessionTransportControls {
-                buttonSize: Math.min(screen.compact ? 64 : 72, (transportPanel.availableWidth - 24) / 3)
+                buttonSize: Math.min(screen.compact ? 58 : 72, (transportPanel.availableWidth - 24) / 3)
             }
         }
     }
