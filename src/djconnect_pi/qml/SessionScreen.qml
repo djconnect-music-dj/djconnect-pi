@@ -204,7 +204,7 @@ Item {
         copyHost: screen
         copyMenu: sessionCopyMenu
         copyAllowed: sourceView === "timeline" ? screen.historyViewOpen
-            : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+            : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive && !entry.inline_history_only
         copyScope: JSON.stringify([screen.composerContext, sourceView, entry.session_id, entry.entry_id])
         readonly property var selectedPhoto: screen.savedImpressionPhoto || ({})
         savedPhotoAvailable: selectedPhoto.available === true && selectedPhoto.view === sourceView
@@ -287,6 +287,9 @@ Item {
     // their presentation copy when the low-memory profile is showing Horizon.
     readonly property bool flowProjectionVisible: visible && !historical
         && (!lowMemoryProfile || !showForecast)
+    readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
+        && !historical && !searchPanel.inlineFiltering
+    onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
     property var displayedFlow: []
     onProjectedFlowChanged: syncDisplayedFlow()
@@ -1820,7 +1823,17 @@ Item {
             && !screen.state.flow_retry_earlier
             ? screen.composerContext + "|" + (screen.state.flow_history_hint ? "expanded" : "tail") : ""
         property string flowScrollContext: ""
+        property string newestReaderContext: ""
         property real flowScrollStart: 0
+        property int readerDirection: 0
+        function observeReaderMovement() {
+            if (!newestReaderContext) return
+            const flick = historyScroll.contentItem
+            const displacement = flick.contentY + flick.verticalOvershoot - flowScrollStart
+            if (Math.abs(displacement) >= 3) readerDirection = displacement > 0 ? 1 : -1
+        }
+        function onContentYChanged() { observeReaderMovement() }
+        function onVerticalOvershootChanged() { observeReaderMovement() }
         property string automaticLoadContext: ""
         property string archiveDragScope: ""
         property string timelineDragScope: ""
@@ -1851,6 +1864,9 @@ Item {
         function onMovementStarted() {
             flowScrollContext = screen.visible ? flowLoadContext : ""
             flowScrollStart = historyScroll.contentItem.contentY
+            newestReaderContext = screen.flowReaderVisible && screen.state.flow_reader_enabled
+                ? screen.composerContext : ""
+            readerDirection = 0
             if (screen.submittedQuestion) screen.stopSubmittedQuestionFollowing()
             if (flowReturnRestore.fallbackOffset !== null) screen.clearFlowReturn()
         }
@@ -1863,6 +1879,17 @@ Item {
             timelineDragScope = ""
             const flick = historyScroll.contentItem
             const draggedTowardEarlier = flick.contentY > dragStart
+            const readerContext = newestReaderContext
+            newestReaderContext = ""
+            if (readerContext && readerContext === screen.composerContext && screen.flowReaderVisible) {
+                if (readerDirection > 0 && screen.state.flow_reader_older
+                        && (flick.atYEnd || oldestFlowRowVisible(flick)))
+                    screen.owner.readFlowPage("older")
+                else if (readerDirection < 0 && screen.state.flow_reader_newer
+                        && (flick.atYBeginning || flick.contentY <= historyScroll.insetBounds.start + 80))
+                    screen.owner.readFlowPage("newer")
+                return
+            }
             if (draggedTowardEarlier && archiveScope && archiveScope === screen.historyPullScope && historyScroll.archiveAutoPageAllowed
                     && flick.contentY + flick.height >= flick.originY + flick.contentHeight - 100) {
                 screen.loadMoreArchive()
@@ -3892,12 +3919,12 @@ Item {
                             readonly property var playbackOffer: screen.replyPlaybackOffer
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
-                            selectionAvailable: screen.state.composer_available
-                            musicOriginDiscoveryAvailable: screen.state.composer_available
+                            selectionAvailable: !modelData.inline_history_only && screen.state.composer_available
+                            musicOriginDiscoveryAvailable: !modelData.inline_history_only && screen.state.composer_available
                             onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
                             selectionBusy: screen.owner.busy || screen.owner.questionBusy
-                            explorationAvailable: screen.state.contribution_exploration
-                            feedbackAvailable: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
+                            explorationAvailable: !modelData.inline_history_only && screen.state.contribution_exploration
+                            feedbackAvailable: !modelData.inline_history_only && screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
                                 && screen.state.retained_conversation_actions_available
                             draftAvailable: feedbackAvailable && screen.state.composer_available
                             draftEnabled: screen.conversationDraftEnabled
@@ -3918,7 +3945,7 @@ Item {
                                 if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
                                     replyFeedbackPopup.open()
                             }
-                            deletionAvailable: screen.liveViewOpen && screen.canDeleteUnrelatedContent
+                            deletionAvailable: !modelData.inline_history_only && screen.liveViewOpen && screen.canDeleteUnrelatedContent
                                 && !screen.showForecast && !screen.vibeScapeActive && !screen.connectionOffline
                                 && modelData.session_id === screen.state.session_id && !!modelData.entry_id
                             flowDeletionScope: screen.composerContext + "|" + modelData.entry_id
@@ -3954,7 +3981,7 @@ Item {
             GlassButton {
                 id: flowLoadOlder
                 objectName: "sessionFlowLoadOlder"
-                visible: !screen.historical && !!screen.state.flow_more
+                visible: !screen.historical && !screen.state.flow_reader_enabled && !!screen.state.flow_more
                 text: screen.tr(screen.state.flow_retry_earlier ? "session_flow_retry_earlier" : "session_more")
                 wrapText: true
                 enabled: !screen.owner.busy && !screen.owner.questionBusy
@@ -3962,17 +3989,25 @@ Item {
             }
             GlassButton {
                 objectName: "sessionFlowContinueHistory"
-                visible: !screen.historical && !!screen.state.flow_history_hint
+                visible: !screen.historical && !screen.state.flow_reader_enabled && !!screen.state.flow_history_hint
                 text: screen.tr("session_history_previous")
                 enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
                 onClicked: if (!screen.owner.continueFlowHistory(screen.state.session_id)) screen.openCurrentHistory()
             }
             GlassButton {
                 objectName: "sessionReadCurrentHistory"
-                visible: !screen.historical && (screen.state.history_available || screen.backend.demoMode)
+                visible: !screen.historical && !screen.state.flow_reader_enabled && (screen.state.history_available || screen.backend.demoMode)
                     && screen.state.session_id.length > 0
                 text: screen.tr("session_history_first"); enabled: !screen.owner.busy
                 onClicked: screen.openCurrentHistory()
+            }
+            Text {
+                objectName: "sessionFlowReaderLoading"
+                visible: screen.flowReaderVisible && screen.state.flow_reader_enabled && screen.state.flow_reader_busy
+                text: screen.tr("loading")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                Layout.fillWidth: true
             }
             Text {
                 objectName: "sessionArchiveWindowReset"

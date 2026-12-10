@@ -52,6 +52,13 @@ from .session_current_reply import (
     reply_playback_offer,
     reply_valid,
 )
+from .session_flow_before import (
+    FLOW_PAGE_LIMIT,
+    FlowWindow,
+    decode_before,
+    decode_forward_anchor,
+    supports_flow_before,
+)
 from .session_for_you import (
     ForYouCard,
     decode_for_you,
@@ -179,6 +186,7 @@ class SessionController(QObject):
     flowIdleHeaderAboutToChange = Signal()
     flowExpansionAboutToChange = Signal()
     flowRowsChanged = Signal()
+    _olderFlowReady = Signal(object, object, object)
     newCurrentContribution = Signal()
     entryOpened = Signal()
     askDjEntryOpenFailed = Signal(str, str)
@@ -249,6 +257,11 @@ class SessionController(QObject):
         self._flow_retry_earlier = False
         self._flow_started_at = ""
         self._flow_window = None
+        self._flow_revision = ""
+        self._flow_tail_bounds = None
+        self._flow_reader_visible = False
+        self._flow_reader = None
+        self._flow_page_pending = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
         self._demo_archives = {}
@@ -367,7 +380,9 @@ class SessionController(QObject):
         self._withdrawn_moments = set()
         self._withdrawn_entries = {}
         self.changed.connect(self._content_delete.sync)
+        self.changed.connect(self._reconcile_flow_reader)
         self.changed.connect(self._notify_flow_rows)
+        self._olderFlowReady.connect(self._finish_flow_page)
         self.contextCleared.connect(self._content_delete.cancel)
         self._ready.connect(self._apply)
         self._forYouReady.connect(self._finish_for_you)
@@ -490,7 +505,7 @@ class SessionController(QObject):
         header, _, revoked = self._runtime_header()
         if revoked or not session_id or session_id != header["session_id"] or not entry_id:
             return {}
-        flow = self._demo_flow if self.backend.demoMode else self._retained_flow
+        flow = self._presented_flow_entries()
         present = False
         moments = []
         for row in flow:
@@ -519,7 +534,7 @@ class SessionController(QObject):
             # Inputs are replaced, never edited in place. Compare the current
             # references by value so a fresh identical Runtime need not redraw.
             current = (header["session_id"], header["owner_profile_id"], header["owner_epoch"],
-                       demo, self._demo_flow if demo else self._retained_flow, self._moments,
+                       demo, self._presented_flow_entries(), self._moments,
                        self._requested_moments.flow_reference(header["session_id"]))
         changed = current != self._flow_notification
         self._flow_notification = current
@@ -529,7 +544,7 @@ class SessionController(QObject):
     def _flow_rows(self, session_id, revoked):
         if revoked:
             return []
-        flow = self._demo_flow if self.backend.demoMode else self._retained_flow
+        flow = self._presented_flow_entries()
         reference = self._requested_moments.flow_reference(session_id)
         if reference and reference[1]:
             moment_id, entry_id, provenance = reference
@@ -596,6 +611,10 @@ class SessionController(QObject):
             "flow_more": active_history and self._can_expand_flow(),
             "flow_retry_earlier": bool(retained_scope and self._can_expand_flow() and self._flow_retry_earlier),
             "flow_history_hint": active_history and self._incomplete_flow_limit == 50,
+            "flow_reader_enabled": bool(self._flow_read_scope()),
+            "flow_reader_older": self._flow_reader.older if self._flow_reader_current() else bool(self._incomplete_flow_limit),
+            "flow_reader_newer": bool(self._flow_reader_current() and self._flow_reader.newer),
+            "flow_reader_busy": self._flow_page_pending is not None,
             **({
                 "retained_flow": [] if revoked else deepcopy(flow),
                 "flow_rows": self._flow_rows(header["session_id"], revoked),
@@ -1035,6 +1054,8 @@ class SessionController(QObject):
             self._withdrawn_content_scope = scope
         self._withdrawn_moments.update(preview.moments)
         self._withdrawn_entries.update({(sid, entry): disposition for sid, entry, disposition in preview.entries})
+        if self._flow_reader and self._without_withdrawn_entries(self._flow_reader.rows) != self._flow_reader.rows:
+            self._reset_flow_reader()
         self._clear_question_recovery()
         self._session = self._without_withdrawn_moments(self._session)
         now = self._clock.now()
@@ -1265,6 +1286,9 @@ class SessionController(QObject):
         self._retained_flow = []
         self._flow_read_failed = False
         self._flow_window = None
+        self._reset_flow_reader()
+        self._flow_revision = ""
+        self._flow_tail_bounds = None
         self._incomplete_flow_limit = 0
         self._demo_flow = []
         self._demo_archives = {}
@@ -1824,6 +1848,10 @@ class SessionController(QObject):
         if self._archive_search_expired(now):
             self._archive_search = {"query": self._archive_search["query"], "error": "unavailable"}
             self._archive_search_context = None
+            changed = True
+        flow_reader = self._flow_reader
+        if flow_reader and flow_reader.expired(now):
+            self._reset_flow_reader()
             changed = True
         retained_flow = [row for row in self._retained_flow if (timestamp(row.get("retained_until")) or 0) > now]
         if retained_flow != self._retained_flow:
@@ -2781,6 +2809,133 @@ class SessionController(QObject):
             return False
         self.openEntry(session_id, oldest["entry_id"])
         return self._running_action == "open_entry"
+
+    def _flow_read_scope(self):
+        if not supports_flow_before(self._caps) or not self._flow_revision:
+            return None
+        if not self._flow_confirmed_empty and not self._flow_tail():
+            return None
+        scope = self._retained_conversation_scope()
+        return (*scope, self._flow_revision, self._owner_epoch, self._view_epoch) if scope else None
+
+    def _flow_tail(self):
+        if not self._flow_tail_bounds:
+            return []
+        low, high = self._flow_tail_bounds
+        return [row for row in self._retained_flow if low <= row["order"] <= high]
+
+    def _flow_reader_current(self):
+        return bool(self._flow_reader_visible and self._flow_reader
+                    and self._flow_reader.scope == self._flow_read_scope())
+
+    def _reset_flow_reader(self):
+        self._flow_reader = self._flow_page_pending = None
+
+    def _reconcile_flow_reader(self):
+        if self._flow_reader and not self._flow_reader_current():
+            self._reset_flow_reader()
+
+    def _presented_flow_entries(self):
+        if self.backend.demoMode:
+            return self._demo_flow
+        if not self._flow_reader_current() or not self._flow_reader.activated:
+            return self._retained_flow
+        live_ids = {row["entry_id"] for row in self._retained_flow}
+        now = self._clock.now()
+        rows = [row if row["entry_id"] in live_ids else {**row, "inline_history_only": True}
+                for row in self._flow_reader.rows if (timestamp(row.get("retained_until")) or 0) > now]
+        return self._without_withdrawn_entries(rows)
+
+    @Slot(bool)
+    def setFlowReaderVisible(self, visible):
+        if visible != self._flow_reader_visible:
+            self._flow_reader_visible = visible
+            if not visible and self._flow_reader:
+                self._reset_flow_reader()
+                self.changed.emit()
+
+    @Slot(str)
+    def readFlowPage(self, direction):
+        scope = self._flow_read_scope()
+        if (direction not in ("older", "newer") or scope is None or not self._flow_reader_visible
+                or self._flow_page_pending is not None or self.busy or self.questionBusy):
+            return
+        if not self._flow_reader_current():
+            tail = self._flow_tail()
+            if direction == "newer" or not tail:
+                return
+            self._flow_reader = FlowWindow(scope, self._flow_revision, tail, bool(self._incomplete_flow_limit))
+        reader = self._flow_reader
+        edge = reader.edge(direction)
+        if edge is None:
+            return
+        token = self._flow_page_pending = object()
+        binding, sid, revision, *_ = scope
+
+        def current():
+            return (self._flow_page_pending is token and self._flow_reader is reader
+                    and self._flow_reader_visible and self._flow_read_scope() == scope)
+
+        def fetch():
+            ticket = (reader, direction, edge)
+            if not current():
+                self._olderFlowReady.emit(token, ticket, SessionError("context_changed"))
+                return
+            anchor, order, cursor = edge
+            try:
+                if direction == "older":
+                    raw = self.transport.timeline_before(binding, sid, anchor_entry_id=anchor,
+                                                         revision=revision, limit=FLOW_PAGE_LIMIT, cursor=cursor,
+                                                         scope_current=current)
+                    page = decode_before(raw, session_id=sid, anchor=anchor, cutoff=order,
+                                         cursor=cursor, revision=revision, now=self._clock.now())
+                else:
+                    raw = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=anchor,
+                                                  scope_current=current)
+                    page = decode_forward_anchor(raw, session_id=sid, anchor=anchor, order=order,
+                                                 revision=revision, now=self._clock.now())
+            except SessionError as exc:
+                page = exc
+            self._olderFlowReady.emit(token, ticket, page)
+
+        try:
+            self.backend._session_executor.submit(fetch)
+        except RuntimeError:
+            self._flow_page_pending = None
+        self.changed.emit()
+
+    @Slot(object, object, object)
+    def _finish_flow_page(self, token, ticket, page):
+        reader, direction, edge = ticket
+        if token is not self._flow_page_pending or reader is not self._flow_reader:
+            return
+        if not self._flow_reader_current():
+            self._reset_flow_reader()
+            self.changed.emit()
+            return
+        self._flow_page_pending = None
+        if isinstance(page, SessionError):
+            if page.category in {"denied", "unpaired", "profile_unavailable", "context_changed"}:
+                self.invalidate()
+                return
+            if page.category in {"conflict", "unavailable"}:
+                self._reset_flow_reader()
+                self.refresh()
+        else:
+            try:
+                rows = page[0] if direction == "older" else page
+                now = self._clock.now()
+                if reader.expired(now) or any((timestamp(row.get("retained_until")) or 0) <= now for row in rows):
+                    raise SessionError("unavailable")
+                if rows:
+                    self.flowExpansionAboutToChange.emit()
+                if direction == "older":
+                    reader.add_older(edge, *page)
+                else:
+                    reader.add_newer(page, self._flow_tail())
+            except SessionError:
+                self._reset_flow_reader()
+        self.changed.emit()
 
     @Slot(str)
     def start(self, mood):
@@ -4598,6 +4753,9 @@ class SessionController(QObject):
                 and bool(result.get("flow_retry_earlier", keep_earlier_retry)))
         self._retained_flow = self._without_withdrawn_entries(result.get("retained_flow", []))
         self._flow_window = incoming_window
+        if not read_failed:
+            self._flow_revision = result.get("flow_revision", "")
+            self._flow_tail_bounds = result.get("flow_tail_bounds")
         record = self._unconfirmed_question
         if (record and record.get("reference_unavailable") and self._flow_window
                 and self._flow_window[:2] == record["scope"]):
@@ -4636,8 +4794,12 @@ class SessionController(QObject):
                     and page.get("coverage") == "bounded_saved_entry_window"
                     and type(page.get("window_limit")) is int and page["window_limit"] == limit
                     and page.get("next_cursor") is None)
+            scanned_low, scanned_high = page.get("scanned_order_min"), page.get("scanned_order_max")
+            flow_bounds = ((scanned_low, scanned_high) if bounded_tail and type(scanned_low) is int
+                           and type(scanned_high) is int and 1 <= scanned_low <= scanned_high
+                           and all(scanned_low <= row["order"] <= scanned_high for row in retained) else None)
             return {"retained_flow": entries, "conversation": conversation_entries({"entries": entries}),
-                    "flow_revision": page["revision"],
+                    "flow_revision": page["revision"], "flow_tail_bounds": flow_bounds,
                     "flow_started_at": started_at if timestamp(started_at) is not None else "",
                     "flow_confirmed_empty": bounded_tail and not entries and page.get("scan_complete") is True,
                     "incomplete_flow_limit": limit if bounded_tail and page.get("scan_complete") is False else 0,
