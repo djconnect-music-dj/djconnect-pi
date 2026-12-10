@@ -2188,17 +2188,21 @@ Item {
         }
     }
 
+    readonly property bool showSessionModes: !screen.historical && !searchPanel.inlineOpen
+        && (screen.state.forecast_supported || screen.vibeScapeAvailable)
     SessionModeStrip {
         id: modeSwitch
+        // Both readers keep their own Flickable and position. Only move the
+        // single selector between persistent content slots.
+        parent: screen.showForecast ? forecastModeSlot : flowModeSlot
         translate: screen.tr
         mood: screen.state.mood
         forecastAvailable: screen.state.forecast_supported
         vibeScapeAvailable: screen.vibeScapeAvailable
         showingForecast: screen.showForecast
-        visible: !screen.historical && (forecastAvailable || vibeScapeAvailable)
+        visible: screen.showSessionModes
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: toolbar.bottom
-        anchors.topMargin: 10
+        anchors.top: parent.top
         onFlowRequested: screen.forecastMode = false
         onForecastRequested: {
             if (screen.showForecast) return
@@ -2300,10 +2304,12 @@ Item {
             }
         }
         onCanRefreshForecastChanged: if (openingReadPending) Qt.callLater(refreshOnOpen)
-        anchors.top: modeSwitch.bottom; anchors.bottom: parent.bottom
+        anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.margins: 20; anchors.bottomMargin: composerDock.visible ? composerDock.height + 144 : 132
+        anchors.margins: 20; anchors.topMargin: 10
+        anchors.bottomMargin: composerDock.visible ? composerDock.height + 144 : 132
         clip: true; contentWidth: availableWidth
+        contentHeight: forecastColumn.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         PullToRefresh {
             objectName: "sessionForecastPullToRefresh"
@@ -2311,11 +2317,22 @@ Item {
             canRefresh: forecastScroll.canRefreshForecast
             onRefreshRequested: screen.refreshRuntime(forecastScroll)
         }
-        Loader {
-            objectName: "sessionForecastContentLoader"
+        ColumnLayout {
+            id: forecastColumn
             width: forecastScroll.availableWidth
-            active: forecastScroll.visible
-            sourceComponent: forecastContent
+            spacing: 20
+            Item {
+                id: forecastModeSlot
+                visible: screen.showSessionModes
+                Layout.fillWidth: true
+                Layout.preferredHeight: modeSwitch.height
+            }
+            Loader {
+                objectName: "sessionForecastContentLoader"
+                Layout.fillWidth: true
+                active: forecastScroll.visible
+                sourceComponent: forecastContent
+            }
         }
     }
     Component {
@@ -2713,11 +2730,12 @@ Item {
             && !screen.historyNavigationBlocked && !screen.archiveMoreLoading
         readonly property bool timelineAutoPageAllowed: !!screen.timelineExtendScope && contentItem.atYBeginning
             && timelineExtend.y < contentItem.height
-        anchors.top: screen.idleWelcome && !screen.compact ? parent.top : modeSwitch.visible ? modeSwitch.bottom : toolbar.bottom; anchors.bottom: parent.bottom
+        anchors.top: screen.idleWelcome && !screen.compact ? parent.top : toolbar.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
         anchors.margins: 20
         readonly property int restingTopMargin: screen.idleWelcome && !screen.compact ? 44 : spaciousFlow ? flowSpacing : 20
-        anchors.topMargin: restingTopMargin + (searchPanel.inlineOpen ? activeSearchHeader.height + 12 : 0)
+        anchors.topMargin: searchPanel.inlineOpen ? restingTopMargin + activeSearchHeader.height + 12
+            : screen.showSessionModes && !screen.showForecast ? 10 : restingTopMargin
         anchors.bottomMargin: searchPanel.inlineOpen && searchPanel.keyboardVisible ? searchKeyboard.height + 132
             : screen.historical || reservesComposer ? dockClearance : 0
         clip: true; contentWidth: availableWidth
@@ -2796,6 +2814,12 @@ Item {
         ColumnLayout {
             id: historyContent
             width: parent.width; spacing: historyScroll.flowSpacing
+            Item {
+                id: flowModeSlot
+                visible: screen.showSessionModes && !screen.showForecast
+                Layout.fillWidth: true
+                Layout.preferredHeight: modeSwitch.height
+            }
             Text {
                 id: historyHeading
                 objectName: "sessionFlowHeading"
@@ -6034,7 +6058,7 @@ Item {
         objectName: "activeSessionInlineSearch"
         visible: searchPanel.inlineOpen
         z: 25
-        anchors.top: modeSwitch.visible ? modeSwitch.bottom : toolbar.bottom
+        anchors.top: toolbar.bottom
         anchors.topMargin: historyScroll.restingTopMargin
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 20; anchors.rightMargin: 20

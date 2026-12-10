@@ -5,7 +5,17 @@ from statistics import median
 from time import perf_counter
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QMetaObject,
+    QObject,
+    QPoint,
+    QPointF,
+    Qt,
+    QTimer,
+    QUrl,
+)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
@@ -43,6 +53,14 @@ owner._bootstrap_private = True
 owner._loaded = True
 owner._session = {"session_id": "test-flow", "runtime_state": "active"}
 owner._caps = {"capabilities": {"session_forecast": True}, "contract_versions": {"session_forecast": 1}}
+# An admitted presentation fixture with enough text to scroll even on Pi 10.
+# Focus this probe on the Qt reader and use the existing independent contract tests for admission.
+owner._forecast.snapshot = Mock(return_value={
+    "state": "ready", "sections": [
+        {"id": "guidance", "claim_type": "intention", "title": "Richting", "text": "Volgende nummers.\n" * 100},
+        {"id": "aim", "claim_type": "conditional_target", "title": "Doel", "text": "Terug naar de rust.\n" * 100},
+    ],
+})
 owner._retained_flow = [
     {"session_id": "test-flow", "entry_id": f"entry-{i}", "turn_id": f"turn-{i}",
      "kind": "conversation_dj", "role": "assistant", "input_type": "text",
@@ -59,10 +77,11 @@ for i in (0, 1):
 
 engine = QQmlEngine()
 window = QQuickWindow()
-window.resize(width, 720)
+height = 720 if compact else 1920
+window.resize(width, height)
 component = QQmlComponent(engine, QUrl.fromLocalFile(str(folder / "SessionScreen.qml")))
 assert not component.isError(), [error.toString() for error in component.errors()]
-screen = component.createWithInitialProperties({"backend": backend, "width": width, "height": 720})
+screen = component.createWithInitialProperties({"backend": backend, "width": width, "height": height})
 assert screen is not None, [error.toString() for error in component.errors()]
 screen.setParentItem(window.contentItem())
 window.show()
@@ -83,6 +102,28 @@ def click(name):
                      control.mapToScene(center).toPoint())
 
 
+def scroll_selector_away(view):
+    selector = screen.findChild(QObject, "sessionModeStrip")
+    flickable = view.property("contentItem")
+    initial = flickable.property("contentY")
+    start = selector.mapToScene(QPointF(selector.width() / 2, selector.height() / 2)).toPoint()
+    start.setY(min(window.height() - 150, start.y() + 260))
+    assert view.mapFromScene(QPointF(start)).y() < view.height()
+    device = QTest.createTouchDevice()
+    sequence = QTest.touchEvent(window, device, False)
+    sequence.press(0, start, window).commit()
+    for step in range(1, 7):
+        sequence.move(0, QPoint(start.x(), start.y() - 31 * step), window).commit()
+        QTest.qWait(30)
+    QTest.qWait(120)
+    sequence.release(0, QPoint(start.x(), start.y() - 186), window).commit()
+    QTest.qWait(180)
+    assert flickable.property("contentY") > initial + 70, (width, view.objectName(), flickable.property("contentY"))
+    bottom = selector.mapToScene(QPointF(0, selector.height())).y()
+    assert bottom < view.mapToScene(QPointF()).y(), (width, view.objectName(), bottom)
+    return flickable
+
+
 try:
     QTest.qWait(250)
     scroll = screen.findChild(QObject, "sessionHistoryScroll")
@@ -97,6 +138,12 @@ try:
             assert button is not None and button.isVisible() and button.isEnabled()
             button.clicked.emit()
             assert card.property("impressionExpanded") is True
+    selector = screen.findChild(QObject, "sessionModeStrip")
+    flow_mode = screen.findChild(QObject, "sessionFlowMode")
+    horizon_mode = screen.findChild(QObject, "sessionForecastMode")
+    assert flow_mode.property("checked") and not horizon_mode.property("checked")
+    scroll_selector_away(scroll)
+    assert flow_mode.property("checked") and not screen.property("showForecast")
     flick.setProperty("contentY", flick.property("originY") + 1200)
     QTest.qWait(120)
     evaluate("rememberFlow(); true")
@@ -109,7 +156,10 @@ try:
         removed.append(index)
         removed_delegates.append(delegate)
     rows.itemRemoved.connect(on_removed)
-    click("sessionForecastMode")
+    # Preserve the deep-anchor scenario independently from the new hit geometry.
+    # Users reach the selector by scrolling up; this intentionally exercises a
+    # programmatic switch at a deep position to test the restore contract.
+    assert QMetaObject.invokeMethod(selector, "forecastRequested")
     QTest.qWait(200)
     assert screen.property("showForecast") is True
     notice = screen.findChild(QObject, "sessionForecastNotice")
@@ -122,6 +172,14 @@ try:
     assert evaluate("displayedFlow.length") == (0 if compact else count)
     assert len(owner.flowRows) == count
     assert evaluate("flowBeforeForecast.anchor.id") == anchor_id
+    assert screen.findChild(QObject, "sessionModeStrip") is selector
+    assert horizon_mode.property("checked") and not flow_mode.property("checked")
+    forecast_view = screen.findChild(QObject, "sessionForecastScroll")
+    horizon_flick = scroll_selector_away(forecast_view)
+    assert screen.property("showForecast") and horizon_mode.property("checked")
+    horizon_flick.setProperty("contentY", horizon_flick.property("originY"))
+    QTest.qWait(120)
+
 
     if compact:
         # Same identity with a new narrative must not inherit the expanded preference.
@@ -149,6 +207,16 @@ try:
     assert evaluate("flowReturn.id") == anchor_id
     print(f"{width}: {count} initial/restored delegates, {len(removed)} removed, "
           f"same anchor and offset {flick.property('contentY'):.1f}")
+    flick.setProperty("contentY", flick.property("originY"))
+    QTest.qWait(120)
+    click("sessionForecastMode")
+    QTest.qWait(120)
+    assert screen.property("showForecast") is True
+    assert horizon_mode.property("checked")
+    click("sessionFlowMode")
+    QTest.qWait(120)
+    assert not screen.property("showForecast") and flow_mode.property("checked")
+    print(f"{width}×{height}: real touch scroll clips selector on both readers; top-position switches restore selection.")
     if compact:
         click("sessionForecastMode")
         QTest.qWait(120)
@@ -190,6 +258,10 @@ try:
     print(f"{width}: 20 detached Horizon trees destroyed ({subtree_objects} QObjects each in the fixture); "
           f"Session state retained, no extra reads, median synchronous rebuild {median(reload_times):.1f} ms.")
 finally:
-    window.close()
+    window.hide()
+    delete(component)
     delete(screen)
+    delete(window)
+    delete(engine)
     backend.shutdown()
+    delete(backend)
