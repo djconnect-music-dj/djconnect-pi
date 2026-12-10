@@ -1298,6 +1298,17 @@ def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: P
         assert result.returncode == 0, result.stdout + result.stderr
 
 @pytest.mark.parametrize("width", (720, 1200))
+def test_qml_horizon_preview_preserves_both_rounded_cover_scopes(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/track_artwork_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json"), "--horizon-cover-only"],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=20, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
 def test_qml_track_insight_keeps_genre_without_inventing_audio_measurements(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/track_insight_body_readback.py"
     result = subprocess.run(

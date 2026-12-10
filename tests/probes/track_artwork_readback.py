@@ -1,12 +1,14 @@
 """Exercise the real Session artwork overlay with synthetic playback observations."""
 
 import sys
+from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -15,6 +17,7 @@ from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.session_horizon_preview import HorizonPreviewArtwork
 from djconnect_pi.session_playback_artwork import rounded_inline_cover
 from djconnect_pi.session_playback_control import reference
 
@@ -95,7 +98,8 @@ def observe_track(number, title, *, session=True):
 
 observe_track(1, "Manual artwork")
 rounded_only = "--rounded-cover-only" in sys.argv
-if rounded_only:
+horizon_only = "--horizon-cover-only" in sys.argv
+if rounded_only or horizon_only:
     fixture_cover = config_path.with_name(f"inline-cover-{width}.png")
     image = QImage(128, 128, QImage.Format_RGB32)
     image.fill(QColor("#27bc47"))
@@ -106,6 +110,38 @@ if rounded_only:
         "source": fixture_cover.as_uri(), "inline_source": rounded_source,
         "session_id": "fixture-session", "item_id": fixture_cover_item,
     }
+if horizon_only:
+    owner._caps = {"capabilities": {"session_forecast": True}, "contract_versions": {"session_forecast": 1}}
+    owner._session["broadcast"]["session"]["runtime_state"] = "active"
+    current_url = "https://open.spotify.com/track/" + "0" * 21 + "1"
+    next_url = "https://open.spotify.com/track/" + "0" * 21 + "2"
+    preview_id = "a" * 64
+    path = "/api/djconnect/v1/image_proxy/" + "X" * 24
+    preview = {"preview_id": preview_id, "source_url": next_url, "title": "Synthetic next track",
+               "text": "Next fixture", "artist": "Next artist"}
+    projection = {
+        "state": "ready", "sections": [{"id": "current", "claim_type": "current", "title": "Nu"}],
+        "source_url": current_url, "up_next": preview,
+        "now_playing": {"title": "Manual artwork", "artist": "Synthetic artist"},
+    }
+    # Keep production QML scope matching; inject a single captured owner forecast.
+    owner._forecast_view = lambda *args: projection
+    image = QImage(450, 450, QImage.Format.Format_RGB32)
+    image.fill(QColor("#166c9c"))
+    encoded = QBuffer()
+    assert encoded.open(QIODevice.OpenModeFlag.WriteOnly) and image.save(encoded, "PNG")
+    body = bytes(encoded.data())
+    headers = {"Content-Type": "image/png", "Content-Length": str(len(body))}
+    client = Mock()
+    client.get.return_value = nullcontext(SimpleNamespace(
+        status_code=200, headers=headers, iter_content=lambda size: (body,),
+    ))
+    lease = {"path": path, "session_id": "fixture-session", "preview_id": preview_id, "source_url": next_url}
+    with patch("djconnect_pi.session_forecast_image.requests.Session", return_value=nullcontext(client)):
+        pixels = owner._horizon_artwork.fetch(owner.transport.binding(), lease, lambda: True)
+    client.get.assert_called_once()
+    public = HorizonPreviewArtwork.public_pixels(SimpleNamespace(desired=lease), pixels)
+    owner._horizon_artwork.snapshot = lambda: public.copy()
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
@@ -249,6 +285,25 @@ try:
     wait_until(lambda: window.isActive() and not item("launchSplash"))
     if rounded_only:
         rounded_cover_case()
+        sys.exit(0)
+    if horizon_only:
+        click(window, wait_until(lambda: item("sessionForecastMode")))
+        current = wait_until(lambda: item("sessionForecastCurrentArtwork"))
+        upcoming = wait_until(lambda: item("sessionHorizonUpNextArtwork"))
+        for art, color in ((current, "#27bc47"), (upcoming, "#166c9c")):
+            grab = art.grabToImage()
+            pixels = wait_until(lambda grab=grab: (result if not (result := grab.image()).isNull() else None))
+            assert pixels.pixelColor(pixels.width() // 2, pixels.height() // 2).name() == color
+            for x in (0, pixels.width() - 1):
+                for y in (0, pixels.height() - 1):
+                    assert pixels.pixelColor(x, y).alpha() == 0
+        assert item("sessionForecastNotice").property("text") == "Een richting voor de komende minuten"
+        # A stale preview rendition cannot borrow the new track or attribution link.
+        preview["source_url"] = "https://open.spotify.com/track/" + "0" * 21 + "9"
+        owner.changed.emit()
+        wait_until(lambda: not item("sessionHorizonUpNextArtwork"))
+        assert item("sessionForecastCurrentArtwork") and item("sessionHorizonUpNextTitle")
+        owner.transport.playback_command.assert_not_called()
         sys.exit(0)
     cover = wait_until(lambda: item("sessionArtworkPlayback"))
     expand = wait_until(lambda: item("sessionExpandTrackArtwork"))
