@@ -262,6 +262,21 @@ try:
     )
     close_popup()
 
+    # Apple retains the dimmed scrubber when duration is known but seek is unavailable.
+    assert not backend.playbackSeekOutputKnown
+    click(item("sessionPlaybackProgress"))
+    disabled_seek = item("sessionPlaybackPositionSlider")
+    assert disabled_seek is not None, "Known-duration playback lost its slider when output was unknown"
+    assert not disabled_seek.isEnabled() and disabled_seek.opacity() == 0.55
+    assert disabled_seek.property("value") == 50_000
+    disabled_height = disabled_seek.height()
+    thumb = disabled_seek.property("handle")
+    assert thumb.width() > thumb.height() and thumb.property("radius") == thumb.height() / 2
+    assert thumb.property("color") == QColor("white")
+    click(disabled_seek, 0.75)
+    owner.transport.playback_seek_offset.assert_not_called()
+    close_popup()
+
     # Seek actually starts its own readback after the native slider pointer.
     backend.playback = Playback(uri=uri, output_device="Fixture speaker", output_device_id="test-out",
                                 output_device_active=True, is_playing=True)
@@ -270,7 +285,17 @@ try:
     QTest.qWait(120)
     click(item("sessionPlaybackProgress"))
     seek = item("sessionPlaybackPositionSlider")
-    assert seek is not None and seek.isEnabled()
+    assert seek is not None and seek.isEnabled() and seek.opacity() == 1
+    assert seek.height() == disabled_height
+    thumb = seek.property("handle")
+    grab = thumb.grabToImage()
+    for _ in range(25):
+        if not (image := grab.image()).isNull():
+            break
+        QTest.qWait(20)
+    assert not image.isNull()
+    assert image.pixelColor(image.width() // 2, image.height() // 2) == QColor("white")
+    assert image.pixelColor(0, 0).alpha() == 0
     click(seek, 0.75)
     complete_job()
     owner.transport.playback_seek_offset.assert_called_once()

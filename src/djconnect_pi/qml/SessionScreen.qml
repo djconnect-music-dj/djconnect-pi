@@ -4579,19 +4579,16 @@ Item {
             visible: !transportControls.overArtwork && playbackSources.ready && positionText.text.length > 0
             Layout.fillWidth: true
             spacing: 4
-            SessionPlaybackPositionBar {
-                objectName: "sessionTransportProgress"
-                visible: !playbackPositionSlider.visible
-                Layout.fillWidth: true
-            }
             Slider {
                 id: playbackPositionSlider
                 objectName: "sessionPlaybackPositionSlider"
                 readonly property int transportEpoch: screen.state.playback_control.transport_epoch || 0
                 readonly property string outputId: screen.backend.outputDeviceId
-                visible: (screen.state.playback_control.overlay_commands || []).includes("seek_to")
-                    && screen.backend.playbackSeekOutputKnown && to > 0
+                visible: to > 0
                 enabled: visible && !!screen.state.playback_control.enabled
+                    && (screen.state.playback_control.overlay_commands || []).includes("seek_to")
+                    && screen.backend.playbackSeekOutputKnown
+                opacity: enabled ? 1 : 0.55
                 to: screen.state.playback.duration_ms || 0
                 stepSize: 1000
                 Layout.fillWidth: true
@@ -4607,7 +4604,6 @@ Item {
                     radius: height / 2
                     color: MoodTheme.mix(BrandTheme.colors.muted,
                         MoodTheme.moodColor(screen.state.mood, "gradientMid"), 0.55)
-                    opacity: playbackPositionSlider.enabled ? 1 : 0.5
                     Rectangle {
                         width: parent.width * playbackPositionSlider.position
                         height: parent.height
@@ -4617,12 +4613,12 @@ Item {
                     }
                 }
                 handle: Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: implicitWidth
+                    implicitWidth: 26
+                    implicitHeight: 20
                     x: playbackPositionSlider.leftPadding + playbackPositionSlider.visualPosition
                         * (playbackPositionSlider.availableWidth - width)
                     y: playbackPositionSlider.topPadding + (playbackPositionSlider.availableHeight - height) / 2
-                    radius: width / 2
+                    radius: height / 2
                     color: "white"
                     border.width: playbackPositionSlider.activeFocus ? 2 : 0
                     border.color: BrandTheme.colors.purple
