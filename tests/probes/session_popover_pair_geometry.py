@@ -1,4 +1,5 @@
 """Verify both playback control surfaces with pointer input and no real playback."""
+import os
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -138,12 +139,35 @@ def verify_grid(surface):
 
 
 try:
-    QTest.qWait(160)
+    for _ in range(90):
+        if window.isActive() and not visible_item(window.contentItem(), "launchSplash"):
+            break
+        QTest.qWait(20)
+    else:
+        raise AssertionError("Session playback surface not ready")
     progress = visible("sessionPlaybackProgress")
     insight = visible("sessionPlaybackInsight")
     favorite = visible("sessionPlaybackFavorite")
     assert abs(center(insight).x() - center(favorite).x()) <= 1
     assert center(insight).y() < center(favorite).y()
+    if directory := os.getenv("DJCONNECT_PI_FAVORITE_SNAPSHOT_DIR"):
+        assert window.grabWindow().save(str(Path(directory) / f"session-favorite-{width}.png"))
+    material = favorite.property("background")
+    assert favorite.width() >= 44 and favorite.height() >= 44
+    assert material.property("interactive") and material.property("radius") == favorite.height() / 2
+    assert favorite.property("iconName") == "heart"
+    color = favorite.property("foregroundColor")
+    assert color.name().lower() == "#ffffff"
+    control.start.reset_mock()
+    click(favorite)
+    assert control.start.call_args.args == ("fixture-session", item_id, "toggle_favorite")
+    assert control.start.call_args.kwargs == {"transport_epoch": 7}
+    observed["toggle_favorite"] = True
+    owner.changed.emit()
+    QTest.qWait(80)
+    assert favorite.property("checked") and favorite.property("iconName") == "heart_filled"
+    assert favorite.property("foregroundColor") == color
+
     progress.forceActiveFocus()
     QTest.keyClick(window, Qt.Key_Space)
     popup = window.findChild(QObject, "sessionTransportPanel")
