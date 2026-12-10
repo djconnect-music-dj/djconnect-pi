@@ -3993,6 +3993,8 @@ BrandWindow {
         readonly property bool hasLiveSession: root.trackInsightHasLiveSession
         readonly property bool hasAnalysis: djconnect.trackInsightText.length > 0
             || djconnect.trackInsightItems.length > 0 || djconnect.trackInsightSections.length > 0
+        readonly property bool showCompactInitialProgress: root.width < 900 && djconnect.trackInsightLoading
+            && !hasAnalysis && trackInsightSubject.hasPlaybackSubject
         readonly property bool canRequestAnalysis: visible && root.active && !root.screenBlanked && !root.splashVisible
             && (djconnect.trackInsightPlaybackAvailable || (djconnect.demoMode && hasAnalysis))
             && !djconnect.trackInsightLoading
@@ -4517,6 +4519,7 @@ BrandWindow {
                     objectName: "trackInsightRefresh"
                     text: root.tr("refresh_track_insight")
                     loading: djconnect.trackInsightLoading
+                    Accessible.name: loading ? root.tr("loading") : text
                     enabled: trackInsightPanel.canRequestAnalysis
                     onClicked: djconnect.refreshTrackInsight()
                 }
@@ -4692,6 +4695,25 @@ BrandWindow {
                                 }
                             }
 
+                            RowLayout {
+                                objectName: "trackInsightHeroPending"
+                                visible: trackInsightPanel.showCompactInitialProgress
+                                Layout.alignment: Qt.AlignHCenter
+                                spacing: 8
+                                BrandBusyIndicator {
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    running: parent.visible
+                                    Accessible.ignored: true
+                                }
+                                Text {
+                                    text: root.tr("loading")
+                                    color: BrandTheme.colors.muted
+                                    font.pixelSize: 16
+                                    Accessible.role: Accessible.StaticText
+                                }
+                            }
+
                             Item {
                                 objectName: "trackInsightHeroMotionArea"
                                 Layout.fillWidth: true
@@ -4741,6 +4763,7 @@ BrandWindow {
                         Layout.alignment: Qt.AlignHCenter
                         visible: trackInsightSubject.hasPlaybackSubject && !djconnect.demoMode
                             && !trackInsightPanel.hasAnalysis && djconnect.trackInsightError.length === 0
+                            && !trackInsightPanel.showCompactInitialProgress
                         enabled: trackInsightPanel.canRequestAnalysis
                         onClicked: djconnect.refreshTrackInsight()
                     }
