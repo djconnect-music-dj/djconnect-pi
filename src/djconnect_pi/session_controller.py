@@ -55,8 +55,10 @@ from .session_current_reply import (
 from .session_flow_before import (
     FLOW_PAGE_LIMIT,
     FlowWindow,
+    decode_after,
     decode_before,
     decode_forward_anchor,
+    supports_flow_after,
     supports_flow_before,
 )
 from .session_for_you import (
@@ -2816,7 +2818,7 @@ class SessionController(QObject):
         if not self._flow_confirmed_empty and not self._flow_tail():
             return None
         scope = self._retained_conversation_scope()
-        return (*scope, self._flow_revision, self._owner_epoch, self._view_epoch) if scope else None
+        return (*scope, self._flow_revision, self._owner_epoch, self._view_epoch, supports_flow_after(self._caps)) if scope else None
 
     def _flow_tail(self):
         if not self._flow_tail_bounds:
@@ -2870,7 +2872,7 @@ class SessionController(QObject):
         if edge is None:
             return
         token = self._flow_page_pending = object()
-        binding, sid, revision, *_ = scope
+        binding, sid, revision, _, _, after = scope
 
         def current():
             return (self._flow_page_pending is token and self._flow_reader is reader
@@ -2889,6 +2891,12 @@ class SessionController(QObject):
                                                          scope_current=current)
                     page = decode_before(raw, session_id=sid, anchor=anchor, cutoff=order,
                                          cursor=cursor, revision=revision, now=self._clock.now())
+                elif after:
+                    raw = self.transport.timeline_after(binding, sid, anchor_entry_id=anchor,
+                                                        revision=revision, limit=FLOW_PAGE_LIMIT, cursor=cursor,
+                                                        scope_current=current)
+                    page = decode_after(raw, session_id=sid, anchor=anchor, cutoff=order,
+                                        cursor=cursor, revision=revision, now=self._clock.now())
                 else:
                     raw = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=anchor,
                                                   scope_current=current)
@@ -2923,7 +2931,8 @@ class SessionController(QObject):
                 self.refresh()
         else:
             try:
-                rows = page[0] if direction == "older" else page
+                after = direction == "newer" and reader.scope[-1]
+                rows = page[0] if direction == "older" or after else page
                 now = self._clock.now()
                 if reader.expired(now) or any((timestamp(row.get("retained_until")) or 0) <= now for row in rows):
                     raise SessionError("unavailable")
@@ -2931,6 +2940,8 @@ class SessionController(QObject):
                     self.flowExpansionAboutToChange.emit()
                 if direction == "older":
                     reader.add_older(edge, *page)
+                elif after:
+                    reader.add_after(edge, *page, self._flow_tail())
                 else:
                     reader.add_newer(page, self._flow_tail())
             except SessionError:
