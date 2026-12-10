@@ -83,10 +83,15 @@ def open_deletion(content):
 
 
 def open_message_menu(content, *, right_click=False):
-    # Wait for the list's current native viewport, not merely a visible cached delegate.
+    # A cached delegate can be visible while the fading launch overlay still
+    # consumes input. Require both the native pointer surface and the viewport.
     deadline = QDeadlineTimer(1500)
     previous = None
     while not deadline.hasExpired():
+        if not window.isActive() or visible_item(content, "launchSplash") is not None:
+            previous = None
+            QTest.qWait(30)
+            continue
         body = visible_item(content, "askDjMessageBody")
         view = visible_item(content, "askDjMessagesView")
         if body is not None and view is not None and not view.property("moving"):
