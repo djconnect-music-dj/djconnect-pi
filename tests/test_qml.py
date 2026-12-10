@@ -42,6 +42,21 @@ def test_compact_page_backdrop_uses_one_canvas_without_visual_changes() -> None:
     }
 
 
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_background_drift_only_on_presented_pages(tmp_path: Path, width: int) -> None:
+    pytest.importorskip("PySide6")
+    probe = Path(__file__).parent / "probes/page_background_motion_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_qml_has_blocking_pairing_and_splash_views() -> None:
     main_qml = files("djconnect_pi.qml").joinpath("Main.qml").read_text(encoding="utf-8")
 
