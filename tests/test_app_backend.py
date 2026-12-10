@@ -8,13 +8,14 @@ import time
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from types import ModuleType
 from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 import requests
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QTimer, QUrl
+from PySide6.QtTest import QTest
 from shiboken6 import delete, isValid
 from test_session_forecast import CAPS as FORECAST_CAPS
 from test_session_forecast import FRAMES as FORECAST_FRAMES
@@ -77,15 +78,17 @@ def close_backend_fixtures(monkeypatch):
     original = DJConnectBackend.__init__
     def tracked(backend, *args, **kwargs):
         original(backend, *args, **kwargs)
-        created.append((backend, backend._executor, backend._session_executor, backend._question_executor))
+        created.append((backend, backend._executor, backend._session_executor,
+                        backend._question_executor, backend._track_insight_executor))
     monkeypatch.setattr(DJConnectBackend, "__init__", tracked)
     yield
-    for backend, general, session, question in reversed(created):
+    for backend, general, session, question, insight in reversed(created):
         if isValid(backend):
             # Tests may replace submit-only executors; close their actual pools.
             backend._executor, backend._session_executor, backend._question_executor = general, session, question
+            backend._track_insight_executor = insight
             backend.shutdown()
-            for pool in (general, session, question):
+            for pool in (general, session, question, insight):
                 pool.shutdown(wait=True, cancel_futures=True)
             delete(backend)
 
@@ -6308,8 +6311,8 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     backend.playback = Playback(title="Fixture track")
     calls: list[tuple[str, object, object]] = []
 
-    def fake_run(label: str, worker, done=None, *, interactive=True) -> None:
-        assert not interactive
+    def fake_run(label: str, worker, done=None, *, interactive=True, executor=None) -> None:
+        assert not interactive and executor is backend._track_insight_executor
         calls.append((label, worker, done))
 
     backend._run = fake_run  # type: ignore[method-assign]
@@ -6336,6 +6339,166 @@ def test_backend_track_insight_refresh_requests_fresh_analysis_and_shows_toast(t
     calls[0][2]()
     assert backend.askDjBusy and not backend.trackInsightLoading
     assert backend.trackInsightError == backend.t("track_insight_retry")
+
+
+def _pending_track_insight_backend(tmp_path, *, real_executor=False):
+    ensure_app()
+    with patch.object(QTimer, "singleShot"):
+        backend = DJConnectBackend(tmp_path / "config.json")
+    for timer in backend.findChildren(QTimer):
+        timer.stop()
+    backend.cfg.paired = True
+    backend.cfg.device_token = "fixture"
+    backend._sync_config_from_disk = Mock()
+    if not real_executor:
+        backend._run = Mock()
+    backend._persist_backend_summary = Mock()
+    backend.playback = Playback(title="Fixture track", uri="fixture:exact-track", is_playing=True)
+    backend.client.track_insight = Mock(return_value={
+        "track": {"title": "Fixture track"}, "analysis": {"summary": "Current fixture analysis."},
+    })
+    return backend
+
+
+def test_track_insight_queued_read_expires_and_explicit_retry_dispatches_only_once(tmp_path, monkeypatch):
+    monkeypatch.setattr("djconnect_pi.app.TRACK_INSIGHT_REQUEST_TIMEOUT_MS", 60, raising=False)
+    backend = _pending_track_insight_backend(tmp_path)
+    backend.openTrackInsight()
+    first = backend._run.call_args
+    assert backend.trackInsightLoading
+
+    # The shared worker hasn't begun, but the paired Qt UI must become retryable.
+    QTest.qWait(130)
+    assert not backend.trackInsightLoading
+    assert backend.trackInsightError == backend.t("track_insight_retry")
+    backend.client.track_insight.assert_not_called()
+
+    backend.refreshTrackInsight()
+    second = backend._run.call_args
+    assert backend.trackInsightLoading and not backend.trackInsightError
+    first.args[1]()
+    first.kwargs["done"]()
+    backend.client.track_insight.assert_not_called()
+    assert backend.trackInsightLoading
+
+    second.args[1]()
+    second.kwargs["done"]()
+    backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=True)
+    assert backend.trackInsightText == "Current fixture analysis."
+    assert not backend.trackInsightLoading and not backend.trackInsightError
+
+
+def test_track_insight_cannot_apply_result_queued_before_deadline_after_same_scope_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr("djconnect_pi.app.TRACK_INSIGHT_REQUEST_TIMEOUT_MS", 60, raising=False)
+    backend = _pending_track_insight_backend(tmp_path)
+    delivered = []
+    backend._trackInsightReady.disconnect(backend._apply_track_insight_data)
+    backend._trackInsightReady.connect(delivered.append)
+    backend.openTrackInsight()
+    first = backend._run.call_args
+    first.args[1]()
+    late, = delivered
+    assert backend.trackInsightLoading
+
+    QTest.qWait(130)
+    assert not backend.trackInsightLoading and backend.trackInsightError
+    backend.refreshTrackInsight()
+    second = backend._run.call_args
+    backend._apply_track_insight_data(late)
+    first.kwargs["done"]()
+    assert backend.trackInsightLoading and not backend.trackInsightText
+
+    second.args[1]()
+    backend._apply_track_insight_data(delivered[-1])
+    second.kwargs["done"]()
+    assert backend.trackInsightText == "Current fixture analysis."
+    assert not backend.trackInsightLoading
+
+
+def _wait_for_track_insight(predicate):
+    for _ in range(60):
+        if predicate():
+            return
+        QTest.qWait(20)
+    assert predicate()
+
+
+def test_track_insight_runs_while_single_general_ui_worker_is_stalled(tmp_path):
+    backend = _pending_track_insight_backend(tmp_path, real_executor=True)
+    release_ui = Event()
+    shared = backend._executor.submit(release_ui.wait, 5)
+    try:
+        backend.openTrackInsight()
+        _wait_for_track_insight(lambda: not backend.trackInsightLoading)
+        assert not shared.done()
+        assert backend.trackInsightText == "Current fixture analysis."
+        backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=False)
+    finally:
+        release_ui.set()
+
+
+def test_track_insight_expired_running_read_excludes_duplicate_same_scope_transport(tmp_path):
+    backend = _pending_track_insight_backend(tmp_path, real_executor=True)
+    started, release = Event(), Event()
+
+    def stalled_reply(*args, force_refresh=False):
+        if not force_refresh:
+            started.set()
+            assert release.wait(5)
+            return {"track": {"title": "Late"}, "analysis": {"summary": "Stale result"}}
+        return backend.client.track_insight.return_value
+
+    backend.client.track_insight.side_effect = stalled_reply
+    try:
+        backend.openTrackInsight()
+        _wait_for_track_insight(started.is_set)
+        backend._expire_pending_track_insight()
+        assert not backend.trackInsightLoading and backend.trackInsightError
+        backend.refreshTrackInsight()
+        QTest.qWait(50)
+        backend.client.track_insight.assert_called_once_with(backend.playback, force_refresh=False)
+        assert backend.trackInsightLoading and not backend.trackInsightText
+        release.set()
+        _wait_for_track_insight(lambda: not backend.trackInsightLoading)
+        assert backend.client.track_insight.call_count == 2
+        assert backend.trackInsightText == "Current fixture analysis."
+        assert not backend.trackInsightError
+    finally:
+        release.set()
+
+
+def test_track_insight_cancels_expired_future_before_the_worker_picks_it_up(tmp_path, monkeypatch):
+    monkeypatch.setattr("djconnect_pi.app.TRACK_INSIGHT_REQUEST_TIMEOUT_MS", 60, raising=False)
+    backend = _pending_track_insight_backend(tmp_path, real_executor=True)
+    release = Event()
+    backend._track_insight_executor.submit(release.wait, 5)
+    try:
+        backend.openTrackInsight()
+        pending = backend._track_insight_future
+        assert pending is not None and not pending.running()
+        _wait_for_track_insight(lambda: not backend.trackInsightLoading)
+        assert pending.cancelled() and backend.trackInsightError
+        backend.client.track_insight.assert_not_called()
+    finally:
+        release.set()
+
+
+def test_track_insight_transport_timeout_retains_manual_retry(tmp_path):
+    backend = _pending_track_insight_backend(tmp_path)
+    backend.client.track_insight.side_effect = requests.Timeout("fixture")
+    backend.openTrackInsight()
+    first = backend._run.call_args
+    first.args[1]()
+    first.kwargs["done"]()
+    assert not backend.trackInsightLoading and not backend.trackInsightText
+    assert backend.trackInsightError == backend.t("track_insight_retry")
+    backend.client.track_insight.side_effect = None
+    backend.refreshTrackInsight()
+    second = backend._run.call_args
+    second.args[1]()
+    second.kwargs["done"]()
+    assert backend.trackInsightText == "Current fixture analysis."
+    assert not backend.trackInsightLoading and not backend.trackInsightError
 
 
 def test_track_insight_starts_for_new_track_before_old_request_finishes(tmp_path: Path) -> None:
@@ -6377,8 +6540,8 @@ def test_backend_track_insight_auto_open_requires_playing_track(tmp_path: Path, 
     backend.cfg.device_token = "token"
     calls: list[tuple[str, object, object]] = []
 
-    def fake_run(label: str, worker, done=None, *, interactive=True) -> None:
-        assert not interactive
+    def fake_run(label: str, worker, done=None, *, interactive=True, executor=None) -> None:
+        assert not interactive and executor is backend._track_insight_executor
         calls.append((label, worker, done))
 
     backend._run = fake_run  # type: ignore[method-assign]

@@ -228,8 +228,9 @@ try:
         assert art.width() > 0 and art.property("source").toLocalFile() == str(cover)
         if compact:
             assert center(avatar).y() >= dock.mapToScene(QPointF()).y()
-            assert scroll.mapToScene(QPointF(0, scroll.height())).y() < dock.mapToScene(QPointF()).y()
+            assert scroll.mapToScene(QPointF(0, scroll.height())).y() > dock.mapToScene(QPointF()).y()
             flick = scroll.property("contentItem")
+            assert flick.property("bottomMargin") > scroll.height() - dock.mapToScene(QPointF()).y()
             flick.setProperty("contentY", flick.property("contentY") + 170)
             QTest.qWait(120)
             assert center(avatar).y() < dock.mapToScene(QPointF()).y()
@@ -310,7 +311,8 @@ try:
         QTest.qWait(220)
         flick = scroll.property("contentItem")
         assert avatar.isEnabled() and find_item(window.contentItem(), "sessionCompactMomentsAvatar") is None
-        flick.setProperty("contentY", flick.property("contentHeight") - flick.height())
+        flick.setProperty("contentY", flick.property("originY") + flick.property("contentHeight")
+                         + flick.property("bottomMargin") - flick.height())
         QTest.qWait(120)
         assert flick.property("atYEnd"), "The last contribution must remain scrollable above the composer"
     owner._caps = {}

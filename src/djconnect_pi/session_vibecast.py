@@ -207,6 +207,7 @@ class VibeCastSender(QObject):
         self.epoch = 0
         self.scope = None
         self.context = None
+        self._manual_code_context = None
         self.claim = None
         self.visit_scope = None
         self.visit_context = None
@@ -278,6 +279,8 @@ class VibeCastSender(QObject):
             self.clear_toolbar()
         elif self.owner._connection_offline or not self.owner._view_active:
             self.clear_toolbar()
+        if self.owner._connection_offline:
+            self._manual_code_context = None
 
     def snapshot(self):
         basis = self.basis()
@@ -301,6 +304,12 @@ class VibeCastSender(QObject):
         expired_share = bool(current and self.context and self.context.share and remaining <= 0)
         status = "stopped" if expired_share and self.status in ("active", "sharing", "display_stopped") else self.status
         remote = self.context.remote if remaining > 0 else None
+        # The local editor is not permission to resolve the code. A 3s
+        # observation can expire between two ordinary 3s reads; do not throw
+        # away a draft that was opened for the still-current owner context.
+        can_enter_code = bool(current and self.context and not self.owner._connection_offline
+                              and not expired_share and self.remote_notice != "share_changed"
+                              and (can_select or self._manual_code_context == self.context))
         return {
             "available": basis is not None,
             "open": current,
@@ -318,6 +327,7 @@ class VibeCastSender(QObject):
             "can_edit_remote": bool(remote is not None and not self.running and self.status != "confirm"
                                     and self.owner._view_active and not self.owner._connection_offline),
             "can_select_screen": can_select,
+            "can_enter_code": can_enter_code,
             "can_stop_screen": can_stop_screen,
             "can_disconnect_display": can_stop_screen or bool(
                 current and not self.owner._connection_offline and self.context
@@ -369,6 +379,7 @@ class VibeCastSender(QObject):
         self.epoch += 1
         self.visible = False
         self.scope = self.context = self.claim = None
+        self._manual_code_context = None
         self.status = ""
         self.remote_notice = ""
         self.clear_visit()
@@ -484,6 +495,26 @@ class VibeCastSender(QObject):
             self._display_status_timer.start(remaining)
         return True
 
+    def _sync_manual_code_context(self, accepted):
+        context = self.context
+        if self._manual_code_context != context:
+            self._manual_code_context = None
+        observation = context.live_observation if context else None
+        if (accepted and observation and observation.slot is not None
+                and time.monotonic() < observation.deadline):
+            self._manual_code_context = context if observation.slot == "available" else None
+
+    def _confirmed_dialog_context_switch(self, context):
+        if context is None or context == self.context:
+            return False
+        observation = context.live_observation
+        revision = self.observed_revision(context)
+        # A conflicting but omitted, malformed, old or expired observation
+        # must not retire an otherwise current draft. An authoritative newer
+        # read can close the old dialog, but never silently adopt the new share.
+        return bool(observation and observation.slot is not None and time.monotonic() < observation.deadline
+                    and (revision is None or observation.revision > revision))
+
     def _status_scope(self, dialog):
         if self.visible != dialog or self.running or not self.owner._view_active or self.owner._connection_offline:
             return None
@@ -535,6 +566,7 @@ class VibeCastSender(QObject):
         def worker():
             context = None
             requested = None
+            denied = False
             if current():
                 try:
                     requested = time.monotonic()
@@ -542,19 +574,23 @@ class VibeCastSender(QObject):
                     context = display_owner_context(data, session_id, requested)
                     if dialog:
                         context = self.observe_remote(context, binding, session_id, current)
-                except SessionError:
-                    pass
+                except SessionError as exc:
+                    denied = exc.category in {"denied", "https_required"}
             with self._lock:
                 if not self.closed:
-                    self.status_ready.emit((scope, epoch, dialog, requested, context))
+                    self.status_ready.emit((scope, epoch, dialog, requested, context, denied))
 
         self.owner.backend._session_executor.submit(worker)
 
     @Slot(object)
     def finish_status(self, reply):
         self._status_running = False
-        scope, epoch, dialog, requested, context = reply
+        scope, epoch, dialog, requested, context, denied = reply
         if self._status_scope(dialog) == scope and self._status_epoch == epoch:
+            if dialog and (denied or self._confirmed_dialog_context_switch(context)):
+                self.hide()
+                self.owner.changed.emit()
+                return
             remote_observed = context is not None and context.remote is not None
             if requested is not None:
                 self._status_last_started = requested
@@ -571,6 +607,7 @@ class VibeCastSender(QObject):
                                       share_deadline=min(context.share_deadline, self.context.share_deadline))
             if self._apply_display_status(context, show_active=True) and dialog:
                 self.context = context
+                self._sync_manual_code_context(accepted=True)
                 if remote_observed and self.remote_notice == "uncertain":
                     self.remote_notice = ""
                 self.schedule_share_countdown()
@@ -847,6 +884,7 @@ class VibeCastSender(QObject):
                     self.context = replace(self.context, live_observation=None)
             if previous is not None and previous == self.context and previous.share is not None:
                 self.context = replace(self.context, share_deadline=min(previous.share_deadline, self.context.share_deadline))
+            self._sync_manual_code_context(accepted)
             self.schedule_share_countdown()
             if self.context is None or not self.context.advertises_live_status:
                 self._dialog_status_timer.stop()

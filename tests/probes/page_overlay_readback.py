@@ -1,0 +1,176 @@
+"""Verify actual full-height Pi viewport geometry, transparency and pointer routing."""
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtTest import QTest
+from shiboken6 import delete
+
+from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.config import Config, save_config
+
+
+def wait_for(predicate):
+    for _ in range(90):
+        if predicate():
+            return
+        QTest.qWait(20)
+    raise AssertionError("Overlay view did not settle")
+
+
+def walk(item):
+    yield item
+    for child in item.childItems():
+        yield from walk(child)
+
+
+QQuickStyle.setStyle("Basic")
+app = QGuiApplication([])
+width, path = int(sys.argv[1]), Path(sys.argv[2])
+height = 1920 if width == 1200 else 720
+save_config(path, Config(language="nl", glass_enabled=True,
+                         release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+                         log_file=str(path.with_suffix(".log"))))
+with patch.object(QTimer, "singleShot"):
+    backend = DJConnectBackend(path)
+for timer in backend.findChildren(QTimer):
+    timer.stop()
+for pool in (backend._executor, backend._session_executor, backend._question_executor):
+    pool.submit = Mock()
+backend.enterDemoMode()
+owner = backend.djSession
+owner._demo_action("start", "chill")
+for n in range(24):
+    owner._append_demo_entry("dj_moment", f"Overlay fixture {n} " * 12)
+owner.changed.emit()
+engine = QQmlApplicationEngine()
+engine.rootContext().setContextProperty("djconnect", backend)
+engine.rootContext().setContextProperty("startWindowed", True)
+engine.load(str(Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml/Main.qml"))
+window, = engine.rootObjects()
+window.resize(width, height)
+window.setProperty("splashVisible", False)
+window.setProperty("activeScreen", "session")
+window.requestActivate()
+
+
+def item(name):
+    selected = next((o for o in walk(window.contentItem())
+                     if o.objectName() == name and o.isVisible()), None)
+    if not selected:
+        wait_for(lambda: any(o.objectName() == name and o.isVisible() for o in walk(window.contentItem())))
+        return item(name)
+    return selected
+
+
+def y(item):
+    return item.mapToScene(QPointF()).y()
+
+
+def tap(target):
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
+                     target.mapToScene(target.boundingRect().center()).toPoint())
+
+
+def overlay(scroll, top, bottom):
+    flick = scroll.property("contentItem")
+    assert scroll.height() > 0
+    assert y(scroll) <= y(top) + 2
+    assert y(scroll) + scroll.height() >= y(bottom) + bottom.height() - 3
+    assert flick.property("topMargin") >= top.height()
+    assert flick.property("bottomMargin") >= bottom.height()
+    return flick
+
+
+try:
+    wait_for(lambda: not any(o.objectName() == "launchSplash" and o.isVisible()
+                             for o in walk(window.contentItem())))
+    workbar = item("sessionWorkbar")
+    modes = item("sessionModeStrip")
+    nav = item("bottomNavigationOverlay")
+    dock = item("sessionComposerDock")
+    for capsule in (dock, nav):
+        assert capsule.property("overlayChrome")
+        assert 0 < capsule.property("color").alphaF() < 0.6
+    flow = item("sessionHistoryScroll")
+    f = overlay(flow, workbar, nav)
+    assert f.property("bottomMargin") >= height - y(dock)
+    wait_for(lambda: f.property("atYBeginning"))
+    tap(item("sessionForecastMode"))
+    horizon = item("sessionForecastScroll")
+    horizon_flick = overlay(horizon, workbar, nav)
+    wait_for(lambda: horizon_flick.property("atYBeginning"))
+    assert y(modes) >= y(workbar) + workbar.height() - 2
+    tap(item("sessionFlowMode"))
+    wait_for(flow.isVisible)
+    QTest.qWait(240) # finish the deferred reading-position restore
+    wait_for(lambda: f.property("atYBeginning"))
+    top = y(modes)
+    assert top >= y(workbar) + workbar.height() - 2, (top, y(workbar), workbar.height(), f.property("contentY"))
+    # Position the actual selector in the workbar’s painted band: the
+    # viewport contains that region, and the selector moves with its content.
+    f.setProperty("contentY", f.property("contentY") + top - y(workbar) - 8)
+    QTest.qWait(80)
+    assert y(workbar) < y(modes) < y(workbar) + workbar.height(), (y(workbar), y(modes))
+    assert y(flow) <= y(modes)
+    if len(sys.argv) > 3:
+        assert window.grabWindow().save(str(Path(sys.argv[3]) / f"flow-under-workbar-{width}.png"))
+    f.setProperty("contentY", f.property("contentY") + workbar.height() + modes.height() + 20)
+    QTest.qWait(65)
+    assert y(modes) + modes.height() < y(workbar)
+    # Tapping current route must preserve theme, position, focus and team state.
+    selected = item("appTab-session")
+    label = item("navLabel-session")
+    icon = item("navIcon-session")
+    selected_colors = label.property("color"), icon.property("iconColor")
+    prior = f.property("contentY")
+    focus = window.activeFocusItem()
+    tap(selected)
+    assert selected.property("currentTab")
+    assert (label.property("color"), icon.property("iconColor")) == selected_colors
+    assert window.property("activeScreen") == "session" and f.property("contentY") == prior
+    assert window.activeFocusItem() == focus
+
+    # Switch tabs via a real click even though Flow was painted underneath.
+    tap(item("appTab-more"))
+    wait_for(lambda: window.property("activeScreen") == "more")
+    more = item("moreMenuScroll")
+    overlay(more, item("pageToolbar"), nav)
+    assert item("appTab-more").property("currentTab") and not selected.property("currentTab")
+    assert item("navLabel-more").property("color") == selected_colors[0]
+    # Standalone Ask DJ also lets its list paint under its composer; the
+    # actual input remains a separate interactive surface.
+    window.setProperty("activeScreen", "askdj")
+    ask = item("askDjScroll")
+    chat = item("askDjChatBar")
+    # Bindings and the Layout polish can settle on different frames.
+    wait_for(lambda: ask.property("bottomOverlay") >= chat.height() + nav.height()
+             and y(ask) + ask.height() > y(chat) + chat.height())
+    assert chat.property("overlayChrome") and chat.property("color").alphaF() < 0.6
+    tap(item("appTab-trackinsight"))
+    wait_for(lambda: window.property("activeScreen") == "trackinsight")
+    backend._apply_track_insight_data({
+        "track": {"title": "Overlay test", "artist": "Test artist"},
+        "analysis": {"summary": "Overlays leave analysis reachable.", "genre": "rock"},
+    })
+    hero = item("trackInsightSubjectHero")
+    motion = item("trackInsightHeroMotionArea")
+    scroll = item("trackInsightScroll")
+    if width == 720:
+        wait_for(lambda: hero.height() >= scroll.height() - scroll.property("topOverlay")
+                 - scroll.property("bottomOverlay") - 2 and motion.height() >= 108)
+    else:
+        wait_for(lambda: motion.height() >= 76)
+    if len(sys.argv) > 3:
+        assert window.grabWindow().save(str(Path(sys.argv[3]) / f"insight-hero-{width}.png"))
+    print(f"{width}: real scroll behind fixed workbar/docks, moving selector, nav hit, "
+          f"insight hero {hero.height():.0f}px / animation {motion.height():.0f}px")
+finally:
+    delete(window)
+    delete(engine)
+    backend.shutdown()
+    delete(backend)

@@ -155,7 +155,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "id: settingsPanel" in main_qml
     assert "id: settingsScroll" in main_qml
     assert "if (visible && settingsScroll.contentItem)" in main_qml
-    assert "settingsScroll.contentItem.contentY = 0" in main_qml
+    assert "settingsScroll.insetBounds.rewind()" in main_qml
     assert "ScrollView" in main_qml
     assert "ScrollBar.horizontal.policy: ScrollBar.AlwaysOff" in main_qml
     assert "contentWidth: availableWidth" in main_qml
@@ -178,7 +178,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "aboutScroll.availableWidth" in main_qml
     about_block = main_qml[main_qml.index("visible: root.aboutOpen") : main_qml.index("id: trackArtworkDismissTimer")]
     assert "if (visible && aboutScrollLoader.item) aboutScrollLoader.item.scrollToStart()" in about_block
-    assert "if (contentItem) contentItem.contentY = 0" in about_block
+    assert "insetBounds.rewind()" in about_block
     assert 'root.tr("privacy")' not in about_block
     assert 'root.tr("pi_no_spotify_credentials")' not in about_block
     assert 'root.tr("protocol_version")' not in about_block
@@ -563,7 +563,8 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert 'color: BrandTheme.colors.surface' not in panel
     assert 'objectName: "trackInsightSubjectHero"' in panel
     assert 'objectName: "trackInsightAnalysisCard"' in panel
-    assert 'columns: root.wallProfile ? 1 : 2' in panel
+    assert 'objectName: "trackInsightHeroMotionArea"' in panel
+    assert 'Layout.minimumHeight: root.wallProfile ? 76 : 108' in panel
     assert 'width: Math.max(0, trackInsightScroll.availableWidth)' in panel
     assert "Layout.fillHeight: true" in panel
     assert 'objectName: "trackInsightRefresh"' in panel
@@ -1314,5 +1315,22 @@ def test_qml_compact_moment_attribution_preserves_exact_source_destinations(widt
         [sys.executable, str(probe), str(width)],
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_page_chrome_is_transparent_above_real_scroll_viewports(tmp_path: Path, width: int) -> None:
+    config = tmp_path / "qt-overlay-screen.json"
+    config.write_text(json.dumps({"screens": [{
+        "name": "Pi overlay screen", "width": 1280, "height": 2048,
+        "logicalDpi": 96, "logicalBaseDpi": 96,
+    }]}))
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).parent / "probes/page_overlay_readback.py"),
+         str(width), str(tmp_path / "overlay-test.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={config}",
+             "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
+        text=True, capture_output=True, timeout=20, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

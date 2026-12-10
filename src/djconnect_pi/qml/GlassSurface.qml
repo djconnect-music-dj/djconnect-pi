@@ -13,6 +13,7 @@ Rectangle {
     property bool focused: false
     property bool interactive: false
     property bool elevated: false
+    property bool overlayChrome: false
     property bool popover: false
     property bool hero: false
     property bool introduction: false
@@ -26,7 +27,7 @@ Rectangle {
     readonly property bool standardPrimary: primary && !destructive && !tertiary
     property bool destructive: false
     property bool tertiary: false
-    readonly property color surfaceFill: destructive ? Qt.rgba(1, 0.27, 0.23, 0.12) : hasSelectionFill ? selectionFill : selected ? Qt.rgba(tint.r, tint.g, tint.b, 0.22) : elevated ? Qt.rgba(resolvedTint.r,resolvedTint.g,resolvedTint.b,popover ? 0.84 : 0.96) : interactive ? "#1AFFFFFF" : Qt.rgba(resolvedTint.r,resolvedTint.g,resolvedTint.b,introduction ? 0.74 : 0.5)
+    readonly property color surfaceFill: destructive ? Qt.rgba(1, 0.27, 0.23, 0.12) : hasSelectionFill ? selectionFill : selected ? Qt.rgba(tint.r, tint.g, tint.b, 0.22) : overlayChrome ? Qt.rgba(resolvedTint.r, resolvedTint.g, resolvedTint.b, 0.46) : elevated ? Qt.rgba(resolvedTint.r,resolvedTint.g,resolvedTint.b,popover ? 0.84 : 0.96) : interactive ? "#1AFFFFFF" : Qt.rgba(resolvedTint.r,resolvedTint.g,resolvedTint.b,introduction ? 0.74 : 0.5)
     readonly property bool glassEnabled: GlassStyle.enabled
     property real interactionProgress: interactive && pressed && GlassStyle.motionEnabled ? 1 : 0
     Behavior on interactionProgress {
@@ -74,7 +75,7 @@ Rectangle {
         anchors.fill: parent; z: -1
         active: glass.hardwareGlass
         sourceComponent: ShaderEffect {
-            opacity: GlassStyle.surfaceOpacity
+            opacity: glass.overlayChrome ? 0.52 : GlassStyle.surfaceOpacity
             property var source: GlassStyle.texture
             property vector2d dimensions: Qt.vector2d(width,height)
             property real radius: glass.radius

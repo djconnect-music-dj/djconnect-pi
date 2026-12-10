@@ -1,10 +1,10 @@
-"""Measure both columns in the actual Pi Session view with no real playback."""
+"""Verify both playback control surfaces with pointer input and no real playback."""
 import sys
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -81,58 +81,104 @@ def visible(name):
         QTest.qWait(40)
     raise AssertionError(name)
 
+def center(item):
+    return item.mapToScene(item.boundingRect().center())
+
+
+def click(button):
+    assert button.isEnabled(), button.objectName()
+    QTest.mouseClick(window, Qt.LeftButton, pos=center(button).toPoint())
+    QTest.qWait(40)
+
+
+def verify_seek_glyphs(back, forward):
+    def glyph(button):
+        content = button.property("contentItem")
+        return next(child for child in content.childItems() if child.property("iconName") == button.property("iconName"))
+
+    grabs = [glyph(button).grabToImage() for button in (back, forward)]
+    QTest.qWait(120)
+    images = [grab.image() for grab in grabs]
+    centers = []
+    for image in images:
+        size = image.width()
+        assert size > 20 and size == image.height()
+        assert all(image.pixelColor(x, y).alpha() == 0 for x in (0, size - 1) for y in (0, size - 1))
+        head = [x for x in range(size) for y in range(size // 6) if image.pixelColor(x, y).alpha() >= 128]
+        assert head
+        centers.append(sum(head) / len(head) / size)
+    assert centers[0] < 0.48 and centers[1] > 0.52, centers
+
+
+def verify_grid(surface):
+    rows = [tuple(visible("sessionPlayback" + name) for name in names) for names in (
+        ("SeekBack", "SeekForward"),
+        ("Previous", "Toggle", "Next"),
+        ("Shuffle", "Repeat"),
+    )]
+    midpoint = center(rows[1][1]).x()
+    for row in rows:
+        a, b = center(row[0]), center(row[-1])
+        assert a.x() < b.x()
+        assert abs((a.x() + b.x()) / 2 - midpoint) <= 1, (surface, a, b, midpoint)
+        assert abs(a.y() - b.y()) <= 1
+        assert all(button.width() >= 44 for button in row)
+    assert center(rows[0][0]).y() < center(rows[1][1]).y() < center(rows[2][0]).y()
+    assert not visible_item(window.contentItem(), "sessionArtworkFavorite")
+    verify_seek_glyphs(*rows[0])
+    for row, commands in zip(rows, (
+        ("seek_back_15", "seek_forward_15"), ("previous", "pause", "next"), ("shuffle", "repeat"),
+    ), strict=True):
+        for button, command in zip(row, commands, strict=True):
+            control.start.reset_mock()
+            click(button)
+            assert control.start.call_args.args == ("fixture-session", item_id, command), control.start.call_args
+            assert control.start.call_args.kwargs == {"transport_epoch": 7}
+    print(f"{width} {surface}: centered 2–3–2 and seven pointer commands verified", flush=True)
+
+
 try:
     QTest.qWait(160)
     progress = visible("sessionPlaybackProgress")
+    insight = visible("sessionPlaybackInsight")
+    favorite = visible("sessionPlaybackFavorite")
+    assert abs(center(insight).x() - center(favorite).x()) <= 1
+    assert center(insight).y() < center(favorite).y()
     progress.forceActiveFocus()
     QTest.keyClick(window, Qt.Key_Space)
-    midpoint = visible("sessionPlaybackToggle").mapToScene(visible("sessionPlaybackToggle").boundingRect().center()).x()
-    pairs = [tuple(visible(name) for name in names) for names in (
-        ("sessionPlaybackSeekBack", "sessionPlaybackSeekForward"),
-        ("sessionPlaybackShuffle", "sessionPlaybackRepeat"),
-    )]
-    def center(item):
-        return item.mapToScene(item.boundingRect().center())
-    for left, right in pairs:
-        a, b = center(left), center(right)
-        print(f"{width}: center={midpoint:g}, centers={a.x():g},{b.x():g}, width={left.width():g}, gap={b.x()-a.x()-left.width():g}", flush=True)
-    if "--assert-pairs" in sys.argv:
-        QTest.qWait(260)
-        popup = window.findChild(QObject, "sessionTransportPanel")
-        assert popup and popup.property("opened")
-        edge = popup.property("sourceEdge")
-        if edge:
-            pointer = visible("sessionPlaybackPopoverPointer")
-            assert edge in {"top", "bottom"}
-            assert abs(center(pointer).x() - center(progress).x()) <= 2
-            assert (center(pointer).y() > center(progress).y()) == (edge == "top")
-        else:
-            assert width == 720
-            assert popup.property("belowSource") > popup.property("lastTop")
-            assert popup.property("aboveSource") < popup.property("edgeMargin")
-            assert not visible_item(window.contentItem(), "sessionPlaybackPopoverPointer")
-        for left, right in pairs:
-            a, b = center(left), center(right)
-            assert abs((a.x()+b.x())/2 - midpoint) <= 1
-            assert left.parentItem() == right.parentItem()
-            assert abs(right.x()-left.x()-left.width()-14) <= 1
-            assert abs(a.y()-b.y()) <= 1
-            assert left.width() >= 44 and right.width() >= 44
-        for button, command in zip(pairs[0], ("seek_back_15", "seek_forward_15"), strict=True):
-            assert button.isEnabled(), command
-            control.start.reset_mock()
-            actual_press = button.mapToScene(QPointF(8, button.height()/2)).toPoint()
-            QTest.mouseClick(window, Qt.LeftButton, pos=actual_press)
-            assert control.start.call_args.args[:3] == ("fixture-session", item_id, command), control.start.call_args
-        popup = window.findChild(QObject, "sessionTransportPanel")
-        assert popup and QMetaObject.invokeMethod(popup, "close")
-        mood = visible("sessionToolbarMood")
-        assert QMetaObject.invokeMethod(mood, "clicked")
-        toolbar_pointer = visible("sessionToolbarPopoverPointer")
-        QTest.qWait(260)
-        assert toolbar_pointer.property("edge") == "top"
-        assert abs(center(toolbar_pointer).x() - center(mood).x()) <= 2, (center(toolbar_pointer), center(mood), toolbar_pointer.property("anchorX"), toolbar_pointer.x())
-        assert center(toolbar_pointer).y() > center(mood).y()
+    popup = window.findChild(QObject, "sessionTransportPanel")
+    assert popup
+    visible("sessionPlaybackToggle")
+    QTest.qWait(260)
+    assert popup.property("opened")
+    edge = popup.property("sourceEdge")
+    if edge:
+        pointer = visible("sessionPlaybackPopoverPointer")
+        assert edge in {"top", "bottom"}
+        assert abs(center(pointer).x() - center(progress).x()) <= 2
+        assert (center(pointer).y() > center(progress).y()) == (edge == "top")
+    else:
+        assert width == 720
+        assert popup.property("belowSource") > popup.property("lastTop")
+        assert popup.property("aboveSource") < popup.property("edgeMargin")
+        assert not visible_item(window.contentItem(), "sessionPlaybackPopoverPointer")
+    assert visible("sessionTransportPosition").property("text")
+    verify_grid("anchored")
+    assert QMetaObject.invokeMethod(popup, "close")
+    QTest.qWait(260)
+    mood = visible("sessionToolbarMood")
+    assert QMetaObject.invokeMethod(mood, "clicked")
+    toolbar_pointer = visible("sessionToolbarPopoverPointer")
+    QTest.qWait(260)
+    assert toolbar_pointer.property("edge") == "top"
+    assert abs(center(toolbar_pointer).x() - center(mood).x()) <= 2
+    assert center(toolbar_pointer).y() > center(mood).y()
+    QTest.keyClick(window, Qt.Key_Escape)
+    QTest.qWait(260)
+    click(visible("sessionExpandTrackArtwork"))
+    click(visible("trackArtworkControlsToggle"))
+    verify_grid("artwork")
+    assert not visible_item(visible("trackArtworkTransportControls"), "sessionPlaybackFavorite")
     owner.transport.playback_command.assert_not_called()
 finally:
     delete(window)

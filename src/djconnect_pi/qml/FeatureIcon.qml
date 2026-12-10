@@ -172,13 +172,13 @@ Canvas {
                 }
                 ctx.beginPath()
                 ctx.lineCap = "round"
-                ctx.arc(px(16), py(17), s * 0.34, -0.32 * Math.PI, 1.29 * Math.PI)
+                ctx.arc(px(16), py(17), s * 0.34, -0.42 * Math.PI, 1.26 * Math.PI)
                 ctx.stroke()
                 // Mirror only the rounded ring and its tangent arrowhead.
                 ctx.beginPath()
-                ctx.moveTo(px(14), py(5.5))
-                ctx.lineTo(px(10.3), py(12.8))
-                ctx.lineTo(px(5.6), py(7.1))
+                ctx.moveTo(px(23), py(6.5))
+                ctx.lineTo(px(16), py(2))
+                ctx.lineTo(px(16), py(11))
                 ctx.closePath()
                 ctx.fill()
                 ctx.restore()

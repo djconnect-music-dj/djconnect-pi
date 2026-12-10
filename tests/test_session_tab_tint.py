@@ -85,19 +85,19 @@ def probe(width, path):
         more = find(window.contentItem(), "appTab-more")
         icon = find(session, "navIcon-session")
         other = find(more, "navIcon-more")
-        assert not session.property("checked") and more.property("checked")
+        assert not session.property("currentTab") and more.property("currentTab")
         accent = label_color(more)
         assert accent == other.property("iconColor") and accent != QColor("white")
         assert icon.property("iconColor") == QColor("white")
         assert_painted(icon, QColor("white"))
 
         click(session)
-        assert session.property("checked") and not more.property("checked")
+        assert session.property("currentTab") and not more.property("currentTab")
         assert icon.property("iconColor") == label_color(session) == accent
         assert_painted(icon, accent)
 
         click(more)
-        assert more.property("checked") and not session.property("checked")
+        assert more.property("currentTab") and not session.property("currentTab")
         assert icon.property("iconColor") == QColor("white")
         assert_painted(icon, QColor("white"))
     finally:

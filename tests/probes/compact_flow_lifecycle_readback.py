@@ -120,7 +120,12 @@ def scroll_selector_away(view):
     QTest.qWait(180)
     assert flickable.property("contentY") > initial + 70, (width, view.objectName(), flickable.property("contentY"))
     bottom = selector.mapToScene(QPointF(0, selector.height())).y()
-    assert bottom < view.mapToScene(QPointF()).y(), (width, view.objectName(), bottom)
+    workbar = screen.findChild(QObject, "sessionWorkbar")
+    assert bottom < workbar.mapToScene(QPointF(0, workbar.height())).y(), (width, view.objectName(), bottom)
+    starting_y = flickable.property("contentY")
+    flickable.setProperty("contentY", starting_y + workbar.height() + 40)
+    QTest.qWait(120)
+    assert selector.mapToScene(QPointF(0, selector.height())).y() < view.mapToScene(QPointF()).y()
     return flickable
 
 
@@ -177,7 +182,7 @@ try:
     forecast_view = screen.findChild(QObject, "sessionForecastScroll")
     horizon_flick = scroll_selector_away(forecast_view)
     assert screen.property("showForecast") and horizon_mode.property("checked")
-    horizon_flick.setProperty("contentY", horizon_flick.property("originY"))
+    horizon_flick.setProperty("contentY", horizon_flick.property("originY") - horizon_flick.property("topMargin"))
     QTest.qWait(120)
 
 
@@ -193,7 +198,7 @@ try:
         print(f"{width}: {count} hidden projection rows gone.")
 
     # Disturb the hidden Flickable to prove restoration is not a no-op.
-    flick.setProperty("contentY", flick.property("originY"))
+    flick.setProperty("contentY", flick.property("originY") - flick.property("topMargin"))
     click("sessionFlowMode")
     QTest.qWait(500)
     assert screen.property("showForecast") is False
@@ -207,7 +212,7 @@ try:
     assert evaluate("flowReturn.id") == anchor_id
     print(f"{width}: {count} initial/restored delegates, {len(removed)} removed, "
           f"same anchor and offset {flick.property('contentY'):.1f}")
-    flick.setProperty("contentY", flick.property("originY"))
+    flick.setProperty("contentY", flick.property("originY") - flick.property("topMargin"))
     QTest.qWait(120)
     click("sessionForecastMode")
     QTest.qWait(120)

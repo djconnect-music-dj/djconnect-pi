@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Let content scroll behind the translucent workbar, navigation and Ask DJ composer while still keeping the first and last item reachable. Tapping the current tab leaves its color and scroll position unchanged.
+- Give Track Insight more room on compact screens and display a retryable error instead of loading indefinitely when analysis stalls.
+- Align both playback overlays with iPad: centered 15-second skips, transport controls, then shuffle and repeat. Keep Favorites in the Session controls.
+- Keep VibeCast code entry steady during temporary status checks without allowing code submission against an unavailable display.
+
 ## 4.1.18
 
 - Align DJ Session with iPad: give playback controls more space on the 10-inch display, animate artwork only while playing, and refine progress, favorite, shuffle, repeat and skip controls.

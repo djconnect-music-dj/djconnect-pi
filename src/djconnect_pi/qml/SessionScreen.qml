@@ -8,6 +8,7 @@ import "MoodTheme.js" as MoodTheme
 
 Item {
     id: screen
+    property real navigationBottomInset: 112
     objectName: "djSessionScreen"
     property bool pollingAllowed: true
     property bool vibeScapeActive: false
@@ -996,7 +997,7 @@ Item {
         flowBeforeForecast = null
         flowImpressionsBeforeForecast = null
         if (forecastScroll && forecastScroll.contentItem)
-            forecastScroll.contentItem.contentY = forecastScroll.contentItem.originY
+            forecastScroll.insetBounds.rewind()
         forecastMode = false
         closeTransient()
         if (historyReadPending && historyReadKind === "current") {
@@ -1060,16 +1061,16 @@ Item {
             if (!screen.historical) return
             var flick = historyScroll.contentItem
             if (flick.dragging) return
-            if (!anchor) { flick.contentY = 0; return }
+            if (!anchor) { historyScroll.insetBounds.rewind(); return }
             for (var i = 0; i < historyRows.count; i++) {
                 var card = historyRows.itemAt(i)
                 if (card && card.modelData.entry_id === anchor) {
                     var delta = card.mapToItem(flick, 0, 0).y - screen.readingOffset
-                    flick.contentY = Math.max(0, Math.min(flick.contentY + delta, Math.max(0, flick.contentHeight - flick.height)))
+                    flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + delta)
                     return
                 }
             }
-            flick.contentY = 0
+            historyScroll.insetBounds.rewind()
         }
     }
     // Only identity/position survives the history view, never a cached body.
@@ -1203,8 +1204,7 @@ Item {
             if (fallbackOffset !== null) {
                 historyContent.ensurePolished()
                 flick.ensurePolished()
-                flick.contentY = flick.originY
-                    + Math.max(0, Math.min(fallbackOffset, flick.contentHeight - flick.height))
+                flick.contentY = historyScroll.insetBounds.clamp(historyScroll.insetBounds.start + fallbackOffset)
             } else if (resetIfMissing) flick.contentY = 0
             screen.clearFlowReturn()
         }
@@ -1234,7 +1234,7 @@ Item {
             }
             target.ensurePolished(); flick.ensurePolished()
             var delta = target.mapToItem(flick, 0, 0).y - saved.offset
-            flick.contentY = Math.max(0, Math.min(flick.contentY + delta, Math.max(0, flick.contentHeight - flick.height)))
+            flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + delta)
             var mark = [historyContent.implicitHeight, flick.contentHeight, flick.height, target.width, target.height, target.mapToItem(historyContent, 0, 0).y].join("|")
             var settled = artworkLayout === mark && Math.abs(target.mapToItem(flick, 0, 0).y - saved.offset) <= 1
             artworkLayout = mark
@@ -1303,7 +1303,7 @@ Item {
             if (!flowReturn) {
                 const flick = historyScroll.contentItem
                 flick.cancelFlick()
-                flick.contentY = flick.originY
+                historyScroll.insetBounds.rewind()
             }
         } else if (state.timeline.session) returnArchiveDetail()
         else { owner.closeSaved(); navigate("more") }
@@ -1427,7 +1427,7 @@ Item {
                 else { flick.contentY = 0; screen.archiveReturn = null }
                 return
             }
-            var destination = Math.max(0, Math.min(flick.contentY + target.mapToItem(flick, 0, 0).y - saved.offset, Math.max(0, flick.contentHeight - flick.height)))
+            var destination = historyScroll.insetBounds.clamp(flick.contentY + target.mapToItem(flick, 0, 0).y - saved.offset)
             if (screen.archivePositionApplied && Math.abs(flick.contentY - destination) < 1) { screen.archiveReturn = null; return }
             flick.contentY = destination; screen.archivePositionApplied = true
             if (screen.archivePositionTries < 8) archivePosition.restart()
@@ -1491,7 +1491,7 @@ Item {
             for (var i = 0; saved && i < rows.count; i++) {
                 var card = rows.itemAt(i)
                 if (card && searchPanel.matchId(card.modelData) === saved.id) {
-                    flick.contentY = Math.max(0, Math.min(flick.contentY + card.mapToItem(flick, 0, 0).y - saved.offset, Math.max(0, flick.contentHeight - flick.height)))
+                    flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + card.mapToItem(flick, 0, 0).y - saved.offset)
                     return
                 }
             }
@@ -1726,8 +1726,7 @@ Item {
             choice.ensurePolished()
             const bottom = flick.height - historyScroll.dockClearance
             const delta = choice.mapToItem(flick, 0, choice.height).y + 8 - bottom
-            if (delta > 0) flick.contentY = Math.min(flick.contentY + delta,
-                Math.max(0, flick.contentHeight - flick.height))
+            if (delta > 0) flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + delta)
         }
     }
     Timer {
@@ -1761,7 +1760,7 @@ Item {
             const bottom = Math.max(44, flick.height - historyScroll.dockClearance)
             const offset = card.height <= bottom - 12 ? bottom - card.height : 12
             const delta = card.mapToItem(flick, 0, 0).y - offset
-            flick.contentY = Math.max(0, Math.min(flick.contentY + delta, Math.max(0, flick.contentHeight - flick.height)))
+            flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + delta)
             const geometry = [flick.contentHeight, flick.height, card.height, card.y, offset].join("|")
             if (geometry !== lastGeometry && tries < 8) {
                 lastGeometry = geometry
@@ -1780,7 +1779,7 @@ Item {
                 var card = flowCardAt(conversationRows, i)
                 if (card && card.modelData.entry_id === screen.pendingReplyId) {
                     var flick = historyScroll.contentItem
-                    flick.contentY = Math.max(0, Math.min(flick.contentY + card.mapToItem(flick, 0, 0).y - 12, Math.max(0, flick.contentHeight - flick.height)))
+                    flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + card.mapToItem(flick, 0, 0).y - 12)
                     screen.followQuestionReply = false
                     screen.pendingReplyId = ""
                     return
@@ -1798,7 +1797,7 @@ Item {
             if (!screen.visible || screen.historical || !screen.followQuestionReply || !pendingQuestionCard.pendingText ||
                     messageId !== screen.state.pending_question.client_message_id || flick.dragging || flick.moving) { messageId = ""; return }
             historyContent.ensurePolished(); pendingQuestionCard.ensurePolished()
-            flick.contentY = Math.max(0, Math.min(flick.contentY + pendingQuestionCard.mapToItem(flick, 0, 0).y - 12, Math.max(0, flick.contentHeight - flick.height)))
+            flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + pendingQuestionCard.mapToItem(flick, 0, 0).y - 12)
             var mark = [historyContent.implicitHeight, flick.contentHeight, flick.height, pendingQuestionCard.height, pendingQuestionCard.y].join("|")
             var settled = layoutMark === mark && Math.abs(pendingQuestionCard.mapToItem(flick, 0, 0).y - 12) <= 1
             layoutMark = mark; tries++
@@ -1811,7 +1810,7 @@ Item {
         onTriggered: {
             if (!screen.visible || screen.historical || !screen.followQuestionReply || !screen.state.current_reply.text || historyScroll.contentItem.dragging) return
             var flick = historyScroll.contentItem
-            flick.contentY = Math.max(0, Math.min(flick.contentY + currentReplyCard.mapToItem(flick, 0, 0).y - 12, Math.max(0, flick.contentHeight - flick.height)))
+            flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + currentReplyCard.mapToItem(flick, 0, 0).y - 12)
             screen.followQuestionReply = false
         }
     }
@@ -2013,13 +2012,15 @@ Item {
 
     RowLayout {
         id: toolbar
+        objectName: "sessionWorkbar"
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
         anchors.margins: 20; height: 58; spacing: 10
-        z: screen.idleWelcome && !screen.compact ? 2 : 0
+        z: 3
         HistoryBackButton {
             visible: screen.historical && !(searchPanel.showing && searchPanel.showsHistoryBack)
         }
         GlassSurface {
+            overlayChrome: true
             visible: screen.sessionControlsVisible || screen.searchAvailable || deleteSavedSessions.visible
             Layout.preferredWidth: toolbarButtons.implicitWidth + 18
             Layout.fillHeight: true
@@ -2133,6 +2134,7 @@ Item {
         }
         Item { Layout.fillWidth: true }
         GlassSurface {
+            overlayChrome: true
             Layout.preferredWidth: connectionButtons.implicitWidth + 18
             Layout.fillHeight: true; radius: height / 2
             RowLayout {
@@ -2210,7 +2212,7 @@ Item {
             flick.cancelFlick()
             if (!flick.atYBeginning) screen.rememberFlow()
             screen.flowBeforeForecast = {context: screen.composerContext,
-                anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - flick.originY}
+                anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
             screen.clearFlowReturn()
             screen.rememberFlowImpressionExpansion()
             screen.forecastMode = true
@@ -2267,7 +2269,7 @@ Item {
         }
     }
 
-    ScrollView {
+    PageScrollView {
         id: forecastScroll
         objectName: "sessionForecastScroll"
         visible: screen.showForecast
@@ -2304,10 +2306,11 @@ Item {
             }
         }
         onCanRefreshForecastChanged: if (openingReadPending) Qt.callLater(refreshOnOpen)
-        anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
+        anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.margins: 20; anchors.topMargin: 10
-        anchors.bottomMargin: composerDock.visible ? composerDock.height + 144 : 132
+        anchors.leftMargin: 20; anchors.rightMargin: 20
+        topOverlay: toolbar.y + toolbar.height + 10
+        bottomOverlay: screen.navigationBottomInset + 20
         clip: true; contentWidth: availableWidth
         contentHeight: forecastColumn.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -2715,31 +2718,32 @@ Item {
             onActivated: screen.owner.dismissPersonaReaction()
         }
     }
-    ScrollView {
+    PageScrollView {
         id: historyScroll
         visible: !screen.showForecast && !searchPanel.inlineFiltering
         objectName: "sessionHistoryScroll"
         readonly property bool spaciousFlow: !screen.compact && !screen.historical
             && screen.state.loaded && screen.state.runtime_state === "active" && !screen.state.error
         readonly property int flowSpacing: spaciousFlow ? 26 : 22
-        readonly property int dockClearance: composerDock.visible ? composerDock.height + 144 : 132
-        // Like a safe-area inset, exclude the fixed composer from compact Flow hit testing.
-        readonly property bool reservesComposer: screen.compact && !screen.historical && composerDock.visible
+        readonly property real dockClearance: composerDock.visible
+            ? screen.height - composerDock.y + 24 : screen.navigationBottomInset + 20
         readonly property bool archiveAutoPageAllowed: visible && screen.historyViewOpen && screen.backend.paired
             && !screen.backend.demoMode && !screen.state.error && archiveMore.visible && archiveMore.enabled
             && !screen.historyNavigationBlocked && !screen.archiveMoreLoading
         readonly property bool timelineAutoPageAllowed: !!screen.timelineExtendScope && contentItem.atYBeginning
             && timelineExtend.y < contentItem.height
-        anchors.top: screen.idleWelcome && !screen.compact ? parent.top : toolbar.bottom; anchors.bottom: parent.bottom
+        anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.margins: 20
+        anchors.leftMargin: 20; anchors.rightMargin: 20
         readonly property int restingTopMargin: screen.idleWelcome && !screen.compact ? 44 : spaciousFlow ? flowSpacing : 20
-        anchors.topMargin: searchPanel.inlineOpen ? restingTopMargin + activeSearchHeader.height + 12
-            : screen.showSessionModes && !screen.showForecast ? 10 : restingTopMargin
-        anchors.bottomMargin: searchPanel.inlineOpen && searchPanel.keyboardVisible ? searchKeyboard.height + 132
-            : screen.historical || reservesComposer ? dockClearance : 0
+        readonly property bool keyboardInset: searchPanel.inlineOpen && searchPanel.keyboardVisible
+        anchors.bottomMargin: keyboardInset ? searchKeyboard.height + screen.navigationBottomInset + 20 : 0
+        topOverlay: (screen.idleWelcome && !screen.compact ? 0 : toolbar.y + toolbar.height)
+            + (searchPanel.inlineOpen ? restingTopMargin + activeSearchHeader.height + 12
+                : screen.showSessionModes ? 10 : restingTopMargin)
+        bottomOverlay: keyboardInset ? 0 : dockClearance
         clip: true; contentWidth: availableWidth
-        contentHeight: historyContent.implicitHeight + (screen.historical || reservesComposer ? 0 : dockClearance)
+        contentHeight: historyContent.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         onContentHeightChanged: retainedCoverVisibility.start()
         onHeightChanged: retainedCoverVisibility.start()
@@ -4277,16 +4281,18 @@ Item {
             screen.clearFlowReturn()
             var flick = historyScroll.contentItem
             flick.cancelFlick()
-            flick.contentY = flick.originY
+            historyScroll.insetBounds.rewind()
         }
     }
     GlassSurface {
         id: composerDock
         objectName: "sessionComposerDock"
+        overlayChrome: true
+        z: 2
         visible: !screen.historical && !screen.showForecast && !searchPanel.showing
             && screen.state.composer_available
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 120
+        anchors.bottom: parent.bottom; anchors.bottomMargin: screen.navigationBottomInset + 8
         width: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
         height: composerColumn.implicitHeight + 16; radius: 30; elevated: true
         readonly property string confirmedMood: screen.state.runtime_state === "active" && screen.state.session_id
@@ -4510,8 +4516,6 @@ Item {
         required property real buttonSize
         property bool overArtwork: false
         property Item refreshFocusFallback: null
-        readonly property int optionsRow: overArtwork ? 0 : 2
-        readonly property int seekRow: overArtwork ? 2 : 0
         readonly property var playbackControl: screen.state.playback_control
         readonly property string overlayOutput: screen.backend.outputDeviceId || ""
         readonly property var overlayState: Object.assign({},
@@ -4523,7 +4527,7 @@ Item {
         }
         readonly property string overlayScope: {
             const commands = (playbackControl.overlay_commands || []).filter(
-                command => command === "shuffle" || command === "repeat" || command === "toggle_favorite")
+                command => command === "shuffle" || command === "repeat")
             if (!visible || !screen.liveViewOpen || !overlayOutput || !playbackControl.transport_epoch || !commands.length)
                 return ""
             return JSON.stringify([playbackControl.transport_epoch, playbackControl.overlay_revision,
@@ -4542,8 +4546,8 @@ Item {
                     playbackControl.transport_epoch, overlayOutput))
                 requestedOverlayScope = scope
         }
-        readonly property var artworkFocusOrder: [repeatTransport, shuffleTransport, favoriteTransport,
-            previousTransport, toggleTransport, nextTransport, seekBackTransport, seekForwardTransport, refreshTransport]
+        readonly property var artworkFocusOrder: [seekBackTransport, seekForwardTransport,
+            previousTransport, toggleTransport, nextTransport, shuffleTransport, repeatTransport, refreshTransport]
         spacing: 8
         function focusFirstControl() {
             const first = [seekBackTransport, previousTransport, refreshTransport].find(button => button.visible && button.enabled)
@@ -4677,15 +4681,13 @@ Item {
             }
         }
         GridLayout {
-            id: transportGrid
             Layout.alignment: Qt.AlignHCenter
             columns: 3
             rowSpacing: 8
             columnSpacing: 12
-            // The anchored popover uses centered pairs; the artwork overlay keeps its three-column grid.
+            // Both playback surfaces use the same centered 2–3–2 arrangement.
             GridLayout {
                 id: seekPair
-                visible: !transportControls.overArtwork
                 Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
                 Layout.alignment: Qt.AlignHCenter
                 columns: 2
@@ -4693,7 +4695,6 @@ Item {
             }
             GridLayout {
                 id: optionPair
-                visible: !transportControls.overArtwork
                 Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
                 Layout.alignment: Qt.AlignHCenter
                 columns: 2
@@ -4702,9 +4703,9 @@ Item {
             SessionTransportButton {
                 id: repeatTransport
                 objectName: "sessionPlaybackRepeat"
-                parent: transportControls.overArtwork ? transportGrid : optionPair
-                Layout.row: transportControls.overArtwork ? transportControls.optionsRow : 0
-                Layout.column: transportControls.overArtwork ? 0 : 1
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 1
                 KeyNavigation.tab: transportControls.overArtwork ? null : seekBackTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
                 commandName: "repeat"
@@ -4721,31 +4722,15 @@ Item {
             SessionTransportButton {
                 id: shuffleTransport
                 objectName: "sessionPlaybackShuffle"
-                parent: transportControls.overArtwork ? transportGrid : optionPair
-                Layout.row: transportControls.overArtwork ? transportControls.optionsRow : 0
-                Layout.column: transportControls.overArtwork ? 1 : 0
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 0
                 KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
                 commandName: "shuffle"
                 checked: transportControls.overlayState.shuffle === true
                 helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
                     : checked ? "shuffle_on" : "shuffle_off")
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: favoriteTransport
-                objectName: "sessionArtworkFavorite"
-                visible: transportControls.overArtwork
-                Layout.row: transportControls.optionsRow; Layout.column: 2
-                KeyNavigation.tab: transportControls.overArtwork ? null : seekBackTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
-                commandName: "toggle_favorite"
-                readonly property var favoriteState: transportControls.overlayState.toggle_favorite
-                checked: favoriteState === true
-                iconName: checked ? "heart_filled" : "heart"
-                accessibleLabelKey: favoriteState === true ? "session_favorite_remove"
-                    : favoriteState === false ? "session_favorite_add" : commandName
-                waiting: !!screen.state.playback_control.toggling_favorite
                 buttonSize: transportControls.buttonSize
             }
             SessionTransportButton {
@@ -4781,9 +4766,9 @@ Item {
             SessionTransportButton {
                 id: seekBackTransport
                 objectName: "sessionPlaybackSeekBack"
-                parent: transportControls.overArtwork ? transportGrid : seekPair
-                Layout.row: transportControls.overArtwork ? transportControls.seekRow : 0
-                Layout.column: transportControls.overArtwork ? 0 : 0
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 0
                 KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : repeatTransport
                 commandName: "seek_back_15"
@@ -4792,9 +4777,9 @@ Item {
             SessionTransportButton {
                 id: seekForwardTransport
                 objectName: "sessionPlaybackSeekForward"
-                parent: transportControls.overArtwork ? transportGrid : seekPair
-                Layout.row: transportControls.overArtwork ? transportControls.seekRow : 0
-                Layout.column: transportControls.overArtwork ? 2 : 1
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 1
                 KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
                 KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
                 commandName: "seek_forward_15"
@@ -7295,19 +7280,29 @@ Item {
         readonly property bool choosingInitialParty: !remoteOpen && sender.status === "confirm"
             && !sender.has_share && !!sender.can_select_screen
         property bool submittedLookup: false
+        property string previousSenderStatus: ""
         property bool remoteOpen: false
         property bool startParty: false
         onChoosingInitialPartyChanged: if (!choosingInitialParty) startParty = false
         onRemoteInlineChanged: if (remoteInline) remoteOpen = false
-        function clearCode() { if (vibeCastContent && vibeCastContent.item) vibeCastContent.item.code.clear() }
+        function clearCode(preserveLookup) {
+            const showLookupError = preserveLookup && submittedLookup
+            if (vibeCastContent && vibeCastContent.item) vibeCastContent.item.code.clear()
+            if (showLookupError) submittedLookup = true
+        }
         onSenderChanged: {
             if (!sender.has_share) remoteOpen = false
-            if (sender.display_active
-                    || ["confirm", "failed", "https_required", "uncertain", "sharing", "screen_unavailable"].includes(sender.status))
-                clearCode()
+            const statusChanged = previousSenderStatus !== sender.status
+            const rejectedLookup = statusChanged && sender.status === "lookup_failed"
+            previousSenderStatus = sender.status || ""
+            if (!sender.can_enter_code || sender.display_active || rejectedLookup || (statusChanged
+                    && ["confirm", "failed", "https_required", "uncertain", "sharing", "expired",
+                        "stopped", "display_stopped", "share_changed"].includes(sender.status)))
+                clearCode(rejectedLookup)
         }
         onAboutToHide: {
             submittedLookup = false
+            previousSenderStatus = ""
             remoteOpen = false
             startParty = false
             clearCode()
@@ -7365,11 +7360,12 @@ Item {
                     wrapMode: Text.WordWrap; textFormat: Text.PlainText
                     text: {
                         const sender = vibeCastPanel.sender
-                        const staleLookup = sender.status === "lookup_failed" && (!vibeCastPanel.submittedLookup || !sender.can_select_screen)
+                        const staleLookup = sender.status === "lookup_failed" && (!vibeCastPanel.submittedLookup || !sender.can_enter_code)
                         const status = staleLookup ? (sender.has_share ? "active" : "ready") : sender.status
                         if (status === "loading") return screen.tr("loading")
                         if (screen.connectionOffline) return screen.tr("session_connection_offline")
-                        if (!sender.can_select_screen && ["ready", "active", "confirm", "screen_unavailable"].includes(status)) {
+                        if ((!sender.can_select_screen && status === "confirm")
+                                || (!sender.can_enter_code && ["ready", "active", "screen_unavailable"].includes(status))) {
                             if (sender.display_active) return screen.tr("vibecast_display_active")
                             return screen.tr(sender.screen_status_unknown ? "vibecast_screen_status_unknown" : "vibecast_screen_unavailable")
                         }
@@ -7394,7 +7390,7 @@ Item {
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"
-                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.can_select_screen
+                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.can_enter_code
                     && ((vibeCastPanel.submittedLookup && vibeCastPanel.sender.busy)
                         || ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
                             "share_changed", "screen_unavailable"].includes(vibeCastPanel.sender.status))
@@ -7413,13 +7409,7 @@ Item {
                 validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,6}$/ }
                 inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText
                 onAccepted: lookupCode.clicked()
-                onTextChanged: {
-                    vibeCastPanel.submittedLookup = false
-                    if (length === maximumLength) Qt.callLater(focusLookup)
-                }
-                function focusLookup() {
-                    if (visible && lookupCode.enabled && cursorPosition === length) lookupCode.forceActiveFocus()
-                }
+                onTextChanged: vibeCastPanel.submittedLookup = false
                 function writeDigits(digits) {
                     if (!visible || !enabled || !digits) return
                     const start = digits.length === maximumLength ? 0 : selectionStart
@@ -7428,10 +7418,8 @@ Item {
                     const end = Math.max(selectionEnd, Math.min(start + replacement.length, length))
                     text = text.slice(0, start) + replacement + text.slice(end)
                     cursorPosition = start + replacement.length
-                    if (digits.length > 1 && length === maximumLength) {
+                    if (digits.length > 1 && length === maximumLength)
                         cursorPosition = length
-                        Qt.callLater(focusLookup)
-                    }
                 }
                 Keys.onPressed: function(event) {
                     if (event.matches(StandardKey.Paste)) {
@@ -7510,7 +7498,8 @@ Item {
                 id: lookupCode
                 objectName: "sessionVibeCastResolve"
                 visible: codeInput.visible
-                enabled: visible && codeInput.enabled && codeInput.acceptableInput && codeInput.length === 6
+                enabled: visible && !!vibeCastPanel.sender.can_select_screen && codeInput.enabled
+                    && codeInput.acceptableInput && codeInput.length === 6
                 text: screen.tr("vibecast_lookup")
                 primary: true
                 Layout.fillWidth: true
