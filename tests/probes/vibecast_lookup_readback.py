@@ -6,7 +6,15 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import (
+    QDeadlineTimer,
+    QMetaObject,
+    QObject,
+    QPoint,
+    QPointF,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -254,15 +262,26 @@ try:
     owner._vibecast.action = remote_action
     remote = {"party": False, "mode": "flow", "dynamics": 0.4}
     publish(status="active", remote=remote, can_edit_remote=True, has_share=True, share_remaining="00:08")
-    if directory := os.getenv("DJCONNECT_PI_VIBECAST_INLINE_SNAPSHOTS"):
-        assert window.grabWindow().save(str(Path(directory) / f"vibecast-inline-{width}.png"))
     assert code.isVisible() and visible_item(window.contentItem(), "sessionVibeCastRemoteOpen") is None
     assert item("sessionVibeCastShareRemaining").isVisible()
     assert item("sessionVibeCastStatus").isVisible()
     form = item("sessionVibeCastFormScroll").property("contentItem")
+    stop = item("sessionVibeCastStop")
+    mode = item("sessionVibeCastRemoteVibeScape")
+    # Sender publication can expose both controls before Qt polishes the
+    # newly visible rows. Sample the laid-out form independently of optional screenshots.
+    deadline = QDeadlineTimer(1500)
+    while True:
+        mode_bottom = mode.mapToItem(form, QPointF(0, mode.height())).y()
+        stop_top = stop.mapToItem(form, QPointF()).y()
+        if mode.height() > 0 and stop.height() > 0 and stop_top > mode_bottom:
+            break
+        if deadline.hasExpired():
+            raise AssertionError((width, "unsettled inline form order", mode_bottom, stop_top))
+        QTest.qWait(20)
     assert panel.property("height") <= window.height() - 31
-    assert item("sessionVibeCastStop").mapToItem(form, QPointF()).y() > item(
-        "sessionVibeCastRemoteVibeScape").mapToItem(form, QPointF()).y()
+    if directory := os.getenv("DJCONNECT_PI_VIBECAST_INLINE_SNAPSHOTS"):
+        assert window.grabWindow().save(str(Path(directory) / f"vibecast-inline-{width}.png"))
     party_off = tap("sessionVibeCastPartyOff")
     assert party_off.property("checked") and not commands
     party = tap("sessionVibeCastPartyOn")
