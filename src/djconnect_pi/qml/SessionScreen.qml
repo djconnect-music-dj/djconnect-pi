@@ -7271,27 +7271,25 @@ Item {
         focus: true
         anchors.centerIn: parent
         width: Math.min(screen.width - 32, 520)
+        height: Math.min(screen.height - 32, vibeCastContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
         modal: true
         background: GlassSurface { elevated: true }
         readonly property var sender: screen.state.vibecast
         readonly property var remote: sender.remote || ({})
-        readonly property bool remoteInline: !screen.compact && !!sender.has_share && sender.status !== "confirm"
-        readonly property bool choosingInitialParty: !remoteOpen && sender.status === "confirm"
+        readonly property bool remoteInline: !!sender.has_share && sender.status !== "confirm"
+        readonly property bool choosingInitialParty: sender.status === "confirm"
             && !sender.has_share && !!sender.can_select_screen
         property bool submittedLookup: false
         property string previousSenderStatus: ""
-        property bool remoteOpen: false
         property bool startParty: false
         onChoosingInitialPartyChanged: if (!choosingInitialParty) startParty = false
-        onRemoteInlineChanged: if (remoteInline) remoteOpen = false
         function clearCode(preserveLookup) {
             const showLookupError = preserveLookup && submittedLookup
             if (vibeCastContent && vibeCastContent.item) vibeCastContent.item.code.clear()
             if (showLookupError) submittedLookup = true
         }
         onSenderChanged: {
-            if (!sender.has_share) remoteOpen = false
             const statusChanged = previousSenderStatus !== sender.status
             const rejectedLookup = statusChanged && sender.status === "lookup_failed"
             previousSenderStatus = sender.status || ""
@@ -7303,7 +7301,6 @@ Item {
         onAboutToHide: {
             submittedLookup = false
             previousSenderStatus = ""
-            remoteOpen = false
             startParty = false
             clearCode()
             screen.owner.closeVibeCast()
@@ -7317,12 +7314,22 @@ Item {
             function onVisibleChanged() { if (!screen.visible) vibeCastPanel.close() }
             function onHistoricalChanged() { if (screen.historical) vibeCastPanel.close() }
         }
-        contentItem: Loader {
-            id: vibeCastContent
-            // Popup and sender ownership keep their existing lifecycle. Only
-            // the controls are absent while the compact panel is hidden.
-            active: !screen.lowMemoryProfile || vibeCastPanel.visible
-            sourceComponent: VibeCastControls {}
+        onAboutToShow: vibeCastFormScroll.contentItem.contentY = 0
+        contentItem: ScrollView {
+            id: vibeCastFormScroll
+            objectName: "sessionVibeCastFormScroll"
+            clip: true
+            contentWidth: availableWidth
+            contentHeight: vibeCastContent.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            Loader {
+                id: vibeCastContent
+                width: vibeCastFormScroll.availableWidth
+                // Popup and sender ownership keep their existing lifecycle. Only
+                // the controls are absent while the compact panel is hidden.
+                active: !screen.lowMemoryProfile || vibeCastPanel.visible
+                sourceComponent: VibeCastControls {}
+            }
         }
         component VibeCastControls: ColumnLayout {
             property alias code: codeInput
@@ -7390,7 +7397,7 @@ Item {
             TextField {
                 id: codeInput
                 objectName: "sessionVibeCastCode"
-                visible: !vibeCastPanel.remoteOpen && !!vibeCastPanel.sender.can_enter_code
+                visible: !!vibeCastPanel.sender.can_enter_code
                     && ((vibeCastPanel.submittedLookup && vibeCastPanel.sender.busy)
                         || ["ready", "active", "sharing", "stopped", "lookup_failed", "expired", "display_stopped",
                             "share_changed", "screen_unavailable"].includes(vibeCastPanel.sender.status))
@@ -7527,7 +7534,7 @@ Item {
             }
             GlassButton {
                 objectName: "sessionVibeCastApprove"
-                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.status === "confirm"
+                visible: vibeCastPanel.sender.status === "confirm"
                 enabled: !screen.connectionOffline && !!vibeCastPanel.sender.can_select_screen
                 text: screen.tr("vibecast_approve"); primary: true
                 iconName: "vibecast"
@@ -7535,39 +7542,11 @@ Item {
                 Layout.fillWidth: true
                 onClicked: screen.owner.approveVibeCast(vibeCastPanel.choosingInitialParty && vibeCastPanel.startParty)
             }
-            GlassButton {
-                objectName: "sessionVibeCastDisconnect"
-                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
-                    && vibeCastPanel.sender.status !== "confirm"
-                text: screen.tr(vibeCastPanel.sender.can_stop_screen
-                    ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
-                Layout.fillWidth: true
-                onClicked: screen.owner.disconnectVibeCastDisplay()
-            }
-            GlassButton {
-                objectName: "sessionVibeCastStop"
-                visible: !vibeCastPanel.remoteOpen && vibeCastPanel.sender.has_share
-                enabled: !vibeCastPanel.sender.busy && !screen.connectionOffline
-                text: screen.tr("vibecast_stop_all")
-                tint: BrandTheme.colors.danger
-                Layout.fillWidth: true
-                onClicked: screen.owner.stopVibeCast()
-            }
-            GlassButton {
-                objectName: "sessionVibeCastRemoteOpen"
-                visible: screen.compact && !vibeCastPanel.remoteOpen && !!vibeCastPanel.remote.mode
-                    && vibeCastPanel.sender.status !== "confirm"
-                enabled: !vibeCastPanel.sender.busy
-                text: screen.tr("vibecast_remote_control")
-                Layout.fillWidth: true
-                onClicked: vibeCastPanel.remoteOpen = true
-            }
             ColumnLayout {
-                visible: (vibeCastPanel.remoteInline || vibeCastPanel.remoteOpen) && !!vibeCastPanel.remote.mode
+                visible: vibeCastPanel.remoteInline && !!vibeCastPanel.remote.mode
                 enabled: !!vibeCastPanel.sender.can_edit_remote
                 Layout.fillWidth: true
                 Text {
-                    visible: vibeCastPanel.remoteInline
                     text: screen.tr("vibecast_remote_control")
                     color: BrandTheme.colors.text
                     font.pixelSize: 20
@@ -7636,7 +7615,7 @@ Item {
             }
             Text {
                 objectName: "sessionVibeCastRemoteNotice"
-                visible: (vibeCastPanel.remoteInline || vibeCastPanel.remoteOpen) && !!vibeCastPanel.sender.remote_notice
+                visible: vibeCastPanel.remoteInline && !!vibeCastPanel.sender.remote_notice
                 text: {
                     if (!visible) return ""
                     const notice = vibeCastPanel.sender.remote_notice
@@ -7647,15 +7626,26 @@ Item {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
+            GlassButton {
+                objectName: "sessionVibeCastDisconnect"
+                visible: vibeCastPanel.sender.can_disconnect_display && !vibeCastPanel.sender.busy
+                    && vibeCastPanel.sender.status !== "confirm"
+                text: screen.tr(vibeCastPanel.sender.can_stop_screen
+                    ? "vibecast_disconnect_active_display" : "vibecast_disconnect_display")
+                Layout.fillWidth: true
+                onClicked: screen.owner.disconnectVibeCastDisplay()
+            }
+            GlassButton {
+                objectName: "sessionVibeCastStop"
+                visible: vibeCastPanel.sender.has_share
+                enabled: !vibeCastPanel.sender.busy && !screen.connectionOffline
+                text: screen.tr("vibecast_stop_all")
+                tint: BrandTheme.colors.danger
+                Layout.fillWidth: true
+                onClicked: screen.owner.stopVibeCast()
+            }
             RowLayout {
                 Layout.fillWidth: true
-                GlassButton {
-                    objectName: "sessionVibeCastRemoteBack"
-                    visible: vibeCastPanel.remoteOpen
-                    text: screen.tr("vibecast_remote_back")
-                    Layout.fillWidth: true
-                    onClicked: vibeCastPanel.remoteOpen = false
-                }
                 GlassButton {
                     objectName: "sessionVibeCastRefresh"
                     text: screen.tr("refresh")
