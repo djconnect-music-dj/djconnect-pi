@@ -44,7 +44,7 @@ GlassPopup {
             objectName: "sessionContentDeletePreserved"
             visible: panel.contributionPreview
             Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-            color: BrandTheme.colors.text; font.pixelSize: panel.compact ? 17 : 20
+            color: BrandTheme.colors.muted; font.pixelSize: panel.compact ? 17 : 20
             text: panel.translate("session_contribution_delete_keeps_session")
         }
         Text {
@@ -65,7 +65,14 @@ GlassPopup {
         GlassButton {
             objectName: "sessionContentDeleteConfirm"
             Layout.fillWidth: true; visible: panel.deletion.status === "confirm"
-            text: panel.translate("session_content_delete_action"); iconName: "trash"; primary: true; tint: BrandTheme.colors.danger
+            text: panel.translate("session_content_delete_action")
+            // The contribution confirmation has two matching glass pills;
+            // the action stays destructive through its explicit red label.
+            iconName: panel.contributionPreview ? "" : "trash"
+            primary: !panel.contributionPreview
+            destructive: !panel.contributionPreview
+            foregroundColor: BrandTheme.colors.actionDanger
+            tint: BrandTheme.colors.danger
             enabled: !panel.owner.busy && !panel.owner.questionBusy && panel.deletion.lease > 0
             onClicked: panel.owner.confirmContentDelete(panel.deletion.lease)
         }
