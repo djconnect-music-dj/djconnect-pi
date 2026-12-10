@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -383,6 +383,55 @@ try:
     backend.outputDeviceChanged.emit()
     owner.changed.emit()
     QTest.qWait(120)
+
+    # A slow explicit inventory read must not undo the speaker scroll that
+    # finished while its provider job was held. No output mutations are allowed.
+    inventory = {**status, "devices": [device] + [
+        {"name": f"Speaker {n:02}", "id": f"fixture-speaker-{n:02}", "active": False,
+         "cached": False, "is_restricted": False}
+        for n in range(24)
+    ]}
+    with patch.object(owner.transport, "playback_outputs", return_value=inventory):
+        click(item("sessionCurrentOutput"))
+        complete_job()
+        view = item("sessionOutputChoices")
+        assert view.property("count") == 25
+        click(item("sessionOutputRead"))
+        assert len(jobs) == 1 and item("sessionOutputReadSpinner")
+        assert QMetaObject.invokeMethod(view, "flick", Qt.DirectConnection, Q_ARG(float, 0), Q_ARG(float, -1150))
+        for _ in range(80):
+            if view.property("contentY") > 160 and not view.property("moving"):
+                break
+            QTest.qWait(20)
+        held_position = view.property("contentY")
+        assert held_position > 160 and not view.property("moving")
+        complete_job()
+        assert popup("sessionOutputPanel").property("opened")
+        assert view.property("contentY") == held_position, (width, held_position, view.property("contentY"))
+        assert view.property("count") == 25 and not item("sessionOutputReadSpinner")
+        for _ in range(3):
+            owner._session["broadcast"]["playback"]["position_ms"] += 1_000
+            begin_poll()
+            backend._session_executor.submit.call_args.args[0]()
+            QTest.qWait(120)
+            assert not owner.refreshing and view.property("contentY") == held_position
+            assert view is item("sessionOutputChoices") and view.property("count") == 25
+        owner.transport.playback_output.assert_not_called()
+        close_popup()
+
+    click(item("sessionCurrentVolume"))
+    complete_job()
+    volume_view = item("sessionVolumeSlider")
+    assert volume_view.isEnabled() and volume_view.property("value") == 31
+    for _ in range(3):
+        owner._session["broadcast"]["playback"]["position_ms"] += 1_000
+        begin_poll()
+        backend._session_executor.submit.call_args.args[0]()
+        QTest.qWait(120)
+        assert not owner.refreshing and volume_view is item("sessionVolumeSlider")
+        assert volume_view.isEnabled() and volume_view.property("value") == 31
+        assert popup("sessionVolumePanel").property("opened")
+    close_popup()
 
     # Explicit/manual refresh and non-owner display remain disabled.
     click(item("sessionRefresh"))

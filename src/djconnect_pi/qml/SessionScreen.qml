@@ -5337,6 +5337,8 @@ Item {
                     || outputsPanel.refreshingChoices || outputsPanel.switchingOutput)
                 clip: true; spacing: 8; model: outputsPanel.choices
                 keyNavigationEnabled: false
+                // A late inventory read may not rewind newer user scrolling.
+                onMovementStarted: outputsPanel.refreshAnchor = null
                 function rememberPosition() {
                     if (moving) return null
                     for (let index = 0; index < count; index++) {
