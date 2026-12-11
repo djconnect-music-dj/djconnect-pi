@@ -277,8 +277,11 @@ try:
 
     owner._caps["capabilities"]["session_history_before"] = False
     owner.changed.emit()
-    wait_for(lambda: optional("sessionReadCurrentHistory") is not None)
+    wait_for(lambda: not owner.screenState["flow_reader_enabled"])
+    for hidden in ("sessionReadCurrentHistory", "sessionFlowContinueHistory", "sessionFlowLoadOlder"):
+        assert optional(hidden) is None
     assert all_orders() == list(range(391,421))  # No loss on older Core.
+    assert window.property("activeScreen") == "session"
     owner._caps["capabilities"]["session_history_before"] = True
     owner.changed.emit()
     wait_for(lambda: optional("sessionReadCurrentHistory") is None)
@@ -287,7 +290,7 @@ try:
     jobs.pop()()
     wait_for(lambda: not all_orders() and owner._flow_reader is None)
     assert not owner.screenState["session_id"] and window.property("activeScreen") == "session"
-    print(f"{width}: both directions in same Flow through 420, max 100 resident plus live tail; hide/reentry, duplicate, expiry, authorization withdrawal and legacy fallback verified", flush=True)
+    print(f"{width}: both directions in same Flow through 420, max 100 resident plus live tail; hide/reentry, duplicate, expiry, authorization withdrawal and scroll-only legacy fallback verified", flush=True)
 
 finally:
     delete(window)
