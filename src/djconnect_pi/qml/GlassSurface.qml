@@ -33,12 +33,16 @@ Rectangle {
     Behavior on interactionProgress {
         NumberAnimation { duration: GlassStyle.motionEnabled ? GlassStyle.pressDuration : 0; easing.type: Easing.OutCubic }
     }
+    // Mapping is only used by a visible material eligible to read the backdrop.
+    // Avoid subscribing hidden/ineligible surfaces to the render-frame clock.
+    readonly property bool needsBackdropGeometry: GlassStyle.active && visible && !tertiary && !hero && !standardPrimary
+        && width > 0 && height > 0 && width <= 2048 && height <= 2048
     readonly property point backdropPosition: {
+        if (!needsBackdropGeometry) return Qt.point(0, 0)
         GlassStyle.geometryFrame
-        return GlassStyle.backdrop ? glass.mapToItem(GlassStyle.backdrop,0,0) : Qt.point(0,0)
+        return glass.mapToItem(GlassStyle.backdrop,0,0)
     }
-    readonly property bool hardwareGlass: GlassStyle.active && visible && !tertiary && !hero && !standardPrimary &&
-        width > 0 && height > 0 && width <= 2048 && height <= 2048 &&
+    readonly property bool hardwareGlass: needsBackdropGeometry &&
         backdropPosition.x < GlassStyle.backdrop.width && backdropPosition.y < GlassStyle.backdrop.height &&
         backdropPosition.x + width > 0 && backdropPosition.y + height > 0
     radius: standardPrimary ? height / 2 : popover ? 32 : 28
