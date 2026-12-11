@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.21
+
+- Keep older contributions in the active Flow accessible by scrolling, without an extra button or history screen.
+- Avoid per-frame backdrop coordinate work for glass surfaces that are hidden or ineligible.
+
 ## 4.1.20
 
 - Point the Track Insight mood popout at its toolbar control.

@@ -1819,7 +1819,10 @@ Item {
     }
     Connections {
         target: historyScroll.contentItem
-        readonly property string flowLoadContext: flowLoadOlder.visible && !screen.state.flow_read_failed
+        // A legacy Core can still extend the live list by scrolling, but never
+        // exposes an extra button or sends the active session to History.
+        readonly property string flowLoadContext: !screen.historical && !screen.state.flow_reader_enabled
+            && !!screen.state.flow_more && !screen.state.flow_read_failed
             && !screen.state.flow_retry_earlier
             ? screen.composerContext + "|" + (screen.state.flow_history_hint ? "expanded" : "tail") : ""
         property string flowScrollContext: ""
@@ -1902,7 +1905,7 @@ Item {
             }
             if (flick.contentY <= flowScrollStart || !scrollContext || scrollContext !== flowLoadContext
                     || scrollContext === automaticLoadContext
-                    || !screen.visible || !flowLoadOlder.enabled || screen.owner.refreshing
+                    || !screen.visible || screen.owner.busy || screen.owner.questionBusy || screen.owner.refreshing
                     || (!flick.atYEnd && !oldestFlowRowVisible(flick))) return
             automaticLoadContext = scrollContext
             screen.owner.expandFlow(screen.state.session_id)
@@ -3977,29 +3980,6 @@ Item {
                 objectName: "sessionFlowStartMetadata"
                 startedAt: !screen.historical && screen.state.runtime_state === "active"
                     ? (screen.state.started_at || "") : ""
-            }
-            GlassButton {
-                id: flowLoadOlder
-                objectName: "sessionFlowLoadOlder"
-                visible: !screen.historical && !screen.state.flow_reader_enabled && !!screen.state.flow_more
-                text: screen.tr(screen.state.flow_retry_earlier ? "session_flow_retry_earlier" : "session_more")
-                wrapText: true
-                enabled: !screen.owner.busy && !screen.owner.questionBusy
-                onClicked: screen.owner.expandFlow(screen.state.session_id)
-            }
-            GlassButton {
-                objectName: "sessionFlowContinueHistory"
-                visible: !screen.historical && !screen.state.flow_reader_enabled && !!screen.state.flow_history_hint
-                text: screen.tr("session_history_previous")
-                enabled: !screen.owner.busy && !screen.owner.questionBusy && !screen.owner.refreshing
-                onClicked: if (!screen.owner.continueFlowHistory(screen.state.session_id)) screen.openCurrentHistory()
-            }
-            GlassButton {
-                objectName: "sessionReadCurrentHistory"
-                visible: !screen.historical && !screen.state.flow_reader_enabled && (screen.state.history_available || screen.backend.demoMode)
-                    && screen.state.session_id.length > 0
-                text: screen.tr("session_history_first"); enabled: !screen.owner.busy
-                onClicked: screen.openCurrentHistory()
             }
             Text {
                 objectName: "sessionFlowReaderLoading"
