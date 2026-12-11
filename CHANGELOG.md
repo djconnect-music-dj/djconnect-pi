@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.22
+
+- Update the PySide6 runtime and its locked platform dependencies to 6.12.1.
+- Refresh the coverage tool and pinned GitHub Actions for release checks.
+
 ## 4.1.21
 
 - Keep older contributions in the active Flow accessible by scrolling, without an extra button or history screen.
