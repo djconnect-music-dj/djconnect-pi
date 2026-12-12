@@ -99,19 +99,22 @@ GlassCard {
         wrapMode: TextEdit.WordWrap
         ContributionTap {}
     }
-    component RetainedAskButton: GlassButton {
-        objectName: "sessionRetainedAskAbout"
-        visible: historyCard.canAsk
-        enabled: !historyCard.selectionBusy
-        iconName: "chat"
-        tertiary: true
-        padding: 0
+    component RetainedAskButton: Loader {
+        active: parent.visible && historyCard.canAsk
+        visible: active
         Layout.preferredWidth: 44; Layout.preferredHeight: 44
         Layout.alignment: Qt.AlignTop
-        Accessible.name: historyCard.translate("session_ask_about")
-        ToolTip.text: Accessible.name
-        ToolTip.visible: hovered
-        onClicked: historyCard.askAboutEntry()
+        sourceComponent: GlassButton {
+            objectName: "sessionRetainedAskAbout"
+            enabled: !historyCard.selectionBusy
+            iconName: "chat"
+            tertiary: true
+            padding: 0
+            Accessible.name: historyCard.translate("session_ask_about")
+            ToolTip.text: Accessible.name
+            ToolTip.visible: hovered
+            onClicked: historyCard.askAboutEntry()
+        }
     }
     readonly property bool playbackRow: entry.kind === "playback_observed" && !sourceWithdrawn
     Layout.fillWidth: true
