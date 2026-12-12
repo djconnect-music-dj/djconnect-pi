@@ -241,6 +241,17 @@ try:
         button = visible(name)
         assert button.width() >= 44 and button.height() >= 44
     assert visible("sessionTransportPosition").property("text")
+    slider = visible("sessionPlaybackPositionSlider")
+    assert center(slider).y() > center(visible("sessionPlaybackRepeat")).y(), "Progress belongs below the transport controls"
+    assert slider.isEnabled()
+    repeat = visible("sessionPlaybackRepeat")
+    repeat.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Tab)
+    assert window.activeFocusItem() == slider
+    QTest.keyClick(window, Qt.Key_Tab)
+    assert window.activeFocusItem() == visible("sessionPlaybackSeekBack")
+    QTest.keyClick(window, Qt.Key_Backtab)
+    assert window.activeFocusItem() == slider
     verify_option_state()
     verify_grid("anchored")
     assert QMetaObject.invokeMethod(popup, "close")

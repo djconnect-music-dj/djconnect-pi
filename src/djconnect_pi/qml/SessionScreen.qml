@@ -4617,6 +4617,116 @@ Item {
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             Layout.fillWidth: true
         }
+        GridLayout {
+            Layout.alignment: Qt.AlignHCenter
+            columns: 3
+            rowSpacing: transportControls.spacing
+            columnSpacing: 12
+            // Both playback surfaces use the same centered 2–3–2 arrangement.
+            GridLayout {
+                id: seekPair
+                Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
+                Layout.alignment: Qt.AlignHCenter
+                columns: 2
+                columnSpacing: 14
+            }
+            GridLayout {
+                id: optionPair
+                Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
+                Layout.alignment: Qt.AlignHCenter
+                columns: 2
+                columnSpacing: 14
+            }
+            SessionTransportButton {
+                id: repeatTransport
+                objectName: "sessionPlaybackRepeat"
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null
+                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : seekBackTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
+                commandName: "repeat"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
+                iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
+                checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
+                helpText: {
+                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
+                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
+                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
+                        : screen.tr("repeat")
+                }
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: shuffleTransport
+                objectName: "sessionPlaybackShuffle"
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
+                commandName: "shuffle"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
+                checked: transportControls.overlayState.shuffle === true
+                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
+                    : checked ? "shuffle_on" : "shuffle_off")
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: previousTransport
+                objectName: "sessionPlaybackPrevious"
+                Layout.row: 1; Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : toggleTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : seekForwardTransport
+                commandName: "previous"
+                accessibleLabelKey: "session_playback_previous_track"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: toggleTransport
+                objectName: "sessionPlaybackToggle"
+                Layout.row: 1; Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null : nextTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : previousTransport
+                commandName: screen.state.playback.state === "playing" ? "pause" : "play"
+                buttonSize: transportControls.buttonSize
+                checked: true
+            }
+            SessionTransportButton {
+                id: nextTransport
+                objectName: "sessionPlaybackNext"
+                Layout.row: 1; Layout.column: 2
+                KeyNavigation.tab: transportControls.overArtwork ? null : shuffleTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : toggleTransport
+                commandName: "next"
+                accessibleLabelKey: "session_playback_next_track"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: seekBackTransport
+                objectName: "sessionPlaybackSeekBack"
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null
+                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : repeatTransport
+                commandName: "seek_back_15"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: seekForwardTransport
+                objectName: "sessionPlaybackSeekForward"
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
+                commandName: "seek_forward_15"
+                buttonSize: transportControls.buttonSize
+            }
+        }
         ColumnLayout {
             visible: !transportControls.overArtwork && playbackSources.ready && positionText.text.length > 0
             Layout.fillWidth: true
@@ -4624,6 +4734,8 @@ Item {
             Slider {
                 id: playbackPositionSlider
                 objectName: "sessionPlaybackPositionSlider"
+                KeyNavigation.tab: seekBackTransport
+                KeyNavigation.backtab: repeatTransport
                 readonly property int transportEpoch: screen.state.playback_control.transport_epoch || 0
                 readonly property string outputId: screen.backend.outputDeviceId
                 visible: to > 0
@@ -4717,114 +4829,6 @@ Item {
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted; font.pixelSize: 16; font.features: ({ "tnum": 1 })
                 Layout.alignment: Qt.AlignRight
-            }
-        }
-        GridLayout {
-            Layout.alignment: Qt.AlignHCenter
-            columns: 3
-            rowSpacing: transportControls.spacing
-            columnSpacing: 12
-            // Both playback surfaces use the same centered 2–3–2 arrangement.
-            GridLayout {
-                id: seekPair
-                Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
-                Layout.alignment: Qt.AlignHCenter
-                columns: 2
-                columnSpacing: 14
-            }
-            GridLayout {
-                id: optionPair
-                Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
-                Layout.alignment: Qt.AlignHCenter
-                columns: 2
-                columnSpacing: 14
-            }
-            SessionTransportButton {
-                id: repeatTransport
-                objectName: "sessionPlaybackRepeat"
-                parent: optionPair
-                Layout.row: 0
-                Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : seekBackTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
-                commandName: "repeat"
-                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
-                iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
-                checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
-                helpText: {
-                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
-                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
-                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
-                        : screen.tr("repeat")
-                }
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: shuffleTransport
-                objectName: "sessionPlaybackShuffle"
-                parent: optionPair
-                Layout.row: 0
-                Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
-                commandName: "shuffle"
-                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
-                checked: transportControls.overlayState.shuffle === true
-                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
-                    : checked ? "shuffle_on" : "shuffle_off")
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: previousTransport
-                objectName: "sessionPlaybackPrevious"
-                Layout.row: 1; Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : toggleTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : seekForwardTransport
-                commandName: "previous"
-                accessibleLabelKey: "session_playback_previous_track"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: toggleTransport
-                objectName: "sessionPlaybackToggle"
-                Layout.row: 1; Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : nextTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : previousTransport
-                commandName: screen.state.playback.state === "playing" ? "pause" : "play"
-                buttonSize: transportControls.buttonSize
-                checked: true
-            }
-            SessionTransportButton {
-                id: nextTransport
-                objectName: "sessionPlaybackNext"
-                Layout.row: 1; Layout.column: 2
-                KeyNavigation.tab: transportControls.overArtwork ? null : shuffleTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : toggleTransport
-                commandName: "next"
-                accessibleLabelKey: "session_playback_next_track"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: seekBackTransport
-                objectName: "sessionPlaybackSeekBack"
-                parent: seekPair
-                Layout.row: 0
-                Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : repeatTransport
-                commandName: "seek_back_15"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: seekForwardTransport
-                objectName: "sessionPlaybackSeekForward"
-                parent: seekPair
-                Layout.row: 0
-                Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
-                commandName: "seek_forward_15"
-                buttonSize: transportControls.buttonSize
             }
         }
         RowLayout {
