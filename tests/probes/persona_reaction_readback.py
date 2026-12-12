@@ -7,7 +7,7 @@ from time import monotonic, sleep, time
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -250,7 +250,14 @@ try:
         width, avatar_point, avatar.property("pressedReactionGeneration"),
         avatar.property("reactionScopeGeneration"), calls,
     )
-    QMetaObject.invokeMethod(menu, "close")
+    for name in ("sessionAvatarMoments", "sessionAvatarPlayfulReaction", "sessionAvatarEasterEggReaction"):
+        action = find_item(window.contentItem(), name)
+        interface = QAccessible.queryAccessibleInterface(action)
+        assert interface.role() == QAccessible.Role.MenuItem
+        assert interface.text(QAccessible.Text.Name) == action.property("text"), name
+    QTest.keyClick(window, Qt.Key_Escape)
+    QTest.qWait(120)
+    assert not menu.property("visible") and not calls
     QTest.qWait(200)
     avatar.forceActiveFocus(Qt.TabFocusReason)
     QTest.keyClick(window, Qt.Key_F10, Qt.ShiftModifier)
