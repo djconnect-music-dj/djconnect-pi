@@ -317,10 +317,14 @@ GlassCard {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             spacing: 8
-            LiveImpressionEvent {
-                visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
-                impression: historyCard.impression
-                translate: historyCard.translate
+            Loader {
+                active: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
+                visible: active
+                Layout.fillWidth: true
+                sourceComponent: LiveImpressionEvent {
+                    impression: historyCard.impression
+                    translate: historyCard.translate
+                }
             }
             RowLayout {
                 visible: retainedBody.hasBody
@@ -343,7 +347,8 @@ GlassCard {
                     useCardMenu: historyCard.conversationMenu || historyCard.compactContributionActions
                     onCardMenuRequested: position => deleteAction.openContext(retainedBody, position)
                     copyScope: historyCard.copyScope
-                    text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
+                    text: historyCard.sourceWithdrawn ? "" : historyCard.impressionExpanded
+                        ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
                     readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
                         && !historyCard.played.artist && !historyCard.played.album
                     visible: hasBody
@@ -352,13 +357,16 @@ GlassCard {
                     ContributionTap {}
                 }
             }
-            GlassButton {
-                objectName: "sessionRetainedImpressionExpand"
-                visible: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
-                text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
-                wrapText: true
-                tertiary: true
-                onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
+            Loader {
+                active: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
+                visible: active
+                sourceComponent: GlassButton {
+                    objectName: "sessionRetainedImpressionExpand"
+                    text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
+                    wrapText: true
+                    tertiary: true
+                    onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
+                }
             }
         }
     }

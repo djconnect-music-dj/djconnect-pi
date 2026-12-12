@@ -216,6 +216,7 @@ def probe_optional_roles(source, width):
         assert music_origin.isVisible() and photo.isVisible() and photo.isEnabled()
         assert photo.property("text") == "live_impression_view_photo"
         assert ordinary_body.property("text") == content["live_impression_display"]["lead"]
+        assert card.findChild(QQuickItem, "liveImpressionEventLine") is not None
         expand = card.findChild(QQuickItem, "sessionRetainedImpressionExpand")
         assert expand.isVisible()
         expand.clicked.emit()
@@ -224,6 +225,9 @@ def probe_optional_roles(source, width):
         card.setProperty("entry", {**content, "state": "source_withdrawn"})
         QTest.qWait(50)
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert not isValid(expand)
+        assert not ordinary_body.isVisible() and not ordinary_body.property("text")
+        assert card.findChild(QQuickItem, "liveImpressionEventLine") is None
         assert not isValid(music_origin) and not isValid(photo)
         card.setProperty("entry", base)
         QTest.qWait(50)
