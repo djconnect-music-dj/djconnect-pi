@@ -99,6 +99,31 @@ GlassCard {
         wrapMode: TextEdit.WordWrap
         ContributionTap {}
     }
+    component RetainedCover: Loader {
+        id: coverLoader
+        required property string frameName
+        required property string imageName
+        required property bool admitted
+        visible: active && admitted && item && item.ready
+        sourceComponent: GlassArtworkFrame {
+            objectName: coverLoader.frameName
+            readonly property bool ready: coverImage.status === Image.Ready
+            Image {
+                id: coverImage
+                objectName: coverLoader.imageName
+                anchors.fill: parent
+                sourceSize: historyCard.thumbnailDecodeSize
+                source: coverLoader.admitted ? historyCard.entryArtwork.source : ""
+                cache: false
+                asynchronous: true
+                retainWhileLoading: false
+                smooth: true
+                fillMode: Image.PreserveAspectFit
+                Accessible.name: visible ? (historyCard.entryArtwork.alt || "") : ""
+                Accessible.role: Accessible.Graphic
+            }
+        }
+    }
     component RetainedAction: Loader {
         id: actionLoader
         required property string buttonName
@@ -135,27 +160,15 @@ GlassCard {
         Layout.fillWidth: true
         visible: !historyCard.playbackRow
         spacing: historyCard.compactPhoto ? 10 : 18
-        GlassArtworkFrame {
+        RetainedCover {
             id: contributionFrame
-            objectName: "sessionRetainedContributionArtworkFrame"
-            visible: historyCard.contributionArtworkAvailable && historySources.ready && contributionImage.status === Image.Ready
+            active: entry.kind === "dj_moment"
+            admitted: historyCard.contributionArtworkAvailable && historySources.ready
+            frameName: "sessionRetainedContributionArtworkFrame"
+            imageName: "sessionRetainedContributionArtwork"
             Layout.preferredWidth: 104 * (entryArtwork.width || 1) / Math.max(entryArtwork.width || 1, entryArtwork.height || 1)
             Layout.preferredHeight: 104 * (entryArtwork.height || 1) / Math.max(entryArtwork.width || 1, entryArtwork.height || 1)
             Layout.alignment: Qt.AlignLeft
-            Image {
-                id: contributionImage
-                objectName: "sessionRetainedContributionArtwork"
-                anchors.fill: parent
-                sourceSize: historyCard.thumbnailDecodeSize
-                source: historyCard.contributionArtworkAvailable && historySources.ready ? historyCard.entryArtwork.source : ""
-                cache: false
-                asynchronous: true
-                retainWhileLoading: false
-                smooth: true
-                fillMode: Image.PreserveAspectFit
-                Accessible.name: visible ? (historyCard.entryArtwork.alt || "") : ""
-                Accessible.role: Accessible.Graphic
-            }
         }
         Loader {
             active: historySources.ready && !historyCard.sourceWithdrawn && !contributionFrame.visible
@@ -494,29 +507,16 @@ GlassCard {
         visible: historySources.ready && historyCard.playbackRow
         Layout.fillWidth: true
         spacing: historyCard.compactPhoto ? 10 : 18
-        GlassArtworkFrame {
-            objectName: "sessionRetainedPlaybackCoverFrame"
-            visible: playbackCover.status === Image.Ready
+        RetainedCover {
+            active: entry.kind === "playback_observed"
+            admitted: historyCard.visible && historyCard.playbackRow && historySources.ready
+                && historyCard.entryArtwork.role === "playback_thumbnail"
+                && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
+            frameName: "sessionRetainedPlaybackCoverFrame"
+            imageName: "sessionRetainedPlaybackCover"
             Layout.preferredWidth: historyCard.compactPhoto ? 84 : 124
             Layout.preferredHeight: Layout.preferredWidth
             Layout.alignment: Qt.AlignTop
-            Image {
-                id: playbackCover
-                objectName: "sessionRetainedPlaybackCover"
-                anchors.fill: parent
-                sourceSize: historyCard.thumbnailDecodeSize
-                readonly property bool authorized: historyCard.visible && historyCard.playbackRow && historySources.ready
-                    && historyCard.entryArtwork.role === "playback_thumbnail"
-                    && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
-                source: authorized ? historyCard.entryArtwork.source : ""
-                cache: false
-                asynchronous: true
-                retainWhileLoading: false
-                smooth: true
-                fillMode: Image.PreserveAspectFit
-                Accessible.name: visible ? historyCard.entryArtwork.alt : ""
-                Accessible.role: Accessible.Graphic
-            }
         }
         ColumnLayout {
             id: playbackDetails

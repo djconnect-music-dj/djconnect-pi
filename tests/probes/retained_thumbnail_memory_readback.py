@@ -168,8 +168,19 @@ def probe_optional_roles(source, width):
     card.setParentItem(window.contentItem())
     card.setWidth(width)
     names = ("sessionConfirmationAvatar", "musicOriginDetails", "sessionSavedImpressionPhotoAction")
+    cover_frames = ("sessionRetainedContributionArtworkFrame", "sessionRetainedPlaybackCoverFrame")
     try:
         QTest.qWait(50)
+        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
+        for kind, expected in zip(("dj_moment", "playback_observed"), cover_frames):
+            card.setProperty("entry", {**base, "kind": kind})
+            QTest.qWait(20)
+            frame = card.findChild(QQuickItem, expected)
+            assert frame is not None and not frame.isVisible()
+            assert [name for name in cover_frames if card.findChild(QQuickItem, name)] == [expected]
+        card.setProperty("entry", base)
+        QTest.qWait(20)
+        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
