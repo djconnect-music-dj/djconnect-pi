@@ -21,7 +21,7 @@ def probe(width, path):
     from unittest.mock import Mock, patch
 
     from PySide6.QtCore import QPointF, Qt, QTimer
-    from PySide6.QtGui import QColor, QGuiApplication
+    from PySide6.QtGui import QAccessible, QColor, QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     from PySide6.QtTest import QTest
@@ -83,6 +83,11 @@ def probe(width, path):
         QTest.qWait(460)
         session = find(window.contentItem(), "appTab-session")
         more = find(window.contentItem(), "appTab-more")
+        for route in ("session", "queue", "trackinsight", "discover", "more"):
+            button = find(window.contentItem(), "appTab-" + route)
+            interface = QAccessible.queryAccessibleInterface(button)
+            assert interface.text(QAccessible.Text.Name) == button.property("text"), route
+            assert interface.state().checked == (route == "more"), route
         icon = find(session, "navIcon-session")
         other = find(more, "navIcon-more")
         assert not session.property("currentTab") and more.property("currentTab")

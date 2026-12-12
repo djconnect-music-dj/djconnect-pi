@@ -649,6 +649,7 @@ BrandWindow {
         // The route owns selection. A Button tap must never toggle it.
         property bool currentTab: false
         focusPolicy: Qt.TabFocus
+        Accessible.name: text
         Accessible.checkable: true
         Accessible.checked: currentTab
 
