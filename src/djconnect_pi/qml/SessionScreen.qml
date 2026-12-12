@@ -2645,6 +2645,8 @@ Item {
                                 spacing: 6
                                 Text {
                                     objectName: "sessionHorizonUpNextTitle"
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
                                     text: upNext.preview.title || ""
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.text; font.pixelSize: 23; font.bold: true
@@ -2652,6 +2654,8 @@ Item {
                                 }
                                 Text {
                                     objectName: "sessionHorizonUpNextArtist"
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
                                     text: upNext.preview.artist || ""
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.muted; font.pixelSize: 19
@@ -2664,13 +2668,16 @@ Item {
                                     spotifyURL: upNext.preview.source_url || ""
                                     Layout.fillWidth: true
                                 }
+                                Text {
+                                    objectName: "sessionHorizonUpNextIntro"
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
+                                    text: upNext.preview.text || ""
+                                    textFormat: Text.PlainText
+                                    color: BrandTheme.colors.text; font.pixelSize: 21
+                                    wrapMode: Text.Wrap; Layout.fillWidth: true
+                                }
                             }
-                        }
-                        Text {
-                            text: upNext.preview.text || ""
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.text; font.pixelSize: 21
-                            wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                     }
                 }
