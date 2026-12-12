@@ -3522,6 +3522,7 @@ BrandWindow {
                         }
                     }
                     SettingsRow {
+                        id: glassPreference
                         title: root.tr("glass_title")
                         caption: root.tr("glass_description")
                         additionalCaption: root.liquidGlassEnabled && !GlassStyle.hardware ? root.tr("glass_fallback") : ""
@@ -3530,7 +3531,8 @@ BrandWindow {
                             Layout.minimumHeight: 48
                             checked: djconnect.glassEnabled
                             onToggled: djconnect.setGlassEnabled(checked)
-                            Accessible.name: root.tr("glass_title")
+                            Accessible.name: glassPreference.title
+                            Accessible.description: [glassPreference.caption, glassPreference.additionalCaption].filter(Boolean).join(" ")
                         }
                     }
                     SettingsActionRow {

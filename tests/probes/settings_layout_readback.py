@@ -100,6 +100,11 @@ try:
         field = next(part for part in descendants(action) if part.property("text") == backend.t(label_key))
         value = next(part for part in descendants(action) if part != action and part.property("text") == action.property("text"))
         assert scene_position(field).x() + field.width() <= scene_position(value).x()
+        surface = next(child for child in descendants(action) if child.objectName() == "settingsActionSurface")
+        assert surface.isVisible() and surface.height() >= 44 and surface.width() >= 44
+        assert scene_position(field).x() + field.width() <= scene_position(surface).x()
+        right = value.mapToScene(QPointF(value.width(), 0)).x()
+        assert abs(surface.mapToScene(QPointF(surface.width(), 0)).x() - right) <= 1, control_name
     assert scene_position(item("musicDnaSettingsClear")).y() < scene_position(item("musicDnaExportButton")).y()
     assert scroll.property("contentHeight") > cards[-1].height()
     for control_name in (
@@ -119,6 +124,9 @@ try:
     assert all(a < b for a, b in itertools.pairwise(app_y)), app_y
     assert "settingsBrightness" not in app_children
     assert "settingsRebootDevice" not in app_children
+    glass_ax = QAccessible.queryAccessibleInterface(item("glassAppearanceToggle"))
+    assert glass_ax.text(QAccessible.Text.Name) == backend.t("glass_title")
+    assert glass_ax.text(QAccessible.Text.Description).startswith(backend.t("glass_description"))
     assert item("settingsLanguage").property("currentValue") == language
     assert not item("settingsOpenLocalTerminal").isEnabled()
     # Complete the synthetic on-open profile read without a real request.

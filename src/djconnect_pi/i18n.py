@@ -12,8 +12,8 @@ LANGUAGES = {
 
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "nl": {
-        "glass_title": "Glas",
-        "glass_description": "Transparante oppervlakken en lichteffecten.",
+        "glass_title": "Glaseffecten",
+        "glass_description": "Schakel uit voor een eenvoudigere weergave met minder grafische effecten.",
         "glass_fallback": "Op dit scherm wordt een eenvoudiger glaseffect gebruikt.",
         "app_title": "DJConnect",
         "setup": "Instellingen",
@@ -311,8 +311,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "app_update_message": "DJConnect installeert een nieuwe versie. Laat de Pi aan staan.",
     },
     "en": {
-        "glass_title": "Glass",
-        "glass_description": "Translucent surfaces and lighting effects.",
+        "glass_title": "Glass effects",
+        "glass_description": "Turn off for a simpler appearance with fewer graphical effects.",
         "glass_fallback": "A simpler glass appearance is used on this display.",
         "app_title": "DJConnect",
         "setup": "Setup",
@@ -614,8 +614,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
 
 _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
     "de": {
-        "glass_title": "Glas",
-        "glass_description": "Transparente Flächen und Lichteffekte.",
+        "glass_title": "Glaseffekte",
+        "glass_description": "Für eine einfachere Darstellung mit weniger Grafikeffekten ausschalten.",
         "glass_fallback": "Auf diesem Bildschirm wird ein einfacherer Glaseffekt verwendet.",
         "setup": "Einstellungen", "now_playing": "Läuft gerade", "control": "Steuerung", "games": "Spiele",
         "queue": "Warteschlange", "playlists": "Playlists", "more": "Mehr", "send": "Senden", "clear": "Leeren",
@@ -742,8 +742,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "app_update_message": "DJConnect installiert eine neue Version. Lass den Pi eingeschaltet.",
     },
     "fr": {
-        "glass_title": "Verre",
-        "glass_description": "Surfaces translucides et effets lumineux.",
+        "glass_title": "Effets de verre",
+        "glass_description": "Désactivez pour un affichage plus simple avec moins d’effets graphiques.",
         "glass_fallback": "Un effet de verre simplifié est utilisé sur cet écran.",
         "setup": "Réglages", "now_playing": "Lecture", "control": "Commandes", "games": "Jeux",
         "queue": "File d'attente", "playlists": "Playlists", "more": "Plus", "send": "Envoyer",
@@ -868,8 +868,8 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "app_update_message": "DJConnect installe une nouvelle version. Gardez le Pi allumé.",
     },
     "es": {
-        "glass_title": "Cristal",
-        "glass_description": "Superficies translúcidas y efectos de luz.",
+        "glass_title": "Efectos de cristal",
+        "glass_description": "Desactívalos para una apariencia más sencilla con menos efectos gráficos.",
         "glass_fallback": "En esta pantalla se utiliza un efecto de cristal más sencillo.",
         "setup": "Ajustes", "now_playing": "Reproduciendo", "control": "Controles", "games": "Juegos",
         "queue": "Cola", "playlists": "Listas", "more": "Más", "send": "Enviar", "clear": "Borrar",
