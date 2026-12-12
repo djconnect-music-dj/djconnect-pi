@@ -99,22 +99,35 @@ GlassCard {
         wrapMode: TextEdit.WordWrap
         ContributionTap {}
     }
-    component RetainedAskButton: Loader {
-        active: parent.visible && historyCard.canAsk
+    component RetainedAction: Loader {
+        id: actionLoader
+        required property string buttonName
+        required property string labelKey
+        property string actionIcon: "chat"
+        signal requested()
         visible: active
         Layout.preferredWidth: 44; Layout.preferredHeight: 44
         Layout.alignment: Qt.AlignTop
+        function trigger() {
+            if (visible && enabled && item) requested()
+        }
         sourceComponent: GlassButton {
-            objectName: "sessionRetainedAskAbout"
-            enabled: !historyCard.selectionBusy
-            iconName: "chat"
+            objectName: actionLoader.buttonName
+            iconName: actionLoader.actionIcon
             tertiary: true
             padding: 0
-            Accessible.name: historyCard.translate("session_ask_about")
+            Accessible.name: historyCard.translate(actionLoader.labelKey)
             ToolTip.text: Accessible.name
             ToolTip.visible: hovered
-            onClicked: historyCard.askAboutEntry()
+            onClicked: actionLoader.trigger()
         }
+    }
+    component RetainedAskButton: RetainedAction {
+        active: parent.visible && historyCard.canAsk
+        enabled: !historyCard.selectionBusy
+        buttonName: "sessionRetainedAskAbout"
+        labelKey: "session_ask_about"
+        onRequested: historyCard.askAboutEntry()
     }
     readonly property bool playbackRow: entry.kind === "playback_observed" && !sourceWithdrawn
     Layout.fillWidth: true
@@ -184,43 +197,28 @@ GlassCard {
             color: BrandTheme.colors.text; font.pixelSize: 24; font.bold: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
         }
         RetainedAskButton {}
-        GlassButton {
+        RetainedAction {
             id: useAsDraft
-            objectName: "sessionRetainedConversationUseAsDraft"
             readonly property string body: retainedBody.text
-            visible: historyCard.draftAvailable && !historyCard.sourceWithdrawn && retainedBody.hasBody
+            active: parent.visible && historyCard.draftAvailable && !historyCard.sourceWithdrawn && retainedBody.hasBody
                 && ((entry.kind === "conversation_user" && entry.role === "user")
                     || (entry.kind === "conversation_dj" && entry.role === "assistant"))
                 && (entry.input_type === "text" || entry.input_type === "voice") && !!entry.turn_id
                 && body.trim().length > 0 && body.trim().length <= 4000
             enabled: historyCard.draftEnabled
-            iconName: "text_cursor"
-            tertiary: true
-            padding: 0
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            Layout.alignment: Qt.AlignTop
-            Accessible.name: historyCard.translate("ask_dj_use_as_draft")
-            ToolTip.text: Accessible.name
-            ToolTip.visible: hovered
-            onClicked: if (visible && enabled) historyCard.draftRequested(entry.session_id, entry.entry_id, entry.turn_id, body)
+            buttonName: "sessionRetainedConversationUseAsDraft"
+            labelKey: "ask_dj_use_as_draft"
+            actionIcon: "text_cursor"
+            onRequested: historyCard.draftRequested(entry.session_id, entry.entry_id, entry.turn_id, body)
         }
-        GlassButton {
+        RetainedAction {
             id: reportReply
-            objectName: "sessionReplyFeedback"
-            visible: historyCard.feedbackAvailable && historySources.ready && !historyCard.sourceWithdrawn
+            active: parent.visible && historyCard.feedbackAvailable && historySources.ready && !historyCard.sourceWithdrawn
                 && entry.kind === "conversation_dj" && entry.role === "assistant" && !!entry.turn_id
                 && !!String(entry.text || "").trim()
-            iconName: "chat"
-            tertiary: true
-            padding: 0
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            Layout.alignment: Qt.AlignTop
-            Accessible.name: historyCard.translate("ask_dj_feedback_title")
-            ToolTip.text: Accessible.name
-            ToolTip.visible: hovered
-            onClicked: historyCard.feedbackRequested(entry.session_id, entry.entry_id)
+            buttonName: "sessionReplyFeedback"
+            labelKey: "ask_dj_feedback_title"
+            onRequested: historyCard.feedbackRequested(entry.session_id, entry.entry_id)
         }
     }
     // Ordinary Flow replies do not need the optional provenance widgets or
@@ -661,8 +659,8 @@ GlassCard {
             .concat(historyCard.compactContributionActions && historyCard.canExplore && !historyCard.selectionBusy
                 ? [{name: "explore", label: historyCard.translate("ask_dj_tell_more")}] : [])
         onContextActionRequested: name => {
-            if (name === "draft") useAsDraft.clicked()
-            else if (name === "feedback") reportReply.clicked()
+            if (name === "draft") useAsDraft.trigger()
+            else if (name === "feedback") reportReply.trigger()
             else if (name === "explore" && historyCard.compactContributionActions
                     && historyCard.canExplore && !historyCard.selectionBusy)
                 historyCard.tellMore(entry.session_id, entry.entry_id)

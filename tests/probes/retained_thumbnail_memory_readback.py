@@ -173,6 +173,39 @@ def probe_optional_roles(source, width):
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
+        draft_name = "sessionRetainedConversationUseAsDraft"
+        feedback_name = "sessionReplyFeedback"
+        assert not card.findChild(QQuickItem, draft_name) and not card.findChild(QQuickItem, feedback_name)
+        card.setProperty("flowDeletionScope", "fixture")
+        card.setProperty("draftAvailable", True)
+        card.setProperty("draftEnabled", True)
+        card.setProperty("feedbackAvailable", True)
+        card.setProperty("entry", {**base, "turn_id": "turn", "input_type": "text"})
+        QTest.qWait(50)
+        draft = card.findChild(QQuickItem, draft_name)
+        feedback = card.findChild(QQuickItem, feedback_name)
+        calls = []
+        card.draftRequested.connect(lambda *args: calls.append(("draft", *args)))
+        card.feedbackRequested.connect(lambda *args: calls.append(("feedback", *args)))
+        for button in (draft, feedback):
+            assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
+        menu = card.findChild(QQuickItem, "sessionDeleteRetainedEntry")
+        menu.contextActionRequested.emit("draft")
+        menu.contextActionRequested.emit("feedback")
+        pair = [("draft", "same-session", "same-entry", "turn", base["text"]),
+                ("feedback", "same-session", "same-entry")]
+        assert calls == pair * 2, calls
+        card.setProperty("draftEnabled", False)
+        menu.contextActionRequested.emit("draft")
+        card.setProperty("entry", {**base, "state": "source_withdrawn"})
+        QTest.qWait(50)
+        menu.contextActionRequested.emit("feedback")
+        assert calls == pair * 2 and not isValid(draft) and not isValid(feedback)
+        card.setProperty("draftAvailable", False)
+        card.setProperty("feedbackAvailable", False)
+        card.setProperty("flowDeletionScope", "")
+        card.setProperty("entry", base)
         artwork_name = "sessionRetainedEntryArtworkLoad"
         discover_name = "sessionRetainedMusicOriginDiscover"
         assert not card.findChild(QQuickItem, artwork_name) and not card.findChild(QQuickItem, discover_name)
