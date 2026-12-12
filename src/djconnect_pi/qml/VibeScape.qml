@@ -513,7 +513,10 @@ Rectangle {
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: modeStrip.firstTabControl
                 KeyNavigation.backtab: resetDynamics
-                onClicked: helpPanel.open()
+                onClicked: {
+                    helpPanel.controlFocusReason = visualFocus ? Qt.TabFocusReason : Qt.PopupFocusReason
+                    helpPanel.open()
+                }
             }
         }
     }
@@ -525,8 +528,19 @@ Rectangle {
         padding: 20
         modal: true
         focus: true
-        onOpened: closeHelp.forceActiveFocus(Qt.PopupFocusReason)
-        onClosed: if (scene.visible && scene.admitted && helpButton.enabled) helpButton.forceActiveFocus(Qt.PopupFocusReason)
+        property int controlFocusReason: Qt.PopupFocusReason
+        onOpened: {
+            closeHelp.forceActiveFocus(controlFocusReason)
+            closeHelp.focusReason = controlFocusReason
+        }
+        onClosed: {
+            if (!scene.visible || !scene.admitted || !helpButton.enabled) return
+            helpButton.forceActiveFocus(controlFocusReason)
+            if (controlFocusReason === Qt.TabFocusReason) Qt.callLater(function() {
+                // Qt restores PopupFocusReason after the close signal.
+                if (helpButton.activeFocus && !helpPanel.visible) helpButton.focusReason = Qt.TabFocusReason
+            })
+        }
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: 12
