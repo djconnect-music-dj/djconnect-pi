@@ -242,9 +242,10 @@ try:
     assert not calls and not moments.property("visible")
 
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
-    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
-    QTest.qWait(1100)
-    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
+    sequence = QTest.touchEvent(window, touch_device, False)
+    sequence.press(0, avatar_point, window).commit()
+    QTest.qWait(app.styleHints().mousePressAndHoldInterval() + 250)
+    sequence.release(0, avatar_point, window).commit()
     menu = avatar.findChild(QObject, "sessionAvatarReactionMenu")
     assert menu is not None and menu.property("visible") and not calls, (
         width, avatar_point, avatar.property("pressedReactionGeneration"),
@@ -449,6 +450,23 @@ try:
     if waiting.mapToScene(QPointF()).y() > window.height() - 100:
         scroll.setProperty("contentY", scroll.property("contentY") + 300)
         QTest.qWait(150)
+
+    # Withdrawing both capabilities must return focus to the scroll view.
+    waiting.forceActiveFocus(Qt.TabFocusReason)
+    assert window.activeFocusItem() is waiting
+    policy["commands"].remove(PERSONA_REACTION_OBSERVE)
+    owner.changed.emit()
+    owner.requestedMoments.changed.emit()
+    QTest.qWait(120)
+    assert not waiting.property("reactionAvailable") and not waiting.property("momentsAvailable")
+    assert not waiting.isEnabled() and window.activeFocusItem() is history
+    QTest.keyClick(window, Qt.Key_Menu)
+    assert not menu.property("visible")
+    policy["commands"].append(PERSONA_REACTION_OBSERVE)
+    owner.changed.emit()
+    owner.requestedMoments.changed.emit()
+    QTest.qWait(120)
+    assert waiting.isEnabled() and waiting.property("reactionAvailable")
 
     # A platform-valid cadence (> the old fixed 300 ms) must dispatch only
     # playful/easter_egg at both Session display sizes.
