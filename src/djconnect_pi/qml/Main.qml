@@ -1625,7 +1625,10 @@ BrandWindow {
                         leftPadding: panel.compact ? 12 : 16
                         rightPadding: leftPadding
                         text: panel.rowTitle(modelData)
-                        Accessible.name: text
+                        Accessible.name: {
+                            const artist = panel.trackQueue ? (modelData.artist || modelData.subtitle || "").trim() : ""
+                            return artist ? text + " - " + artist : text
+                        }
                         Accessible.description: starting ? root.tr("loading") : ""
                         enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
                             && (djconnect.demoMode || !djconnect.statusRefreshing)

@@ -67,6 +67,7 @@ def probe(width, path):
     def publish(route, url):
         kind = "track" if route == "queue" else "playlist"
         rows = [{"title": f"Fixture {index}", "uri": f"spotify:{kind}:{index:022}",
+                 "artist": "Fixture Artist" if kind == "track" and index == 0 else "",
                  "imageUrl": url if index == 0 else "", "index": index} for index in range(32)]
         backend._mediaListReady.emit(route, rows, backend._private_read_context())
 
@@ -123,7 +124,10 @@ def probe(width, path):
             row_top = row.mapToScene(row.boundingRect().topLeft()).y()
             toolbar_bottom = toolbar.mapToScene(toolbar.boundingRect().bottomLeft()).y()
             assert row_top >= toolbar_bottom and row.height() >= 44
-            assert QAccessible.queryAccessibleInterface(row).text(QAccessible.Text.Name) == row.property("text")
+            accessible_name = "Fixture 0 - Fixture Artist" if route == "queue" else "Fixture 0"
+            assert QAccessible.queryAccessibleInterface(row).text(QAccessible.Text.Name) == accessible_name
+            second = find(window.contentItem(), "mediaItemRow-1")
+            assert QAccessible.queryAccessibleInterface(second).text(QAccessible.Text.Name) == "Fixture 1"
             point = indicator.mapToScene(indicator.boundingRect().center()).toPoint()
             touch = QTest.touchEvent(window, device, False)
             touch.press(0, point, window).commit()
