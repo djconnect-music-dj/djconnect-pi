@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1.23
+
+- Align playback controls, settings, connection details and keyboard navigation with iPad on both Pi screen sizes.
+- Keep confirmed Ask DJ replies visible across foreground changes and reduce the cost of retained Flow cards.
+- Render the confirmed VibeScape DJ world on both layouts and refresh Music Canvas when live artwork becomes available.
+
 ## 4.1.22
 
 - Update the PySide6 runtime and its locked platform dependencies to 6.12.1.
