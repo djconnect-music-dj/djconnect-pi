@@ -18,11 +18,13 @@ Control {
     property string connectionIcon: "globe"
     property color connectionIconColor: BrandTheme.colors.text
     property string aboutLabel: ""
+    property string aiCostsLabel: ""
     property string aiBackendTitle: ""
     property string aiBackendMessage: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
     signal aboutRequested(Item opener)
+    signal aiCostsRequested(Item opener)
     signal stopDemoRequested()
     signal pairAgainRequested()
     onVisibleChanged: if (!visible) connectionInfo.close()
@@ -69,6 +71,11 @@ Control {
                 wrapMode: Text.Wrap
             }
             ConnectionAiBackendStatus {
+                costsLabel: bar.aiCostsLabel
+                onCostsRequested: {
+                    connectionInfo.close()
+                    bar.aiCostsRequested(connectionButton)
+                }
                 heading: bar.aiBackendTitle
                 message: bar.aiBackendMessage
             }

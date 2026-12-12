@@ -6982,6 +6982,11 @@ Item {
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             ConnectionAiBackendStatus {
+                costsLabel: screen.tr("ai_costs_title")
+                onCostsRequested: {
+                    connectionInfo.close()
+                    screen.navigate("about-ai-costs")
+                }
                 heading: screen.backend.paired && !screen.backend.demoMode ? screen.tr("ai_backend_title") : ""
                 message: screen.tr("ai_backend_" + screen.backend.aiBackendStatus)
             }

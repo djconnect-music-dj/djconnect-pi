@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -133,7 +133,15 @@ try:
     assert named("aboutDeviceId").property("text") == backend.deviceId
     close_about(reader)
 
-    evaluate(window, "openAboutAiCosts(); true")
+    window.setProperty("activeScreen", "session")
+    QTest.qWait(120)
+    session_connection = named("sessionToolbarConnection")
+    click(session_connection)
+    QTest.qWait(100)
+    link = named("connectionAiCostsLink")
+    assert QAccessible.queryAccessibleInterface(link).text(QAccessible.Text.Name) == backend.t("ai_costs_title")
+    assert link.width() >= 44 and link.height() >= 44
+    click(link)
     QTest.qWait(150)
     linked_reader = named("aboutScroll")
     assert linked_reader is not None
@@ -149,11 +157,29 @@ try:
     assert costs_top < viewport_top + linked_reader.height() - linked_reader.property("bottomOverlay")
     if width < 900:
         assert actual > 0
+    assert window.activeFocusItem().property("text") == backend.t("ai_costs_title")
     outstanding = backend._executor.submit.call_args.args[0]
     close_about(linked_reader)
+    assert window.activeFocusItem() is session_connection
     outstanding()
     assert transport.ai_costs.call_count == 1
 
+    # In wide mode the closed overlay must release pages retained behind it,
+    # including routes that were inactive when the overlay first opened.
+    window.setProperty("activeScreen", "queue")
+    QTest.qWait(160)
+    queue_connection = named("pageToolbarConnection")
+    click(queue_connection)
+    QTest.qWait(100)
+    click(named("connectionAiCostsLink"))
+    QTest.qWait(150)
+    assert window.activeFocusItem().property("text") == backend.t("ai_costs_title")
+    QTest.keyClick(window, Qt.Key_Escape)
+    QTest.qWait(120)
+    assert not panel.isVisible() and window.activeFocusItem() is queue_connection
+
+    window.setProperty("activeScreen", "more")
+    QTest.qWait(120)
     open_from_more()
     QTest.qWait(120)
     assert named("aboutScroll").property("contentItem").property("atYBeginning")

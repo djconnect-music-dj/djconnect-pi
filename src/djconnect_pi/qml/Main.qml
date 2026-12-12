@@ -457,6 +457,8 @@ BrandWindow {
         connectionIconColor: connectionProblem === "ha_connection_unavailable" ? BrandTheme.colors.danger
             : connectionProblem ? BrandTheme.colors.warning : BrandTheme.colors.text
         aboutLabel: root.tr("about")
+        aiCostsLabel: root.tr("ai_costs_title")
+        onAiCostsRequested: opener => root.openAboutAiCosts(opener)
         aiBackendTitle: djconnect.paired && !djconnect.demoMode ? root.tr("ai_backend_title") : ""
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
@@ -466,8 +468,8 @@ BrandWindow {
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
     }
 
-    function openAboutAiCosts() {
-        root.aboutOpen = true
+    function openAboutAiCosts(opener) {
+        root.openAboutFrom(opener || null)
         Qt.callLater(function() {
             if (root.aboutOpen && aboutScrollLoader.item) aboutScrollLoader.item.jumpToCosts()
         })
@@ -894,8 +896,8 @@ BrandWindow {
         Binding {
             target: navigationPage.item
             property: "visible"
-            value: false
-            when: root.aboutOpen && !!navigationPage.item
+            value: !root.aboutOpen
+            when: !!navigationPage.item
         }
     }
 
@@ -9250,7 +9252,7 @@ BrandWindow {
                         && sharedSessionScreen.returnToAskDj && askDjLoader.item)
                     root.askDjHistoryReturnReading = askDjLoader.item.currentReadingAnchor()
                 if (destination === "about") root.openAboutFrom(sharedSessionScreen.connectionControl)
-                else if (destination === "about-ai-costs") root.openAboutAiCosts()
+                else if (destination === "about-ai-costs") root.openAboutAiCosts(sharedSessionScreen.connectionControl)
                 else root.activeScreen = destination
             }
         }
