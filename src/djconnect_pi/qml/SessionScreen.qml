@@ -5114,92 +5114,98 @@ Item {
                 readonly property var displayPercent: sending ? pendingPercent
                     : volumePointer.intentLease >= 0 ? volumePointer.draft
                     : known ? observation.percent : screen.playbackVolumeDisplay
+                Text {
+                    objectName: "sessionVolumeOutputName"
+                    text: volumeControls.outputName
+                    visible: text.length > 0; textFormat: Text.PlainText
+                    color: BrandTheme.colors.muted; font.pixelSize: 16; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                }
                 RowLayout {
+                    visible: typeof volumeControls.displayPercent === "number"
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 12
                     FeatureIcon {
                         objectName: "sessionVolumeObservedIcon"
-                        visible: typeof volumeControls.displayPercent === "number"
                         iconName: volumeControls.displayPercent === 0 ? "voice_muted" : "voice"
                         Layout.preferredWidth: 24; Layout.preferredHeight: 24
                         Accessible.ignored: true
                     }
+                    Slider {
+                        id: sessionVolumeSlider
+                        objectName: "sessionVolumeSlider"
+                        from: 0; to: 60; stepSize: 1; Layout.fillWidth: true
+                        implicitHeight: 44
+                        visible: volumeControls.sending || (volumeControls.known && volumeControls.observation.percent <= 60)
+                        enabled: !!screen.state.playback_control.enabled && volumeControls.known
+                        Accessible.name: screen.tr("volume")
+                        Accessible.description: volumeControls.outputName
+                        // Qt Basic Slider paints its filled track with palette.dark.
+                        palette.dark: enabled ? BrandTheme.colors.purple : BrandTheme.colors.border
+                        readonly property int observationLease: volumeControls.known ? volumeControls.observation.lease : -1
+                        onObservationLeaseChanged: volumePointer.intentLease = -1
+                        onMoved: {
+                            if (!volumePointer.pressed && observationLease >= 0)
+                                screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, observationLease, Math.round(value))
+                        }
+                        MouseArea {
+                            id: volumePointer
+                            objectName: "sessionVolumePointer"
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            property int intentLease: -1
+                            property int draft: 0
+
+                            function valueAt(x) {
+                                var slider = sessionVolumeSlider
+                                var halfHandle = slider.handle ? slider.handle.width / 2 : 0
+                                var travel = Math.max(1, slider.availableWidth - 2 * halfHandle)
+                                var position = Math.max(0, Math.min(1, (x - slider.leftPadding - halfHandle) / travel))
+                                return Math.round(slider.valueAt(slider.mirrored ? 1 - position : position))
+                            }
+
+                            onPressed: function(mouse) {
+                                sessionVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
+                                draft = valueAt(mouse.x)
+                                intentLease = sessionVolumeSlider.observationLease
+                            }
+                            onPositionChanged: function(mouse) {
+                                if (pressed && intentLease >= 0) draft = valueAt(mouse.x)
+                            }
+                            onReleased: function(mouse) {
+                                var lease = intentLease
+                                intentLease = -1
+                                if (lease >= 0 && lease === sessionVolumeSlider.observationLease
+                                        && sessionVolumeSlider.enabled && sessionVolumeSlider.visible && volumePanel.opened)
+                                    screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, lease, valueAt(mouse.x))
+                            }
+                            // Losing the grab is not a user release.
+                            onCanceled: intentLease = -1
+                        }
+                        Binding {
+                            target: sessionVolumeSlider; property: "value"
+                            value: volumeControls.known || volumeControls.sending ? volumeControls.displayPercent : 0
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
                     Text {
                         objectName: "sessionVolumeObserved"
-                        text: volumeControls.sending ? screen.tr("session_volume_sending").replace("%1", volumeControls.pendingPercent)
-                            : typeof volumeControls.displayPercent === "number"
-                                ? screen.tr("volume") + ": " + volumeControls.displayPercent + "%"
-                            : screen.tr(screen.state.playback_control.volume_status === "unavailable" ? "session_volume_unavailable" : "session_volume_unknown")
-                        textFormat: Text.PlainText; color: BrandTheme.colors.text
-                        font.pixelSize: 19; font.features: ({ "tnum": 1 }); Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: typeof volumeControls.displayPercent === "number" ? volumeControls.displayPercent + "%" : ""
+                        color: BrandTheme.colors.text; font.pixelSize: 19; font.features: ({ "tnum": 1 })
+                        Layout.minimumWidth: 44; Layout.alignment: Qt.AlignRight
+                        horizontalAlignment: Text.AlignRight
                     }
                 }
                 Text {
-                    text: volumeControls.outputName
-                    visible: text.length > 0; textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted; font.pixelSize: 16; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    visible: volumeControls.sending || typeof volumeControls.displayPercent !== "number"
+                    text: volumeControls.sending ? screen.tr("session_volume_sending").replace("%1", volumeControls.pendingPercent)
+                        : screen.tr(screen.state.playback_control.volume_status === "unavailable" ? "session_volume_unavailable" : "session_volume_unknown")
+                    textFormat: Text.PlainText; color: BrandTheme.colors.text
+                    font.pixelSize: 19; Layout.fillWidth: true; wrapMode: Text.WordWrap
                 }
                 Text {
                     visible: parent.known
                     text: screen.tr("session_volume_limit"); textFormat: Text.PlainText
                     color: BrandTheme.colors.muted; font.pixelSize: 16; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                }
-                Slider {
-                    id: sessionVolumeSlider
-                    objectName: "sessionVolumeSlider"
-                    from: 0; to: 60; stepSize: 1; Layout.fillWidth: true
-                    implicitHeight: 44
-                    visible: volumeControls.sending || (parent.known && parent.observation.percent <= 60)
-                    enabled: !!screen.state.playback_control.enabled && parent.known
-                    Accessible.name: screen.tr("volume")
-                    Accessible.description: volumeControls.outputName
-                    // Qt Basic Slider paints its filled track with palette.dark.
-                    palette.dark: enabled ? BrandTheme.colors.purple : BrandTheme.colors.border
-                    readonly property int observationLease: parent.known ? parent.observation.lease : -1
-                    onObservationLeaseChanged: volumePointer.intentLease = -1
-                    onMoved: {
-                        if (!volumePointer.pressed && observationLease >= 0)
-                            screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, observationLease, Math.round(value))
-                    }
-                    MouseArea {
-                        id: volumePointer
-                        objectName: "sessionVolumePointer"
-                        anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
-                        property int intentLease: -1
-                        property int draft: 0
-
-                        function valueAt(x) {
-                            var slider = sessionVolumeSlider
-                            var halfHandle = slider.handle ? slider.handle.width / 2 : 0
-                            var travel = Math.max(1, slider.availableWidth - 2 * halfHandle)
-                            var position = Math.max(0, Math.min(1, (x - slider.leftPadding - halfHandle) / travel))
-                            return Math.round(slider.valueAt(slider.mirrored ? 1 - position : position))
-                        }
-
-                        onPressed: function(mouse) {
-                            sessionVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
-                            draft = valueAt(mouse.x)
-                            intentLease = sessionVolumeSlider.observationLease
-                        }
-                        onPositionChanged: function(mouse) {
-                            if (pressed && intentLease >= 0) draft = valueAt(mouse.x)
-                        }
-                        onReleased: function(mouse) {
-                            var lease = intentLease
-                            intentLease = -1
-                            if (lease >= 0 && lease === sessionVolumeSlider.observationLease
-                                    && sessionVolumeSlider.enabled && sessionVolumeSlider.visible && volumePanel.opened)
-                                screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, lease, valueAt(mouse.x))
-                        }
-                        // Losing the grab is not a user release.
-                        onCanceled: intentLease = -1
-                    }
-                    Binding {
-                        target: sessionVolumeSlider; property: "value"
-                        value: volumeControls.known || volumeControls.sending ? volumeControls.displayPercent : 0
-                        restoreMode: Binding.RestoreNone
-                    }
                 }
                 GlassButton {
                     objectName: "sessionVolumeReduce"

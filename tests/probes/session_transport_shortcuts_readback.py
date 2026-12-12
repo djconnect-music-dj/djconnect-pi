@@ -167,6 +167,15 @@ try:
     assert popup("sessionVolumePanel").property("opened")
     complete_job()
     assert owner.screenState["playback_control"]["volume"]["percent"] == 31
+    output_name = item("sessionVolumeOutputName")
+    assert output_name.property("text") == "Fixture speaker"
+    speaker, slider, percent = [item(name) for name in
+                                ("sessionVolumeObservedIcon", "sessionVolumeSlider", "sessionVolumeObserved")]
+    assert percent.property("text") == "31%" and slider.height() >= 44
+    assert position(item("sessionVolumeHeading")).y() < position(output_name).y() < position(slider).y()
+    points = [position(control) for control in (speaker, slider, percent)]
+    assert max(p.y() for p in points) - min(p.y() for p in points) <= 1, points
+    assert points[0].x() < points[1].x() < points[2].x(), points
     close_popup()
 
     # Ambiguous ordinary owner readback must not grant a volume lease.
