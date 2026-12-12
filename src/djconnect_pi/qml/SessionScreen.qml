@@ -274,7 +274,7 @@ Item {
     readonly property string connectionStatusText: backend.demoMode ? tr("demo_mode")
         : pairingRecoveryNeeded ? tr("session_connection_address_missing")
         : connectionRetrying ? tr("session_connection_retrying") : connectionOffline ? tr("session_connection_offline")
-        : connectionMusicUnavailable ? tr("backend_unavailable") : backend.connectionType
+        : connectionMusicUnavailable ? tr("backend_unavailable") : backend.connectionStatusLabel
     readonly property var archiveSessions: visible && historical && !currentHistory && !state.timeline.session
         ? owner.archiveRows : []
     readonly property bool archiveEmpty: historical && !currentHistory && !owner.busy && !state.error
@@ -6925,7 +6925,8 @@ Item {
         controller: screen.musicCanvas
         translate: screen.tr
     }
-    GlassPopup {
+    ConnectionStatusPopup {
+        sourceControl: sessionConnectionButton
         id: connectionInfo
         objectName: "sessionConnectionInfo"
         focus: true
@@ -6939,10 +6940,6 @@ Item {
             if (recover && screen.visible && screen.pairingRecoveryNeeded) screen.pairingRecoveryRequested()
             if (stopDemo && screen.visible && screen.backend.demoMode) screen.stopDemoRequested()
         }
-        x: screen.width - width - 20; y: toolbar.y + toolbar.height + 8
-        width: Math.min(screen.width - 40, 420); padding: 22
-        modal: true; dim: false
-        background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             Text {
                 objectName: "sessionConnectionHeading"
@@ -6966,13 +6963,6 @@ Item {
                     connectionInfo.close()
                     screen.navigate("about")
                 }
-            }
-            Text {
-                objectName: "sessionConnectionTransport"
-                visible: screen.connectionMusicUnavailable
-                text: screen.backend.connectionType; textFormat: Text.PlainText
-                font.pixelSize: 18; color: BrandTheme.colors.muted
-                wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             Text {
                 objectName: "sessionConnectionMusicRetry"

@@ -1945,6 +1945,15 @@ class DJConnectBackend(QObject):
             return self.tr_key("not_connected_value")
         return self.tr_key(self.aboutConnectionTransport or "ha_connection_unconfirmed")
 
+    @Property(str, notify=connectionTypeChanged)
+    def connectionStatusLabel(self) -> str:
+        if not self.paired:
+            return self.tr_key("not_connected_value")
+        if not self.aboutConnectionTransport:
+            return self.tr_key("ha_connection_unconfirmed")
+        labels = {"ha_local_address": "ha_connected_local", "ha_remote_address": "ha_connected_remote"}
+        return self.tr_key(labels.get(self.aboutConnectionMode, "connected"))
+
     @Property(str, notify=settingsChanged)
     def musicBackendName(self) -> str:
         return self.cfg.music_backend_name or self.cfg.music_backend

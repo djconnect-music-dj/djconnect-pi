@@ -11,7 +11,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete, isValid
 
-from djconnect_pi.app import DJConnectBackend
+from djconnect_pi.app import DJConnectBackend, elapsed_time
 from djconnect_pi.config import Config, save_config
 
 QQuickStyle.setStyle("Basic")
@@ -57,6 +57,17 @@ def click(item):
     center = QPointF(item.width() / 2, item.height() / 2)
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                      item.mapToScene(center).toPoint())
+
+
+def check_connection_anchor(opener):
+    pointer = named("connectionStatusPointer")
+    assert pointer is not None
+    target = opener.mapToScene(QPointF(opener.width() / 2, opener.height()))
+    tip = pointer.mapToScene(QPointF(pointer.width() / 2, 1))
+    assert abs(tip.x() - target.x()) <= 2 and abs(tip.y() - target.y()) <= 2
+    card = pointer.parentItem()
+    assert card.mapToScene(QPointF()).x() >= 12
+    assert card.mapToScene(QPointF(card.width(), 0)).x() <= width - 12
 
 
 def open_from_more():
@@ -138,6 +149,17 @@ try:
     session_connection = named("sessionToolbarConnection")
     click(session_connection)
     QTest.qWait(100)
+    check_connection_anchor(session_connection)
+    status = named("connectionAboutStatus")
+    observations = (
+        ("http://fixture.local", False, "ha_connected_local"),
+        ("https://fixture.example", False, "ha_connected_remote"),
+        ("", True, "connected"),
+        ("", False, "ha_connection_unconfirmed"),
+    )
+    for origin, websocket, label in observations:
+        backend._apply_about_connection_origin(backend._private_read_context(), origin, elapsed_time(), websocket)
+        assert status.property("text") == backend.t(label)
     link = named("connectionAiCostsLink")
     assert QAccessible.queryAccessibleInterface(link).text(QAccessible.Text.Name) == backend.t("ai_costs_title")
     assert link.width() >= 44 and link.height() >= 44
@@ -171,6 +193,9 @@ try:
     queue_connection = named("pageToolbarConnection")
     click(queue_connection)
     QTest.qWait(100)
+    check_connection_anchor(queue_connection)
+    backend._apply_about_connection_origin(backend._private_read_context(), "http://fixture.local", elapsed_time())
+    assert named("connectionAboutStatus").property("text") == backend.t("ha_connected_local")
     click(named("connectionAiCostsLink"))
     QTest.qWait(150)
     assert window.activeFocusItem().property("text") == backend.t("ai_costs_title")

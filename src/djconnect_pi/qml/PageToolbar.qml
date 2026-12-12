@@ -34,11 +34,8 @@ Control {
     implicitHeight: compact ? 58 : 118
     Layout.fillWidth: true
     Layout.preferredHeight: implicitHeight
-    property GlassPopup connectionInfo: GlassPopup {
-        x: Math.max(0, bar.width - width); y: 62
-        width: Math.min(bar.width, 420); padding: 22
-        modal: true; dim: false
-        background: GlassSurface { elevated: true }
+    property ConnectionStatusPopup connectionInfo: ConnectionStatusPopup {
+        sourceControl: connectionButton
         contentItem: ColumnLayout {
             Text { text: bar.connectionLabel; textFormat: Text.PlainText; font.bold: true; font.pixelSize: 24; color: BrandTheme.colors.text; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             ConnectionAboutAction {
@@ -142,6 +139,7 @@ Control {
                         foregroundColor: bar.connectionIconColor
                         tertiary: true; implicitWidth: 52
                         Accessible.name: bar.connectionLabel
+                        Accessible.description: bar.connectionText
                         onClicked: connectionInfo.open()
                     }
                     RowLayout { id: trailingRow; spacing: 2 }
