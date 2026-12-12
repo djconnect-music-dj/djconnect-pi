@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
+import "VibeScapeCompact.js" as CompactWorld
 
 // Rendering stays local. The host can forward an explicit dynamics edit for a confirmed TV share.
 Rectangle {
@@ -38,10 +39,14 @@ Rectangle {
     readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
     // The Pi shader uses the same relative speed and excursion endpoints as Apple.
     readonly property var motionProfile: ({
-        home_dj: {baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
-        radio_dj: {baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
-        club_dj: {baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
-        festival_dj: {baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
+        home_dj: {world: 0, evolution: [0.60, 1.45], parallax: [0.72, 1.20],
+                  baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
+        radio_dj: {world: 1, evolution: [0.40, 1.90], parallax: [0.80, 1.25],
+                  baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
+        club_dj: {world: 2, evolution: [0.55, 1.65], parallax: [0.35, 1.65],
+                  baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
+        festival_dj: {world: 3, evolution: [0.35, 1.85], parallax: [0.65, 1.35],
+                  baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
     })[persona] || null
     readonly property real baselineMotion: motionProfile ? motionProfile.baseline * atmosphere : 0.12
     readonly property real motionSpeed: motionProfile ? dynamicsMultiplier(motionProfile.speed) : 1
@@ -60,7 +65,11 @@ Rectangle {
     signal flowRequested()
     signal forecastRequested()
     signal dynamicsCommitted(real value)
-    color: "black"
+    color: {
+        if (!admitted || !renderable || motionProfile) return "black"
+        const tint = Qt.color(scenePalette[0])
+        return Qt.rgba(tint.r * 0.025, tint.g * 0.025, tint.b * 0.025, 1)
+    }
     focus: true
     Keys.onEscapePressed: closeRequested()
     Keys.onTabPressed: moveControlFocus(false)
@@ -162,7 +171,7 @@ Rectangle {
     }
     Timer {
         interval: scene.compactScene ? 100 : 33; repeat: true
-        running: scene.visible && scene.admitted && scene.renderable && !scene.reduceMotion
+        running: scene.visible && scene.admitted && scene.renderable && !!scene.motionProfile && !scene.reduceMotion
         onTriggered: {
             // Bounded local animation clock, independent of track progress/beat.
             scene.touchClock += interval / 1000
@@ -178,32 +187,37 @@ Rectangle {
         anchors.fill: parent
         // Fixed pixel budget; GPU renders the field at <=480x768 then scales.
         layer.smooth: true
-        layer.enabled: scene.shaderRenderable && scene.admitted
+        layer.enabled: scene.shaderRenderable && scene.admitted && !!scene.motionProfile
         layer.textureSize: Qt.size(Math.min(480,width), Math.min(768,height))
         Loader {
             anchors.fill: parent
-            active: scene.shaderRenderable && scene.admitted
+            active: scene.shaderRenderable && scene.admitted && !!scene.motionProfile
             sourceComponent: ShaderEffect {
                 objectName: "vibeScapeShader"
-                property vector4d resolutionTime: Qt.vector4d(width,height,scene.phase,0)
+                property vector4d resolutionTime: Qt.vector4d(width, height, scene.phase, scene.motionProfile ? scene.motionProfile.world : 0)
                 property vector4d composition: scene.composition
                 property vector4d paletteMotion: scene.colorVector(scene.scenePalette[0],scene.dynamics)
                 property vector4d secondary: scene.colorVector(scene.scenePalette[1],0)
                 property vector4d accent: scene.colorVector(scene.scenePalette[2],0)
                 property vector4d shape: Qt.vector4d(0.6, 0.08,
                     (0.25 + 0.45 * scene.composition.z) * scene.motionExcursion, scene.composition.w)
+                property vector4d style: scene.motionProfile
+                    ? Qt.vector4d(scene.dynamicsMultiplier(scene.motionProfile.evolution),
+                                  scene.dynamicsMultiplier(scene.motionProfile.parallax), 0, scene.motionExcursion)
+                    : Qt.vector4d(1, 1, 0, 1)
                 property vector4d touch0: scene.touchVector(0)
                 property vector4d touch1: scene.touchVector(1)
                 property vector4d touch2: scene.touchVector(2)
                 property vector4d touch3: scene.touchVector(3)
                 onStatusChanged: if (status === ShaderEffect.Error) scene.shaderFailed = true
-                fragmentShader: "vibescape.frag.qsb"
+                fragmentShader: scene.persona === "home_dj"
+                    ? "vibescape.frag.qsb" : "vibescape_worlds.frag.qsb"
             }
         }
     }
     Loader {
         anchors.fill: parent
-        active: scene.compactScene && scene.admitted
+        active: scene.compactScene && scene.admitted && !!scene.motionProfile
         sourceComponent: Item {
             Canvas {
                 id: compactField
@@ -221,6 +235,11 @@ Rectangle {
                     const phase = scene.phase
                     ctx.fillStyle = "#050811"
                     ctx.fillRect(0, 0, width, height)
+                    if (scene.persona !== "home_dj") {
+                        CompactWorld.paint(ctx, scene.persona, width, height, palette, seed, phase,
+                                           scene.dynamics, scene.motionExcursion, scene.touches, scene.touchClock)
+                        return
+                    }
                     // The luminous band bends locally under a tap or stroke.
                     ctx.lineWidth = 0.8
                     for (let lane = -5; lane <= 5; ++lane) {
@@ -258,6 +277,7 @@ Rectangle {
                 }
                 Connections {
                     target: scene
+                    function onPersonaChanged() { compactField.requestPaint() }
                     function onPhaseChanged() { compactField.requestPaint() }
                     function onCompositionChanged() { compactField.requestPaint() }
                     function onScenePaletteChanged() { compactField.requestPaint() }

@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 import socket
 import sys
@@ -6,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler
-from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QGuiApplication
+from PySide6.QtGui import QColor, QAccessible, QAccessibleActionInterface, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
@@ -318,6 +319,16 @@ with (
             broadcast["session"]["persona_revision"] = 2
             owner.changed.emit()
             assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            assert find(visit, "vibeScapeCompactField") is None
+            assert find(visit, "vibeScapeShader") is None
+            if visit.property("renderable"):
+                tint = QColor(visit.property("scenePalette").toVariant()[0])
+                fill = visit.property("color")
+                for channel in ("red", "green", "blue"):
+                    assert abs(getattr(fill, channel)() - round(getattr(tint, channel)() * 0.025)) <= 1
+                stable_phase = visit.property("phase")
+                QTest.qWait(170)
+                assert visit.property("phase") == stable_phase
             visit.impulse(80, 180, 2.4)
             assert strength.evaluate() == (0, False)
             broadcast["session"].update(dj_persona="radio_dj", persona_revision=2)
@@ -429,6 +440,21 @@ with (
                 click(w, find(visit, "vibeScapeResetDynamics"))
                 assert visit.property("dynamics") == slider.property("value") == 0.5
                 assert mode.property("text") == TRANSLATIONS["es"]["vibescape_dynamics_default"]
+                # Fixed phase and composition isolate the geometry from animation and status labels.
+                assert visit.setProperty("reduceMotion", True)
+                relevant_area = (width // 8, height // 3, width * 3 // 4, height // 3)
+                fingerprints = {}
+                for revision, persona in enumerate(("home_dj", "radio_dj", "club_dj", "festival_dj", "home_dj"), 5):
+                    broadcast["session"].update(dj_persona=persona, persona_revision=revision)
+                    owner.changed.emit()
+                    assert visit.property("persona") == persona
+                    QTest.qWait(120)
+                    image = w.grabWindow().copy(*relevant_area)
+                    digest = sha256(image.constBits()).digest()
+                    assert fingerprints.get(persona, digest) == digest
+                    fingerprints[persona] = digest
+                assert len(set(fingerprints.values())) == 4
+                assert visit.setProperty("reduceMotion", False)
                 b.setLanguage(lang)
                 QTest.qWait(30)
             else:
