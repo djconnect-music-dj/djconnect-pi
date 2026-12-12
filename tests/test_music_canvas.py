@@ -1039,3 +1039,27 @@ def test_preview_transport_passes_one_revision_selector(monkeypatch):
     with pytest.raises(SessionError):
         transport.music_canvas(BINDING, "preview", {**payload, "preview_revision": "b" * 64})
     assert len(sent) == 1
+
+
+def test_return_from_confirmed_artwork_reads_an_unversioned_live_image_immediately(canvas, monkeypatch):
+    panel, owner = canvas
+    monkeypatch.setattr("djconnect_pi.music_canvas.monotonic", lambda: 10.0)
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _: QUrl("data:image/jpeg;base64,ZmFrZQ=="))
+    target = owner.document["targets"][0]
+    target["preview_available"] = True
+    assert panel.select("tv")
+    owner.flush()
+    assert not panel.previewSource.isEmpty()
+    target["last_confirmed_preview_revision"] = "b" * 64
+    panel.refresh()
+    owner.flush()
+    assert panel.state["target"]["last_confirmed_artwork"]
+    target.pop("last_confirmed_preview_revision")
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv"})
+    assert not panel.previewSource.isEmpty() and not panel.state["target"]["last_confirmed_artwork"]
+    # Repeated observation of this same unversioned image is throttled normally.
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1][0] == "read"

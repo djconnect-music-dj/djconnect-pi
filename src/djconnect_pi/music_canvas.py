@@ -704,6 +704,8 @@ class MusicCanvas(QObject):
         if request and request[2] == artwork_revision:
             return
         key = self.preview_observation_key(target)
+        if self.last_idle_preview and self.last_idle_preview[0] != key:
+            self.last_idle_preview = None
         if self.preview_read is not None and self.preview_read[0] == key:
             return
         stable = key.revision is not None or key.last_confirmed_revision is not None
