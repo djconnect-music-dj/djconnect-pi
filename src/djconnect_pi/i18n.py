@@ -3019,7 +3019,17 @@ _VIBESCAPE_COPY = {
     "vibescape_dynamics_manual": ("Manual", "Handmatig", "Manuell", "Manuel", "Manual"),
     "vibescape_dynamics_calm": ("Calm", "Rustig", "Ruhig", "Calme", "Tranquila"),
     "vibescape_dynamics_intense": ("Intense", "Intens", "Intensiv", "Intense", "Intensa"),
-    "vibescape_persona_unavailable": ("DJ persona not confirmed", "DJ-persona niet bevestigd", "DJ-Persona nicht bestätigt", "Persona DJ non confirmée", "Persona de DJ sin confirmar"),
+    "vibescape_world_home": ("Liquid world", "Vloeibare wereld", "Flüssige Welt", "Monde liquide", "Mundo líquido"),
+    "vibescape_world_radio": ("Kinetic atelier", "Kinetisch atelier", "Kinetisches Atelier", "Atelier cinétique", "Taller cinético"),
+    "vibescape_world_club": ("Light architecture", "Lichtarchitectuur", "Lichtarchitektur", "Architecture lumineuse", "Arquitectura de luz"),
+    "vibescape_world_festival": ("Laser show", "Lasershow", "Lasershow", "Spectacle laser", "Espectáculo láser"),
+    "vibescape_persona_unavailable": (
+        "DJ character is currently unavailable.",
+        "DJ karakter is nu niet beschikbaar.",
+        "Der DJ-Charakter ist derzeit nicht verfügbar.",
+        "Le caractère du DJ est actuellement indisponible.",
+        "El carácter del DJ no está disponible en este momento.",
+    ),
     "vibescape_dynamics_reset": (
         "Restore default dynamics", "Zet dynamiek terug op standaard", "Standarddynamik wiederherstellen",
         "Rétablir la dynamique par défaut", "Restaurar la dinámica predeterminada",

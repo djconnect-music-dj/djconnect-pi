@@ -10,6 +10,7 @@ Rectangle {
     objectName: "vibeScapeVisit"
     Accessible.role: Accessible.Grouping
     Accessible.name: tr("vibescape_title")
+    Accessible.description: tr(motionProfile ? motionProfile.titleKey : "vibescape_persona_unavailable")
     Accessible.onPressAction: scene.showControls()
     required property var backend
     required property bool admitted
@@ -39,13 +40,13 @@ Rectangle {
     readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
     // The Pi shader uses the same relative speed and excursion endpoints as Apple.
     readonly property var motionProfile: ({
-        home_dj: {world: 0, evolution: [0.60, 1.45], parallax: [0.72, 1.20],
+        home_dj: {titleKey: "vibescape_world_home", world: 0, evolution: [0.60, 1.45], parallax: [0.72, 1.20],
                   baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
-        radio_dj: {world: 1, evolution: [0.40, 1.90], parallax: [0.80, 1.25],
+        radio_dj: {titleKey: "vibescape_world_radio", world: 1, evolution: [0.40, 1.90], parallax: [0.80, 1.25],
                   baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
-        club_dj: {world: 2, evolution: [0.55, 1.65], parallax: [0.35, 1.65],
+        club_dj: {titleKey: "vibescape_world_club", world: 2, evolution: [0.55, 1.65], parallax: [0.35, 1.65],
                   baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
-        festival_dj: {world: 3, evolution: [0.35, 1.85], parallax: [0.65, 1.35],
+        festival_dj: {titleKey: "vibescape_world_festival", world: 3, evolution: [0.35, 1.85], parallax: [0.65, 1.35],
                   baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
     })[persona] || null
     readonly property real baselineMotion: motionProfile ? motionProfile.baseline * atmosphere : 0.12

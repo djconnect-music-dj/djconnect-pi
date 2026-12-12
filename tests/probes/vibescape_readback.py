@@ -195,6 +195,8 @@ with (
             assert (QAccessible.Role.Button, "Verversen") not in exposed
             status = "vibescape_persona_unavailable" if visit.property("renderable") else "vibescape_unavailable"
             assert (QAccessible.Role.StaticText, TRANSLATIONS[lang][status]) in exposed
+            accessible_visit = QAccessible.queryAccessibleInterface(visit)
+            assert accessible_visit.text(QAccessible.Text.Description) == TRANSLATIONS[lang]["vibescape_persona_unavailable"]
             strip = find(visit, "vibeScapeModeStrip")
             assert not owner.musicCanvas.toolbar_poll.isActive()
             source_strip = find(screen, "sessionModeStrip")
@@ -426,6 +428,7 @@ with (
                 for locale in ("en", "nl", "de", "fr", "es"):
                     b.setLanguage(locale)
                     QTest.qWait(30)
+                    assert accessible_visit.text(QAccessible.Text.Description) == TRANSLATIONS[locale]["vibescape_world_festival"]
                     assert percent.property("text") == TRANSLATIONS[locale]["vibescape_dynamics_percent"].replace("%1", "50")
                     assert find(visit, "vibeScapeDynamicsCalm").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_calm"]
                     assert find(visit, "vibeScapeDynamicsIntense").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_intense"]
@@ -448,6 +451,7 @@ with (
                     broadcast["session"].update(dj_persona=persona, persona_revision=revision)
                     owner.changed.emit()
                     assert visit.property("persona") == persona
+                    assert accessible_visit.text(QAccessible.Text.Description) == TRANSLATIONS["es"]["vibescape_world_" + persona.removesuffix("_dj")]
                     QTest.qWait(120)
                     image = w.grabWindow().copy(*relevant_area)
                     digest = sha256(image.constBits()).digest()
