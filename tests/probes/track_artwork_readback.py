@@ -297,7 +297,7 @@ try:
             for x in (0, pixels.width() - 1):
                 for y in (0, pixels.height() - 1):
                     assert pixels.pixelColor(x, y).alpha() == 0
-        assert item("sessionForecastNotice").property("text") == "Een richting voor de komende minuten"
+        assert not item("sessionForecastNotice")
         # A stale preview rendition cannot borrow the new track or attribution link.
         preview["source_url"] = "https://open.spotify.com/track/" + "0" * 21 + "9"
         owner.changed.emit()

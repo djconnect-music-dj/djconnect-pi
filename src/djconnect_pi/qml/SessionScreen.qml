@@ -2458,12 +2458,6 @@ Item {
                 Accessible.role: Accessible.Heading
             }
             Text {
-                objectName: "sessionForecastNotice"
-                text: screen.tr("session_forecast_notice"); textFormat: Text.PlainText
-                color: BrandTheme.colors.muted; font.pixelSize: 19
-                wrapMode: Text.WordWrap; Layout.fillWidth: true
-            }
-            Text {
                 objectName: "sessionForecastDemoNotice"
                 visible: !!screen.state.forecast.demo
                 text: screen.tr("demo_horizon_notice")
