@@ -8375,7 +8375,8 @@ BrandWindow {
                                                     clip: true
 
                                                     Image {
-                                                        visible: modelData.imageUrl && modelData.imageUrl.length > 0
+                                                        id: itemArtwork
+                                                        visible: status === Image.Ready
                                                         anchors.fill: parent
                                                         source: modelData.imageUrl || ""
                                                         fillMode: Image.PreserveAspectCrop
@@ -8387,7 +8388,8 @@ BrandWindow {
 
                                                     Text {
                                                         anchors.centerIn: parent
-                                                        visible: !modelData.imageUrl || modelData.imageUrl.length === 0
+                                                        objectName: "askDjItemArtworkFallback"
+                                                        visible: itemArtwork.status !== Image.Ready
                                                         text: "♪"
                                                         color: BrandTheme.colors.muted
                                                         font.pixelSize: 24
@@ -8396,6 +8398,10 @@ BrandWindow {
                                                 }
 
                                                 ColumnLayout {
+                                                    Accessible.role: Accessible.StaticText
+                                                    Accessible.ignored: askDjItemRow.playable
+                                                    Accessible.name: [modelData.title, modelData.subtitle, modelData.time]
+                                                        .filter(Boolean).join(" · ")
                                                     Layout.fillWidth: true
                                                     spacing: 2
 

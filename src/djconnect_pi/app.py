@@ -9123,16 +9123,18 @@ def _ask_dj_recently_played_items(*values: object) -> list[dict[str, object]]:
             subtitle = str(item.get("subtitle") or item.get("artist") or "").strip()
             if not title and not subtitle:
                 continue
+            played_at_label = str(item.get("played_at_label") or "").strip()
             items.append(
                 {
                     "title": title,
                     "subtitle": subtitle,
                     "value": str(item.get("value") or ""),
-                    "time": str(item.get("played_at") or item.get("time") or item.get("timestamp") or "").strip(),
+                    "time": played_at_label or str(item.get("played_at") or item.get("time") or item.get("timestamp") or "").strip(),
                     "kind": str(item.get("kind") or item.get("type") or "").strip(),
                     "source": str(item.get("source") or "").strip(),
                     "confidence": str(item.get("confidence") or ""),
-                    "imageUrl": str(item.get("image_url") or item.get("imageUrl") or ""),
+                    "imageUrl": str(item.get("thumbnail_url") or item.get("thumbnailUrl")
+                                    or item.get("image_url") or item.get("imageUrl") or ""),
                     "trackInsightMetric": False,
                     "musicDna": False,
                 }

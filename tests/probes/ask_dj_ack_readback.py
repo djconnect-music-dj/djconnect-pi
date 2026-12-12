@@ -1,5 +1,6 @@
 """Real Qt Ask DJ receipt expires without modifying submission or recovery state."""
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -178,6 +179,16 @@ try:
     assert visible_item(content, "askDjDeliveryRefresh").isEnabled()
     backend._question_executor.submit.assert_called_once()
     transport.standalone_history.assert_not_called()
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/djconnect_contracts/ask_dj.recently_played_history.json"
+    recent = json.loads(fixture.read_text())
+    recent.update(id="recent", role="assistant")
+    backend._apply_ask_dj_data({"success": True, "history_scope": "profile",
+                                "owner_profile_id": "fixture", "messages": [recent]})
+    QTest.qWait(120)
+    assert "Bella · Finnebassen · 11:50" in current_names()
+    assert visible_item(content, "askDjInlineMediaAction") is None
+    assert visible_item(content, "askDjItemArtworkFallback") is not None
+
     messages = [{"id": str(index), "role": "assistant", "text": f"Antwoord {index}. " * 12}
                 for index in range(40)]
     backend._apply_ask_dj_data({"success": True, "history_scope": "profile",
