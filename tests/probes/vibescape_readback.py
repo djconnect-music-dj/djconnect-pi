@@ -457,6 +457,15 @@ with (
                     digest = sha256(image.constBits()).digest()
                     assert fingerprints.get(persona, digest) == digest
                     fingerprints[persona] = digest
+                    if persona == "home_dj" and width == 720:
+                        # Keep phase fixed while sampling an admitted contact over the ribbon.
+                        assert visit.setProperty("touchClock", 0.16)
+                        assert visit.setProperty("touches", [{"x": 0.0, "y": -0.30, "at": 0, "strength": 2.4}])
+                        QTest.qWait(120)
+                        assert w.grabWindow().copy(*relevant_area) != image
+                        assert visit.setProperty("touches", [])
+                        QTest.qWait(120)
+                        assert w.grabWindow().copy(*relevant_area) == image
                 assert len(set(fingerprints.values())) == 4
                 assert visit.setProperty("reduceMotion", False)
                 b.setLanguage(lang)

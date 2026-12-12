@@ -156,3 +156,55 @@ function paint(ctx, persona, w, h, palette, seed, phase, dynamics, excursion, to
     if (touches.length)
         drawContact(ctx, w, h, palette, touches, clock)
 }
+
+// The wide scene's three foreground pools and free bubbles projected into the
+// square field. The curved studio bands give the liquid a visible surface.
+function drawHome(ctx, w, h, palette, c, time, excursion) {
+    const eye = 4.28
+    const focal = h * 0.5 * (2.6 / 1.05)
+    function pool(x, y, z, radius, elongation, tilt) {
+        const f = focal / (eye - z)
+        const r = radius * f
+        ctx.save()
+        ctx.translate(w / 2 + x * f, h / 2 - y * f)
+        ctx.rotate(tilt)
+        ctx.scale(1, elongation)
+        const light = ctx.createRadialGradient(-r * 0.28, -r * 0.34, r * 0.025, 0, 0, r)
+        light.addColorStop(0, "#c0f6f7")
+        light.addColorStop(0.13, palette[0])
+        light.addColorStop(0.41, "#0c4247")
+        light.addColorStop(0.85, "#0a1c24")
+        light.addColorStop(1, palette[0])
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, 2 * Math.PI)
+        ctx.fillStyle = light
+        ctx.fill()
+        ctx.clip()
+        ctx.lineWidth = Math.max(0.65, r * 0.085)
+        ctx.strokeStyle = palette[1]
+        ctx.beginPath()
+        ctx.moveTo(-r * 0.48, -r * 1.12)
+        ctx.bezierCurveTo(r * 0.04, -r * 0.62, r * 0.23, r * 0.36, -r * 0.34, r * 1.08)
+        ctx.stroke()
+        ctx.strokeStyle = palette[0]
+        ctx.beginPath()
+        ctx.moveTo(r * 0.40, -r * 1.10)
+        ctx.bezierCurveTo(-r * 0.73, -r * 0.55, r * 0.27, r * 0.36, r * 0.69, r * 0.87)
+        ctx.stroke()
+        ctx.restore()
+    }
+    const group = Math.min(1, Math.max(0, (c.y - 0.15) / 0.65))
+    const shift = (c.x - 0.5) * 0.65
+    pool(-0.95, -2.05 + Math.sin(time * 0.20) * 0.12, 0.25, 1.20, 1, -0.05)
+    pool(1.38, 1.78, -0.30, 0.96, 1, 0.12)
+    if (group > 0.63) {
+        pool(-0.42 + shift, 0.88 + Math.sin(time * 0.35) * 0.12 * excursion, 0, 0.72, 1.05, -0.6)
+        pool(
+            0.06 + shift + group * 0.45, 0.51 - group * 0.25, 0.08 + Math.cos(time * 0.43) * 0.12 * excursion,
+            0.5 + c.y * 0.10, 1.1, 0.45)
+    }
+    else {pool(-0.18 + shift, 0.64 + Math.sin(time * 0.35) * 0.12 * excursion, 0.10, 0.70, 1.6, -0.55)} pool(
+        0.70 + Math.sin(time * 0.54 + c.w * 6) * 0.10, 1.17, 0.40, 0.13, 1, 0.1)
+    pool(0.73, -1.06 + Math.cos(time * 0.48) * 0.12, 0.55, 0.19 + c.w * 0.06, 1, 0.4)
+    pool(-0.80 + Math.cos(time * 0.40) * 0.08, -0.10, 0.45, 0.09, 1, -0.4)
+}

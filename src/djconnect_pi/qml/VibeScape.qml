@@ -241,40 +241,53 @@ Rectangle {
                                            scene.dynamics, scene.motionExcursion, scene.touches, scene.touchClock)
                         return
                     }
-                    // The luminous band bends locally under a tap or stroke.
+                    // The eleven lanes share a centreline. Sample it once per column.
+                    const w = width, h = height
+                    const centers = []
+                    const falloff = -40 / (h * h)
+                    const clock = scene.touchClock
+                    const contacts = scene.touches
+                    const touches = contacts.length ? contacts.map(t => ({
+                        x: (w + t.x * h) / 2, y: (1 - t.y) * h / 2,
+                        weight: 7 * t.strength * Math.exp(-1.8 * (clock - t.at))
+                    })) : contacts
+                    const excursion = scene.motionExcursion
+                    for (let x = 0; x <= w; x += 3) {
+                        const u = 2 * x / w - 1
+                        centers.push(h * (0.67 - (0.105 * Math.sin(u*2.6 + phase*0.24)
+                                                       + 0.05 * Math.sin(u*5 - phase*0.17)) * excursion))
+                    }
+                    const spacing = 2.4
+                    const columns = centers.length
+                    const shifts = touches.length ? new Float32Array(11 * columns) : null
+                    // A Gaussian sampled at equally spaced lanes has a constant
+                    // second ratio. Evaluate two exponentials per contact/column.
+                    const ratioStep = Math.exp(2 * falloff * spacing * spacing)
+                    for (const touch of touches) {
+                        for (let i = 0; i < columns; ++i) {
+                            const dx = i * 3 - touch.x
+                            const dy = centers[i] - 5 * spacing - touch.y
+                            let dent = touch.weight * Math.exp(falloff * (dx * dx + dy * dy))
+                            let ratio = Math.exp(falloff * spacing * (2 * dy + spacing))
+                            for (let lane = 0; lane < 11; ++lane) {
+                                shifts[lane * columns + i] += dent
+                                dent *= ratio
+                                ratio *= ratioStep
+                            }
+                        }
+                    }
                     ctx.lineWidth = 0.8
                     for (let lane = -5; lane <= 5; ++lane) {
                         ctx.strokeStyle = palette[Math.abs(lane) % palette.length]
                         ctx.beginPath()
-                        for (let x = 0; x <= width; x += 3) {
-                            const u = x / width
-                            let y = height * (0.62 + 0.08 * Math.sin(u * 5 + phase + seed.x * 4)) + lane * 2.4
-                            for (const touch of scene.touches) {
-                                const dx = (u - 0.5) * 2 * width / height - touch.x
-                                const dy = 1 - 2 * y / height - touch.y
-                                const age = scene.touchClock - touch.at
-                                y += 7 * touch.strength * Math.exp(-10 * (dx * dx + dy * dy) - 1.8 * age)
-                            }
-                            if (x === 0) ctx.moveTo(x, y)
-                            else ctx.lineTo(x, y)
-                        }
+                        const offset = (lane + 5) * columns
+                        const laneY = lane * spacing
+                        ctx.moveTo(0, centers[0] + laneY + (shifts ? shifts[offset] : 0))
+                        for (let i = 1; i < columns; ++i)
+                            ctx.lineTo(i * 3, centers[i] + laneY + (shifts ? shifts[offset + i] : 0))
                         ctx.stroke()
                     }
-                    function pool(x, y, radius, color) {
-                        const fill = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.4,
-                                                             0, x, y, radius)
-                        fill.addColorStop(0, "#e1faff")
-                        fill.addColorStop(0.26, color)
-                        fill.addColorStop(1, "#101320")
-                        ctx.fillStyle = fill
-                        ctx.beginPath()
-                        ctx.arc(x, y, radius, 0, 2 * Math.PI)
-                        ctx.fill()
-                    }
-                    const drift = Math.sin(phase + seed.w * 5) * scene.motionExcursion
-                    pool(width * (0.35 + seed.x * 0.12), height * 0.26 + drift * 4, width * 0.20, palette[0])
-                    pool(width * 0.77 + drift * 3, height * 0.40, width * (0.04 + seed.y * 0.03), palette[1])
-                    pool(width * 0.15, height * 1.01, width * 0.23, palette[2])
+                    CompactWorld.drawHome(ctx, width, height, palette, seed, phase, scene.motionExcursion)
                 }
                 Connections {
                     target: scene
