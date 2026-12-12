@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -178,6 +178,21 @@ try:
     assert visible_item(content, "askDjDeliveryRefresh").isEnabled()
     backend._question_executor.submit.assert_called_once()
     transport.standalone_history.assert_not_called()
+    messages = [{"id": str(index), "role": "assistant", "text": f"Antwoord {index}. " * 12}
+                for index in range(40)]
+    backend._apply_ask_dj_data({"success": True, "history_scope": "profile",
+                                "owner_profile_id": "fixture", "messages": messages})
+    QTest.qWait(250)
+    view = visible_item(content, "askDjMessagesView")
+    assert view.property("count") >= len(messages)
+    view.setProperty("contentY", view.property("originY") + 1200)
+    QTest.qWait(120)
+    jump = visible_item(content, "askDjJumpTop")
+    point = jump.mapToScene(jump.boundingRect().center()).toPoint()
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+    QTest.qWait(120)
+    assert abs(view.property("contentY") - (view.property("originY") - view.property("topMargin"))) <= 2
+    assert visible_item(content, "askDjJumpTop") is None
     print(f"{width}: bounded ACK; matching reply, held request, and persistent uncertain recovery all verified.")
 finally:
     delete(window)

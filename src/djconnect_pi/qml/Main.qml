@@ -1408,7 +1408,7 @@ BrandWindow {
         readonly property bool mediaRouteOpen: trackQueue ? root.activeScreen === "queue" : root.activeScreen === "playlists"
         onVisibleChanged: if (visible && profileReloadPending) Qt.callLater(reloadForProfile)
         onMediaRouteOpenChanged: {
-            if (mediaRouteOpen) mediaRows.positionViewAtBeginning()
+            if (mediaRouteOpen) mediaInsets.rewind()
             else {
                 mediaPullSpinner.requested = false
                 profileReloadPending = false
@@ -1431,7 +1431,7 @@ BrandWindow {
             selectedMatchIndex = previous >= 0 ? previous : Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
             if (query) Qt.callLater(centerMatch)
             else if (anchor && matches.length) Qt.callLater(restoreMediaReading)
-            else mediaRows.positionViewAtBeginning()
+            else mediaInsets.rewind()
         }
         onMatchesChanged: updateMediaRows()
         Component.onCompleted: updateMediaRows()
@@ -7282,7 +7282,7 @@ BrandWindow {
         function scrollToTop() {
             readingAnchor = null
             searchKeyboardOpen = false
-            askDjMessagesView.positionViewAtBeginning()
+            askDjScroll.insetBounds.rewind()
         }
 
         function currentReadingAnchor() {
@@ -8841,7 +8841,8 @@ BrandWindow {
                 objectName: "askDjJumpTop"
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.margins: 12
+                anchors.rightMargin: 12
+                anchors.bottomMargin: askDjScroll.bottomOverlay + 12
                 z: 2
                 width: 52
                 height: width
