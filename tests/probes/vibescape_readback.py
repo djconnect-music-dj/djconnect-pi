@@ -1,13 +1,18 @@
-from hashlib import sha256
 import json
 import socket
 import sys
 import tempfile
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler
-from PySide6.QtGui import QColor, QAccessible, QAccessibleActionInterface, QGuiApplication
+from PySide6.QtGui import (
+    QAccessible,
+    QAccessibleActionInterface,
+    QColor,
+    QGuiApplication,
+)
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
@@ -406,16 +411,16 @@ with (
                     visit.setProperty("reduceMotion", True)
                     QTest.qWait(120)
                     phase = visit.property("phase")
-                    def field_pixels():
-                        return w.grabWindow().copy(32, 270, 650, 200)
-                    still = field_pixels()
+                    def field_pixels(window):
+                        return window.grabWindow().copy(32, 270, 650, 200)
+                    still = field_pixels(w)
                     assert len({still.pixel(x, y) for x in range(0, 650, 8)
                                 for y in range(0, 200, 8)}) > 15
                     QTest.qWait(220)
-                    assert phase == visit.property("phase") and still == field_pixels()
+                    assert phase == visit.property("phase") and still == field_pixels(w)
                     visit.setProperty("reduceMotion", False)
                     QTest.qWait(350)
-                    assert phase < visit.property("phase") and still != field_pixels()
+                    assert phase < visit.property("phase") and still != field_pixels(w)
                 slider = find(visit, "vibeScapeDynamics")
                 percent = find(visit, "vibeScapeDynamicsPercent")
                 help_button = find(visit, "vibeScapeHelpButton")
