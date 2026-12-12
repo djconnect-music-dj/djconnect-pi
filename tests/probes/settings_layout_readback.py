@@ -261,6 +261,19 @@ try:
     assert tagline.property("text") == backend.t("tagline")
     screenshot("about")
 
+    def accessible_names(node):
+        yield node.text(QAccessible.Text.Name)
+        for index in range(node.childCount()):
+            child = node.child(index)
+            if child and not child.state().invisible:
+                yield from accessible_names(child)
+
+    names = set(accessible_names(QAccessible.queryAccessibleInterface(window)))
+    expected = {backend.t(key) for key in ("about_app_heading", "version", "device_name",
+                                            "website", "about_check_updates", "ha_connection_status")}
+    expected.update((backend.version, backend.deviceName, "https://djconnect.dev"))
+    assert expected <= names, expected - names
+
     texts = {child.property("text") for child in descendants(about)}
     assert backend.t("client_type") not in texts
     assert backend.t("backend_name") not in texts

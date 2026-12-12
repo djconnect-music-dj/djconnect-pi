@@ -2999,6 +2999,7 @@ BrandWindow {
 
     component AboutTextAction: Button {
         id: action
+        Accessible.name: text
         property int textAlignment: Text.AlignLeft
         property bool wrapText: true
         activeFocusOnTab: true
@@ -3030,7 +3031,16 @@ BrandWindow {
         Layout.fillWidth: true
     }
 
-    component AboutFieldLabel: Text {
+    component AboutReadout: Text {
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
+
+    component AboutHeading: AboutReadout {
+        Accessible.role: Accessible.Heading
+    }
+
+    component AboutFieldLabel: AboutReadout {
         readonly property bool stacked: root.width < 900
         color: BrandTheme.colors.muted
         font.pixelSize: 20
@@ -3044,6 +3054,7 @@ BrandWindow {
     }
 
     component AboutValue: TextEdit {
+        Accessible.name: text
         property color valueColor: BrandTheme.colors.text
         textFormat: TextEdit.PlainText
         color: valueColor
@@ -10507,7 +10518,7 @@ BrandWindow {
 
                     GlassCard {
                         Layout.fillWidth: true
-                    Text {
+                    AboutHeading {
                         text: root.tr("about_app_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
@@ -10547,7 +10558,7 @@ BrandWindow {
                                 enabled: !djconnect.updateCheckRunning
                                 onClicked: djconnect.checkForUpdates()
                             }
-                            Text {
+                            AboutReadout {
                                 objectName: "aboutUpdateCheckStatus"
                                 visible: djconnect.updateCheckStatus.length > 0
                                 text: visible ? root.tr(djconnect.updateCheckStatus) : ""
@@ -10559,9 +10570,10 @@ BrandWindow {
                             }
                         }
                         AboutFieldLabel { text: root.tr("web_address") }
-                        Text { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                        AboutReadout { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
                         AboutFieldLabel { text: root.tr("about_device_id") }
                         TextEdit {
+                            Accessible.name: text
                             objectName: "aboutDeviceId"
                             text: djconnect.deviceId
                             textFormat: TextEdit.PlainText
@@ -10599,7 +10611,7 @@ BrandWindow {
                         : connectionStatus === "ha_connection_unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
                     readonly property color routeColor: liveConnectionEligible && hasConfirmedTransport
                         ? connectionColor : BrandTheme.colors.muted
-                    Text {
+                    AboutHeading {
                         text: root.tr("about_connection_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
@@ -10610,7 +10622,7 @@ BrandWindow {
                     AboutFieldGrid {
 
                         AboutFieldLabel { text: root.tr("ha_connection_status") }
-                        Text {
+                        AboutReadout {
                             objectName: "aboutHaConnectionStatus"
                             readonly property string status: aboutConnectionCard.connectionStatus
                             text: root.tr(status)
@@ -10629,6 +10641,7 @@ BrandWindow {
                         }
                         AboutFieldLabel { text: root.tr("about_connection_server") }
                         TextEdit {
+                            Accessible.name: text
                             objectName: "aboutActiveHaAddress"
                             text: djconnect.aboutConnectionOrigin || root.tr(aboutConnectionCard.liveConnectionEligible
                                 ? "about_connection_route_unconfirmed" : "ha_address_inactive")
@@ -10644,7 +10657,7 @@ BrandWindow {
                             onVisibleChanged: if (!visible) deselect()
                         }
                         AboutFieldLabel { text: root.tr("music") }
-                        Text {
+                        AboutReadout {
                             objectName: "aboutMusicBackendStatus"
                             readonly property string availability: djconnect.aboutMusicAvailability
                             text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
@@ -10662,16 +10675,14 @@ BrandWindow {
                         Layout.fillWidth: true
                         readonly property var costs: djconnect.aboutAiCosts
 
-                        Text {
+                        AboutHeading {
                             id: aboutCostsHeading
-                            Accessible.role: Accessible.Heading
-                            Accessible.name: text
                             text: root.tr("ai_costs_title")
                             color: BrandTheme.colors.muted
                             font.pixelSize: 20
                             font.bold: true
                         }
-                        Text {
+                        AboutReadout {
                             text: root.tr("ai_costs_period")
                             color: BrandTheme.colors.muted
                             font.pixelSize: 18
@@ -10690,7 +10701,7 @@ BrandWindow {
                                 Layout.preferredHeight: 32
                                 Accessible.ignored: true
                             }
-                            Text {
+                            AboutReadout {
                                 text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
                                 color: BrandTheme.colors.text
                                 font.pixelSize: 18
@@ -10709,7 +10720,7 @@ BrandWindow {
                                 columnSpacing: 16
                                 rowSpacing: 2
                                 Layout.fillWidth: true
-                                Text {
+                                AboutReadout {
                                     objectName: "aboutAiCostsChannel"
                                     text: root.tr("ai_costs_" + modelData.channel)
                                     color: BrandTheme.colors.text
@@ -10721,7 +10732,7 @@ BrandWindow {
                                     spacing: 2
                                     Layout.fillWidth: true
                                     Layout.maximumWidth: costRow.compact ? Infinity : aboutScroll.availableWidth * 0.4
-                                    Text {
+                                    AboutReadout {
                                         objectName: "aboutAiCostsAmount"
                                         text: typeof modelData.amount === "number"
                                             ? Number(modelData.amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
@@ -10732,7 +10743,7 @@ BrandWindow {
                                         horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
                                         wrapMode: Text.Wrap
                                     }
-                                    Text {
+                                    AboutReadout {
                                         objectName: "aboutAiCostsPartial"
                                         visible: typeof modelData.amount === "number" && modelData.partial === true
                                         text: root.tr("ai_costs_partial")
@@ -10749,7 +10760,7 @@ BrandWindow {
 
                     GlassCard {
                         Layout.fillWidth: true
-                    Text {
+                    AboutHeading {
                         text: root.tr("about_notices_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
@@ -10760,7 +10771,7 @@ BrandWindow {
                     AboutFieldGrid {
 
                         AboutFieldLabel { text: root.tr("copyright") }
-                        Text { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
+                        AboutReadout { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
                         AboutFieldLabel { text: "GitHub" }
                         AboutTextAction {
                             objectName: "aboutSourceRepository"
