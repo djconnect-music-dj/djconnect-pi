@@ -317,6 +317,20 @@ try:
             assert value_position.x() > label_position.x() + label.width() - 1, (label_text, label_position, label.width(), value_position)
             assert label_position.y() < value_position.y() + value.height()
             assert value_position.y() < label_position.y() + label.height()
+    if width == 1200:
+        labels = [child for child in descendants(card) if child.property("stacked") is False]
+        assert len(labels) == 4
+        assert all(label.property("lineCount") == 1 for label in labels), [(label.property("text"), label.property("lineCount")) for label in labels]
+    portal = item("aboutWebPortal")
+    portal_label, = (child for child in descendants(about) if child.property("text") == backend.t("web_address"))
+    assert not portal.isVisible() and not portal_label.isVisible()
+    backend.cfg.local_url = "http://192.0.2.1:8765"
+    backend.localApiUrlChanged.emit()
+    wait_for(lambda: portal_label.isVisible() and portal.isVisible())
+    assert portal.property("text") == backend.cfg.local_url and portal.property("readOnly")
+    backend.cfg.local_url = ""
+    backend.localApiUrlChanged.emit()
+    wait_for(lambda: not portal.isVisible() and not portal_label.isVisible())
     assert address.property("text") == backend.t("about_connection_route_unconfirmed")
     assert music.property("text") == backend.t("about_music_unconfirmed")
     backend._about_connection_origin = (backend._private_read_context(), "https://remote.example", False)

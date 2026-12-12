@@ -3057,7 +3057,7 @@ BrandWindow {
         textFormat: Text.PlainText
         horizontalAlignment: stacked ? Text.AlignLeft : Text.AlignRight
         Layout.fillWidth: stacked
-        Layout.preferredWidth: stacked ? -1 : 190
+        Layout.preferredWidth: stacked ? -1 : 260
         Layout.topMargin: stacked ? 6 : 0
         wrapMode: Text.Wrap
     }
@@ -10597,8 +10597,16 @@ BrandWindow {
                                 Layout.fillWidth: true
                             }
                         }
-                        AboutFieldLabel { text: root.tr("web_address") }
-                        AboutReadout { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                        AboutFieldLabel {
+                            text: root.tr("web_address")
+                            visible: aboutWebPortal.visible
+                        }
+                        AboutValue {
+                            id: aboutWebPortal
+                            objectName: "aboutWebPortal"
+                            text: djconnect.webPortalUrl
+                            visible: text.length > 0
+                        }
                         AboutFieldLabel { text: root.tr("about_device_id") }
                         TextEdit {
                             Accessible.name: text
