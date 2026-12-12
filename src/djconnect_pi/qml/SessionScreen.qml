@@ -3379,7 +3379,8 @@ Item {
                             checked: playbackProgressRow.favorite === true
                             iconName: checked ? "heart_filled" : "heart"
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
-                            helpText: screen.tr(accessibleLabelKey)
+                            helpText: transportPanel.visible || volumePanel.visible || outputsPanel.visible
+                                ? "" : screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
                         }
                         SessionPlaybackShortcut {
