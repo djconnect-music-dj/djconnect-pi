@@ -60,6 +60,14 @@ def click(item):
 
 
 def check_connection_anchor(opener):
+    heading = named("sessionConnectionHeading") or named("pageToolbarConnectionHeading")
+    assert evaluate(heading, "horizontalAlignment === Text.AlignHCenter")
+    heading_ax = QAccessible.queryAccessibleInterface(heading)
+    assert heading_ax.role() == QAccessible.Role.Heading
+    assert heading_ax.text(QAccessible.Text.Name) == backend.t("ha_connection_status")
+    message = named("connectionAiBackendMessage")
+    status_ax = QAccessible.queryAccessibleInterface(message.parentItem())
+    assert status_ax.text(QAccessible.Text.Name) == backend.t("ai_backend_title") + " · " + message.property("text")
     pointer = named("connectionStatusPointer")
     assert pointer is not None
     target = opener.mapToScene(QPointF(opener.width() / 2, opener.height()))

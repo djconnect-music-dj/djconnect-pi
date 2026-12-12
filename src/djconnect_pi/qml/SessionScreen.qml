@@ -6941,16 +6941,9 @@ Item {
             if (stopDemo && screen.visible && screen.backend.demoMode) screen.stopDemoRequested()
         }
         contentItem: ColumnLayout {
-            Text {
+            ConnectionStatusPopup.Heading {
                 objectName: "sessionConnectionHeading"
                 text: screen.tr("ha_connection_status")
-                textFormat: Text.PlainText
-                font.bold: true
-                font.pixelSize: 24
-                color: BrandTheme.colors.text
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
             }
             ConnectionAboutAction {
                 objectName: "sessionConnectionAbout"

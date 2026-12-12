@@ -1,8 +1,21 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
+import "BrandTheme.js" as BrandTheme
 
 GlassPopup {
     id: popup
+    component Heading: Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        color: BrandTheme.colors.text
+        font.bold: true
+        font.pixelSize: 24
+        Accessible.role: Accessible.Heading
+        Accessible.name: text
+    }
     required property Item sourceControl
     parent: sourceControl
     width: Math.min(420, Overlay.overlay.width - 32)

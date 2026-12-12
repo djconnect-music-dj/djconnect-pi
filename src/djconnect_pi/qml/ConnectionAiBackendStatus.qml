@@ -21,6 +21,8 @@ RowLayout {
         Accessible.ignored: true
     }
     ColumnLayout {
+        Accessible.role: Accessible.StaticText
+        Accessible.name: [row.heading, row.message].filter(Boolean).join(" · ")
         Layout.fillWidth: true
         spacing: 4
         Text {

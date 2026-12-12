@@ -37,7 +37,10 @@ Control {
     property ConnectionStatusPopup connectionInfo: ConnectionStatusPopup {
         sourceControl: connectionButton
         contentItem: ColumnLayout {
-            Text { text: bar.connectionLabel; textFormat: Text.PlainText; font.bold: true; font.pixelSize: 24; color: BrandTheme.colors.text; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            ConnectionStatusPopup.Heading {
+                objectName: "pageToolbarConnectionHeading"
+                text: bar.connectionLabel
+            }
             ConnectionAboutAction {
                 objectName: "pageToolbarConnectionAbout"
                 visible: bar.aboutLabel.length > 0
