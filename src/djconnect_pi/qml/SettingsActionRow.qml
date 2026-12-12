@@ -5,6 +5,7 @@ import "BrandTheme.js" as BrandTheme
 
 Button {
     id: action
+    property string fieldLabel: ""
     required property string iconName
     property bool destructive: false
     property bool caution: false
@@ -17,8 +18,9 @@ Button {
     Layout.minimumWidth: 0
     padding: 10
     implicitHeight: Math.max(50, label.implicitHeight + topPadding + bottomPadding)
-    Accessible.name: text
+    Accessible.name: fieldLabel ? fieldLabel + ", " + text : text
     background: GlassSurface {
+        visible: !action.fieldLabel || action.down || action.visualFocus
         radius: 14
         interactive: true
         destructive: action.destructive
@@ -28,7 +30,20 @@ Button {
     }
     contentItem: RowLayout {
         spacing: 10
+        Text {
+            visible: action.fieldLabel.length > 0
+            text: action.fieldLabel
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.text
+            font.pixelSize: 19
+            font.weight: Font.DemiBold
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            wrapMode: Text.Wrap
+            Accessible.ignored: true
+        }
         FeatureIcon {
+            visible: !action.fieldLabel
             iconName: action.iconName
             iconColor: action.foreground
             Layout.preferredWidth: 24
@@ -37,6 +52,7 @@ Button {
         }
         Text {
             id: label
+            horizontalAlignment: action.fieldLabel ? Text.AlignRight : Text.AlignLeft
             text: action.text
             textFormat: Text.PlainText
             color: action.foreground
@@ -48,7 +64,7 @@ Button {
             Accessible.ignored: true
         }
         FeatureIcon {
-            visible: !action.busy
+            visible: !action.busy && !action.fieldLabel
             iconName: "chevron_right"
             iconColor: action.enabled ? BrandTheme.colors.muted : BrandTheme.colors.disabledText
             Layout.preferredWidth: 19

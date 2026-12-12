@@ -83,18 +83,24 @@ try:
     good = item("settingsAppGroup")
     wait_for(lambda: good.width() > 0 and not item("launchSplash").isVisible())
     QTest.qWait(160)
-    assert groups.property("columns") == (1 if width == 720 else 2)
+    assert abs(groups.width() - scroll.property("availableWidth")) <= 1
     cards = [item(name) for name in (
         "settingsAppGroup", "settingsProfileHeading", "settingsMusicDnaGroup",
         "settingsDisplayGroup", "settingsConnectionGroup", "settingsMaintenanceGroup", "settingsDeviceGroup",
     )]
     positions = [scene_position(card) for card in cards]
-    assert len({round(position.x()) for position in positions}) == (1 if width == 720 else 2)
+    assert len({round(position.x()) for position in positions}) == 1
     assert all(abs(card.width() - good.width()) <= 1 for card in cards)
-    if width == 720:
-        assert all(right.y() > left.y() for left, right in itertools.pairwise(positions))
-    else:
-        assert all(abs(left.y() - right.y()) <= 1 for left, right in zip(positions[::2], positions[1::2]))
+    assert all(scene_position(left).y() + left.height() <= scene_position(right).y()
+               for left, right in itertools.pairwise(cards))
+    for control_name, label_key in (("settingsPairAgain", "settings_pairing"),
+                                    ("askDjExportButton", "settings_chat_history"),
+                                    ("musicDnaImportButton", "settings_listening_profile")):
+        action = item(control_name)
+        field = next(part for part in descendants(action) if part.property("text") == backend.t(label_key))
+        value = next(part for part in descendants(action) if part != action and part.property("text") == action.property("text"))
+        assert scene_position(field).x() + field.width() <= scene_position(value).x()
+    assert scene_position(item("musicDnaSettingsClear")).y() < scene_position(item("musicDnaExportButton")).y()
     assert scroll.property("contentHeight") > cards[-1].height()
     for control_name in (
         "settingsLanguage", "glassAppearanceToggle", "settingsScreenTimeout", "settingsBrightness",

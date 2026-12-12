@@ -3468,30 +3468,24 @@ BrandWindow {
                 }
             }
 
-            GridLayout {
+            ColumnLayout {
                 id: settingsGroups
                 objectName: "settingsGroups"
-                width: Math.min(settingsScroll.availableWidth, 1136)
+                width: settingsScroll.availableWidth
                 height: implicitHeight
-                x: Math.max(0, (settingsScroll.availableWidth - width) / 2)
-                columns: width < 870 ? 1 : 2
-                uniformCellWidths: true
-                rowSpacing: 16
-                columnSpacing: 16
+                spacing: 16
 
-                // Match Apple’s App → Profile → Music DNA reading order.
-                // Pi display, transport and hardware actions remain separately grouped below.
                 SettingsGroup {
                     objectName: "settingsAppGroup"
                     title: root.tr("about_app_heading")
                     iconName: "settings"
 
                     SettingsRow {
-                        title: root.tr("language")
+                        title: root.tr("settings_app_language")
                         SettingsChoice {
                             id: languageBox
                             objectName: "settingsLanguage"
-                            Accessible.name: root.tr("language")
+                            Accessible.name: root.tr("settings_app_language")
                             model: [
                                 { code: "system", label: root.tr("system_language") },
                                 { code: "en", label: "English" },
@@ -3521,6 +3515,7 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "settingsDemoMode"
+                        fieldLabel: root.tr("demo_mode")
                         iconName: "play_circle"
                         text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")
                         enabled: djconnect.demoMode || (!djconnect.busy && !djconnect.statusRefreshing
@@ -3536,8 +3531,10 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "settingsPairAgain"
+                        fieldLabel: root.tr("settings_pairing")
                         iconName: "refresh"
-                        text: root.tr("reset_pairing")
+                        visible: !djconnect.demoMode
+                        text: root.tr("settings_pair_app_again")
                         destructive: true
                         onClicked: root.resetPairingConfirmOpen = true
                     }
@@ -3584,8 +3581,9 @@ BrandWindow {
 
                     SettingsActionRow {
                         objectName: "askDjExportButton"
+                        fieldLabel: root.tr("settings_chat_history")
                         iconName: "chat"
-                        text: root.tr("ask_dj_export")
+                        text: root.tr("settings_export")
                         enabled: settingsPanel.canExportAskDj
                         onClicked: profileExportPreview.review(false)
                     }
@@ -3619,6 +3617,7 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsToggle"
+                        fieldLabel: root.tr("music_dna")
                         iconName: "heart"
                         text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
                         enabled: settingsPanel.canChangeMusicDna
@@ -3632,9 +3631,23 @@ BrandWindow {
                         }
                     }
                     SettingsActionRow {
+                        objectName: "musicDnaSettingsClear"
+                        fieldLabel: root.tr("settings_listening_profile")
+                        iconName: "trash"
+                        text: root.tr("settings_clear")
+                        visible: djconnect.musicDnaEnabled
+                        enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
+                        destructive: true
+                        onClicked: {
+                            root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
+                            root.musicDnaClearConfirmOpen = true
+                        }
+                    }
+                    SettingsActionRow {
                         objectName: "musicDnaExportButton"
+                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "share"
-                        text: root.tr("music_dna_export")
+                        text: root.tr("settings_export")
                         enabled: settingsPanel.canTransferMusicDna
                         onClicked: profileExportPreview.review(true)
                     }
@@ -3645,8 +3658,9 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaImportButton"
+                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "document"
-                        text: root.tr("music_dna_import")
+                        text: root.tr("settings_import")
                         enabled: settingsPanel.canTransferMusicDna
                         onClicked: {
                             if (!enabled) return
@@ -3665,18 +3679,6 @@ BrandWindow {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Accessible.role: Accessible.AlertMessage
-                    }
-                    SettingsActionRow {
-                        objectName: "musicDnaSettingsClear"
-                        iconName: "trash"
-                        text: root.tr("settings_clear_listening_profile")
-                        visible: djconnect.musicDnaEnabled
-                        enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
-                        destructive: true
-                        onClicked: {
-                            root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
-                            root.musicDnaClearConfirmOpen = true
-                        }
                     }
                 }
 
