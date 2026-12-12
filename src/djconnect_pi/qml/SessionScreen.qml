@@ -10,7 +10,10 @@ Item {
     id: screen
     property real navigationBottomInset: 112
     objectName: "djSessionScreen"
+    // A fullscreen VibeScape visit covers the reader while retaining its place.
+    property bool routeOpen: visible
     property bool pollingAllowed: true
+    readonly property alias connectionControl: sessionConnectionButton
     property bool vibeScapeActive: false
     property bool vibeScapeAvailable: false
     property bool trackArtworkOverlayOpen: false
@@ -273,7 +276,7 @@ Item {
     readonly property string connectionStatusText: backend.demoMode ? tr("demo_mode")
         : pairingRecoveryNeeded ? tr("session_connection_address_missing")
         : connectionRetrying ? tr("session_connection_retrying") : connectionOffline ? tr("session_connection_offline")
-        : connectionMusicUnavailable ? tr("backend_unavailable") : backend.connectionType
+        : connectionMusicUnavailable ? tr("backend_unavailable") : backend.connectionStatusLabel
     readonly property var archiveSessions: visible && historical && !currentHistory && !state.timeline.session
         ? owner.archiveRows : []
     readonly property bool archiveEmpty: historical && !currentHistory && !owner.busy && !state.error
@@ -285,7 +288,7 @@ Item {
         && !choices.settingsAction && !choices.errorKey) choices.close()
     // Keep the canonical rows in the controller, but do not marshal or retain
     // their presentation copy when the low-memory profile is showing Horizon.
-    readonly property bool flowProjectionVisible: visible && !historical
+    readonly property bool flowProjectionVisible: routeOpen && !historical
         && (!lowMemoryProfile || !showForecast)
     readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
         && !historical && !searchPanel.inlineFiltering
@@ -1619,7 +1622,23 @@ Item {
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
     }
-    onVisibleChanged: { syncMediaVisibility(); if (!visible) { returnToAskDj = false; cancelArchiveRead(); if (owner) owner.clearArchive(); flowBeforeForecast = null; flowImpressionsBeforeForecast = null; clearFlowReturn(); historyRead.stop(); historyReadProfile = ""; historyReadSession = ""; historyReadPending = false; readingRestore.stop(); pendingReadingAnchor = ""; closeTransient() } }
+    onVisibleChanged: syncMediaVisibility()
+    onRouteOpenChanged: {
+        if (routeOpen) return
+        returnToAskDj = false
+        cancelArchiveRead()
+        if (owner) owner.clearArchive()
+        flowBeforeForecast = null
+        flowImpressionsBeforeForecast = null
+        clearFlowReturn()
+        historyRead.stop()
+        historyReadProfile = ""
+        historyReadSession = ""
+        historyReadPending = false
+        readingRestore.stop()
+        pendingReadingAnchor = ""
+        closeTransient()
+    }
     onHistoricalChanged: { if (historical && searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false); if (historical) closePlaybackPanels(); syncMediaVisibility(); if (!historical) { archiveDetailReturn = null; cancelArchiveRead(); if (owner) owner.clearArchive() } readingRestore.stop(); pendingReadingAnchor = ""; readingOffset = 0; if (!historical && flowReturn) { historyScroll.contentItem.cancelFlick(); flowReturnRestore.restart() } }
     onSearchTargetChanged: Qt.callLater(syncSearchTarget)
     onSearchAvailableChanged: if (!searchAvailable && searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch()
@@ -1646,6 +1665,7 @@ Item {
         if (searchInput) searchInput.clear()
         if (owner) owner.clearSearch()
     }
+    readonly property alias vibeScapeControl: modeSwitch.lastModeControl
     signal openVibeScape(real pickerTop)
     signal navigate(string destination)
     signal askAboutSavedInChat(string sessionId, string entryId)
@@ -2184,13 +2204,14 @@ Item {
                     onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeletePanel.open() }
                 }
                 GlassButton {
+                    id: sessionConnectionButton
                     objectName: "sessionToolbarConnection"
                     iconName: screen.connectionRetrying ? "refresh"
                         : screen.connectionOffline || screen.connectionMusicUnavailable || screen.pairingRecoveryNeeded ? "info" : "globe"
                     foregroundColor: screen.connectionRetrying ? BrandTheme.colors.cyan : screen.connectionOffline ? BrandTheme.colors.danger
                         : screen.connectionMusicUnavailable || screen.pairingRecoveryNeeded ? BrandTheme.colors.warning
                         : screen.idleWelcome ? BrandTheme.colors.cyan : BrandTheme.colors.text
-                    Accessible.name: screen.tr("connection_type")
+                    Accessible.name: screen.tr("ha_connection_status")
                     Accessible.description: screen.connectionStatusText
                     implicitWidth: 52; background: Item {}
                     onClicked: connectionInfo.open()
@@ -2456,12 +2477,6 @@ Item {
                 Accessible.role: Accessible.Heading
             }
             Text {
-                objectName: "sessionForecastNotice"
-                text: screen.tr("session_forecast_notice"); textFormat: Text.PlainText
-                color: BrandTheme.colors.muted; font.pixelSize: 19
-                wrapMode: Text.WordWrap; Layout.fillWidth: true
-            }
-            Text {
                 objectName: "sessionForecastDemoNotice"
                 visible: !!screen.state.forecast.demo
                 text: screen.tr("demo_horizon_notice")
@@ -2649,6 +2664,8 @@ Item {
                                 spacing: 6
                                 Text {
                                     objectName: "sessionHorizonUpNextTitle"
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
                                     text: upNext.preview.title || ""
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.text; font.pixelSize: 23; font.bold: true
@@ -2656,6 +2673,8 @@ Item {
                                 }
                                 Text {
                                     objectName: "sessionHorizonUpNextArtist"
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
                                     text: upNext.preview.artist || ""
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.muted; font.pixelSize: 19
@@ -2668,13 +2687,16 @@ Item {
                                     spotifyURL: upNext.preview.source_url || ""
                                     Layout.fillWidth: true
                                 }
+                                Text {
+                                    objectName: "sessionHorizonUpNextIntro"
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: text
+                                    text: upNext.preview.text || ""
+                                    textFormat: Text.PlainText
+                                    color: BrandTheme.colors.text; font.pixelSize: 21
+                                    wrapMode: Text.Wrap; Layout.fillWidth: true
+                                }
                             }
-                        }
-                        Text {
-                            text: upNext.preview.text || ""
-                            textFormat: Text.PlainText
-                            color: BrandTheme.colors.text; font.pixelSize: 21
-                            wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                     }
                 }
@@ -3357,7 +3379,8 @@ Item {
                             checked: playbackProgressRow.favorite === true
                             iconName: checked ? "heart_filled" : "heart"
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
-                            helpText: screen.tr(accessibleLabelKey)
+                            helpText: transportPanel.visible || volumePanel.visible || outputsPanel.visible
+                                ? "" : screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
                         }
                         SessionPlaybackShortcut {
@@ -3668,7 +3691,7 @@ Item {
             Repeater {
                 id: liveMomentRows
                 objectName: "sessionLiveMomentRows"
-                model: screen.visible && !screen.historical ? screen.state.moments.filter(function(moment) {
+                model: screen.routeOpen && !screen.historical ? screen.state.moments.filter(function(moment) {
                     return moment.current || !moment.flow_bulletin
                 }) : []
                 LiveMomentCard {}
@@ -4615,6 +4638,116 @@ Item {
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             Layout.fillWidth: true
         }
+        GridLayout {
+            Layout.alignment: Qt.AlignHCenter
+            columns: 3
+            rowSpacing: transportControls.spacing
+            columnSpacing: 12
+            // Both playback surfaces use the same centered 2–3–2 arrangement.
+            GridLayout {
+                id: seekPair
+                Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
+                Layout.alignment: Qt.AlignHCenter
+                columns: 2
+                columnSpacing: 14
+            }
+            GridLayout {
+                id: optionPair
+                Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
+                Layout.alignment: Qt.AlignHCenter
+                columns: 2
+                columnSpacing: 14
+            }
+            SessionTransportButton {
+                id: repeatTransport
+                objectName: "sessionPlaybackRepeat"
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null
+                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : seekBackTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
+                commandName: "repeat"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
+                iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
+                checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
+                helpText: {
+                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
+                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
+                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
+                        : screen.tr("repeat")
+                }
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: shuffleTransport
+                objectName: "sessionPlaybackShuffle"
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
+                commandName: "shuffle"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
+                checked: transportControls.overlayState.shuffle === true
+                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
+                    : checked ? "shuffle_on" : "shuffle_off")
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: previousTransport
+                objectName: "sessionPlaybackPrevious"
+                Layout.row: 1; Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : toggleTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : seekForwardTransport
+                commandName: "previous"
+                accessibleLabelKey: "session_playback_previous_track"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: toggleTransport
+                objectName: "sessionPlaybackToggle"
+                Layout.row: 1; Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null : nextTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : previousTransport
+                commandName: screen.state.playback.state === "playing" ? "pause" : "play"
+                buttonSize: transportControls.buttonSize
+                checked: true
+            }
+            SessionTransportButton {
+                id: nextTransport
+                objectName: "sessionPlaybackNext"
+                Layout.row: 1; Layout.column: 2
+                KeyNavigation.tab: transportControls.overArtwork ? null : shuffleTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : toggleTransport
+                commandName: "next"
+                accessibleLabelKey: "session_playback_next_track"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: seekBackTransport
+                objectName: "sessionPlaybackSeekBack"
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null
+                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : repeatTransport
+                commandName: "seek_back_15"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: seekForwardTransport
+                objectName: "sessionPlaybackSeekForward"
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
+                commandName: "seek_forward_15"
+                buttonSize: transportControls.buttonSize
+            }
+        }
         ColumnLayout {
             visible: !transportControls.overArtwork && playbackSources.ready && positionText.text.length > 0
             Layout.fillWidth: true
@@ -4622,6 +4755,8 @@ Item {
             Slider {
                 id: playbackPositionSlider
                 objectName: "sessionPlaybackPositionSlider"
+                KeyNavigation.tab: seekBackTransport
+                KeyNavigation.backtab: repeatTransport
                 readonly property int transportEpoch: screen.state.playback_control.transport_epoch || 0
                 readonly property string outputId: screen.backend.outputDeviceId
                 visible: to > 0
@@ -4715,114 +4850,6 @@ Item {
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted; font.pixelSize: 16; font.features: ({ "tnum": 1 })
                 Layout.alignment: Qt.AlignRight
-            }
-        }
-        GridLayout {
-            Layout.alignment: Qt.AlignHCenter
-            columns: 3
-            rowSpacing: 8
-            columnSpacing: 12
-            // Both playback surfaces use the same centered 2–3–2 arrangement.
-            GridLayout {
-                id: seekPair
-                Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
-                Layout.alignment: Qt.AlignHCenter
-                columns: 2
-                columnSpacing: 14
-            }
-            GridLayout {
-                id: optionPair
-                Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
-                Layout.alignment: Qt.AlignHCenter
-                columns: 2
-                columnSpacing: 14
-            }
-            SessionTransportButton {
-                id: repeatTransport
-                objectName: "sessionPlaybackRepeat"
-                parent: optionPair
-                Layout.row: 0
-                Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : seekBackTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
-                commandName: "repeat"
-                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
-                iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
-                checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
-                helpText: {
-                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
-                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
-                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
-                        : screen.tr("repeat")
-                }
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: shuffleTransport
-                objectName: "sessionPlaybackShuffle"
-                parent: optionPair
-                Layout.row: 0
-                Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
-                commandName: "shuffle"
-                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
-                checked: transportControls.overlayState.shuffle === true
-                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
-                    : checked ? "shuffle_on" : "shuffle_off")
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: previousTransport
-                objectName: "sessionPlaybackPrevious"
-                Layout.row: 1; Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : toggleTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : seekForwardTransport
-                commandName: "previous"
-                accessibleLabelKey: "session_playback_previous_track"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: toggleTransport
-                objectName: "sessionPlaybackToggle"
-                Layout.row: 1; Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : nextTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : previousTransport
-                commandName: screen.state.playback.state === "playing" ? "pause" : "play"
-                buttonSize: transportControls.buttonSize
-                checked: true
-            }
-            SessionTransportButton {
-                id: nextTransport
-                objectName: "sessionPlaybackNext"
-                Layout.row: 1; Layout.column: 2
-                KeyNavigation.tab: transportControls.overArtwork ? null : shuffleTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : toggleTransport
-                commandName: "next"
-                accessibleLabelKey: "session_playback_next_track"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: seekBackTransport
-                objectName: "sessionPlaybackSeekBack"
-                parent: seekPair
-                Layout.row: 0
-                Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : repeatTransport
-                commandName: "seek_back_15"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: seekForwardTransport
-                objectName: "sessionPlaybackSeekForward"
-                parent: seekPair
-                Layout.row: 0
-                Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
-                commandName: "seek_forward_15"
-                buttonSize: transportControls.buttonSize
             }
         }
         RowLayout {
@@ -5039,18 +5066,20 @@ Item {
     AnchoredPlaybackPopup {
         id: transportPanel
         objectName: "sessionTransportPanel"
-        compactWidth: 320
+        readonly property bool limitedHeight: screen.compact && anchored
+            && Math.max(sourceRect.y, screen.height - sourceRect.y - sourceRect.height) < 420
+        compactWidth: limitedHeight ? 520 : 320
         wideWidth: 320
-        // Keep the compact transport card below its opener where it normally fits,
-        // with targets above the 44 px minimum and no change to the full-art overlay.
-        padding: screen.compact ? 16 : 20
+        padding: limitedHeight ? 10 : screen.compact ? 16 : 20
         onOpened: if (transportLoader.item) transportLoader.item.focusFirstControl()
         onAboutToHide: if (screen.owner) screen.owner.cancelPlaybackIntent()
         contentItem: Loader {
             id: transportLoader
             active: transportPanel.visible
             sourceComponent: SessionTransportControls {
-                buttonSize: Math.min(screen.compact ? 58 : 72, (transportPanel.availableWidth - 24) / 3)
+                spacing: transportPanel.limitedHeight ? 3 : 8
+                buttonSize: Math.min(transportPanel.limitedHeight ? 48 : screen.compact ? 58 : 72,
+                                     (transportPanel.availableWidth - 24) / 3)
             }
         }
     }
@@ -5086,92 +5115,98 @@ Item {
                 readonly property var displayPercent: sending ? pendingPercent
                     : volumePointer.intentLease >= 0 ? volumePointer.draft
                     : known ? observation.percent : screen.playbackVolumeDisplay
+                Text {
+                    objectName: "sessionVolumeOutputName"
+                    text: volumeControls.outputName
+                    visible: text.length > 0; textFormat: Text.PlainText
+                    color: BrandTheme.colors.muted; font.pixelSize: 16; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                }
                 RowLayout {
+                    visible: typeof volumeControls.displayPercent === "number"
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 12
                     FeatureIcon {
                         objectName: "sessionVolumeObservedIcon"
-                        visible: typeof volumeControls.displayPercent === "number"
                         iconName: volumeControls.displayPercent === 0 ? "voice_muted" : "voice"
                         Layout.preferredWidth: 24; Layout.preferredHeight: 24
                         Accessible.ignored: true
                     }
+                    Slider {
+                        id: sessionVolumeSlider
+                        objectName: "sessionVolumeSlider"
+                        from: 0; to: 60; stepSize: 1; Layout.fillWidth: true
+                        implicitHeight: 44
+                        visible: volumeControls.sending || (volumeControls.known && volumeControls.observation.percent <= 60)
+                        enabled: !!screen.state.playback_control.enabled && volumeControls.known
+                        Accessible.name: screen.tr("volume")
+                        Accessible.description: volumeControls.outputName
+                        // Qt Basic Slider paints its filled track with palette.dark.
+                        palette.dark: enabled ? BrandTheme.colors.purple : BrandTheme.colors.border
+                        readonly property int observationLease: volumeControls.known ? volumeControls.observation.lease : -1
+                        onObservationLeaseChanged: volumePointer.intentLease = -1
+                        onMoved: {
+                            if (!volumePointer.pressed && observationLease >= 0)
+                                screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, observationLease, Math.round(value))
+                        }
+                        MouseArea {
+                            id: volumePointer
+                            objectName: "sessionVolumePointer"
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            property int intentLease: -1
+                            property int draft: 0
+
+                            function valueAt(x) {
+                                var slider = sessionVolumeSlider
+                                var halfHandle = slider.handle ? slider.handle.width / 2 : 0
+                                var travel = Math.max(1, slider.availableWidth - 2 * halfHandle)
+                                var position = Math.max(0, Math.min(1, (x - slider.leftPadding - halfHandle) / travel))
+                                return Math.round(slider.valueAt(slider.mirrored ? 1 - position : position))
+                            }
+
+                            onPressed: function(mouse) {
+                                sessionVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
+                                draft = valueAt(mouse.x)
+                                intentLease = sessionVolumeSlider.observationLease
+                            }
+                            onPositionChanged: function(mouse) {
+                                if (pressed && intentLease >= 0) draft = valueAt(mouse.x)
+                            }
+                            onReleased: function(mouse) {
+                                var lease = intentLease
+                                intentLease = -1
+                                if (lease >= 0 && lease === sessionVolumeSlider.observationLease
+                                        && sessionVolumeSlider.enabled && sessionVolumeSlider.visible && volumePanel.opened)
+                                    screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, lease, valueAt(mouse.x))
+                            }
+                            // Losing the grab is not a user release.
+                            onCanceled: intentLease = -1
+                        }
+                        Binding {
+                            target: sessionVolumeSlider; property: "value"
+                            value: volumeControls.known || volumeControls.sending ? volumeControls.displayPercent : 0
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
                     Text {
                         objectName: "sessionVolumeObserved"
-                        text: volumeControls.sending ? screen.tr("session_volume_sending").replace("%1", volumeControls.pendingPercent)
-                            : typeof volumeControls.displayPercent === "number"
-                                ? screen.tr("volume") + ": " + volumeControls.displayPercent + "%"
-                            : screen.tr(screen.state.playback_control.volume_status === "unavailable" ? "session_volume_unavailable" : "session_volume_unknown")
-                        textFormat: Text.PlainText; color: BrandTheme.colors.text
-                        font.pixelSize: 19; font.features: ({ "tnum": 1 }); Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: typeof volumeControls.displayPercent === "number" ? volumeControls.displayPercent + "%" : ""
+                        color: BrandTheme.colors.text; font.pixelSize: 19; font.features: ({ "tnum": 1 })
+                        Layout.minimumWidth: 44; Layout.alignment: Qt.AlignRight
+                        horizontalAlignment: Text.AlignRight
                     }
                 }
                 Text {
-                    text: volumeControls.outputName
-                    visible: text.length > 0; textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted; font.pixelSize: 16; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    visible: volumeControls.sending || typeof volumeControls.displayPercent !== "number"
+                    text: volumeControls.sending ? screen.tr("session_volume_sending").replace("%1", volumeControls.pendingPercent)
+                        : screen.tr(screen.state.playback_control.volume_status === "unavailable" ? "session_volume_unavailable" : "session_volume_unknown")
+                    textFormat: Text.PlainText; color: BrandTheme.colors.text
+                    font.pixelSize: 19; Layout.fillWidth: true; wrapMode: Text.WordWrap
                 }
                 Text {
                     visible: parent.known
                     text: screen.tr("session_volume_limit"); textFormat: Text.PlainText
                     color: BrandTheme.colors.muted; font.pixelSize: 16; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                }
-                Slider {
-                    id: sessionVolumeSlider
-                    objectName: "sessionVolumeSlider"
-                    from: 0; to: 60; stepSize: 1; Layout.fillWidth: true
-                    implicitHeight: 44
-                    visible: volumeControls.sending || (parent.known && parent.observation.percent <= 60)
-                    enabled: !!screen.state.playback_control.enabled && parent.known
-                    Accessible.name: screen.tr("volume")
-                    Accessible.description: volumeControls.outputName
-                    // Qt Basic Slider paints its filled track with palette.dark.
-                    palette.dark: enabled ? BrandTheme.colors.purple : BrandTheme.colors.border
-                    readonly property int observationLease: parent.known ? parent.observation.lease : -1
-                    onObservationLeaseChanged: volumePointer.intentLease = -1
-                    onMoved: {
-                        if (!volumePointer.pressed && observationLease >= 0)
-                            screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, observationLease, Math.round(value))
-                    }
-                    MouseArea {
-                        id: volumePointer
-                        objectName: "sessionVolumePointer"
-                        anchors.fill: parent
-                        acceptedButtons: Qt.LeftButton
-                        property int intentLease: -1
-                        property int draft: 0
-
-                        function valueAt(x) {
-                            var slider = sessionVolumeSlider
-                            var halfHandle = slider.handle ? slider.handle.width / 2 : 0
-                            var travel = Math.max(1, slider.availableWidth - 2 * halfHandle)
-                            var position = Math.max(0, Math.min(1, (x - slider.leftPadding - halfHandle) / travel))
-                            return Math.round(slider.valueAt(slider.mirrored ? 1 - position : position))
-                        }
-
-                        onPressed: function(mouse) {
-                            sessionVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
-                            draft = valueAt(mouse.x)
-                            intentLease = sessionVolumeSlider.observationLease
-                        }
-                        onPositionChanged: function(mouse) {
-                            if (pressed && intentLease >= 0) draft = valueAt(mouse.x)
-                        }
-                        onReleased: function(mouse) {
-                            var lease = intentLease
-                            intentLease = -1
-                            if (lease >= 0 && lease === sessionVolumeSlider.observationLease
-                                    && sessionVolumeSlider.enabled && sessionVolumeSlider.visible && volumePanel.opened)
-                                screen.owner.setPlaybackVolume(screen.state.session_id, screen.state.playback.item_id, lease, valueAt(mouse.x))
-                        }
-                        // Losing the grab is not a user release.
-                        onCanceled: intentLease = -1
-                    }
-                    Binding {
-                        target: sessionVolumeSlider; property: "value"
-                        value: volumeControls.known || volumeControls.sending ? volumeControls.displayPercent : 0
-                        restoreMode: Binding.RestoreNone
-                    }
                 }
                 GlassButton {
                     objectName: "sessionVolumeReduce"
@@ -5314,8 +5349,10 @@ Item {
             }
         }
         contentItem: ColumnLayout {
+            id: outputLayout
             spacing: 16
             RowLayout {
+                id: outputHeader
                 Layout.fillWidth: true
                 Text {
                     objectName: "sessionOutputHeading"
@@ -5355,7 +5392,18 @@ Item {
                 id: outputChoices
                 objectName: "sessionOutputChoices"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(300 * screen.ipadScale, contentHeight)
+                readonly property real availableListHeight: {
+                    const normal = 300 * screen.ipadScale
+                    if (!screen.compact || !outputsPanel.anchored) return normal
+                    const source = outputsPanel.sourceRect
+                    const room = Math.max(source.y, screen.height - source.y - source.height)
+                        - outputsPanel.edgeMargin - outputsPanel.pointingGap
+                    const chrome = outputsPanel.topPadding + outputsPanel.bottomPadding
+                        + outputHeader.implicitHeight + outputFooter.implicitHeight + 2 * outputLayout.spacing
+                        + (outputNotice.visible ? outputNotice.implicitHeight + outputLayout.spacing : 0)
+                    return Math.max(56, Math.min(normal, room - chrome))
+                }
+                Layout.preferredHeight: Math.min(availableListHeight, contentHeight)
                 // Never leave stale speakers presented as choices after an invalidated read.
                 visible: count > 0 && (outputsPanel.observation.lease !== undefined
                     || outputsPanel.refreshingChoices || outputsPanel.switchingOutput)
@@ -5473,6 +5521,7 @@ Item {
                 }
             }
             RowLayout {
+                id: outputNotice
                 Layout.fillWidth: true
                 visible: outputStatus.text.length > 0
                 Text {
@@ -5498,6 +5547,7 @@ Item {
                 }
             }
             RowLayout {
+                id: outputFooter
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 GlassButton { objectName: "sessionOutputClose"; text: screen.tr("close"); onClicked: outputsPanel.close() }
@@ -6901,7 +6951,8 @@ Item {
         controller: screen.musicCanvas
         translate: screen.tr
     }
-    GlassPopup {
+    ConnectionStatusPopup {
+        sourceControl: sessionConnectionButton
         id: connectionInfo
         objectName: "sessionConnectionInfo"
         focus: true
@@ -6915,21 +6966,10 @@ Item {
             if (recover && screen.visible && screen.pairingRecoveryNeeded) screen.pairingRecoveryRequested()
             if (stopDemo && screen.visible && screen.backend.demoMode) screen.stopDemoRequested()
         }
-        x: screen.width - width - 20; y: toolbar.y + toolbar.height + 8
-        width: Math.min(screen.width - 40, 420); padding: 22
-        modal: true; dim: false
-        background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
-            Text {
+            ConnectionStatusPopup.Heading {
                 objectName: "sessionConnectionHeading"
                 text: screen.tr("ha_connection_status")
-                textFormat: Text.PlainText
-                font.bold: true
-                font.pixelSize: 24
-                color: BrandTheme.colors.text
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
             }
             ConnectionAboutAction {
                 objectName: "sessionConnectionAbout"
@@ -6944,13 +6984,6 @@ Item {
                 }
             }
             Text {
-                objectName: "sessionConnectionTransport"
-                visible: screen.connectionMusicUnavailable
-                text: screen.backend.connectionType; textFormat: Text.PlainText
-                font.pixelSize: 18; color: BrandTheme.colors.muted
-                wrapMode: Text.WordWrap; Layout.fillWidth: true
-            }
-            Text {
                 objectName: "sessionConnectionMusicRetry"
                 visible: screen.connectionMusicUnavailable
                 text: screen.tr("music_backend_retry_notice"); textFormat: Text.PlainText
@@ -6958,6 +6991,11 @@ Item {
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             ConnectionAiBackendStatus {
+                costsLabel: screen.tr("ai_costs_title")
+                onCostsRequested: {
+                    connectionInfo.close()
+                    screen.navigate("about-ai-costs")
+                }
                 heading: screen.backend.paired && !screen.backend.demoMode ? screen.tr("ai_backend_title") : ""
                 message: screen.tr("ai_backend_" + screen.backend.aiBackendStatus)
             }
@@ -6991,12 +7029,10 @@ Item {
                     }
                 }
             }
-            GlassButton {
+            ConnectionStatusPopup.StopDemoAction {
                 objectName: "sessionConnectionStopDemo"
                 visible: screen.backend.demoMode
                 text: screen.tr("exit_demo")
-                tint: BrandTheme.colors.danger
-                Layout.fillWidth: true
                 onClicked: {
                     connectionInfo.stopDemoOnClose = true
                     connectionInfo.close()

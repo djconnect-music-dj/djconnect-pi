@@ -21,8 +21,8 @@ def test_media_list_artwork_rounds_visible_tiles_only(tmp_path, width):
 def probe(width, path):
     from unittest.mock import Mock, patch
 
-    from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtGui import QColor, QGuiApplication, QImage
+    from PySide6.QtCore import QTimer, QUrl, Slot
+    from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QImage
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     from PySide6.QtTest import QTest
@@ -36,12 +36,23 @@ def probe(width, path):
     save_config(path, Config(paired=True, device_token="synthetic", ha_url="https://fixture.invalid",
                              release_profile="pi-zero-2w-arm64" if width == 720 else "pi5-arm64",
                              active_profile_id="original-owner", active_profile_type="personal"))
+    play_item = Mock()
+
+    class MediaFixtureBackend(DJConnectBackend):
+        @Slot(str, str, bool)
+        def playMediaItem(self, command, payload, from_list=False):
+            play_item(command, payload, from_list)
+
     with patch.object(QTimer, "singleShot"):
-        backend = DJConnectBackend(path)
+        backend = MediaFixtureBackend(path)
+    backend._set_backend_available(True)
+    backend.cfg.music_backend_available = True
     for timer in backend.findChildren(QTimer):
         timer.stop()
     for pool in (backend._executor, backend._session_executor, backend._question_executor):
         pool.submit = Mock()
+
+    device = QTest.createTouchDevice()
 
     def asset(name, color):
         image = QImage(120, 120, QImage.Format.Format_RGB32)
@@ -56,6 +67,7 @@ def probe(width, path):
     def publish(route, url):
         kind = "track" if route == "queue" else "playlist"
         rows = [{"title": f"Fixture {index}", "uri": f"spotify:{kind}:{index:022}",
+                 "artist": "Fixture Artist" if kind == "track" and index == 0 else "",
                  "imageUrl": url if index == 0 else "", "index": index} for index in range(32)]
         backend._mediaListReady.emit(route, rows, backend._private_read_context())
 
@@ -106,6 +118,25 @@ def probe(width, path):
             window.setProperty("activeScreen", route)
             tile = wait_for(first_tile)
             pixels(tile, "#26bd48")
+            row = find(window.contentItem(), "mediaItemRow-0")
+            toolbar = find(window.contentItem(), "pageToolbar")
+            indicator = find(row, "mediaPlayIndicator")
+            row_top = row.mapToScene(row.boundingRect().topLeft()).y()
+            toolbar_bottom = toolbar.mapToScene(toolbar.boundingRect().bottomLeft()).y()
+            assert row_top >= toolbar_bottom and row.height() >= 44
+            accessible_name = "Fixture 0 - Fixture Artist" if route == "queue" else "Fixture 0"
+            assert QAccessible.queryAccessibleInterface(row).text(QAccessible.Text.Name) == accessible_name
+            second = find(window.contentItem(), "mediaItemRow-1")
+            assert QAccessible.queryAccessibleInterface(second).text(QAccessible.Text.Name) == "Fixture 1"
+            point = indicator.mapToScene(indicator.boundingRect().center()).toPoint()
+            touch = QTest.touchEvent(window, device, False)
+            touch.press(0, point, window).commit()
+            touch.release(0, point, window).commit()
+            wait_for(lambda: play_item.called)
+            command, payload, from_list = play_item.call_args.args
+            assert command == ("play_context_at" if route == "queue" else "start_playlist")
+            assert payload and from_list
+            play_item.reset_mock()
             view = wait_for(lambda: find(window.contentItem(), "mediaRows"))
             old_y = view.property("contentY")
             model_changed = Mock()

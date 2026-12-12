@@ -79,6 +79,11 @@ run only for the Pi 5 profile and pause while the screen is blanked. The Pi
 Zero profile keeps the same information hierarchy without the extra motion
 cost.
 
+An explicit VibeScape visit also opens on the 4-inch Pi Zero profile. Its
+square field paints at 180×180 with a 100 ms animation timer. The visit shares
+the session's mood, persona, touch and dynamics controls with the wall profile.
+Reduced motion stops the timer. Closing the visit unloads the field.
+
 #### Pi 5 glass presentation
 
 The Pi 5 profile uses a native liquid-glass-inspired presentation: translucent

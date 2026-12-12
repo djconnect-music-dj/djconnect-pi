@@ -7,6 +7,8 @@ RowLayout {
     objectName: "connectionAiBackendStatus"
     property string heading: ""
     property string message: ""
+    required property string costsLabel
+    signal costsRequested()
     visible: heading.length > 0
     Layout.fillWidth: true
     spacing: 10
@@ -19,6 +21,8 @@ RowLayout {
         Accessible.ignored: true
     }
     ColumnLayout {
+        Accessible.role: Accessible.StaticText
+        Accessible.name: [row.heading, row.message].filter(Boolean).join(" · ")
         Layout.fillWidth: true
         spacing: 4
         Text {
@@ -39,5 +43,14 @@ RowLayout {
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
+    }
+    GlassButton {
+        objectName: "connectionAiCostsLink"
+        iconName: "info"
+        tertiary: true
+        Layout.preferredWidth: 48
+        Layout.preferredHeight: 48
+        Accessible.name: row.costsLabel
+        onClicked: row.costsRequested()
     }
 }

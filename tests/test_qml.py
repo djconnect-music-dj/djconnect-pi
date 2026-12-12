@@ -157,8 +157,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "component IconButton" in main_qml
     assert "component MediaListPanel" in main_qml
     media_list_component = main_qml[main_qml.index("component MediaListPanel") : main_qml.index("Timer {\n        id: idleTimer")]
-    assert "onVisibleChanged:" in media_list_component
-    assert "if (visible) mediaRows.positionViewAtBeginning()" in media_list_component
+    assert "onMediaRouteOpenChanged:" in media_list_component
+    assert "if (mediaRouteOpen) mediaInsets.rewind()" in media_list_component
     assert "profileReloadPending = false\n                closeSearch(true)" in media_list_component
     assert "GlassButton {" in games_qml
     assert 'import "MoodTheme.js" as MoodTheme' in main_qml
@@ -205,8 +205,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "component AboutTextAction: Button {" in main_qml
     assert 'root.tr("target_player")' not in about_block
     assert 'root.tr("capabilities")' not in about_block
-    assert 'root.tr("about_connection_type")' in about_block
-    assert "djconnect.connectionType" in main_qml
+    assert 'root.tr("about_connection_type")' not in about_block
+    assert "djconnect.connectionType" not in main_qml
     assert 'text: "https://djconnect.dev"' in main_qml
     assert 'root.tr("reset_pairing_confirm_title")' in main_qml
     assert 'root.tr("reset_pairing_confirm_message")' in main_qml
@@ -234,7 +234,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'root.tr("music_dna_settings_disabled_description")' in settings_block
     assert 'root.tr("music_dna_disable")' in settings_block
     assert 'root.tr("music_dna_enable")' in settings_block
-    assert 'root.tr("settings_clear_listening_profile")' in settings_block
+    assert 'root.tr("settings_clear")' in settings_block
     assert "root.musicDnaDisableConfirmOpen = true" in settings_block
     assert "root.openMusicDnaPrompt(false)" in settings_block
     assert "djconnect.setMusicDnaEnabled(false)" not in settings_block
@@ -489,7 +489,6 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "function scrollAskDjToTop()" in main_qml
     assert 'if (root.activeScreen === "askdj")' in main_qml
     assert "function onAskDjChanged()" in main_qml
-    assert "askDjMessagesView.positionViewAtBeginning()" in ask_dj_block
     assert "askDjMessagesView.positionViewAtIndex(selectedRow, ListView.Center)" in ask_dj_block
     assert "modelData.displayTime || \"\"" in ask_dj_block
     assert "id: askDjActionButton" in ask_dj_block
@@ -1200,9 +1199,11 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
 @pytest.mark.parametrize("width", (720, 1200))
 def test_qml_session_transport_remains_available_during_passive_poll(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/session_transport_shortcuts_readback.py"
+    display = tmp_path / "offscreen.json"
+    display.write_text(json.dumps({"screens": [{"width": width, "height": 720 if width == 720 else 1920}]}))
     result = subprocess.run(
         [sys.executable, str(probe), str(width), str(tmp_path / "transport.json")],
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={display}", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
         timeout=20,

@@ -168,11 +168,77 @@ def probe_optional_roles(source, width):
     card.setParentItem(window.contentItem())
     card.setWidth(width)
     names = ("sessionConfirmationAvatar", "musicOriginDetails", "sessionSavedImpressionPhotoAction")
+    cover_frames = ("sessionRetainedContributionArtworkFrame", "sessionRetainedPlaybackCoverFrame")
     try:
         QTest.qWait(50)
+        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
+        for kind, expected in zip(("dj_moment", "playback_observed"), cover_frames):
+            card.setProperty("entry", {**base, "kind": kind})
+            QTest.qWait(20)
+            frame = card.findChild(QQuickItem, expected)
+            assert frame is not None and not frame.isVisible()
+            assert [name for name in cover_frames if card.findChild(QQuickItem, name)] == [expected]
+        card.setProperty("entry", base)
+        QTest.qWait(20)
+        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
+        draft_name = "sessionRetainedConversationUseAsDraft"
+        feedback_name = "sessionReplyFeedback"
+        assert not card.findChild(QQuickItem, draft_name) and not card.findChild(QQuickItem, feedback_name)
+        card.setProperty("flowDeletionScope", "fixture")
+        card.setProperty("draftAvailable", True)
+        card.setProperty("draftEnabled", True)
+        card.setProperty("feedbackAvailable", True)
+        card.setProperty("entry", {**base, "turn_id": "turn", "input_type": "text"})
+        QTest.qWait(50)
+        draft = card.findChild(QQuickItem, draft_name)
+        feedback = card.findChild(QQuickItem, feedback_name)
+        calls = []
+        card.draftRequested.connect(lambda *args: calls.append(("draft", *args)))
+        card.feedbackRequested.connect(lambda *args: calls.append(("feedback", *args)))
+        for button in (draft, feedback):
+            assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
+        menu = card.findChild(QQuickItem, "sessionDeleteRetainedEntry")
+        menu.contextActionRequested.emit("draft")
+        menu.contextActionRequested.emit("feedback")
+        pair = [("draft", "same-session", "same-entry", "turn", base["text"]),
+                ("feedback", "same-session", "same-entry")]
+        assert calls == pair * 2, calls
+        card.setProperty("draftEnabled", False)
+        menu.contextActionRequested.emit("draft")
+        card.setProperty("entry", {**base, "state": "source_withdrawn"})
+        QTest.qWait(50)
+        menu.contextActionRequested.emit("feedback")
+        assert calls == pair * 2 and not isValid(draft) and not isValid(feedback)
+        card.setProperty("draftAvailable", False)
+        card.setProperty("feedbackAvailable", False)
+        card.setProperty("flowDeletionScope", "")
+        card.setProperty("entry", base)
+        artwork_name = "sessionRetainedEntryArtworkLoad"
+        discover_name = "sessionRetainedMusicOriginDiscover"
+        assert not card.findChild(QQuickItem, artwork_name) and not card.findChild(QQuickItem, discover_name)
+        card.setProperty("selectionAvailable", True)
+        card.setProperty("musicOriginDiscoveryAvailable", True)
+        card.setProperty("entry", {**base, "music_origin_display": {"can_discover_original": True}})
+        card.setProperty("entryArtwork", {"can_prepare": True})
+        QTest.qWait(50)
+        requests = []
+        card.discoverOriginal.connect(lambda sid, eid: requests.append(("discover", sid, eid)))
+        card.entryArtworkRequested.connect(lambda sid, eid: requests.append(("artwork", sid, eid)))
+        for action_name in (discover_name, artwork_name):
+            button = card.findChild(QQuickItem, action_name)
+            assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
+        assert requests == [(kind, "same-session", "same-entry") for kind in ("discover", "artwork")]
+        card.setProperty("entry", base)
+        card.setProperty("entryArtwork", {})
+        card.setProperty("selectionAvailable", False)
+        QTest.qWait(50)
+        assert not card.findChild(QQuickItem, artwork_name) and not card.findChild(QQuickItem, discover_name)
+        assert card.implicitHeight() == ordinary_height
         assert all(card.findChild(QQuickItem, name) is None for name in names)
         card.setProperty("entry", {**base, "kind": "dj_moment",
                                     "archive_basis": "runtime_accepted_settings_v1", "mood": "energy"})
@@ -194,6 +260,7 @@ def probe_optional_roles(source, width):
         assert music_origin.isVisible() and photo.isVisible() and photo.isEnabled()
         assert photo.property("text") == "live_impression_view_photo"
         assert ordinary_body.property("text") == content["live_impression_display"]["lead"]
+        assert card.findChild(QQuickItem, "liveImpressionEventLine") is not None
         expand = card.findChild(QQuickItem, "sessionRetainedImpressionExpand")
         assert expand.isVisible()
         expand.clicked.emit()
@@ -202,6 +269,9 @@ def probe_optional_roles(source, width):
         card.setProperty("entry", {**content, "state": "source_withdrawn"})
         QTest.qWait(50)
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert not isValid(expand)
+        assert not ordinary_body.isVisible() and not ordinary_body.property("text")
+        assert card.findChild(QQuickItem, "liveImpressionEventLine") is None
         assert not isValid(music_origin) and not isValid(photo)
         card.setProperty("entry", base)
         QTest.qWait(50)

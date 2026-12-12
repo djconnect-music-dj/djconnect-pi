@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -241,7 +241,21 @@ try:
         button = visible(name)
         assert button.width() >= 44 and button.height() >= 44
     assert visible("sessionTransportPosition").property("text")
+    slider = visible("sessionPlaybackPositionSlider")
+    assert center(slider).y() > center(visible("sessionPlaybackRepeat")).y(), "Progress belongs below the transport controls"
+    assert slider.isEnabled()
+    repeat = visible("sessionPlaybackRepeat")
+    repeat.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Tab)
+    assert window.activeFocusItem() == slider
+    QTest.keyClick(window, Qt.Key_Tab)
+    assert window.activeFocusItem() == visible("sessionPlaybackSeekBack")
+    QTest.keyClick(window, Qt.Key_Backtab)
+    assert window.activeFocusItem() == slider
     verify_option_state()
+    tooltip = QQmlExpression(QQmlEngine.contextForObject(favorite), favorite, "ToolTip.visible")
+    QTest.qWait(550)
+    assert tooltip.evaluate()[0] is False and not tooltip.hasError(), "Favorite hint obscures open playback controls"
     verify_grid("anchored")
     assert QMetaObject.invokeMethod(popup, "close")
     QTest.qWait(260)

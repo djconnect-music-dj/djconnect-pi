@@ -2,11 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
+import "VibeScapeCompact.js" as CompactWorld
 
 // Rendering stays local. The host can forward an explicit dynamics edit for a confirmed TV share.
 Rectangle {
     id: scene
     objectName: "vibeScapeVisit"
+    Accessible.ignored: helpPanel.visible
+    Accessible.role: Accessible.Grouping
+    Accessible.name: tr("vibescape_title")
+    Accessible.description: tr(motionProfile ? motionProfile.titleKey : "vibescape_persona_unavailable")
+    Accessible.onPressAction: scene.showControls()
     required property var backend
     required property bool admitted
     property bool forecastAvailable: false
@@ -19,7 +25,9 @@ Rectangle {
     property bool personaConflict: false
     property bool reduceMotion: GlassStyle.reduceMotion
     property bool shaderFailed: false
-    readonly property bool renderable: GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
+    property bool compactScene: false
+    readonly property bool shaderRenderable: !compactScene && GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
+    readonly property bool renderable: compactScene || shaderRenderable
     property real phase: 0
     property real dynamics: 0.5
     property bool manualDynamics: false
@@ -33,10 +41,14 @@ Rectangle {
     readonly property real atmosphere: Number(({chill: 0.60, energy: 1.20, party: 1.40})[mood]) || 1
     // The Pi shader uses the same relative speed and excursion endpoints as Apple.
     readonly property var motionProfile: ({
-        home_dj: {baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
-        radio_dj: {baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
-        club_dj: {baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
-        festival_dj: {baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
+        home_dj: {titleKey: "vibescape_world_home", world: 0, evolution: [0.60, 1.45], parallax: [0.72, 1.20],
+                  baseline: 0.30, speed: [0.24, 2.05], excursion: [0.48, 1.65]},
+        radio_dj: {titleKey: "vibescape_world_radio", world: 1, evolution: [0.40, 1.90], parallax: [0.80, 1.25],
+                  baseline: 0.24, speed: [0.30, 2.20], excursion: [0.32, 1.82]},
+        club_dj: {titleKey: "vibescape_world_club", world: 2, evolution: [0.55, 1.65], parallax: [0.35, 1.65],
+                  baseline: 0.20, speed: [0.22, 1.75], excursion: [0.35, 1.60]},
+        festival_dj: {titleKey: "vibescape_world_festival", world: 3, evolution: [0.35, 1.85], parallax: [0.65, 1.35],
+                  baseline: 0.26, speed: [0.28, 1.90], excursion: [0.35, 1.95]}
     })[persona] || null
     readonly property real baselineMotion: motionProfile ? motionProfile.baseline * atmosphere : 0.12
     readonly property real motionSpeed: motionProfile ? dynamicsMultiplier(motionProfile.speed) : 1
@@ -55,7 +67,11 @@ Rectangle {
     signal flowRequested()
     signal forecastRequested()
     signal dynamicsCommitted(real value)
-    color: "black"
+    color: {
+        if (!admitted || !renderable || motionProfile) return "black"
+        const tint = Qt.color(scenePalette[0])
+        return Qt.rgba(tint.r * 0.025, tint.g * 0.025, tint.b * 0.025, 1)
+    }
     focus: true
     Keys.onEscapePressed: closeRequested()
     Keys.onTabPressed: moveControlFocus(false)
@@ -102,6 +118,7 @@ Rectangle {
         if (!controlsEngaged) controlsTimeout.restart()
     }
     function hideControls() {
+        hoverReveal.stop()
         controlsTimeout.stop()
         controlsVisible = false
         forceActiveFocus()
@@ -118,7 +135,7 @@ Rectangle {
     function impulse(x, y, strength) {
         if (!admitted || reduceMotion || !motionProfile) return
         var fresh = touches.filter(function(t) { return touchClock-t.at < 2.6 })
-        // Accept at most one impulse in each 33 ms animation tick.
+        // Accept at most one impulse per animation tick.
         if (fresh.length && fresh[fresh.length-1].at === touchClock) return
         fresh.push({x: (x / width * 2 - 1) * width / height, y: 1 - y / height * 2,
                     at: touchClock, strength: strength})
@@ -155,12 +172,12 @@ Rectangle {
         showControls()
     }
     Timer {
-        interval: 33; repeat: true
-        running: scene.visible && scene.admitted && scene.renderable && !scene.reduceMotion
+        interval: scene.compactScene ? 100 : 33; repeat: true
+        running: scene.visible && scene.admitted && scene.renderable && !!scene.motionProfile && !scene.reduceMotion
         onTriggered: {
             // Bounded local animation clock, independent of track progress/beat.
-            scene.touchClock += 0.033
-            scene.phase += 0.033 * scene.baselineMotion * scene.motionSpeed
+            scene.touchClock += interval / 1000
+            scene.phase += interval / 1000 * scene.baselineMotion * scene.motionSpeed
             if (scene.touches.length && scene.touchClock-scene.touches[scene.touches.length-1].at > 2.6) scene.touches = []
         }
     }
@@ -172,26 +189,116 @@ Rectangle {
         anchors.fill: parent
         // Fixed pixel budget; GPU renders the field at <=480x768 then scales.
         layer.smooth: true
-        layer.enabled: scene.renderable && scene.admitted
+        layer.enabled: scene.shaderRenderable && scene.admitted && !!scene.motionProfile
         layer.textureSize: Qt.size(Math.min(480,width), Math.min(768,height))
         Loader {
             anchors.fill: parent
-            active: scene.renderable && scene.admitted
+            active: scene.shaderRenderable && scene.admitted && !!scene.motionProfile
             sourceComponent: ShaderEffect {
                 objectName: "vibeScapeShader"
-                property vector4d resolutionTime: Qt.vector4d(width,height,scene.phase,0)
+                property vector4d resolutionTime: Qt.vector4d(width, height, scene.phase, scene.motionProfile ? scene.motionProfile.world : 0)
                 property vector4d composition: scene.composition
                 property vector4d paletteMotion: scene.colorVector(scene.scenePalette[0],scene.dynamics)
                 property vector4d secondary: scene.colorVector(scene.scenePalette[1],0)
                 property vector4d accent: scene.colorVector(scene.scenePalette[2],0)
                 property vector4d shape: Qt.vector4d(0.6, 0.08,
                     (0.25 + 0.45 * scene.composition.z) * scene.motionExcursion, scene.composition.w)
+                property vector4d style: scene.motionProfile
+                    ? Qt.vector4d(scene.dynamicsMultiplier(scene.motionProfile.evolution),
+                                  scene.dynamicsMultiplier(scene.motionProfile.parallax), 0, scene.motionExcursion)
+                    : Qt.vector4d(1, 1, 0, 1)
                 property vector4d touch0: scene.touchVector(0)
                 property vector4d touch1: scene.touchVector(1)
                 property vector4d touch2: scene.touchVector(2)
                 property vector4d touch3: scene.touchVector(3)
                 onStatusChanged: if (status === ShaderEffect.Error) scene.shaderFailed = true
-                fragmentShader: "vibescape.frag.qsb"
+                fragmentShader: scene.persona === "home_dj"
+                    ? "vibescape.frag.qsb" : "vibescape_worlds.frag.qsb"
+            }
+        }
+    }
+    Loader {
+        anchors.fill: parent
+        active: scene.compactScene && scene.admitted && !!scene.motionProfile
+        sourceComponent: Item {
+            Canvas {
+                id: compactField
+                objectName: "vibeScapeCompactField"
+                // Paint a small image and let Qt scale it once for the square panel.
+                width: 180
+                height: 180
+                scale: parent.width / width
+                transformOrigin: Item.TopLeft
+                smooth: true
+                onPaint: {
+                    const ctx = getContext("2d")
+                    const palette = scene.scenePalette
+                    const seed = scene.composition
+                    const phase = scene.phase
+                    ctx.fillStyle = "#050811"
+                    ctx.fillRect(0, 0, width, height)
+                    if (scene.persona !== "home_dj") {
+                        CompactWorld.paint(ctx, scene.persona, width, height, palette, seed, phase,
+                                           scene.dynamics, scene.motionExcursion, scene.touches, scene.touchClock)
+                        return
+                    }
+                    // The eleven lanes share a centreline. Sample it once per column.
+                    const w = width, h = height
+                    const centers = []
+                    const falloff = -40 / (h * h)
+                    const clock = scene.touchClock
+                    const contacts = scene.touches
+                    const touches = contacts.length ? contacts.map(t => ({
+                        x: (w + t.x * h) / 2, y: (1 - t.y) * h / 2,
+                        weight: 7 * t.strength * Math.exp(-1.8 * (clock - t.at))
+                    })) : contacts
+                    const excursion = scene.motionExcursion
+                    for (let x = 0; x <= w; x += 3) {
+                        const u = 2 * x / w - 1
+                        centers.push(h * (0.67 - (0.105 * Math.sin(u*2.6 + phase*0.24)
+                                                       + 0.05 * Math.sin(u*5 - phase*0.17)) * excursion))
+                    }
+                    const spacing = 2.4
+                    const columns = centers.length
+                    const shifts = touches.length ? new Float32Array(11 * columns) : null
+                    // A Gaussian sampled at equally spaced lanes has a constant
+                    // second ratio. Evaluate two exponentials per contact/column.
+                    const ratioStep = Math.exp(2 * falloff * spacing * spacing)
+                    for (const touch of touches) {
+                        for (let i = 0; i < columns; ++i) {
+                            const dx = i * 3 - touch.x
+                            const dy = centers[i] - 5 * spacing - touch.y
+                            let dent = touch.weight * Math.exp(falloff * (dx * dx + dy * dy))
+                            let ratio = Math.exp(falloff * spacing * (2 * dy + spacing))
+                            for (let lane = 0; lane < 11; ++lane) {
+                                shifts[lane * columns + i] += dent
+                                dent *= ratio
+                                ratio *= ratioStep
+                            }
+                        }
+                    }
+                    ctx.lineWidth = 0.8
+                    for (let lane = -5; lane <= 5; ++lane) {
+                        ctx.strokeStyle = palette[Math.abs(lane) % palette.length]
+                        ctx.beginPath()
+                        const offset = (lane + 5) * columns
+                        const laneY = lane * spacing
+                        ctx.moveTo(0, centers[0] + laneY + (shifts ? shifts[offset] : 0))
+                        for (let i = 1; i < columns; ++i)
+                            ctx.lineTo(i * 3, centers[i] + laneY + (shifts ? shifts[offset + i] : 0))
+                        ctx.stroke()
+                    }
+                    CompactWorld.drawHome(ctx, width, height, palette, seed, phase, scene.motionExcursion)
+                }
+                Connections {
+                    target: scene
+                    function onPersonaChanged() { compactField.requestPaint() }
+                    function onPhaseChanged() { compactField.requestPaint() }
+                    function onCompositionChanged() { compactField.requestPaint() }
+                    function onScenePaletteChanged() { compactField.requestPaint() }
+                    function onTouchesChanged() { compactField.requestPaint() }
+                    function onMotionExcursionChanged() { compactField.requestPaint() }
+                }
             }
         }
     }
@@ -231,6 +338,8 @@ Rectangle {
     }
     Text {
         objectName: "vibeScapeUnavailable"
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
         visible: !scene.renderable
         anchors.centerIn: parent; width: parent.width-64
         text: scene.tr("vibescape_unavailable"); textFormat: Text.PlainText
@@ -249,7 +358,7 @@ Rectangle {
         anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Math.min(Math.max(4, scene.pickerTop), Math.max(4, scene.height - height - 12))
         visible: scene.controlsVisible || opacity > 0
-        enabled: scene.controlsVisible
+        enabled: scene.controlsVisible && !helpPanel.visible
         opacity: scene.controlsVisible ? 1 : 0
         Behavior on opacity {
             enabled: !scene.reduceMotion
@@ -271,16 +380,18 @@ Rectangle {
         font.pixelSize: 16
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
+        Accessible.ignored: helpPanel.visible
         visible: dynamicsCard.visible && !scene.motionProfile
         opacity: dynamicsCard.opacity
         Accessible.role: Accessible.StaticText
+        Accessible.name: text
     }
     GlassSurface {
         id: dynamicsCard
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 90
         visible: scene.renderable && (scene.controlsVisible || opacity > 0)
-        enabled: scene.controlsVisible
+        enabled: scene.controlsVisible && !helpPanel.visible
         opacity: scene.controlsVisible ? 1 : 0
         elevated: true
         Behavior on opacity {
@@ -320,6 +431,12 @@ Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     Layout.minimumHeight: 44
                     from: 0; to: 1; value: scene.dynamics
+                    palette.window: BrandTheme.colors.white
+                    palette.light: BrandTheme.colors.muted
+                    palette.dark: Qt.rgba(1, 1, 1, 0.50)
+                    palette.midlight: Qt.rgba(1, 1, 1, 0.22)
+                    palette.mid: visualFocus ? BrandTheme.colors.focus : "transparent"
+                    Accessible.ignored: !enabled
                     Accessible.name: scene.tr("vibescape_dynamics")
                     Accessible.description: dynamicsPercent.text + " · " + dynamicsMode.text
                     onMoved: {
@@ -348,6 +465,15 @@ Rectangle {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
+                        objectName: "vibeScapeDynamicsFollow"
+                        text: scene.tr("vibescape_dynamics_reset")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                        Accessible.ignored: true
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
                         objectName: "vibeScapeDynamicsIntense"
                         text: scene.tr("vibescape_dynamics_intense")
                         color: BrandTheme.colors.muted
@@ -359,10 +485,11 @@ Rectangle {
             GlassButton {
                 id: resetDynamics
                 objectName: "vibeScapeResetDynamics"
-                iconName: "refresh"
+                iconName: "undo"
                 tertiary: true
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
+                Accessible.ignored: !enabled
                 Accessible.name: scene.tr("vibescape_dynamics_reset")
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: helpButton
@@ -377,15 +504,19 @@ Rectangle {
             GlassButton {
                 id: helpButton
                 objectName: "vibeScapeHelpButton"
-                iconName: "info"
+                iconName: "help"
                 tertiary: true
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
+                Accessible.ignored: !enabled
                 Accessible.name: scene.tr("vibescape_help")
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: modeStrip.firstTabControl
                 KeyNavigation.backtab: resetDynamics
-                onClicked: helpPanel.open()
+                onClicked: {
+                    helpPanel.controlFocusReason = visualFocus ? Qt.TabFocusReason : Qt.PopupFocusReason
+                    helpPanel.open()
+                }
             }
         }
     }
@@ -397,6 +528,19 @@ Rectangle {
         padding: 20
         modal: true
         focus: true
+        property int controlFocusReason: Qt.PopupFocusReason
+        onOpened: {
+            closeHelp.forceActiveFocus(controlFocusReason)
+            closeHelp.focusReason = controlFocusReason
+        }
+        onClosed: {
+            if (!scene.visible || !scene.admitted || !helpButton.enabled) return
+            helpButton.forceActiveFocus(controlFocusReason)
+            if (controlFocusReason === Qt.TabFocusReason) Qt.callLater(function() {
+                // Qt restores PopupFocusReason after the close signal.
+                if (helpButton.activeFocus && !helpPanel.visible) helpButton.focusReason = Qt.TabFocusReason
+            })
+        }
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: 12
@@ -405,12 +549,15 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: scene.tr("vibescape_help")
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
                     color: BrandTheme.colors.text
                     font.bold: true
                     font.pixelSize: 24
                     wrapMode: Text.Wrap
                 }
                 GlassButton {
+                    id: closeHelp
                     objectName: "vibeScapeCloseHelp"
                     iconName: "close"
                     tertiary: true
@@ -426,6 +573,8 @@ Rectangle {
                     required property string modelData
                     Layout.fillWidth: true
                     text: scene.tr(modelData)
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                     color: BrandTheme.colors.text
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap

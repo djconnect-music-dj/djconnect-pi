@@ -228,4 +228,9 @@ def test_ask_dj_recently_played_fixture_renders_informative_items_without_action
     assert item["subtitle"] == raw["subtitle"]
     assert item["kind"] == raw["kind"]
     assert item["imageUrl"] == raw["image_url"]
-    assert item["time"] == raw["played_at"]
+    assert item["time"] == raw["played_at_label"]
+    raw["played_at_label"] = " "
+    raw["thumbnail_url"] = "https://fixture.invalid/small.png"
+    fallback = parse_ask_dj_messages(payload)[0]["items"][0]
+    assert fallback["time"] == raw["played_at"]
+    assert fallback["imageUrl"] == raw["thumbnail_url"]

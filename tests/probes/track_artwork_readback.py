@@ -297,7 +297,12 @@ try:
             for x in (0, pixels.width() - 1):
                 for y in (0, pixels.height() - 1):
                     assert pixels.pixelColor(x, y).alpha() == 0
-        assert item("sessionForecastNotice").property("text") == "Een richting voor de komende minuten"
+        next_title = item("sessionHorizonUpNextTitle")
+        next_intro = item("sessionHorizonUpNextIntro")
+        assert next_intro and next_intro.property("text") == preview["text"]
+        assert abs(next_intro.mapToScene(QPointF()).x() - next_title.mapToScene(QPointF()).x()) < 1, (next_intro.mapToScene(QPointF()), next_title.mapToScene(QPointF()))
+        assert next_intro.mapToScene(QPointF()).x() > upcoming.mapToScene(QPointF()).x() + upcoming.width()
+        assert not item("sessionForecastNotice")
         # A stale preview rendition cannot borrow the new track or attribution link.
         preview["source_url"] = "https://open.spotify.com/track/" + "0" * 21 + "9"
         owner.changed.emit()

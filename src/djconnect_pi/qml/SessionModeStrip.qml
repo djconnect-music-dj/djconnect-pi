@@ -34,6 +34,7 @@ GlassSurface {
         spacing: 4
         GlassButton {
             id: flowButton
+            Accessible.ignored: modeSwitch.inVibeScape && !modeSwitch.enabled
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: modeSwitch.inVibeScape ? (forecastButton.visible ? forecastButton : vibeScapeButton) : null
             KeyNavigation.backtab: modeSwitch.inVibeScape ? (modeSwitch.previousBeforeModes || vibeScapeButton) : null
@@ -46,6 +47,7 @@ GlassSurface {
         }
         GlassButton {
             id: forecastButton
+            Accessible.ignored: modeSwitch.inVibeScape && !modeSwitch.enabled
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: modeSwitch.inVibeScape ? vibeScapeButton : null
             KeyNavigation.backtab: modeSwitch.inVibeScape ? flowButton : null
@@ -59,6 +61,7 @@ GlassSurface {
         }
         GlassButton {
             id: vibeScapeButton
+            Accessible.ignored: modeSwitch.inVibeScape && !modeSwitch.enabled
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: modeSwitch.inVibeScape ? (modeSwitch.nextAfterModes || flowButton) : null
             KeyNavigation.backtab: modeSwitch.inVibeScape ? (forecastButton.visible ? forecastButton : flowButton) : null

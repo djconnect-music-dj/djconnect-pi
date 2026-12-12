@@ -4,6 +4,7 @@ import "BrandTheme.js" as BrandTheme
 
 MenuItem {
     id: action
+    Accessible.name: text
     font.pixelSize: 20
     font.weight: Font.DemiBold
     implicitHeight: Math.max(54, contentItem.implicitHeight + topPadding + bottomPadding)

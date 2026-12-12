@@ -24,8 +24,9 @@ Item {
     implicitWidth: 52
     implicitHeight: implicitWidth
     Layout.alignment: Qt.AlignTop
-    activeFocusOnTab: momentsAvailable || reactionAvailable
-    Accessible.ignored: !activeFocusOnTab
+    enabled: momentsAvailable || reactionAvailable
+    activeFocusOnTab: true
+    Accessible.ignored: !enabled
     Accessible.role: Accessible.Button
     Accessible.name: momentsLabel
     Accessible.description: reactionAvailable ? reactionHint : ""
@@ -37,7 +38,7 @@ Item {
         else if (reactionAvailable) openReactionMenu()
     }
     Keys.onPressed: function(event) {
-        if (activeFocusOnTab && (event.key === Qt.Key_Menu
+        if (enabled && (event.key === Qt.Key_Menu
                 || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))) {
             openReactionMenu()
             event.accepted = true
@@ -87,7 +88,7 @@ Item {
     TapHandler {
         id: contextTap
         property int pressedGeneration: 0
-        enabled: avatar.activeFocusOnTab
+        enabled: avatar.enabled
         acceptedButtons: Qt.RightButton
         // Mouse-button filters do not exclude a touchscreen contact.
         // Leave touch to the primary tap/long-press recognizer only.

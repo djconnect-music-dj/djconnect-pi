@@ -5,6 +5,7 @@ import "BrandTheme.js" as BrandTheme
 
 Button {
     id: action
+    property string fieldLabel: ""
     required property string iconName
     property bool destructive: false
     property bool caution: false
@@ -16,19 +17,42 @@ Button {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     padding: 10
+    topPadding: fieldLabel ? 3 : 10
+    bottomPadding: topPadding
     implicitHeight: Math.max(50, label.implicitHeight + topPadding + bottomPadding)
-    Accessible.name: text
-    background: GlassSurface {
-        radius: 14
-        interactive: true
-        destructive: action.destructive
-        pressed: action.down
-        focused: action.visualFocus
-        opacity: action.enabled ? 1 : 0.6
+    Accessible.name: fieldLabel ? fieldLabel + ", " + text : text
+    background: Item {
+        GlassSurface {
+            objectName: "settingsActionSurface"
+            readonly property bool inField: action.fieldLabel.length > 0
+            width: inField ? Math.min(label.width, Math.max(44, label.paintedWidth + label.leftPadding + label.rightPadding)) : parent.width
+            height: inField ? label.height : parent.height
+            x: inField ? action.leftPadding + label.x + label.width - width : 0
+            y: inField ? action.topPadding + label.y : 0
+            radius: inField ? height / 2 : 14
+            interactive: true
+            destructive: action.destructive
+            pressed: action.down
+            focused: action.visualFocus
+            opacity: action.enabled ? 1 : 0.6
+        }
     }
     contentItem: RowLayout {
         spacing: 10
+        Text {
+            visible: action.fieldLabel.length > 0
+            text: action.fieldLabel
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.text
+            font.pixelSize: 19
+            font.weight: Font.DemiBold
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            wrapMode: Text.Wrap
+            Accessible.ignored: true
+        }
         FeatureIcon {
+            visible: !action.fieldLabel
             iconName: action.iconName
             iconColor: action.foreground
             Layout.preferredWidth: 24
@@ -37,6 +61,13 @@ Button {
         }
         Text {
             id: label
+            verticalAlignment: Text.AlignVCenter
+            leftPadding: action.fieldLabel ? 16 : 0
+            rightPadding: leftPadding
+            topPadding: action.fieldLabel ? 6 : 0
+            bottomPadding: topPadding
+            Layout.minimumHeight: action.fieldLabel ? 44 : 0
+            horizontalAlignment: action.fieldLabel ? Text.AlignRight : Text.AlignLeft
             text: action.text
             textFormat: Text.PlainText
             color: action.foreground
@@ -48,7 +79,7 @@ Button {
             Accessible.ignored: true
         }
         FeatureIcon {
-            visible: !action.busy
+            visible: !action.busy && !action.fieldLabel
             iconName: "chevron_right"
             iconColor: action.enabled ? BrandTheme.colors.muted : BrandTheme.colors.disabledText
             Layout.preferredWidth: 19

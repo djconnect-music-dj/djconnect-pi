@@ -167,6 +167,15 @@ try:
     assert popup("sessionVolumePanel").property("opened")
     complete_job()
     assert owner.screenState["playback_control"]["volume"]["percent"] == 31
+    output_name = item("sessionVolumeOutputName")
+    assert output_name.property("text") == "Fixture speaker"
+    speaker, slider, percent = [item(name) for name in
+                                ("sessionVolumeObservedIcon", "sessionVolumeSlider", "sessionVolumeObserved")]
+    assert percent.property("text") == "31%" and slider.height() >= 44
+    assert position(item("sessionVolumeHeading")).y() < position(output_name).y() < position(slider).y()
+    points = [position(control) for control in (speaker, slider, percent)]
+    assert max(p.y() for p in points) - min(p.y() for p in points) <= 1, points
+    assert points[0].x() < points[1].x() < points[2].x(), points
     close_popup()
 
     # Ambiguous ordinary owner readback must not grant a volume lease.
@@ -396,6 +405,13 @@ try:
         complete_job()
         view = item("sessionOutputChoices")
         assert view.property("count") == 25
+        panel = popup("sessionOutputPanel")
+        source = panel.property("sourceRect")
+        edge = panel.property("sourceEdge")
+        assert edge in {"top", "bottom"}
+        y, h = panel.property("y"), panel.property("height")
+        assert y >= panel.property("edgeMargin") and y + h <= window.height() - panel.property("edgeMargin")
+        assert y >= source.bottom() if edge == "top" else y + h <= source.top()
         click(item("sessionOutputRead"))
         assert len(jobs) == 1 and item("sessionOutputReadSpinner")
         assert QMetaObject.invokeMethod(view, "flick", Qt.DirectConnection, Q_ARG(float, 0), Q_ARG(float, -1150))

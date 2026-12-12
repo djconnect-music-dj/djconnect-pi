@@ -27,7 +27,7 @@ BrandWindow {
     property string vibeScapeOwner: ""
     property string vibeScapeSession: ""
     property real vibeScapePickerTop: 64
-    readonly property bool vibeScapeAllowed: wallProfile && visible && active && activeScreen === "session" &&
+    readonly property bool vibeScapeAllowed: (wallProfile || lowMemoryProfile) && visible && active && activeScreen === "session" &&
         root.sessionHeader.runtime_state === "active" && (djconnect.demoMode
             ? root.sessionHeader.session_id === "demo-session"
             : djconnect.paired && vibeScapeCurrentOwner.length > 0 && root.sessionHeader.session_id.length > 0 &&
@@ -96,6 +96,7 @@ BrandWindow {
         }
         sourceComponent: VibeScape {
             backend: djconnect; admitted: root.vibeScapeAllowed
+            compactScene: root.lowMemoryProfile
             mood: root.appearanceMood
             personaObservation: root.sessionHeader.vibescape_persona
             pickerTop: root.vibeScapePickerTop
@@ -104,7 +105,11 @@ BrandWindow {
             playbackItemId: (sharedSessionScreen.state.playback || {}).item_id || ""
             onRenderableChanged: if (vibeScapeLoader.active) djconnect.djSession.setVibeCastVisit(renderable)
             onDynamicsCommitted: value => djconnect.djSession.commitVibeCastVisitDynamics(value)
-            onCloseRequested: root.closeVibeScape()
+            onCloseRequested: {
+                root.closeVibeScape()
+                if (sharedSessionScreen.vibeScapeControl.visible)
+                    sharedSessionScreen.vibeScapeControl.forceActiveFocus(Qt.BacktabFocusReason)
+            }
             onFlowRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = false }
             onForecastRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = true }
         }
@@ -140,7 +145,7 @@ BrandWindow {
     Binding { target: GlassStyle; property: "enabled"; value: root.liquidGlassEnabled }
     Binding { target: GlassStyle; property: "hardware"; value: root.wallProfile && root.GraphicsInfo.api === GraphicsInfo.OpenGL }
     Binding { target: GlassStyle; property: "awake"; value: root.visible && !root.screenBlanked }
-    readonly property real navigationBottomInset: bottomNav.visible ? root.height - bottomNav.y : 0
+    readonly property real navigationBottomInset: bottomNav.routeVisible ? root.height - bottomNav.y : 0
     readonly property bool usesPageBackdrop: ["session", "queue", "playlists", "trackinsight", "discover",
         "more", "settings", "musicdna", "askdj", "legal", "privacy", "feedback", "history", "session-history"].includes(activeScreen)
     readonly property bool showsSessionBackdrop: activeScreen === "session" && sessionHeader.runtime_state === "active"
@@ -187,6 +192,26 @@ BrandWindow {
     property bool settingsOpen: activeScreen === "settings"
     property bool gamesOpen: activeScreen === "games"
     property bool aboutOpen: false
+    property Item aboutOpener: null
+    function openAboutFrom(opener) {
+        aboutOpener = opener
+        aboutOpen = true
+    }
+    onAboutOpenChanged: {
+        if (aboutOpen) {
+            Qt.callLater(function() {
+                if (root.aboutOpen && root.aboutOpener && aboutClose.visible) aboutClose.forceActiveFocus(Qt.TabFocusReason)
+            })
+        } else {
+            const opener = aboutOpener
+            const route = activeScreen
+            aboutOpener = null
+            Qt.callLater(function() {
+                if (!root.aboutOpen && root.activeScreen === route && opener && opener.visible && opener.enabled)
+                    opener.forceActiveFocus(Qt.BacktabFocusReason)
+            })
+        }
+    }
     property bool resetPairingConfirmOpen: false
     property bool rebootConfirmOpen: false
     property bool shutdownConfirmOpen: false
@@ -429,24 +454,25 @@ BrandWindow {
             return ""
         }
         connectionText: djconnect.demoMode ? root.tr("demo_mode")
-            : connectionProblem ? root.tr(connectionProblem) : djconnect.connectionType
-        connectionDetail: connectionProblem === "backend_unavailable"
-            ? djconnect.connectionType + "\n" + root.tr("music_backend_retry_notice") : ""
+            : connectionProblem ? root.tr(connectionProblem) : djconnect.connectionStatusLabel
+        connectionDetail: connectionProblem === "backend_unavailable" ? root.tr("music_backend_retry_notice") : ""
         connectionIcon: connectionProblem ? "info" : "globe"
         connectionIconColor: connectionProblem === "ha_connection_unavailable" ? BrandTheme.colors.danger
             : connectionProblem ? BrandTheme.colors.warning : BrandTheme.colors.text
         aboutLabel: root.tr("about")
+        aiCostsLabel: root.tr("ai_costs_title")
+        onAiCostsRequested: opener => root.openAboutAiCosts(opener)
         aiBackendTitle: djconnect.paired && !djconnect.demoMode ? root.tr("ai_backend_title") : ""
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
-        onAboutRequested: root.aboutOpen = true
+        onAboutRequested: opener => root.openAboutFrom(opener)
         onStopDemoRequested: root.leaveDemoMode()
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
     }
 
-    function openAboutAiCosts() {
-        root.aboutOpen = true
+    function openAboutAiCosts(opener) {
+        root.openAboutFrom(opener || null)
         Qt.callLater(function() {
             if (root.aboutOpen && aboutScrollLoader.item) aboutScrollLoader.item.jumpToCosts()
         })
@@ -628,6 +654,7 @@ BrandWindow {
         // The route owns selection. A Button tap must never toggle it.
         property bool currentTab: false
         focusPolicy: Qt.TabFocus
+        Accessible.name: text
         Accessible.checkable: true
         Accessible.checked: currentTab
 
@@ -864,6 +891,16 @@ BrandWindow {
             textFormat: Text.PlainText
             color: BrandTheme.colors.muted
             font.pixelSize: 24
+        }
+    }
+
+    component NavigationPageLoader: CompactPageLoader {
+        id: navigationPage
+        Binding {
+            target: navigationPage.item
+            property: "visible"
+            value: !root.aboutOpen
+            when: !!navigationPage.item
         }
     }
 
@@ -1219,7 +1256,7 @@ BrandWindow {
         }
         onMediaProfileRevisionChanged: {
             pendingMediaReading = null
-            profileReloadPending = visible && !djconnect.demoMode
+            profileReloadPending = mediaRouteOpen && !djconnect.demoMode
             if (profileReloadPending) Qt.callLater(reloadForProfile)
         }
         onCanReloadForProfileChanged: if (canReloadForProfile && profileReloadPending) Qt.callLater(reloadForProfile)
@@ -1373,8 +1410,10 @@ BrandWindow {
         color: "transparent"
         z: 16
         onLoadingChanged: if (!loading) mediaPullSpinner.requested = false
-        onVisibleChanged: {
-            if (visible) mediaRows.positionViewAtBeginning()
+        readonly property bool mediaRouteOpen: trackQueue ? root.activeScreen === "queue" : root.activeScreen === "playlists"
+        onVisibleChanged: if (visible && profileReloadPending) Qt.callLater(reloadForProfile)
+        onMediaRouteOpenChanged: {
+            if (mediaRouteOpen) mediaInsets.rewind()
             else {
                 mediaPullSpinner.requested = false
                 profileReloadPending = false
@@ -1397,7 +1436,7 @@ BrandWindow {
             selectedMatchIndex = previous >= 0 ? previous : Math.max(0, Math.min(selectedMatchIndex, matches.length - 1))
             if (query) Qt.callLater(centerMatch)
             else if (anchor && matches.length) Qt.callLater(restoreMediaReading)
-            else mediaRows.positionViewAtBeginning()
+            else mediaInsets.rewind()
         }
         onMatchesChanged: updateMediaRows()
         Component.onCompleted: updateMediaRows()
@@ -1451,7 +1490,7 @@ BrandWindow {
                     onClicked: root.activeScreen = "more"
                 } ]
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
 
                 GlassButton {
                     id: searchToggle
@@ -1591,7 +1630,10 @@ BrandWindow {
                         leftPadding: panel.compact ? 12 : 16
                         rightPadding: leftPadding
                         text: panel.rowTitle(modelData)
-                        Accessible.name: text
+                        Accessible.name: {
+                            const artist = panel.trackQueue ? (modelData.artist || modelData.subtitle || "").trim() : ""
+                            return artist ? text + " - " + artist : text
+                        }
                         Accessible.description: starting ? root.tr("loading") : ""
                         enabled: hasPlayableUri && panel.playbackAvailable && !panel.loading
                             && (djconnect.demoMode || !djconnect.statusRefreshing)
@@ -2053,7 +2095,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: nowLoader
         visible: root.activeScreen === "now"
         z: 5
@@ -2080,7 +2122,7 @@ BrandWindow {
             AppPageToolbar {
                 title: root.playbackScreenTitle("now_playing")
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 BrandBusyIndicator {
@@ -2345,7 +2387,7 @@ BrandWindow {
 
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         visible: root.activeScreen === "control"
         z: 10
         onVisibleChanged: {
@@ -2382,7 +2424,7 @@ BrandWindow {
             AppPageToolbar {
                 title: root.playbackScreenTitle("control")
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 BrandBusyIndicator {
@@ -2905,7 +2947,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         visible: root.settingsOpen && (djconnect.paired || djconnect.demoMode)
         z: 10
         sourceComponent: SettingsPage {}
@@ -2966,6 +3008,7 @@ BrandWindow {
 
     component AboutTextAction: Button {
         id: action
+        Accessible.name: text
         property int textAlignment: Text.AlignLeft
         property bool wrapText: true
         activeFocusOnTab: true
@@ -2997,7 +3040,16 @@ BrandWindow {
         Layout.fillWidth: true
     }
 
-    component AboutFieldLabel: Text {
+    component AboutReadout: Text {
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
+
+    component AboutHeading: AboutReadout {
+        Accessible.role: Accessible.Heading
+    }
+
+    component AboutFieldLabel: AboutReadout {
         readonly property bool stacked: root.width < 900
         color: BrandTheme.colors.muted
         font.pixelSize: 20
@@ -3005,12 +3057,13 @@ BrandWindow {
         textFormat: Text.PlainText
         horizontalAlignment: stacked ? Text.AlignLeft : Text.AlignRight
         Layout.fillWidth: stacked
-        Layout.preferredWidth: stacked ? -1 : 190
+        Layout.preferredWidth: stacked ? -1 : 260
         Layout.topMargin: stacked ? 6 : 0
         wrapMode: Text.Wrap
     }
 
     component AboutValue: TextEdit {
+        Accessible.name: text
         property color valueColor: BrandTheme.colors.text
         textFormat: TextEdit.PlainText
         color: valueColor
@@ -3435,30 +3488,24 @@ BrandWindow {
                 }
             }
 
-            GridLayout {
+            ColumnLayout {
                 id: settingsGroups
                 objectName: "settingsGroups"
-                width: Math.min(settingsScroll.availableWidth, 1136)
+                width: settingsScroll.availableWidth
                 height: implicitHeight
-                x: Math.max(0, (settingsScroll.availableWidth - width) / 2)
-                columns: width < 870 ? 1 : 2
-                uniformCellWidths: true
-                rowSpacing: 16
-                columnSpacing: 16
+                spacing: 16
 
-                // Match Apple’s App → Profile → Music DNA reading order.
-                // Pi display, transport and hardware actions remain separately grouped below.
                 SettingsGroup {
                     objectName: "settingsAppGroup"
                     title: root.tr("about_app_heading")
                     iconName: "settings"
 
                     SettingsRow {
-                        title: root.tr("language")
+                        title: root.tr("settings_app_language")
                         SettingsChoice {
                             id: languageBox
                             objectName: "settingsLanguage"
-                            Accessible.name: root.tr("language")
+                            Accessible.name: root.tr("settings_app_language")
                             model: [
                                 { code: "system", label: root.tr("system_language") },
                                 { code: "en", label: "English" },
@@ -3475,6 +3522,7 @@ BrandWindow {
                         }
                     }
                     SettingsRow {
+                        id: glassPreference
                         title: root.tr("glass_title")
                         caption: root.tr("glass_description")
                         additionalCaption: root.liquidGlassEnabled && !GlassStyle.hardware ? root.tr("glass_fallback") : ""
@@ -3483,11 +3531,14 @@ BrandWindow {
                             Layout.minimumHeight: 48
                             checked: djconnect.glassEnabled
                             onToggled: djconnect.setGlassEnabled(checked)
-                            Accessible.name: root.tr("glass_title")
+                            Accessible.name: glassPreference.title
+                            Accessible.description: [glassPreference.caption, glassPreference.additionalCaption].filter(Boolean).join(" ")
                         }
                     }
                     SettingsActionRow {
                         objectName: "settingsDemoMode"
+                        destructive: djconnect.demoMode
+                        fieldLabel: root.tr("demo_mode")
                         iconName: "play_circle"
                         text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")
                         enabled: djconnect.demoMode || (!djconnect.busy && !djconnect.statusRefreshing
@@ -3503,8 +3554,10 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "settingsPairAgain"
+                        fieldLabel: root.tr("settings_pairing")
                         iconName: "refresh"
-                        text: root.tr("reset_pairing")
+                        visible: !djconnect.demoMode
+                        text: root.tr("settings_pair_app_again")
                         destructive: true
                         onClicked: root.resetPairingConfirmOpen = true
                     }
@@ -3551,8 +3604,9 @@ BrandWindow {
 
                     SettingsActionRow {
                         objectName: "askDjExportButton"
+                        fieldLabel: root.tr("settings_chat_history")
                         iconName: "chat"
-                        text: root.tr("ask_dj_export")
+                        text: root.tr("settings_export")
                         enabled: settingsPanel.canExportAskDj
                         onClicked: profileExportPreview.review(false)
                     }
@@ -3586,6 +3640,7 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsToggle"
+                        fieldLabel: root.tr("music_dna")
                         iconName: "heart"
                         text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
                         enabled: settingsPanel.canChangeMusicDna
@@ -3599,9 +3654,23 @@ BrandWindow {
                         }
                     }
                     SettingsActionRow {
+                        objectName: "musicDnaSettingsClear"
+                        fieldLabel: root.tr("settings_listening_profile")
+                        iconName: "trash"
+                        text: root.tr("settings_clear")
+                        visible: djconnect.musicDnaEnabled
+                        enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
+                        destructive: true
+                        onClicked: {
+                            root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
+                            root.musicDnaClearConfirmOpen = true
+                        }
+                    }
+                    SettingsActionRow {
                         objectName: "musicDnaExportButton"
+                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "share"
-                        text: root.tr("music_dna_export")
+                        text: root.tr("settings_export")
                         enabled: settingsPanel.canTransferMusicDna
                         onClicked: profileExportPreview.review(true)
                     }
@@ -3612,8 +3681,9 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaImportButton"
+                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "document"
-                        text: root.tr("music_dna_import")
+                        text: root.tr("settings_import")
                         enabled: settingsPanel.canTransferMusicDna
                         onClicked: {
                             if (!enabled) return
@@ -3632,18 +3702,6 @@ BrandWindow {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Accessible.role: Accessible.AlertMessage
-                    }
-                    SettingsActionRow {
-                        objectName: "musicDnaSettingsClear"
-                        iconName: "trash"
-                        text: root.tr("settings_clear_listening_profile")
-                        visible: djconnect.musicDnaEnabled
-                        enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
-                        destructive: true
-                        onClicked: {
-                            root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
-                            root.musicDnaClearConfirmOpen = true
-                        }
                     }
                 }
 
@@ -3817,7 +3875,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: queuePanelLoader
         objectName: "queuePanelLoader"
         visible: root.activeScreen === "queue"
@@ -3838,7 +3896,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: playlistsPanelLoader
         objectName: "playlistsPanelLoader"
         visible: root.activeScreen === "playlists"
@@ -3864,7 +3922,7 @@ BrandWindow {
         id: morePanel
         anchors.fill: parent
         color: "transparent"
-        visible: root.activeScreen === "more" || root.activeScreen === "feedback"
+        visible: !root.aboutOpen && (root.activeScreen === "more" || root.activeScreen === "feedback")
         z: 16
         property bool hasOpened: false
         onVisibleChanged: if (visible) hasOpened = true
@@ -3932,8 +3990,9 @@ BrandWindow {
                             onClicked: djconnect.showLogs()
                         }
                         MoreMenuButton {
+                            id: moreAbout
                             text: root.tr("about"); iconName: "info"
-                            onClicked: root.aboutOpen = true
+                            onClicked: root.openAboutFrom(moreAbout)
                         }
                         MoreMenuButton {
                             objectName: "openLegal"
@@ -3959,7 +4018,7 @@ BrandWindow {
     Rectangle {
         id: informationLayer
         anchors.fill: parent
-        visible: root.activeScreen === "legal" || root.activeScreen === "privacy" || root.activeScreen === "feedback"
+        visible: !root.aboutOpen && (root.activeScreen === "legal" || root.activeScreen === "privacy" || root.activeScreen === "feedback")
         color: "transparent"
         z: 17
         ModalBlocker {}
@@ -3979,7 +4038,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: trackInsightLoader
         objectName: "trackInsightLoader"
         visible: root.activeScreen === "trackinsight"
@@ -4515,7 +4574,7 @@ BrandWindow {
                     }
                 ]
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 RefreshIconButton {
@@ -5396,7 +5455,7 @@ BrandWindow {
         if (musicDiscoveryLoader.item) musicDiscoveryLoader.item.closeDetail()
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: musicDiscoveryLoader
         objectName: "musicDiscoveryLoader"
         visible: root.activeScreen === "discover"
@@ -5636,7 +5695,7 @@ BrandWindow {
                 title: root.playbackScreenTitle("music_discovery")
                 Layout.preferredHeight: compact ? implicitHeight : 140
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 RefreshIconButton {
@@ -6246,7 +6305,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: musicDnaLoader
         objectName: "musicDnaLoader"
         visible: root.activeScreen === "musicdna"
@@ -6450,7 +6509,7 @@ BrandWindow {
                 title: root.playbackScreenTitle("music_dna")
                 leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 RefreshIconButton {
@@ -6899,7 +6958,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: askDjLoader
         objectName: "askDjLoader"
         visible: root.activeScreen === "askdj"
@@ -7234,7 +7293,7 @@ BrandWindow {
         function scrollToTop() {
             readingAnchor = null
             searchKeyboardOpen = false
-            askDjMessagesView.positionViewAtBeginning()
+            askDjScroll.insetBounds.rewind()
         }
 
         function currentReadingAnchor() {
@@ -7405,7 +7464,7 @@ BrandWindow {
                 id: askDjToolbar
                 title: root.playbackScreenTitle("ask_dj")
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 GlassButton {
@@ -7747,6 +7806,8 @@ BrandWindow {
                                                 return djconnect.formatAskDjAnswer(body, askDjPanel.searchQuery)
                                             return djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery)
                                         }
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: visible ? body : ""
                                         text: formatted || body
                                         textFormat: formatted ? Text.StyledText : Text.PlainText
                                         color: BrandTheme.colors.text
@@ -8321,7 +8382,8 @@ BrandWindow {
                                                     clip: true
 
                                                     Image {
-                                                        visible: modelData.imageUrl && modelData.imageUrl.length > 0
+                                                        id: itemArtwork
+                                                        visible: status === Image.Ready
                                                         anchors.fill: parent
                                                         source: modelData.imageUrl || ""
                                                         fillMode: Image.PreserveAspectCrop
@@ -8333,7 +8395,8 @@ BrandWindow {
 
                                                     Text {
                                                         anchors.centerIn: parent
-                                                        visible: !modelData.imageUrl || modelData.imageUrl.length === 0
+                                                        objectName: "askDjItemArtworkFallback"
+                                                        visible: itemArtwork.status !== Image.Ready
                                                         text: "♪"
                                                         color: BrandTheme.colors.muted
                                                         font.pixelSize: 24
@@ -8342,6 +8405,10 @@ BrandWindow {
                                                 }
 
                                                 ColumnLayout {
+                                                    Accessible.role: Accessible.StaticText
+                                                    Accessible.ignored: askDjItemRow.playable
+                                                    Accessible.name: [modelData.title, modelData.subtitle, modelData.time]
+                                                        .filter(Boolean).join(" · ")
                                                     Layout.fillWidth: true
                                                     spacing: 2
 
@@ -8791,7 +8858,8 @@ BrandWindow {
                 objectName: "askDjJumpTop"
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.margins: 12
+                anchors.rightMargin: 12
+                anchors.bottomMargin: askDjScroll.bottomOverlay + 12
                 z: 2
                 width: 52
                 height: width
@@ -8934,6 +9002,8 @@ BrandWindow {
                 }
                 Text {
                     objectName: "askDjDeliveryStatus"
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                     text: visible && askDjDeliveryNotice.statusKey ? root.tr(askDjDeliveryNotice.statusKey) : ""
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.muted
@@ -9161,14 +9231,18 @@ BrandWindow {
     }
 
     Item {
+        id: sessionPage
         anchors.fill: parent
-        visible: root.activeScreen === "session" || root.activeScreen === "history" || root.activeScreen === "session-history"
+        readonly property bool routeOpen: parent.visible && !root.aboutOpen
+            && (root.activeScreen === "session" || root.activeScreen === "history" || root.activeScreen === "session-history")
+        visible: routeOpen && !vibeScapeLoader.active
         z: 17
         AppBackground { visible: !root.usesPageBackdrop }
         SessionScreen {
             id: sharedSessionScreen
             anchors.fill: parent
             backend: djconnect
+            routeOpen: sessionPage.routeOpen
             introductionNavigationTarget: bottomNav
             navigationBottomInset: root.navigationBottomInset
             trackInsightMoodSurface: trackInsightLoader.item && trackInsightLoader.item.canChooseSessionMood
@@ -9193,8 +9267,8 @@ BrandWindow {
                 if (destination === "session-history" && root.activeScreen === "askdj"
                         && sharedSessionScreen.returnToAskDj && askDjLoader.item)
                     root.askDjHistoryReturnReading = askDjLoader.item.currentReadingAnchor()
-                if (destination === "about") root.aboutOpen = true
-                else if (destination === "about-ai-costs") root.openAboutAiCosts()
+                if (destination === "about") root.openAboutFrom(sharedSessionScreen.connectionControl)
+                else if (destination === "about-ai-costs") root.openAboutAiCosts(sharedSessionScreen.connectionControl)
                 else root.activeScreen = destination
             }
         }
@@ -9203,7 +9277,7 @@ BrandWindow {
     GamesPanel {
         id: gamesPanel
         anchors.fill: parent
-        routeOpen: root.gamesOpen
+        routeOpen: root.gamesOpen && !root.aboutOpen
         foreground: root.active && !root.screenBlanked && !root.splashVisible
             && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
@@ -9223,7 +9297,8 @@ BrandWindow {
         radius: height / 2
         border.color: BrandTheme.colors.surfaceRaised
         border.width: 1
-        visible: !root.splashVisible && (djconnect.paired || djconnect.demoMode) && !djconnect.logsVisible && !djconnect.versionMismatchVisible
+        visible: routeVisible && !vibeScapeLoader.active
+        readonly property bool routeVisible: !root.splashVisible && (djconnect.paired || djconnect.demoMode) && !djconnect.logsVisible && !djconnect.versionMismatchVisible
             && !(queuePanelLoader.item && queuePanelLoader.item.keyboardOpen)
             && !(playlistsPanelLoader.item && playlistsPanelLoader.item.keyboardOpen)
         z: 25
@@ -10406,6 +10481,11 @@ BrandWindow {
         color: BrandTheme.colors.background
         visible: root.aboutOpen
         objectName: "aboutPanel"
+        Shortcut {
+            sequence: "Escape"
+            enabled: root.edgeBackRoute === "about"
+            onActivated: root.navigateEdgeBack("about")
+        }
         z: 22
         readonly property bool aiCostsVisible: visible && root.active && !root.screenBlanked
         onAiCostsVisibleChanged: djconnect.setAboutAiCostsVisible(aiCostsVisible)
@@ -10420,7 +10500,7 @@ BrandWindow {
             anchors.margins: 22
             title: root.tr("about")
             leadingGlass: false
-            leading: [ AboutTextAction { objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
+            leading: [ AboutTextAction { id: aboutClose; objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
         }
 
         Loader {
@@ -10439,11 +10519,17 @@ BrandWindow {
                 function scrollToStart() {
                     insetBounds.rewind()
                 }
-                function jumpToCosts() {
-                    const view = contentItem
-                    if (!view || !aboutAiCostsCard.visible) return
-                    const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
-                    view.contentY = insetBounds.clamp(top - topOverlay)
+                function jumpToCosts() { positionCosts.restart() }
+                Timer {
+                    id: positionCosts
+                    interval: 0
+                    onTriggered: {
+                        const view = aboutScroll.contentItem
+                        if (!root.aboutOpen || !view || !aboutAiCostsCard.visible) return
+                        aboutCostsHeading.forceActiveFocus(Qt.TabFocusReason)
+                        const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
+                        view.contentY = aboutScroll.insetBounds.clamp(top - aboutScroll.topOverlay)
+                    }
                 }
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -10460,7 +10546,7 @@ BrandWindow {
 
                     GlassCard {
                         Layout.fillWidth: true
-                    Text {
+                    AboutHeading {
                         text: root.tr("about_app_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
@@ -10500,7 +10586,7 @@ BrandWindow {
                                 enabled: !djconnect.updateCheckRunning
                                 onClicked: djconnect.checkForUpdates()
                             }
-                            Text {
+                            AboutReadout {
                                 objectName: "aboutUpdateCheckStatus"
                                 visible: djconnect.updateCheckStatus.length > 0
                                 text: visible ? root.tr(djconnect.updateCheckStatus) : ""
@@ -10511,10 +10597,19 @@ BrandWindow {
                                 Layout.fillWidth: true
                             }
                         }
-                        AboutFieldLabel { text: root.tr("web_address") }
-                        Text { text: djconnect.webPortalUrl; color: BrandTheme.colors.text; font.pixelSize: 18; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                        AboutFieldLabel {
+                            text: root.tr("web_address")
+                            visible: aboutWebPortal.visible
+                        }
+                        AboutValue {
+                            id: aboutWebPortal
+                            objectName: "aboutWebPortal"
+                            text: djconnect.webPortalUrl
+                            visible: text.length > 0
+                        }
                         AboutFieldLabel { text: root.tr("about_device_id") }
                         TextEdit {
+                            Accessible.name: text
                             objectName: "aboutDeviceId"
                             text: djconnect.deviceId
                             textFormat: TextEdit.PlainText
@@ -10552,7 +10647,7 @@ BrandWindow {
                         : connectionStatus === "ha_connection_unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
                     readonly property color routeColor: liveConnectionEligible && hasConfirmedTransport
                         ? connectionColor : BrandTheme.colors.muted
-                    Text {
+                    AboutHeading {
                         text: root.tr("about_connection_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
@@ -10563,22 +10658,13 @@ BrandWindow {
                     AboutFieldGrid {
 
                         AboutFieldLabel { text: root.tr("ha_connection_status") }
-                        Text {
+                        AboutReadout {
                             objectName: "aboutHaConnectionStatus"
                             readonly property string status: aboutConnectionCard.connectionStatus
                             text: root.tr(status)
                             textFormat: Text.PlainText
                             color: aboutConnectionCard.connectionColor
                             font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
-                        }
-                        AboutFieldLabel { text: root.tr("about_connection_type") }
-                        AboutValue {
-                            objectName: "aboutHaConnectionType"
-                            text: root.tr(aboutConnectionCard.connectionFallback
-                                || (djconnect.aboutConnectionMode === "ha_local_address" ? "about_connection_local"
-                                : djconnect.aboutConnectionMode === "ha_remote_address" ? "about_connection_remote"
-                                : "ha_connection_unconfirmed"))
-                            valueColor: aboutConnectionCard.routeColor
                         }
                         AboutFieldLabel { text: root.tr("transport") }
                         AboutValue {
@@ -10591,6 +10677,7 @@ BrandWindow {
                         }
                         AboutFieldLabel { text: root.tr("about_connection_server") }
                         TextEdit {
+                            Accessible.name: text
                             objectName: "aboutActiveHaAddress"
                             text: djconnect.aboutConnectionOrigin || root.tr(aboutConnectionCard.liveConnectionEligible
                                 ? "about_connection_route_unconfirmed" : "ha_address_inactive")
@@ -10606,7 +10693,7 @@ BrandWindow {
                             onVisibleChanged: if (!visible) deselect()
                         }
                         AboutFieldLabel { text: root.tr("music") }
-                        Text {
+                        AboutReadout {
                             objectName: "aboutMusicBackendStatus"
                             readonly property string availability: djconnect.aboutMusicAvailability
                             text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
@@ -10624,13 +10711,14 @@ BrandWindow {
                         Layout.fillWidth: true
                         readonly property var costs: djconnect.aboutAiCosts
 
-                        Text {
+                        AboutHeading {
+                            id: aboutCostsHeading
                             text: root.tr("ai_costs_title")
                             color: BrandTheme.colors.muted
                             font.pixelSize: 20
                             font.bold: true
                         }
-                        Text {
+                        AboutReadout {
                             text: root.tr("ai_costs_period")
                             color: BrandTheme.colors.muted
                             font.pixelSize: 18
@@ -10649,7 +10737,7 @@ BrandWindow {
                                 Layout.preferredHeight: 32
                                 Accessible.ignored: true
                             }
-                            Text {
+                            AboutReadout {
                                 text: root.tr("ai_costs_" + aboutAiCostsCard.costs.state)
                                 color: BrandTheme.colors.text
                                 font.pixelSize: 18
@@ -10668,7 +10756,7 @@ BrandWindow {
                                 columnSpacing: 16
                                 rowSpacing: 2
                                 Layout.fillWidth: true
-                                Text {
+                                AboutReadout {
                                     objectName: "aboutAiCostsChannel"
                                     text: root.tr("ai_costs_" + modelData.channel)
                                     color: BrandTheme.colors.text
@@ -10680,7 +10768,7 @@ BrandWindow {
                                     spacing: 2
                                     Layout.fillWidth: true
                                     Layout.maximumWidth: costRow.compact ? Infinity : aboutScroll.availableWidth * 0.4
-                                    Text {
+                                    AboutReadout {
                                         objectName: "aboutAiCostsAmount"
                                         text: typeof modelData.amount === "number"
                                             ? Number(modelData.amount).toLocaleCurrencyString(Qt.locale(djconnect.language), "€")
@@ -10691,7 +10779,7 @@ BrandWindow {
                                         horizontalAlignment: costRow.compact ? Text.AlignLeft : Text.AlignRight
                                         wrapMode: Text.Wrap
                                     }
-                                    Text {
+                                    AboutReadout {
                                         objectName: "aboutAiCostsPartial"
                                         visible: typeof modelData.amount === "number" && modelData.partial === true
                                         text: root.tr("ai_costs_partial")
@@ -10708,7 +10796,7 @@ BrandWindow {
 
                     GlassCard {
                         Layout.fillWidth: true
-                    Text {
+                    AboutHeading {
                         text: root.tr("about_notices_heading")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 20
@@ -10719,7 +10807,7 @@ BrandWindow {
                     AboutFieldGrid {
 
                         AboutFieldLabel { text: root.tr("copyright") }
-                        Text { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
+                        AboutReadout { text: "2026 Peter van Tol"; color: BrandTheme.colors.text; font.pixelSize: 20; Layout.fillWidth: true }
                         AboutFieldLabel { text: "GitHub" }
                         AboutTextAction {
                             objectName: "aboutSourceRepository"

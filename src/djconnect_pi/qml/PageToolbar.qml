@@ -18,11 +18,13 @@ Control {
     property string connectionIcon: "globe"
     property color connectionIconColor: BrandTheme.colors.text
     property string aboutLabel: ""
+    property string aiCostsLabel: ""
     property string aiBackendTitle: ""
     property string aiBackendMessage: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
-    signal aboutRequested()
+    signal aboutRequested(Item opener)
+    signal aiCostsRequested(Item opener)
     signal stopDemoRequested()
     signal pairAgainRequested()
     onVisibleChanged: if (!visible) connectionInfo.close()
@@ -32,13 +34,13 @@ Control {
     implicitHeight: compact ? 58 : 118
     Layout.fillWidth: true
     Layout.preferredHeight: implicitHeight
-    property GlassPopup connectionInfo: GlassPopup {
-        x: Math.max(0, bar.width - width); y: 62
-        width: Math.min(bar.width, 420); padding: 22
-        modal: true; dim: false
-        background: GlassSurface { elevated: true }
+    property ConnectionStatusPopup connectionInfo: ConnectionStatusPopup {
+        sourceControl: connectionButton
         contentItem: ColumnLayout {
-            Text { text: bar.connectionLabel; textFormat: Text.PlainText; font.bold: true; font.pixelSize: 24; color: BrandTheme.colors.text; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            ConnectionStatusPopup.Heading {
+                objectName: "pageToolbarConnectionHeading"
+                text: bar.connectionLabel
+            }
             ConnectionAboutAction {
                 objectName: "pageToolbarConnectionAbout"
                 visible: bar.aboutLabel.length > 0
@@ -46,7 +48,7 @@ Control {
                 status: bar.connectionText
                 onClicked: {
                     connectionInfo.close()
-                    bar.aboutRequested()
+                    bar.aboutRequested(connectionButton)
                 }
             }
             Text {
@@ -69,6 +71,11 @@ Control {
                 wrapMode: Text.Wrap
             }
             ConnectionAiBackendStatus {
+                costsLabel: bar.aiCostsLabel
+                onCostsRequested: {
+                    connectionInfo.close()
+                    bar.aiCostsRequested(connectionButton)
+                }
                 heading: bar.aiBackendTitle
                 message: bar.aiBackendMessage
             }
@@ -83,13 +90,10 @@ Control {
                     bar.pairAgainRequested()
                 }
             }
-            GlassButton {
+            ConnectionStatusPopup.StopDemoAction {
                 objectName: "pageToolbarStopDemo"
                 visible: bar.stopDemoLabel.length > 0
                 text: bar.stopDemoLabel
-                iconName: "end"
-                tint: BrandTheme.colors.danger
-                Layout.fillWidth: true
                 onClicked: {
                     connectionInfo.close()
                     bar.stopDemoRequested()
@@ -128,12 +132,14 @@ Control {
                 RowLayout {
                     id: trailingGroup; anchors.centerIn: parent; spacing: 2
                     GlassButton {
+                        id: connectionButton
                         objectName: "pageToolbarConnection"
                         visible: bar.showConnection
                         iconName: bar.connectionIcon
                         foregroundColor: bar.connectionIconColor
                         tertiary: true; implicitWidth: 52
                         Accessible.name: bar.connectionLabel
+                        Accessible.description: bar.connectionText
                         onClicked: connectionInfo.open()
                     }
                     RowLayout { id: trailingRow; spacing: 2 }

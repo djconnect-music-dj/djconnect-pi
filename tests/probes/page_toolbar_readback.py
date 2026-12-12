@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl, qInstallMessageHandler
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -28,6 +28,7 @@ Window {
     PageToolbar {
         id: toolbar; objectName: "toolbar"; width: parent.width - 40; x: 20; y: 20
         title: "Session / Musique / Einstellungen"
+        stopDemoLabel: "Stop demo mode"
         showConnection: true; connectionLabel: "Connection"; connectionText: "<b>synthetic</b>"
         leading: [ GlassButton { objectName: "delete"; iconName: "trash"; tertiary: true; onClicked: root.calls++ } ]
         GlassButton { objectName: "refresh"; iconName: "refresh"; tertiary: true; onClicked: root.calls++ }
@@ -58,6 +59,13 @@ def popup_visible():
     return value[0] if isinstance(value, tuple) else value
 QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, connection.mapToScene(QPointF(connection.width()/2, connection.height()/2)).toPoint())
 assert popup_visible() and window.property('calls') == 2
+stop = window.findChild(QQuickItem, 'pageToolbarStopDemo')
+assert stop.isVisible() and stop.property('iconName') == 'stop'
+assert stop.property('destructive') and stop.property('foregroundColor') == QColor('#FF453A')
+for tint, destructive in (('#FF453A', True), ('#D638F5', False), ('#FF899B', True)):
+    stop.setProperty('tint', QColor(tint))
+    assert stop.property('destructive') == destructive
+    assert stop.property('background').property('destructive') == destructive
 bar.setVisible(False)
 assert not popup_visible()
 bar.setVisible(True)

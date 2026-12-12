@@ -99,39 +99,21 @@ GlassCard {
         wrapMode: TextEdit.WordWrap
         ContributionTap {}
     }
-    component RetainedAskButton: GlassButton {
-        objectName: "sessionRetainedAskAbout"
-        visible: historyCard.canAsk
-        enabled: !historyCard.selectionBusy
-        iconName: "chat"
-        tertiary: true
-        padding: 0
-        Layout.preferredWidth: 44; Layout.preferredHeight: 44
-        Layout.alignment: Qt.AlignTop
-        Accessible.name: historyCard.translate("session_ask_about")
-        ToolTip.text: Accessible.name
-        ToolTip.visible: hovered
-        onClicked: historyCard.askAboutEntry()
-    }
-    readonly property bool playbackRow: entry.kind === "playback_observed" && !sourceWithdrawn
-    Layout.fillWidth: true
-    RowLayout {
-        Layout.fillWidth: true
-        visible: !historyCard.playbackRow
-        spacing: historyCard.compactPhoto ? 10 : 18
-        GlassArtworkFrame {
-            id: contributionFrame
-            objectName: "sessionRetainedContributionArtworkFrame"
-            visible: historyCard.contributionArtworkAvailable && historySources.ready && contributionImage.status === Image.Ready
-            Layout.preferredWidth: 104 * (entryArtwork.width || 1) / Math.max(entryArtwork.width || 1, entryArtwork.height || 1)
-            Layout.preferredHeight: 104 * (entryArtwork.height || 1) / Math.max(entryArtwork.width || 1, entryArtwork.height || 1)
-            Layout.alignment: Qt.AlignLeft
+    component RetainedCover: Loader {
+        id: coverLoader
+        required property string frameName
+        required property string imageName
+        required property bool admitted
+        visible: active && admitted && item && item.ready
+        sourceComponent: GlassArtworkFrame {
+            objectName: coverLoader.frameName
+            readonly property bool ready: coverImage.status === Image.Ready
             Image {
-                id: contributionImage
-                objectName: "sessionRetainedContributionArtwork"
+                id: coverImage
+                objectName: coverLoader.imageName
                 anchors.fill: parent
                 sourceSize: historyCard.thumbnailDecodeSize
-                source: historyCard.contributionArtworkAvailable && historySources.ready ? historyCard.entryArtwork.source : ""
+                source: coverLoader.admitted ? historyCard.entryArtwork.source : ""
                 cache: false
                 asynchronous: true
                 retainWhileLoading: false
@@ -140,6 +122,53 @@ GlassCard {
                 Accessible.name: visible ? (historyCard.entryArtwork.alt || "") : ""
                 Accessible.role: Accessible.Graphic
             }
+        }
+    }
+    component RetainedAction: Loader {
+        id: actionLoader
+        required property string buttonName
+        required property string labelKey
+        property string actionIcon: "chat"
+        signal requested()
+        visible: active
+        Layout.preferredWidth: 44; Layout.preferredHeight: 44
+        Layout.alignment: Qt.AlignTop
+        function trigger() {
+            if (visible && enabled && item) requested()
+        }
+        sourceComponent: GlassButton {
+            objectName: actionLoader.buttonName
+            iconName: actionLoader.actionIcon
+            tertiary: true
+            padding: 0
+            Accessible.name: historyCard.translate(actionLoader.labelKey)
+            ToolTip.text: Accessible.name
+            ToolTip.visible: hovered
+            onClicked: actionLoader.trigger()
+        }
+    }
+    component RetainedAskButton: RetainedAction {
+        active: parent.visible && historyCard.canAsk
+        enabled: !historyCard.selectionBusy
+        buttonName: "sessionRetainedAskAbout"
+        labelKey: "session_ask_about"
+        onRequested: historyCard.askAboutEntry()
+    }
+    readonly property bool playbackRow: entry.kind === "playback_observed" && !sourceWithdrawn
+    Layout.fillWidth: true
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !historyCard.playbackRow
+        spacing: historyCard.compactPhoto ? 10 : 18
+        RetainedCover {
+            id: contributionFrame
+            active: entry.kind === "dj_moment"
+            admitted: historyCard.contributionArtworkAvailable && historySources.ready
+            frameName: "sessionRetainedContributionArtworkFrame"
+            imageName: "sessionRetainedContributionArtwork"
+            Layout.preferredWidth: 104 * (entryArtwork.width || 1) / Math.max(entryArtwork.width || 1, entryArtwork.height || 1)
+            Layout.preferredHeight: 104 * (entryArtwork.height || 1) / Math.max(entryArtwork.width || 1, entryArtwork.height || 1)
+            Layout.alignment: Qt.AlignLeft
         }
         Loader {
             active: historySources.ready && !historyCard.sourceWithdrawn && !contributionFrame.visible
@@ -181,43 +210,28 @@ GlassCard {
             color: BrandTheme.colors.text; font.pixelSize: 24; font.bold: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; Layout.fillWidth: true
         }
         RetainedAskButton {}
-        GlassButton {
+        RetainedAction {
             id: useAsDraft
-            objectName: "sessionRetainedConversationUseAsDraft"
             readonly property string body: retainedBody.text
-            visible: historyCard.draftAvailable && !historyCard.sourceWithdrawn && retainedBody.hasBody
+            active: parent.visible && historyCard.draftAvailable && !historyCard.sourceWithdrawn && retainedBody.hasBody
                 && ((entry.kind === "conversation_user" && entry.role === "user")
                     || (entry.kind === "conversation_dj" && entry.role === "assistant"))
                 && (entry.input_type === "text" || entry.input_type === "voice") && !!entry.turn_id
                 && body.trim().length > 0 && body.trim().length <= 4000
             enabled: historyCard.draftEnabled
-            iconName: "text_cursor"
-            tertiary: true
-            padding: 0
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            Layout.alignment: Qt.AlignTop
-            Accessible.name: historyCard.translate("ask_dj_use_as_draft")
-            ToolTip.text: Accessible.name
-            ToolTip.visible: hovered
-            onClicked: if (visible && enabled) historyCard.draftRequested(entry.session_id, entry.entry_id, entry.turn_id, body)
+            buttonName: "sessionRetainedConversationUseAsDraft"
+            labelKey: "ask_dj_use_as_draft"
+            actionIcon: "text_cursor"
+            onRequested: historyCard.draftRequested(entry.session_id, entry.entry_id, entry.turn_id, body)
         }
-        GlassButton {
+        RetainedAction {
             id: reportReply
-            objectName: "sessionReplyFeedback"
-            visible: historyCard.feedbackAvailable && historySources.ready && !historyCard.sourceWithdrawn
+            active: parent.visible && historyCard.feedbackAvailable && historySources.ready && !historyCard.sourceWithdrawn
                 && entry.kind === "conversation_dj" && entry.role === "assistant" && !!entry.turn_id
                 && !!String(entry.text || "").trim()
-            iconName: "chat"
-            tertiary: true
-            padding: 0
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            Layout.alignment: Qt.AlignTop
-            Accessible.name: historyCard.translate("ask_dj_feedback_title")
-            ToolTip.text: Accessible.name
-            ToolTip.visible: hovered
-            onClicked: historyCard.feedbackRequested(entry.session_id, entry.entry_id)
+            buttonName: "sessionReplyFeedback"
+            labelKey: "ask_dj_feedback_title"
+            onRequested: historyCard.feedbackRequested(entry.session_id, entry.entry_id)
         }
     }
     // Ordinary Flow replies do not need the optional provenance widgets or
@@ -314,10 +328,14 @@ GlassCard {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             spacing: 8
-            LiveImpressionEvent {
-                visible: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
-                impression: historyCard.impression
-                translate: historyCard.translate
+            Loader {
+                active: historySources.ready && !historyCard.sourceWithdrawn && !!historyCard.impression.lead
+                visible: active
+                Layout.fillWidth: true
+                sourceComponent: LiveImpressionEvent {
+                    impression: historyCard.impression
+                    translate: historyCard.translate
+                }
             }
             RowLayout {
                 visible: retainedBody.hasBody
@@ -340,7 +358,8 @@ GlassCard {
                     useCardMenu: historyCard.conversationMenu || historyCard.compactContributionActions
                     onCardMenuRequested: position => deleteAction.openContext(retainedBody, position)
                     copyScope: historyCard.copyScope
-                    text: historyCard.impressionExpanded ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
+                    text: historyCard.sourceWithdrawn ? "" : historyCard.impressionExpanded
+                        ? (entry.text || "") : (historyCard.impression.lead || entry.text || "")
                     readonly property bool hasBody: historySources.ready && text.length > 0 && !historyCard.played.title
                         && !historyCard.played.artist && !historyCard.played.album
                     visible: hasBody
@@ -349,13 +368,16 @@ GlassCard {
                     ContributionTap {}
                 }
             }
-            GlassButton {
-                objectName: "sessionRetainedImpressionExpand"
-                visible: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
-                text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
-                wrapText: true
-                tertiary: true
-                onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
+            Loader {
+                active: retainedBody.hasBody && !!historyCard.impression.lead && historyCard.impression.lead !== entry.text
+                visible: active
+                sourceComponent: GlassButton {
+                    objectName: "sessionRetainedImpressionExpand"
+                    text: historyCard.translate(historyCard.impressionExpanded ? "live_impression_read_less" : "live_impression_read_more")
+                    wrapText: true
+                    tertiary: true
+                    onClicked: historyCard.expandedImpressionId = historyCard.impressionExpanded ? "" : entry.entry_id
+                }
             }
         }
     }
@@ -485,29 +507,16 @@ GlassCard {
         visible: historySources.ready && historyCard.playbackRow
         Layout.fillWidth: true
         spacing: historyCard.compactPhoto ? 10 : 18
-        GlassArtworkFrame {
-            objectName: "sessionRetainedPlaybackCoverFrame"
-            visible: playbackCover.status === Image.Ready
+        RetainedCover {
+            active: entry.kind === "playback_observed"
+            admitted: historyCard.visible && historyCard.playbackRow && historySources.ready
+                && historyCard.entryArtwork.role === "playback_thumbnail"
+                && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
+            frameName: "sessionRetainedPlaybackCoverFrame"
+            imageName: "sessionRetainedPlaybackCover"
             Layout.preferredWidth: historyCard.compactPhoto ? 84 : 124
             Layout.preferredHeight: Layout.preferredWidth
             Layout.alignment: Qt.AlignTop
-            Image {
-                id: playbackCover
-                objectName: "sessionRetainedPlaybackCover"
-                anchors.fill: parent
-                sourceSize: historyCard.thumbnailDecodeSize
-                readonly property bool authorized: historyCard.visible && historyCard.playbackRow && historySources.ready
-                    && historyCard.entryArtwork.role === "playback_thumbnail"
-                    && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
-                source: authorized ? historyCard.entryArtwork.source : ""
-                cache: false
-                asynchronous: true
-                retainWhileLoading: false
-                smooth: true
-                fillMode: Image.PreserveAspectFit
-                Accessible.name: visible ? historyCard.entryArtwork.alt : ""
-                Accessible.role: Accessible.Graphic
-            }
         }
         ColumnLayout {
             id: playbackDetails
@@ -566,14 +575,17 @@ GlassCard {
             Layout.fillWidth: true
         }
     }
-    GlassButton {
-        objectName: "sessionRetainedEntryArtworkLoad"
-        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.can_prepare === true
-        enabled: !historyCard.entryArtwork.prepare_busy
-        text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
-        wrapText: true
-        tertiary: true
-        onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+    Loader {
+        active: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.can_prepare === true
+        visible: active
+        sourceComponent: GlassButton {
+            objectName: "sessionRetainedEntryArtworkLoad"
+            enabled: !historyCard.entryArtwork.prepare_busy
+            text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
+            wrapText: true
+            tertiary: true
+            onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+        }
     }
     Text {
         objectName: "sessionRetainedEntryArtworkStatus"
@@ -584,15 +596,18 @@ GlassCard {
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }
-    GlassButton {
-        objectName: "sessionRetainedMusicOriginDiscover"
-        visible: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.can_discover_original
-        enabled: !historyCard.selectionBusy
-        text: historyCard.translate("music_origin_discover")
-        wrapText: true
+    Loader {
+        active: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.can_discover_original
+        visible: active
         Layout.fillWidth: true
-        tertiary: true
-        onClicked: historyCard.discoverOriginal(entry.session_id, entry.entry_id)
+        sourceComponent: GlassButton {
+            objectName: "sessionRetainedMusicOriginDiscover"
+            enabled: !historyCard.selectionBusy
+            text: historyCard.translate("music_origin_discover")
+            wrapText: true
+            tertiary: true
+            onClicked: historyCard.discoverOriginal(entry.session_id, entry.entry_id)
+        }
     }
     ColumnLayout {
         id: attributionRail
@@ -644,8 +659,8 @@ GlassCard {
             .concat(historyCard.compactContributionActions && historyCard.canExplore && !historyCard.selectionBusy
                 ? [{name: "explore", label: historyCard.translate("ask_dj_tell_more")}] : [])
         onContextActionRequested: name => {
-            if (name === "draft") useAsDraft.clicked()
-            else if (name === "feedback") reportReply.clicked()
+            if (name === "draft") useAsDraft.trigger()
+            else if (name === "feedback") reportReply.trigger()
             else if (name === "explore" && historyCard.compactContributionActions
                     && historyCard.canExplore && !historyCard.selectionBusy)
                 historyCard.tellMore(entry.session_id, entry.entry_id)

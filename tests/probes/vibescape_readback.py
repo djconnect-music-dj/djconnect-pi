@@ -2,15 +2,21 @@ import json
 import socket
 import sys
 import tempfile
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import (
+    QAccessible,
+    QAccessibleActionInterface,
+    QColor,
+    QGuiApplication,
+)
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.brand_theme import apply_palette
@@ -36,6 +42,14 @@ def find(item, name):
         if r is not None:
             return r
     return None
+
+
+def exposed_nodes(item):
+    yield item.role(), item.text(QAccessible.Text.Name)
+    for index in range(item.childCount()):
+        child = item.child(index)
+        if child and child.isValid() and not child.state().invisible:
+            yield from exposed_nodes(child)
 
 
 def startup_visible(w):
@@ -149,15 +163,6 @@ with (
             reset()
             button = find(w.contentItem(), "sessionVibeScapeMode")
             assert button is not None
-            if profile != "pi5-arm64":
-                assert not button.property("visible")
-                assert not w.property("vibeScapeAllowed")
-                w.openVibeScape(88)
-                assert not w.property("vibeScapeRequested")
-                rows.append(
-                    {"profile": profile, "locale": lang, "case": "no-entry-or-loader"}
-                )
-                continue
             assert w.property("vibeScapeAllowed"), (
                 w.property("active"),
                 b.paired,
@@ -170,7 +175,12 @@ with (
             if "--slow-splash" in sys.argv:
                 assert startup_visible(w), "slow-startup fixture did not exercise overlay"
             wait_for_startup(w)
-            click(w, button)
+            point = button.mapToScene(button.boundingRect().center()).toPoint()
+            touch_device = QTest.createTouchDevice()
+            sequence = QTest.touchEvent(w, touch_device, False)
+            sequence.press(0, point, w).commit()
+            sequence.release(0, point, w).commit()
+            QTest.qWait(100)
             visit = find(w.contentItem(), "vibeScapeVisit")
             w.grabWindow().save(str(OUT / f"{lang}-after.png"))
             assert visit is not None, (
@@ -183,6 +193,15 @@ with (
                 w.property("active"),
                 warnings,
             )
+            exposed = list(exposed_nodes(QAccessible.queryAccessibleInterface(w)))
+            assert (QAccessible.Role.Grouping, "VibeScape") in exposed
+            assert exposed.count((QAccessible.Role.Button, "Flow")) == 1
+            assert (QAccessible.Role.Button, "Wachtrij") not in exposed
+            assert (QAccessible.Role.Button, "Verversen") not in exposed
+            status = "vibescape_persona_unavailable" if visit.property("renderable") else "vibescape_unavailable"
+            assert (QAccessible.Role.StaticText, TRANSLATIONS[lang][status]) in exposed
+            accessible_visit = QAccessible.queryAccessibleInterface(visit)
+            assert accessible_visit.text(QAccessible.Text.Description) == TRANSLATIONS[lang]["vibescape_persona_unavailable"]
             strip = find(visit, "vibeScapeModeStrip")
             assert not owner.musicCanvas.toolbar_poll.isActive()
             source_strip = find(screen, "sessionModeStrip")
@@ -206,10 +225,22 @@ with (
                                  if item.property("text") == mode.property("text"))
                     assert not label.property("truncated") and mode.height() == 48
             control_point = strip.mapToScene(QPoint(210, 32)).toPoint()
-            click(w, selected)
+            if width == 720:
+                point = selected.mapToScene(selected.boundingRect().center()).toPoint()
+                sequence.press(0, point, w).commit()
+                sequence.release(0, point, w).commit()
+                QTest.qWait(100)
+            else:
+                click(w, selected)
             assert not visit.property("controlsVisible") and not strip.isEnabled()
             QTest.qWait(240)
             assert not strip.isVisible() and strip.opacity() == 0
+            actions = QAccessible.queryAccessibleInterface(visit).actionInterface()
+            press = QAccessibleActionInterface.pressAction()
+            assert actions and press in actions.actionNames()
+            actions.doAction(press)
+            assert visit.property("controlsVisible")
+            visit.hideControls()
             canvas_point = QPoint(w.width() // 2, 300)
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
             QTest.qWait(50)
@@ -267,7 +298,7 @@ with (
             assert visit.property("controlsVisible") and flow.property("activeFocus")
             QTest.qWait(3200)
             assert visit.property("controlsVisible") and flow.property("activeFocus")
-            final_control = find(visit, "vibeScapeHelpButton") if "--mesa-dynamics" in sys.argv else selected
+            final_control = find(visit, "vibeScapeHelpButton") if visit.property("renderable") else selected
             QTest.keyClick(w, Qt.Key_Backtab)
             QTest.qWait(30)
             assert final_control.property("activeFocus"), w.activeFocusItem().objectName()
@@ -295,6 +326,16 @@ with (
             broadcast["session"]["persona_revision"] = 2
             owner.changed.emit()
             assert visit.property("persona") == "" and visit.property("baselineMotion") == 0.12
+            assert find(visit, "vibeScapeCompactField") is None
+            assert find(visit, "vibeScapeShader") is None
+            if visit.property("renderable"):
+                tint = QColor(visit.property("scenePalette").toVariant()[0])
+                fill = visit.property("color")
+                for channel in ("red", "green", "blue"):
+                    assert abs(getattr(fill, channel)() - round(getattr(tint, channel)() * 0.025)) <= 1
+                stable_phase = visit.property("phase")
+                QTest.qWait(170)
+                assert visit.property("phase") == stable_phase
             visit.impulse(80, 180, 2.4)
             assert strength.evaluate() == (0, False)
             broadcast["session"].update(dj_persona="radio_dj", persona_revision=2)
@@ -361,23 +402,72 @@ with (
                 visit.impulse(80, 180, 2.4)
             assert visit.setProperty("dynamics", 0.5)
             assert visit.setProperty("touches", [])
-            if "--mesa-dynamics" in sys.argv:
-                assert visit.property("renderable") and find(visit, "vibeScapeShader")
+            if profile == "pi-zero-2w-arm64" or "--mesa-dynamics" in sys.argv:
+                field = find(visit, "vibeScapeCompactField" if width == 720 else "vibeScapeShader")
+                assert visit.property("renderable") and field is not None
+                if width == 720:
+                    assert field.width() == field.height() == 180
+                    assert find(visit, "vibeScapeShader") is None
+                    visit.setProperty("reduceMotion", True)
+                    QTest.qWait(120)
+                    phase = visit.property("phase")
+                    def field_pixels(window):
+                        return window.grabWindow().copy(32, 270, 650, 200)
+                    still = field_pixels(w)
+                    assert len({still.pixel(x, y) for x in range(0, 650, 8)
+                                for y in range(0, 200, 8)}) > 15
+                    QTest.qWait(220)
+                    assert phase == visit.property("phase") and still == field_pixels(w)
+                    visit.setProperty("reduceMotion", False)
+                    QTest.qWait(350)
+                    assert phase < visit.property("phase") and still != field_pixels(w)
                 slider = find(visit, "vibeScapeDynamics")
                 percent = find(visit, "vibeScapeDynamicsPercent")
-                click(w, find(visit, "vibeScapeHelpButton"))
+                help_button = find(visit, "vibeScapeHelpButton")
+                click(w, help_button)
                 close_help = find(w.contentItem(), "vibeScapeCloseHelp")
-                assert close_help.isVisible() and visit.property("controlsVisible")
+                assert close_help.hasActiveFocus() and visit.property("controlsVisible")
+                modal_actions = [
+                    name for role, name in exposed_nodes(QAccessible.queryAccessibleInterface(w))
+                    if role in (QAccessible.Role.Button, QAccessible.Role.Slider)
+                ]
+                assert modal_actions == [TRANSLATIONS["nl"]["close"]], modal_actions
+                for modifier in (Qt.NoModifier, Qt.ShiftModifier):
+                    QTest.keyClick(w, Qt.Key_Tab, modifier)
+                    assert close_help.hasActiveFocus()
+                QTest.keyClick(w, Qt.Key_Escape)
+                assert not close_help.isVisible() and help_button.hasActiveFocus()
+                click(w, help_button)
                 click(w, close_help)
-                assert not close_help.isVisible() and visit.property("controlsVisible")
+                assert not close_help.isVisible() and help_button.hasActiveFocus()
+                QTest.mouseMove(w, QPoint(w.width() // 2, w.height() // 2))
+                visit.forceActiveFocus()
+                QTest.keyClick(w, Qt.Key_Backtab)
+                assert help_button.property("visualFocus")
+                QTest.keyClick(w, Qt.Key_Space)
+                QTest.qWait(100)
+                assert close_help.property("visualFocus")
+                QTest.keyClick(w, Qt.Key_Escape)
+                QTest.qWait(100)
+                assert help_button.property("visualFocus") and visit.property("controlsEngaged")
                 assert slider.property("visible") and slider.height() >= 44
+                handle = slider.property("handle")
+                frame = w.grabWindow()
+                thumb_center = handle.mapToScene(handle.boundingRect().center()) * frame.devicePixelRatio()
+                assert frame.pixelColor(thumb_center.toPoint()).lightness() > 225
                 assert visit.property("dynamics") == 0.5
                 for locale in ("en", "nl", "de", "fr", "es"):
                     b.setLanguage(locale)
                     QTest.qWait(30)
+                    assert accessible_visit.text(QAccessible.Text.Description) == TRANSLATIONS[locale]["vibescape_world_festival"]
                     assert percent.property("text") == TRANSLATIONS[locale]["vibescape_dynamics_percent"].replace("%1", "50")
                     assert find(visit, "vibeScapeDynamicsCalm").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_calm"]
                     assert find(visit, "vibeScapeDynamicsIntense").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_intense"]
+                    follow = find(visit, "vibeScapeDynamicsFollow")
+                    reset_button = find(visit, "vibeScapeResetDynamics")
+                    assert follow.property("text") == TRANSLATIONS[locale]["vibescape_dynamics_default"]
+                    assert QAccessible.queryAccessibleInterface(reset_button).text(QAccessible.Text.Name) == follow.property("text")
+                    assert not follow.property("truncated")
                 point = slider.mapToScene(QPoint(int(slider.width() * 0.8), int(slider.height() / 2))).toPoint()
                 QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, point)
                 QTest.qWait(100)
@@ -389,6 +479,31 @@ with (
                 click(w, find(visit, "vibeScapeResetDynamics"))
                 assert visit.property("dynamics") == slider.property("value") == 0.5
                 assert mode.property("text") == TRANSLATIONS["es"]["vibescape_dynamics_default"]
+                # Fixed phase and composition isolate the geometry from animation and status labels.
+                assert visit.setProperty("reduceMotion", True)
+                relevant_area = (width // 8, height // 3, width * 3 // 4, height // 3)
+                fingerprints = {}
+                for revision, persona in enumerate(("home_dj", "radio_dj", "club_dj", "festival_dj", "home_dj"), 5):
+                    broadcast["session"].update(dj_persona=persona, persona_revision=revision)
+                    owner.changed.emit()
+                    assert visit.property("persona") == persona
+                    assert accessible_visit.text(QAccessible.Text.Description) == TRANSLATIONS["es"]["vibescape_world_" + persona.removesuffix("_dj")]
+                    QTest.qWait(120)
+                    image = w.grabWindow().copy(*relevant_area)
+                    digest = sha256(image.constBits()).digest()
+                    assert fingerprints.get(persona, digest) == digest
+                    fingerprints[persona] = digest
+                    if persona == "home_dj" and width == 720:
+                        # Keep phase fixed while sampling an admitted contact over the ribbon.
+                        assert visit.setProperty("touchClock", 0.16)
+                        assert visit.setProperty("touches", [{"x": 0.0, "y": -0.30, "at": 0, "strength": 2.4}])
+                        QTest.qWait(120)
+                        assert w.grabWindow().copy(*relevant_area) != image
+                        assert visit.setProperty("touches", [])
+                        QTest.qWait(120)
+                        assert w.grabWindow().copy(*relevant_area) == image
+                assert len(set(fingerprints.values())) == 4
+                assert visit.setProperty("reduceMotion", False)
                 b.setLanguage(lang)
                 QTest.qWait(30)
             else:
@@ -454,11 +569,47 @@ with (
             click(w, find(w.contentItem(), "vibeScapeForecast"))
             assert not w.property("vibeScapeRequested")
             assert screen.property("showForecast")
-            click(w, find(w.contentItem(), "sessionVibeScapeMode"))
-            assert find(w.contentItem(), "vibeScapeVisit").property("activeFocus")
-            QTest.keyClick(w, Qt.Key_Escape)
-            QTest.qWait(80)
-            assert not w.property("vibeScapeRequested") and screen.property("showForecast")
+            owner._retained_flow = [{
+                "session_id": "original-session", "entry_id": f"entry-{index}", "turn_id": f"turn-{index}",
+                "kind": "conversation_dj", "role": "assistant", "input_type": "text",
+                "occurred_at": "2026-01-02T10:01:00Z", "retained_until": "2099-01-01T00:00:00Z",
+                "text": "Synthetische regel. " * 18,
+            } for index in range(12)]
+            owner._retained_flow[0].update(
+                kind="dj_moment", moment_type="live_impression", archive_basis="public_live_impression_v1",
+                live_impression_display={"lead": "Korte indruk"},
+            )
+            owner.changed.emit()
+            for return_to in ("sessionForecastScroll", "sessionHistoryScroll"):
+                forecast = return_to == "sessionForecastScroll"
+                screen.setProperty("forecastMode", forecast)
+                QTest.qWait(120)
+                reader = find(screen, return_to).property("contentItem")
+                view = find(screen, return_to)
+                end, _ = QQmlExpression(QQmlEngine.contextForObject(view), view, "insetBounds.end").evaluate()
+                offset = min(reader.property("contentY") + 12, end)
+                reader.setProperty("contentY", offset)
+                if not forecast:
+                    flow_rows = find(screen, "sessionConversationRows")
+                    assert flow_rows.property("count") == 12
+                    expand = find(screen, "sessionRetainedImpressionExpand")
+                    assert expand is not None
+                    card = expand.parentItem()
+                    while card.objectName() != "sessionConversationCard":
+                        card = card.parentItem()
+                    expand.clicked.emit()
+                    assert card.property("impressionExpanded")
+                click(w, find(w.contentItem(), "sessionVibeScapeMode"))
+                if not forecast:
+                    assert isValid(card) and card.property("impressionExpanded")
+                assert find(w.contentItem(), "vibeScapeVisit").property("activeFocus")
+                QTest.keyClick(w, Qt.Key_Escape)
+                QTest.qWait(80)
+                assert not w.property("vibeScapeRequested") and screen.property("showForecast") == forecast
+                assert (QAccessible.Role.Button, "Wachtrij") in exposed_nodes(QAccessible.queryAccessibleInterface(w))
+                assert button.hasActiveFocus(), w.activeFocusItem().objectName()
+                assert find(screen, return_to).property("contentItem") is reader
+                assert abs(reader.property("contentY") - offset) <= 1, (return_to, offset, reader.property("contentY"), end)
             # Local gestures never send actions. Foreground recovery and returning
             # to Flow or Horizon can restart their independent read-only work.
             jobs = [
@@ -494,24 +645,20 @@ with (
         intro_skip = find(w.contentItem(), "sessionIntroductionSkip")
         if intro_skip is not None and intro_skip.isVisible():
             click(w, intro_skip)
-        if profile == "pi5-arm64":
-            assert w.property("vibeScapeAllowed")
-            if w.property("trackArtworkOpen"):
-                w.setProperty("trackArtworkOpen", False)
-                QTest.qWait(120)
-            click(w, find(w.contentItem(), "sessionVibeScapeMode"))
-            assert find(w.contentItem(), "vibeScapeVisit")
-            assert w.property("vibeScapeOwner") == ""
-            owner.end("demo-session")
-            assert not w.property("vibeScapeRequested")
-            owner.start("groove")
+        assert w.property("vibeScapeAllowed")
+        if w.property("trackArtworkOpen"):
+            w.setProperty("trackArtworkOpen", False)
             QTest.qWait(120)
-            assert not w.property("vibeScapeRequested")
-            click(w, find(w.contentItem(), "sessionVibeScapeMode"))
-            assert find(w.contentItem(), "vibeScapeVisit")
-        else:
-            assert not w.property("vibeScapeAllowed")
-            assert not find(w.contentItem(), "sessionVibeScapeMode").isVisible()
+        click(w, find(w.contentItem(), "sessionVibeScapeMode"))
+        assert find(w.contentItem(), "vibeScapeVisit")
+        assert w.property("vibeScapeOwner") == ""
+        owner.end("demo-session")
+        assert not w.property("vibeScapeRequested")
+        owner.start("groove")
+        QTest.qWait(120)
+        assert not w.property("vibeScapeRequested")
+        click(w, find(w.contentItem(), "sessionVibeScapeMode"))
+        assert find(w.contentItem(), "vibeScapeVisit")
         b.exitDemoMode()
         assert not w.property("vibeScapeRequested")
         for pool in pools:

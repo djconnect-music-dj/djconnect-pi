@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -83,18 +83,29 @@ try:
     good = item("settingsAppGroup")
     wait_for(lambda: good.width() > 0 and not item("launchSplash").isVisible())
     QTest.qWait(160)
-    assert groups.property("columns") == (1 if width == 720 else 2)
+    assert abs(groups.width() - scroll.property("availableWidth")) <= 1
     cards = [item(name) for name in (
         "settingsAppGroup", "settingsProfileHeading", "settingsMusicDnaGroup",
         "settingsDisplayGroup", "settingsConnectionGroup", "settingsMaintenanceGroup", "settingsDeviceGroup",
     )]
     positions = [scene_position(card) for card in cards]
-    assert len({round(position.x()) for position in positions}) == (1 if width == 720 else 2)
+    assert len({round(position.x()) for position in positions}) == 1
     assert all(abs(card.width() - good.width()) <= 1 for card in cards)
-    if width == 720:
-        assert all(right.y() > left.y() for left, right in itertools.pairwise(positions))
-    else:
-        assert all(abs(left.y() - right.y()) <= 1 for left, right in zip(positions[::2], positions[1::2]))
+    assert all(scene_position(left).y() + left.height() <= scene_position(right).y()
+               for left, right in itertools.pairwise(cards))
+    for control_name, label_key in (("settingsPairAgain", "settings_pairing"),
+                                    ("askDjExportButton", "settings_chat_history"),
+                                    ("musicDnaImportButton", "settings_listening_profile")):
+        action = item(control_name)
+        field = next(part for part in descendants(action) if part.property("text") == backend.t(label_key))
+        value = next(part for part in descendants(action) if part != action and part.property("text") == action.property("text"))
+        assert scene_position(field).x() + field.width() <= scene_position(value).x()
+        surface = next(child for child in descendants(action) if child.objectName() == "settingsActionSurface")
+        assert surface.isVisible() and surface.height() >= 44 and surface.width() >= 44
+        assert scene_position(field).x() + field.width() <= scene_position(surface).x()
+        right = value.mapToScene(QPointF(value.width(), 0)).x()
+        assert abs(surface.mapToScene(QPointF(surface.width(), 0)).x() - right) <= 1, control_name
+    assert scene_position(item("musicDnaSettingsClear")).y() < scene_position(item("musicDnaExportButton")).y()
     assert scroll.property("contentHeight") > cards[-1].height()
     for control_name in (
         "settingsLanguage", "glassAppearanceToggle", "settingsScreenTimeout", "settingsBrightness",
@@ -113,6 +124,9 @@ try:
     assert all(a < b for a, b in itertools.pairwise(app_y)), app_y
     assert "settingsBrightness" not in app_children
     assert "settingsRebootDevice" not in app_children
+    glass_ax = QAccessible.queryAccessibleInterface(item("glassAppearanceToggle"))
+    assert glass_ax.text(QAccessible.Text.Name) == backend.t("glass_title")
+    assert glass_ax.text(QAccessible.Text.Description).startswith(backend.t("glass_description"))
     assert item("settingsLanguage").property("currentValue") == language
     assert not item("settingsOpenLocalTerminal").isEnabled()
     # Complete the synthetic on-open profile read without a real request.
@@ -219,7 +233,9 @@ try:
                          control.mapToScene(control.boundingRect().center()).toPoint())
 
     wait_for(lambda: shown("pageToolbarConnection") is not None)
-    click_center(shown("pageToolbarConnection"))
+    connection = shown("pageToolbarConnection")
+    assert QQmlExpression(QQmlEngine.contextForObject(connection), connection, "Accessible.name").evaluate() == (backend.t("ha_connection_status"), False)
+    click_center(connection)
     wait_for(lambda: shown("pageToolbarConnectionAbout") is not None)
     info = shown("pageToolbarConnectionAbout")
     glyph = shown("connectionAboutGlyph")
@@ -230,6 +246,16 @@ try:
     click_center(glyph)
     about = item("aboutPanel")
     wait_for(about.isVisible)
+    close = item("aboutClose")
+    wait_for(lambda: window.activeFocusItem() is close)
+    queue = item("queuePanel")
+    assert not queue.isVisible()
+    connection_ax = QAccessible.queryAccessibleInterface(connection)
+    assert connection_ax.state().invisible
+    for _ in range(12):
+        QTest.keyClick(window, Qt.Key_Tab)
+        assert window.activeFocusItem() not in set(descendants(queue))
+    close.forceActiveFocus()
     assert item("aboutAppVersion").property("text") == backend.version
     assert item("aboutDeviceName").property("text") == backend.deviceName
     banner_items = tuple(descendants(about))
@@ -243,6 +269,19 @@ try:
     assert tagline.property("text") == backend.t("tagline")
     screenshot("about")
 
+    def accessible_names(node):
+        yield node.text(QAccessible.Text.Name)
+        for index in range(node.childCount()):
+            child = node.child(index)
+            if child and not child.state().invisible:
+                yield from accessible_names(child)
+
+    names = set(accessible_names(QAccessible.queryAccessibleInterface(window)))
+    expected = {backend.t(key) for key in ("about_app_heading", "version", "device_name",
+                                            "website", "about_check_updates", "ha_connection_status")}
+    expected.update((backend.version, backend.deviceName, "https://djconnect.dev"))
+    assert expected <= names, expected - names
+
     texts = {child.property("text") for child in descendants(about)}
     assert backend.t("client_type") not in texts
     assert backend.t("backend_name") not in texts
@@ -255,12 +294,11 @@ try:
     assert chrome.property("tertiary")
     card = item("aboutConnectionCard")
     connection_texts = {child.property("text") for child in descendants(card)}
-    for key in ("ha_connection_status", "about_connection_type", "transport", "about_connection_server", "music"):
+    for key in ("ha_connection_status", "transport", "about_connection_server", "music"):
         assert backend.t(key) in connection_texts
-    for key in ("client_api_url_label", "backend_error", "backend_name", "music_backend"):
+    for key in ("about_connection_type", "client_api_url_label", "backend_error", "backend_name", "music_backend"):
         assert backend.t(key) not in connection_texts
     address = item("aboutActiveHaAddress")
-    mode = item("aboutHaConnectionType")
     transport = item("aboutHaConnectionTransport")
     status = item("aboutHaConnectionStatus")
     music = item("aboutMusicBackendStatus")
@@ -279,21 +317,34 @@ try:
             assert value_position.x() > label_position.x() + label.width() - 1, (label_text, label_position, label.width(), value_position)
             assert label_position.y() < value_position.y() + value.height()
             assert value_position.y() < label_position.y() + label.height()
+    if width == 1200:
+        labels = [child for child in descendants(card) if child.property("stacked") is False]
+        assert len(labels) == 4
+        assert all(label.property("lineCount") == 1 for label in labels), [(label.property("text"), label.property("lineCount")) for label in labels]
+    portal = item("aboutWebPortal")
+    portal_label, = (child for child in descendants(about) if child.property("text") == backend.t("web_address"))
+    assert not portal.isVisible() and not portal_label.isVisible()
+    backend.cfg.local_url = "http://192.0.2.1:8765"
+    backend.localApiUrlChanged.emit()
+    wait_for(lambda: portal_label.isVisible() and portal.isVisible())
+    assert portal.property("text") == backend.cfg.local_url and portal.property("readOnly")
+    backend.cfg.local_url = ""
+    backend.localApiUrlChanged.emit()
+    wait_for(lambda: not portal.isVisible() and not portal_label.isVisible())
     assert address.property("text") == backend.t("about_connection_route_unconfirmed")
     assert music.property("text") == backend.t("about_music_unconfirmed")
     backend._about_connection_origin = (backend._private_read_context(), "https://remote.example", False)
     backend.aboutConnectionOriginChanged.emit()
     wait_for(lambda: transport.property("text") == "HTTPS · TLS")
     assert address.property("text") == "https://remote.example"
-    assert mode.property("text") == backend.t("about_connection_remote")
-    assert status.property("color") == mode.property("valueColor") == transport.property("valueColor")
+    assert status.property("color") == transport.property("valueColor")
     assert address.property("color") != status.property("color")
     assert not any(child.objectName() in ("aboutCopyValueAction", "aboutCopyDeviceId", "aboutCopyActiveHaAddress")
                    for child in descendants(about))
     backend._backend_available = False
     backend.backendAvailableChanged.emit()
     wait_for(lambda: address.property("text") == backend.t("ha_address_inactive"))
-    assert mode.property("text") == transport.property("text") == backend.t("ha_address_inactive")
+    assert transport.property("text") == backend.t("ha_address_inactive")
     assert status.property("color") != transport.property("valueColor")
     for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutSourceRepository", "aboutClose"):
         action = item(action_name)
@@ -302,7 +353,26 @@ try:
     close = item("aboutClose")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, close.mapToScene(close.boundingRect().center()).toPoint())
     wait_for(lambda: not about.isVisible())
+    wait_for(lambda: window.activeFocusItem() is connection)
+    assert queue.isVisible() and not connection_ax.state().invisible
+    click_center(connection)
+    wait_for(lambda: shown("pageToolbarConnectionAbout") is not None)
+    click_center(shown("connectionAboutGlyph"))
+    wait_for(lambda: window.activeFocusItem() is close)
+    QTest.keyClick(window, Qt.Key_Escape)
+    wait_for(lambda: not about.isVisible() and window.activeFocusItem() is connection)
     print(f"PASS width {width}: About omits client type, retains plain values without copy links, touch close")
+    window.setProperty("activeScreen", "settings")
+    demo_action = item("settingsDemoMode")
+    assert not demo_action.property("destructive")
+    # Present the demo state independently of the held profile and refresh jobs above.
+    backend._demo_mode = True
+    backend.demoModeChanged.emit()
+    wait_for(lambda: demo_action.property("text") == backend.t("exit_demo"))
+    assert demo_action.property("destructive") and demo_action.property("foreground").name() == "#ff453a"
+    assert not item("settingsPairAgain").isVisible()
+    click_center(demo_action)
+    wait_for(lambda: not backend.demoMode and window.property("activeScreen") == "session")
 finally:
     delete(window)
     delete(engine)

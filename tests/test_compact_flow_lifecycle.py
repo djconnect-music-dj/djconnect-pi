@@ -18,3 +18,5 @@ def test_flow_delegates_release_only_on_low_memory_horizon(width, tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert not any("ConnectionStatusPopup.qml" in line and "TypeError" in line
+                   for line in result.stderr.splitlines()), result.stderr

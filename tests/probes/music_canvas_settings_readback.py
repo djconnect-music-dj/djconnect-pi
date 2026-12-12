@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -24,6 +24,7 @@ Window {{
     property int screenToggles: 0
     property bool loaded: false
     property bool refreshing: false
+    property bool navigationAllowed: true
     property bool detailsAvailable: true
     property bool presentationAvailable: true
     property bool setupRequired: false
@@ -47,7 +48,7 @@ Window {{
         property string previewSource: ""
         property string screenName: "Televisie in de lange familiekamer naast de keuken"
         property var state: ({{loaded: fixture.loaded, detail_open: !!fixture.screenId, detail_target_id: fixture.screenId,
-            can_navigate: true, can_open_screen: true, enabled: fixture.screenEnabled,
+            can_navigate: fixture.navigationAllowed, can_open_screen: true, enabled: fixture.screenEnabled,
             selection_full: fixture.capacityFixture && fixture.screenEnabled,
             selected: fixture.screenEnabled ? ["first"] : [], targets: [{{id: "first", name: screenName,
                 status: "ready", show_setup_hint: true}}].concat(fixture.capacityFixture
@@ -83,6 +84,7 @@ Window {{
             fixture.submittedOrientation = orientation
         }}
         function forget(cleanup) {{ fixture.forgets++; fixture.forgotWithCleanup = cleanup }}
+        function open() {{ opened = true; return true }}
         function close() {{ opened = false; fixture.closes++ }}
     }}
     MusicCanvasPanel {{
@@ -136,6 +138,11 @@ def spinner_color(item):
     return value
 
 
+title = item_named("musicCanvasTitle")
+title_ax = QAccessible.queryAccessibleInterface(title)
+assert title_ax.role() == QAccessible.Role.Heading and title_ax.text(QAccessible.Text.Name) == "canvas_title"
+assert abs(title.mapToScene(title.boundingRect().center()).x() - width / 2) <= 1
+
 description = item_named("musicCanvasDescription")
 assert description.isVisible() and item_named("musicCanvasScreenToggle") is None
 window.setProperty("refreshing", True)
@@ -186,9 +193,25 @@ for label in (name, status):
     alignment = QQmlExpression(QQmlEngine.contextForObject(label), label, "horizontalAlignment === Qt.AlignHCenter")
     assert alignment.evaluate() == (True, False)
 assert status.property("text") == "canvas_state_ready"
+target_ax = QAccessible.queryAccessibleInterface(name.parentItem())
+assert target_ax.text(QAccessible.Text.Name) == name.property("text") + " · " + status.property("text")
+back = item_named("musicCanvasBack")
+assert back.hasActiveFocus() and QAccessible.queryAccessibleInterface(back).text(QAccessible.Text.Name) == "canvas_back"
+assert abs(title.mapToScene(title.boundingRect().center()).x() - width / 2) <= 1
+window.setProperty("navigationAllowed", False)
+QTest.keyClick(window, Qt.Key.Key_Escape)
+assert window.property("screenId") == "first"
+window.setProperty("navigationAllowed", True)
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(120)
+assert not window.property("screenId") and window.property("closes") == 0
+assert item_named("musicCanvasScreenSettings").hasActiveFocus()
+screen_settings = item_named("musicCanvasScreenSettings")
+click(screen_settings, screen_settings.width() / 2)
 window.setProperty("targetStatus", "waiting_screen")
 QTest.qWait(120)
 assert status.property("text") == "canvas_state_waiting_screen"
+assert target_ax.text(QAccessible.Text.Name).endswith("canvas_state_waiting_screen")
 help_text = item_named("musicCanvasTargetStatusHelp")
 assert help_text.isVisible() and help_text.property("text") == "canvas_state_waiting_screen_help"
 window.setProperty("targetStatus", "ready")
@@ -311,6 +334,11 @@ click(cadence, cadence.width() / 2)
 assert item_named("musicCanvasOption-cadence-track").isVisible()
 click(composition, composition.width() / 2)
 assert item_named("musicCanvasOption-cadence-track") is None
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(120)
+assert window.property("screenId") == "first" and window.property("writes") == 0
+assert item_named("musicCanvasOption-composition-free") is None
+click(composition, composition.width() / 2)
 choice = item_named("musicCanvasOption-composition-free")
 click(choice, choice.width() / 2)
 assert window.property("writes") == 1 and window.property("composition") == "free"
@@ -388,6 +416,12 @@ cancel = item_named("musicCanvasCancelForget")
 click(cancel, cancel.width() / 2)
 assert not confirm.isVisible() and window.property("forgets") == 0
 click(forget, forget.width() / 2)
+before_escape = window.property("screenId")
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(120)
+assert window.property("screenId") == before_escape and panel.property("opened")
+assert not confirm.isVisible() and window.property("forgets") == 0
+click(forget, forget.width() / 2)
 click(confirm, confirm.width() / 2)
 assert window.property("forgets") == 1 and window.property("forgotWithCleanup")
 back = item_named("musicCanvasBack")
@@ -399,3 +433,9 @@ assert not item_named("musicCanvasScreenToggle").property("checked") and window.
 assert done.isVisible()
 click(done, done.width() / 2)
 assert window.property("closes") == 1
+panel.showCanvas()
+QTest.qWait(120)
+assert panel.property("opened")
+QTest.keyClick(window, Qt.Key.Key_Escape)
+QTest.qWait(250)
+assert window.property("closes") == 2
