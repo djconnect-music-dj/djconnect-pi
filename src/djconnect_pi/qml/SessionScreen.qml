@@ -11,6 +11,7 @@ Item {
     property real navigationBottomInset: 112
     objectName: "djSessionScreen"
     property bool pollingAllowed: true
+    readonly property alias connectionControl: sessionConnectionButton
     property bool vibeScapeActive: false
     property bool vibeScapeAvailable: false
     property bool trackArtworkOverlayOpen: false
@@ -2184,6 +2185,7 @@ Item {
                     onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeletePanel.open() }
                 }
                 GlassButton {
+                    id: sessionConnectionButton
                     objectName: "sessionToolbarConnection"
                     iconName: screen.connectionRetrying ? "refresh"
                         : screen.connectionOffline || screen.connectionMusicUnavailable || screen.pairingRecoveryNeeded ? "info" : "globe"

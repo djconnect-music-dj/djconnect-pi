@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -232,6 +232,16 @@ try:
     click_center(glyph)
     about = item("aboutPanel")
     wait_for(about.isVisible)
+    close = item("aboutClose")
+    wait_for(lambda: window.activeFocusItem() is close)
+    queue = item("queuePanel")
+    assert not queue.isVisible()
+    connection_ax = QAccessible.queryAccessibleInterface(connection)
+    assert connection_ax.state().invisible
+    for _ in range(12):
+        QTest.keyClick(window, Qt.Key_Tab)
+        assert window.activeFocusItem() not in set(descendants(queue))
+    close.forceActiveFocus()
     assert item("aboutAppVersion").property("text") == backend.version
     assert item("aboutDeviceName").property("text") == backend.deviceName
     banner_items = tuple(descendants(about))
@@ -302,6 +312,14 @@ try:
     close = item("aboutClose")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, close.mapToScene(close.boundingRect().center()).toPoint())
     wait_for(lambda: not about.isVisible())
+    wait_for(lambda: window.activeFocusItem() is connection)
+    assert queue.isVisible() and not connection_ax.state().invisible
+    click_center(connection)
+    wait_for(lambda: shown("pageToolbarConnectionAbout") is not None)
+    click_center(shown("connectionAboutGlyph"))
+    wait_for(lambda: window.activeFocusItem() is close)
+    QTest.keyClick(window, Qt.Key_Escape)
+    wait_for(lambda: not about.isVisible() and window.activeFocusItem() is connection)
     print(f"PASS width {width}: About omits client type, retains plain values without copy links, touch close")
 finally:
     delete(window)

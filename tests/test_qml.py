@@ -157,8 +157,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "component IconButton" in main_qml
     assert "component MediaListPanel" in main_qml
     media_list_component = main_qml[main_qml.index("component MediaListPanel") : main_qml.index("Timer {\n        id: idleTimer")]
-    assert "onVisibleChanged:" in media_list_component
-    assert "if (visible) mediaRows.positionViewAtBeginning()" in media_list_component
+    assert "onMediaRouteOpenChanged:" in media_list_component
+    assert "if (mediaRouteOpen) mediaRows.positionViewAtBeginning()" in media_list_component
     assert "profileReloadPending = false\n                closeSearch(true)" in media_list_component
     assert "GlassButton {" in games_qml
     assert 'import "MoodTheme.js" as MoodTheme' in main_qml

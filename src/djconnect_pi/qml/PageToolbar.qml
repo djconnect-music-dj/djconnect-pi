@@ -22,7 +22,7 @@ Control {
     property string aiBackendMessage: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
-    signal aboutRequested()
+    signal aboutRequested(Item opener)
     signal stopDemoRequested()
     signal pairAgainRequested()
     onVisibleChanged: if (!visible) connectionInfo.close()
@@ -46,7 +46,7 @@ Control {
                 status: bar.connectionText
                 onClicked: {
                     connectionInfo.close()
-                    bar.aboutRequested()
+                    bar.aboutRequested(connectionButton)
                 }
             }
             Text {
@@ -128,6 +128,7 @@ Control {
                 RowLayout {
                     id: trailingGroup; anchors.centerIn: parent; spacing: 2
                     GlassButton {
+                        id: connectionButton
                         objectName: "pageToolbarConnection"
                         visible: bar.showConnection
                         iconName: bar.connectionIcon

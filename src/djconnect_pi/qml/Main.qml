@@ -188,6 +188,26 @@ BrandWindow {
     property bool settingsOpen: activeScreen === "settings"
     property bool gamesOpen: activeScreen === "games"
     property bool aboutOpen: false
+    property Item aboutOpener: null
+    function openAboutFrom(opener) {
+        aboutOpener = opener
+        aboutOpen = true
+    }
+    onAboutOpenChanged: {
+        if (aboutOpen) {
+            Qt.callLater(function() {
+                if (root.aboutOpen && root.aboutOpener && aboutClose.visible) aboutClose.forceActiveFocus(Qt.TabFocusReason)
+            })
+        } else {
+            const opener = aboutOpener
+            const route = activeScreen
+            aboutOpener = null
+            Qt.callLater(function() {
+                if (!root.aboutOpen && root.activeScreen === route && opener && opener.visible && opener.enabled)
+                    opener.forceActiveFocus(Qt.BacktabFocusReason)
+            })
+        }
+    }
     property bool resetPairingConfirmOpen: false
     property bool rebootConfirmOpen: false
     property bool shutdownConfirmOpen: false
@@ -441,7 +461,7 @@ BrandWindow {
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
-        onAboutRequested: root.aboutOpen = true
+        onAboutRequested: opener => root.openAboutFrom(opener)
         onStopDemoRequested: root.leaveDemoMode()
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
     }
@@ -868,6 +888,16 @@ BrandWindow {
         }
     }
 
+    component NavigationPageLoader: CompactPageLoader {
+        id: navigationPage
+        Binding {
+            target: navigationPage.item
+            property: "visible"
+            value: false
+            when: root.aboutOpen && !!navigationPage.item
+        }
+    }
+
     component AppBackground: Item {
         id: appCanvas
         property bool sessionCanvas: false
@@ -1220,7 +1250,7 @@ BrandWindow {
         }
         onMediaProfileRevisionChanged: {
             pendingMediaReading = null
-            profileReloadPending = visible && !djconnect.demoMode
+            profileReloadPending = mediaRouteOpen && !djconnect.demoMode
             if (profileReloadPending) Qt.callLater(reloadForProfile)
         }
         onCanReloadForProfileChanged: if (canReloadForProfile && profileReloadPending) Qt.callLater(reloadForProfile)
@@ -1374,8 +1404,10 @@ BrandWindow {
         color: "transparent"
         z: 16
         onLoadingChanged: if (!loading) mediaPullSpinner.requested = false
-        onVisibleChanged: {
-            if (visible) mediaRows.positionViewAtBeginning()
+        readonly property bool mediaRouteOpen: trackQueue ? root.activeScreen === "queue" : root.activeScreen === "playlists"
+        onVisibleChanged: if (visible && profileReloadPending) Qt.callLater(reloadForProfile)
+        onMediaRouteOpenChanged: {
+            if (mediaRouteOpen) mediaRows.positionViewAtBeginning()
             else {
                 mediaPullSpinner.requested = false
                 profileReloadPending = false
@@ -2054,7 +2086,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: nowLoader
         visible: root.activeScreen === "now"
         z: 5
@@ -2346,7 +2378,7 @@ BrandWindow {
 
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         visible: root.activeScreen === "control"
         z: 10
         onVisibleChanged: {
@@ -2906,7 +2938,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         visible: root.settingsOpen && (djconnect.paired || djconnect.demoMode)
         z: 10
         sourceComponent: SettingsPage {}
@@ -3818,7 +3850,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: queuePanelLoader
         objectName: "queuePanelLoader"
         visible: root.activeScreen === "queue"
@@ -3839,7 +3871,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: playlistsPanelLoader
         objectName: "playlistsPanelLoader"
         visible: root.activeScreen === "playlists"
@@ -3865,7 +3897,7 @@ BrandWindow {
         id: morePanel
         anchors.fill: parent
         color: "transparent"
-        visible: root.activeScreen === "more" || root.activeScreen === "feedback"
+        visible: !root.aboutOpen && (root.activeScreen === "more" || root.activeScreen === "feedback")
         z: 16
         property bool hasOpened: false
         onVisibleChanged: if (visible) hasOpened = true
@@ -3933,8 +3965,9 @@ BrandWindow {
                             onClicked: djconnect.showLogs()
                         }
                         MoreMenuButton {
+                            id: moreAbout
                             text: root.tr("about"); iconName: "info"
-                            onClicked: root.aboutOpen = true
+                            onClicked: root.openAboutFrom(moreAbout)
                         }
                         MoreMenuButton {
                             objectName: "openLegal"
@@ -3960,7 +3993,7 @@ BrandWindow {
     Rectangle {
         id: informationLayer
         anchors.fill: parent
-        visible: root.activeScreen === "legal" || root.activeScreen === "privacy" || root.activeScreen === "feedback"
+        visible: !root.aboutOpen && (root.activeScreen === "legal" || root.activeScreen === "privacy" || root.activeScreen === "feedback")
         color: "transparent"
         z: 17
         ModalBlocker {}
@@ -3980,7 +4013,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: trackInsightLoader
         objectName: "trackInsightLoader"
         visible: root.activeScreen === "trackinsight"
@@ -5397,7 +5430,7 @@ BrandWindow {
         if (musicDiscoveryLoader.item) musicDiscoveryLoader.item.closeDetail()
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: musicDiscoveryLoader
         objectName: "musicDiscoveryLoader"
         visible: root.activeScreen === "discover"
@@ -6247,7 +6280,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: musicDnaLoader
         objectName: "musicDnaLoader"
         visible: root.activeScreen === "musicdna"
@@ -6900,7 +6933,7 @@ BrandWindow {
         }
     }
 
-    CompactPageLoader {
+    NavigationPageLoader {
         id: askDjLoader
         objectName: "askDjLoader"
         visible: root.activeScreen === "askdj"
@@ -9163,7 +9196,7 @@ BrandWindow {
 
     Item {
         anchors.fill: parent
-        visible: root.activeScreen === "session" || root.activeScreen === "history" || root.activeScreen === "session-history"
+        visible: !root.aboutOpen && (root.activeScreen === "session" || root.activeScreen === "history" || root.activeScreen === "session-history")
         z: 17
         AppBackground { visible: !root.usesPageBackdrop }
         SessionScreen {
@@ -9194,7 +9227,7 @@ BrandWindow {
                 if (destination === "session-history" && root.activeScreen === "askdj"
                         && sharedSessionScreen.returnToAskDj && askDjLoader.item)
                     root.askDjHistoryReturnReading = askDjLoader.item.currentReadingAnchor()
-                if (destination === "about") root.aboutOpen = true
+                if (destination === "about") root.openAboutFrom(sharedSessionScreen.connectionControl)
                 else if (destination === "about-ai-costs") root.openAboutAiCosts()
                 else root.activeScreen = destination
             }
@@ -9204,7 +9237,7 @@ BrandWindow {
     GamesPanel {
         id: gamesPanel
         anchors.fill: parent
-        routeOpen: root.gamesOpen
+        routeOpen: root.gamesOpen && !root.aboutOpen
         foreground: root.active && !root.screenBlanked && !root.splashVisible
             && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
@@ -10407,6 +10440,11 @@ BrandWindow {
         color: BrandTheme.colors.background
         visible: root.aboutOpen
         objectName: "aboutPanel"
+        Shortcut {
+            sequence: "Escape"
+            enabled: root.edgeBackRoute === "about"
+            onActivated: root.navigateEdgeBack("about")
+        }
         z: 22
         readonly property bool aiCostsVisible: visible && root.active && !root.screenBlanked
         onAiCostsVisibleChanged: djconnect.setAboutAiCostsVisible(aiCostsVisible)
@@ -10421,7 +10459,7 @@ BrandWindow {
             anchors.margins: 22
             title: root.tr("about")
             leadingGlass: false
-            leading: [ AboutTextAction { objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
+            leading: [ AboutTextAction { id: aboutClose; objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
         }
 
         Loader {
@@ -10440,11 +10478,17 @@ BrandWindow {
                 function scrollToStart() {
                     insetBounds.rewind()
                 }
-                function jumpToCosts() {
-                    const view = contentItem
-                    if (!view || !aboutAiCostsCard.visible) return
-                    const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
-                    view.contentY = insetBounds.clamp(top - topOverlay)
+                function jumpToCosts() { positionCosts.restart() }
+                Timer {
+                    id: positionCosts
+                    interval: 0
+                    onTriggered: {
+                        const view = aboutScroll.contentItem
+                        if (!root.aboutOpen || !view || !aboutAiCostsCard.visible) return
+                        aboutCostsHeading.forceActiveFocus(Qt.TabFocusReason)
+                        const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
+                        view.contentY = aboutScroll.insetBounds.clamp(top - aboutScroll.topOverlay)
+                    }
                 }
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -10617,6 +10661,9 @@ BrandWindow {
                         readonly property var costs: djconnect.aboutAiCosts
 
                         Text {
+                            id: aboutCostsHeading
+                            Accessible.role: Accessible.Heading
+                            Accessible.name: text
                             text: root.tr("ai_costs_title")
                             color: BrandTheme.colors.muted
                             font.pixelSize: 20
