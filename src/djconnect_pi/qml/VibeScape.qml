@@ -7,6 +7,9 @@ import "BrandTheme.js" as BrandTheme
 Rectangle {
     id: scene
     objectName: "vibeScapeVisit"
+    Accessible.role: Accessible.Grouping
+    Accessible.name: tr("vibescape_title")
+    Accessible.onPressAction: scene.showControls()
     required property var backend
     required property bool admitted
     property bool forecastAvailable: false
@@ -300,6 +303,8 @@ Rectangle {
     }
     Text {
         objectName: "vibeScapeUnavailable"
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
         visible: !scene.renderable
         anchors.centerIn: parent; width: parent.width-64
         text: scene.tr("vibescape_unavailable"); textFormat: Text.PlainText
@@ -343,6 +348,7 @@ Rectangle {
         visible: dynamicsCard.visible && !scene.motionProfile
         opacity: dynamicsCard.opacity
         Accessible.role: Accessible.StaticText
+        Accessible.name: text
     }
     GlassSurface {
         id: dynamicsCard
@@ -474,6 +480,8 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: scene.tr("vibescape_help")
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
                     color: BrandTheme.colors.text
                     font.bold: true
                     font.pixelSize: 24
@@ -495,6 +503,8 @@ Rectangle {
                     required property string modelData
                     Layout.fillWidth: true
                     text: scene.tr(modelData)
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                     color: BrandTheme.colors.text
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap

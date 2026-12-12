@@ -105,7 +105,11 @@ BrandWindow {
             playbackItemId: (sharedSessionScreen.state.playback || {}).item_id || ""
             onRenderableChanged: if (vibeScapeLoader.active) djconnect.djSession.setVibeCastVisit(renderable)
             onDynamicsCommitted: value => djconnect.djSession.commitVibeCastVisitDynamics(value)
-            onCloseRequested: root.closeVibeScape()
+            onCloseRequested: {
+                root.closeVibeScape()
+                if (sharedSessionScreen.vibeScapeControl.visible)
+                    sharedSessionScreen.vibeScapeControl.forceActiveFocus(Qt.BacktabFocusReason)
+            }
             onFlowRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = false }
             onForecastRequested: { root.closeVibeScape(); sharedSessionScreen.forecastMode = true }
         }
@@ -141,7 +145,7 @@ BrandWindow {
     Binding { target: GlassStyle; property: "enabled"; value: root.liquidGlassEnabled }
     Binding { target: GlassStyle; property: "hardware"; value: root.wallProfile && root.GraphicsInfo.api === GraphicsInfo.OpenGL }
     Binding { target: GlassStyle; property: "awake"; value: root.visible && !root.screenBlanked }
-    readonly property real navigationBottomInset: bottomNav.visible ? root.height - bottomNav.y : 0
+    readonly property real navigationBottomInset: bottomNav.routeVisible ? root.height - bottomNav.y : 0
     readonly property bool usesPageBackdrop: ["session", "queue", "playlists", "trackinsight", "discover",
         "more", "settings", "musicdna", "askdj", "legal", "privacy", "feedback", "history", "session-history"].includes(activeScreen)
     readonly property bool showsSessionBackdrop: activeScreen === "session" && sessionHeader.runtime_state === "active"
@@ -9224,14 +9228,18 @@ BrandWindow {
     }
 
     Item {
+        id: sessionPage
         anchors.fill: parent
-        visible: !root.aboutOpen && (root.activeScreen === "session" || root.activeScreen === "history" || root.activeScreen === "session-history")
+        readonly property bool routeOpen: parent.visible && !root.aboutOpen
+            && (root.activeScreen === "session" || root.activeScreen === "history" || root.activeScreen === "session-history")
+        visible: routeOpen && !vibeScapeLoader.active
         z: 17
         AppBackground { visible: !root.usesPageBackdrop }
         SessionScreen {
             id: sharedSessionScreen
             anchors.fill: parent
             backend: djconnect
+            routeOpen: sessionPage.routeOpen
             introductionNavigationTarget: bottomNav
             navigationBottomInset: root.navigationBottomInset
             trackInsightMoodSurface: trackInsightLoader.item && trackInsightLoader.item.canChooseSessionMood
@@ -9286,7 +9294,8 @@ BrandWindow {
         radius: height / 2
         border.color: BrandTheme.colors.surfaceRaised
         border.width: 1
-        visible: !root.splashVisible && (djconnect.paired || djconnect.demoMode) && !djconnect.logsVisible && !djconnect.versionMismatchVisible
+        visible: routeVisible && !vibeScapeLoader.active
+        readonly property bool routeVisible: !root.splashVisible && (djconnect.paired || djconnect.demoMode) && !djconnect.logsVisible && !djconnect.versionMismatchVisible
             && !(queuePanelLoader.item && queuePanelLoader.item.keyboardOpen)
             && !(playlistsPanelLoader.item && playlistsPanelLoader.item.keyboardOpen)
         z: 25

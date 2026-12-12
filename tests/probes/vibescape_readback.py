@@ -6,11 +6,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.brand_theme import apply_palette
@@ -36,6 +36,14 @@ def find(item, name):
         if r is not None:
             return r
     return None
+
+
+def exposed_nodes(item):
+    yield item.role(), item.text(QAccessible.Text.Name)
+    for index in range(item.childCount()):
+        child = item.child(index)
+        if child and child.isValid() and not child.state().invisible:
+            yield from exposed_nodes(child)
 
 
 def startup_visible(w):
@@ -179,6 +187,13 @@ with (
                 w.property("active"),
                 warnings,
             )
+            exposed = list(exposed_nodes(QAccessible.queryAccessibleInterface(w)))
+            assert (QAccessible.Role.Grouping, "VibeScape") in exposed
+            assert exposed.count((QAccessible.Role.Button, "Flow")) == 1
+            assert (QAccessible.Role.Button, "Wachtrij") not in exposed
+            assert (QAccessible.Role.Button, "Verversen") not in exposed
+            status = "vibescape_persona_unavailable" if visit.property("renderable") else "vibescape_unavailable"
+            assert (QAccessible.Role.StaticText, TRANSLATIONS[lang][status]) in exposed
             strip = find(visit, "vibeScapeModeStrip")
             assert not owner.musicCanvas.toolbar_poll.isActive()
             source_strip = find(screen, "sessionModeStrip")
@@ -212,6 +227,12 @@ with (
             assert not visit.property("controlsVisible") and not strip.isEnabled()
             QTest.qWait(240)
             assert not strip.isVisible() and strip.opacity() == 0
+            actions = QAccessible.queryAccessibleInterface(visit).actionInterface()
+            press = QAccessibleActionInterface.pressAction()
+            assert actions and press in actions.actionNames()
+            actions.doAction(press)
+            assert visit.property("controlsVisible")
+            visit.hideControls()
             canvas_point = QPoint(w.width() // 2, 300)
             QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, canvas_point)
             QTest.qWait(50)
@@ -473,6 +494,17 @@ with (
             click(w, find(w.contentItem(), "vibeScapeForecast"))
             assert not w.property("vibeScapeRequested")
             assert screen.property("showForecast")
+            owner._retained_flow = [{
+                "session_id": "original-session", "entry_id": f"entry-{index}", "turn_id": f"turn-{index}",
+                "kind": "conversation_dj", "role": "assistant", "input_type": "text",
+                "occurred_at": "2026-01-02T10:01:00Z", "retained_until": "2099-01-01T00:00:00Z",
+                "text": "Synthetische regel. " * 18,
+            } for index in range(12)]
+            owner._retained_flow[0].update(
+                kind="dj_moment", moment_type="live_impression", archive_basis="public_live_impression_v1",
+                live_impression_display={"lead": "Korte indruk"},
+            )
+            owner.changed.emit()
             for return_to in ("sessionForecastScroll", "sessionHistoryScroll"):
                 forecast = return_to == "sessionForecastScroll"
                 screen.setProperty("forecastMode", forecast)
@@ -482,11 +514,25 @@ with (
                 end, _ = QQmlExpression(QQmlEngine.contextForObject(view), view, "insetBounds.end").evaluate()
                 offset = min(reader.property("contentY") + 12, end)
                 reader.setProperty("contentY", offset)
+                if not forecast:
+                    flow_rows = find(screen, "sessionConversationRows")
+                    assert flow_rows.property("count") == 12
+                    expand = find(screen, "sessionRetainedImpressionExpand")
+                    assert expand is not None
+                    card = expand.parentItem()
+                    while card.objectName() != "sessionConversationCard":
+                        card = card.parentItem()
+                    expand.clicked.emit()
+                    assert card.property("impressionExpanded")
                 click(w, find(w.contentItem(), "sessionVibeScapeMode"))
+                if not forecast:
+                    assert isValid(card) and card.property("impressionExpanded")
                 assert find(w.contentItem(), "vibeScapeVisit").property("activeFocus")
                 QTest.keyClick(w, Qt.Key_Escape)
                 QTest.qWait(80)
                 assert not w.property("vibeScapeRequested") and screen.property("showForecast") == forecast
+                assert (QAccessible.Role.Button, "Wachtrij") in exposed_nodes(QAccessible.queryAccessibleInterface(w))
+                assert button.hasActiveFocus(), w.activeFocusItem().objectName()
                 assert find(screen, return_to).property("contentItem") is reader
                 assert abs(reader.property("contentY") - offset) <= 1, (return_to, offset, reader.property("contentY"), end)
             # Local gestures never send actions. Foreground recovery and returning

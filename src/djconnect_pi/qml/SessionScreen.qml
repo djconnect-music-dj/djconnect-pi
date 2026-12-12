@@ -10,6 +10,8 @@ Item {
     id: screen
     property real navigationBottomInset: 112
     objectName: "djSessionScreen"
+    // A fullscreen VibeScape visit covers the reader while retaining its place.
+    property bool routeOpen: visible
     property bool pollingAllowed: true
     readonly property alias connectionControl: sessionConnectionButton
     property bool vibeScapeActive: false
@@ -286,7 +288,7 @@ Item {
         && !choices.settingsAction && !choices.errorKey) choices.close()
     // Keep the canonical rows in the controller, but do not marshal or retain
     // their presentation copy when the low-memory profile is showing Horizon.
-    readonly property bool flowProjectionVisible: visible && !historical
+    readonly property bool flowProjectionVisible: routeOpen && !historical
         && (!lowMemoryProfile || !showForecast)
     readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
         && !historical && !searchPanel.inlineFiltering
@@ -1620,7 +1622,23 @@ Item {
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
     }
-    onVisibleChanged: { syncMediaVisibility(); if (!visible) { returnToAskDj = false; cancelArchiveRead(); if (owner) owner.clearArchive(); flowBeforeForecast = null; flowImpressionsBeforeForecast = null; clearFlowReturn(); historyRead.stop(); historyReadProfile = ""; historyReadSession = ""; historyReadPending = false; readingRestore.stop(); pendingReadingAnchor = ""; closeTransient() } }
+    onVisibleChanged: syncMediaVisibility()
+    onRouteOpenChanged: {
+        if (routeOpen) return
+        returnToAskDj = false
+        cancelArchiveRead()
+        if (owner) owner.clearArchive()
+        flowBeforeForecast = null
+        flowImpressionsBeforeForecast = null
+        clearFlowReturn()
+        historyRead.stop()
+        historyReadProfile = ""
+        historyReadSession = ""
+        historyReadPending = false
+        readingRestore.stop()
+        pendingReadingAnchor = ""
+        closeTransient()
+    }
     onHistoricalChanged: { if (historical && searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false); if (historical) closePlaybackPanels(); syncMediaVisibility(); if (!historical) { archiveDetailReturn = null; cancelArchiveRead(); if (owner) owner.clearArchive() } readingRestore.stop(); pendingReadingAnchor = ""; readingOffset = 0; if (!historical && flowReturn) { historyScroll.contentItem.cancelFlick(); flowReturnRestore.restart() } }
     onSearchTargetChanged: Qt.callLater(syncSearchTarget)
     onSearchAvailableChanged: if (!searchAvailable && searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch()
@@ -1647,6 +1665,7 @@ Item {
         if (searchInput) searchInput.clear()
         if (owner) owner.clearSearch()
     }
+    readonly property alias vibeScapeControl: modeSwitch.lastModeControl
     signal openVibeScape(real pickerTop)
     signal navigate(string destination)
     signal askAboutSavedInChat(string sessionId, string entryId)
@@ -3671,7 +3690,7 @@ Item {
             Repeater {
                 id: liveMomentRows
                 objectName: "sessionLiveMomentRows"
-                model: screen.visible && !screen.historical ? screen.state.moments.filter(function(moment) {
+                model: screen.routeOpen && !screen.historical ? screen.state.moments.filter(function(moment) {
                     return moment.current || !moment.flow_bulletin
                 }) : []
                 LiveMomentCard {}
