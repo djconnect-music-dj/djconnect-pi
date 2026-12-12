@@ -1451,7 +1451,7 @@ BrandWindow {
                     onClicked: root.activeScreen = "more"
                 } ]
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
 
                 GlassButton {
                     id: searchToggle
@@ -2080,7 +2080,7 @@ BrandWindow {
             AppPageToolbar {
                 title: root.playbackScreenTitle("now_playing")
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 BrandBusyIndicator {
@@ -2382,7 +2382,7 @@ BrandWindow {
             AppPageToolbar {
                 title: root.playbackScreenTitle("control")
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 BrandBusyIndicator {
@@ -4515,7 +4515,7 @@ BrandWindow {
                     }
                 ]
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 RefreshIconButton {
@@ -5636,7 +5636,7 @@ BrandWindow {
                 title: root.playbackScreenTitle("music_discovery")
                 Layout.preferredHeight: compact ? implicitHeight : 140
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 RefreshIconButton {
@@ -6450,7 +6450,7 @@ BrandWindow {
                 title: root.playbackScreenTitle("music_dna")
                 leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 RefreshIconButton {
@@ -7405,7 +7405,7 @@ BrandWindow {
                 id: askDjToolbar
                 title: root.playbackScreenTitle("ask_dj")
                 showConnection: true
-                connectionLabel: root.tr("connection_type")
+                connectionLabel: root.tr("ha_connection_status")
                 Layout.fillWidth: true
 
                 GlassButton {
@@ -10570,15 +10570,6 @@ BrandWindow {
                             textFormat: Text.PlainText
                             color: aboutConnectionCard.connectionColor
                             font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.Wrap
-                        }
-                        AboutFieldLabel { text: root.tr("about_connection_type") }
-                        AboutValue {
-                            objectName: "aboutHaConnectionType"
-                            text: root.tr(aboutConnectionCard.connectionFallback
-                                || (djconnect.aboutConnectionMode === "ha_local_address" ? "about_connection_local"
-                                : djconnect.aboutConnectionMode === "ha_remote_address" ? "about_connection_remote"
-                                : "ha_connection_unconfirmed"))
-                            valueColor: aboutConnectionCard.routeColor
                         }
                         AboutFieldLabel { text: root.tr("transport") }
                         AboutValue {

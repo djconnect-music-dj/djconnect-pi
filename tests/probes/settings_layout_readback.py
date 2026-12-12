@@ -219,7 +219,9 @@ try:
                          control.mapToScene(control.boundingRect().center()).toPoint())
 
     wait_for(lambda: shown("pageToolbarConnection") is not None)
-    click_center(shown("pageToolbarConnection"))
+    connection = shown("pageToolbarConnection")
+    assert QQmlExpression(QQmlEngine.contextForObject(connection), connection, "Accessible.name").evaluate() == (backend.t("ha_connection_status"), False)
+    click_center(connection)
     wait_for(lambda: shown("pageToolbarConnectionAbout") is not None)
     info = shown("pageToolbarConnectionAbout")
     glyph = shown("connectionAboutGlyph")
@@ -255,12 +257,11 @@ try:
     assert chrome.property("tertiary")
     card = item("aboutConnectionCard")
     connection_texts = {child.property("text") for child in descendants(card)}
-    for key in ("ha_connection_status", "about_connection_type", "transport", "about_connection_server", "music"):
+    for key in ("ha_connection_status", "transport", "about_connection_server", "music"):
         assert backend.t(key) in connection_texts
-    for key in ("client_api_url_label", "backend_error", "backend_name", "music_backend"):
+    for key in ("about_connection_type", "client_api_url_label", "backend_error", "backend_name", "music_backend"):
         assert backend.t(key) not in connection_texts
     address = item("aboutActiveHaAddress")
-    mode = item("aboutHaConnectionType")
     transport = item("aboutHaConnectionTransport")
     status = item("aboutHaConnectionStatus")
     music = item("aboutMusicBackendStatus")
@@ -285,15 +286,14 @@ try:
     backend.aboutConnectionOriginChanged.emit()
     wait_for(lambda: transport.property("text") == "HTTPS · TLS")
     assert address.property("text") == "https://remote.example"
-    assert mode.property("text") == backend.t("about_connection_remote")
-    assert status.property("color") == mode.property("valueColor") == transport.property("valueColor")
+    assert status.property("color") == transport.property("valueColor")
     assert address.property("color") != status.property("color")
     assert not any(child.objectName() in ("aboutCopyValueAction", "aboutCopyDeviceId", "aboutCopyActiveHaAddress")
                    for child in descendants(about))
     backend._backend_available = False
     backend.backendAvailableChanged.emit()
     wait_for(lambda: address.property("text") == backend.t("ha_address_inactive"))
-    assert mode.property("text") == transport.property("text") == backend.t("ha_address_inactive")
+    assert transport.property("text") == backend.t("ha_address_inactive")
     assert status.property("color") != transport.property("valueColor")
     for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutSourceRepository", "aboutClose"):
         action = item(action_name)

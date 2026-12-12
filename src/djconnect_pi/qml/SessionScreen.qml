@@ -2190,7 +2190,7 @@ Item {
                     foregroundColor: screen.connectionRetrying ? BrandTheme.colors.cyan : screen.connectionOffline ? BrandTheme.colors.danger
                         : screen.connectionMusicUnavailable || screen.pairingRecoveryNeeded ? BrandTheme.colors.warning
                         : screen.idleWelcome ? BrandTheme.colors.cyan : BrandTheme.colors.text
-                    Accessible.name: screen.tr("connection_type")
+                    Accessible.name: screen.tr("ha_connection_status")
                     Accessible.description: screen.connectionStatusText
                     implicitWidth: 52; background: Item {}
                     onClicked: connectionInfo.open()
