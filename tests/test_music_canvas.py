@@ -975,3 +975,67 @@ def test_invalid_snapshot_cannot_expose_other_target_selection():
     document["preferences"]["selected_targets"].append("unknown")
     with pytest.raises(SessionError):
         validate_snapshot(document)
+
+
+def test_last_confirmed_samsung_preview_tracks_the_read_offer_and_clears_stale_images(canvas, monkeypatch):
+    panel, owner = canvas
+    target = owner.document["targets"][0]
+    target.update(preview_available=True, last_confirmed_preview_revision="a" * 64)
+    image = QUrl("data:image/jpeg;base64,ZmFrZQ==")
+    monkeypatch.setattr("djconnect_pi.music_canvas.preview_url", lambda _: image)
+    assert panel.select("tv")
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv", "last_confirmed_preview_revision": "a" * 64})
+    assert panel.previewSource == image and panel.state["target"]["last_confirmed_artwork"]
+    panel.refresh()
+    owner.flush()
+    assert owner.calls[-1][0] == "read"
+
+    target["last_confirmed_preview_revision"] = "b" * 64
+    panel.refresh()
+    owner.tasks.pop(0)()
+    assert panel.previewSource.isEmpty() and not panel.state["target"]["last_confirmed_artwork"]
+    old_read = panel.preview_read
+    target.pop("last_confirmed_preview_revision")
+    target["preview_revision"] = "c" * 64
+    panel.refresh()
+    # Finish the newer snapshot ahead of the outstanding thumbnail.
+    owner.tasks.pop()()
+    panel.finish_preview((old_read, panel.scope, image))
+    assert panel.previewSource.isEmpty()
+    owner.flush()
+    assert owner.calls[-1] == ("preview", {"target_id": "tv"})
+    assert panel.previewSource == image and not panel.state["target"]["last_confirmed_artwork"]
+
+
+@pytest.mark.parametrize("change", ["switchbot", "unselected", "unavailable", "live", "requested", "malformed"])
+def test_last_confirmed_artwork_requires_an_unambiguous_selected_samsung(change):
+    document = snapshot()
+    target = document["targets"][0]
+    target.update(preview_available=True, last_confirmed_preview_revision="a" * 64)
+    if change == "switchbot":
+        target["adapter"] = "switchbot"
+    elif change == "unselected":
+        document["preferences"]["selected_targets"].remove("tv")
+    elif change == "unavailable":
+        target["preview_available"] = False
+    elif change == "live":
+        target["preview_revision"] = "b" * 64
+    elif change == "requested":
+        target["artwork_preview_revision"] = "c" * 64
+    else:
+        target["last_confirmed_preview_revision"] = "A" * 64
+    with pytest.raises(SessionError):
+        validate_snapshot(document)
+
+
+def test_preview_transport_passes_one_revision_selector(monkeypatch):
+    transport = SessionTransport(lambda: None)
+    sent = []
+    monkeypatch.setattr(transport, "_request", lambda *args, **kwargs: sent.append(args[3]))
+    payload = {"target_id": "tv", "last_confirmed_preview_revision": "a" * 64}
+    transport.music_canvas(BINDING, "preview", payload)
+    assert sent == [{"contract_version": 1, **payload}]
+    with pytest.raises(SessionError):
+        transport.music_canvas(BINDING, "preview", {**payload, "preview_revision": "b" * 64})
+    assert len(sent) == 1

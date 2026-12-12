@@ -518,6 +518,13 @@ GlassSheet {
                             }
                         }
                     }
+                    CanvasText {
+                        objectName: "musicCanvasLastConfirmedArtwork"
+                        visible: artwork.visible && !!panel.target.last_confirmed_artwork
+                        text: panel.tr("last_confirmed_artwork")
+                        color: BrandTheme.colors.muted
+                        font.pixelSize: panel.compact ? 16 : 20
+                    }
                     GlassButton {
                         id: presentationSettings
                         objectName: "musicCanvasPresentationSettings"

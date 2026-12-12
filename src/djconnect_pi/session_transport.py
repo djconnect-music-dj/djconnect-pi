@@ -672,6 +672,8 @@ class SessionTransport:
         fields = CANVAS_FIELDS.get(action)
         if action == "preview" and "preview_revision" in payload:
             fields = fields | {"preview_revision"}
+        elif action == "preview" and "last_confirmed_preview_revision" in payload:
+            fields = fields | {"last_confirmed_preview_revision"}
         if fields is None or set(payload) != fields or binding.private_session:
             raise SessionError("invalid")
         return self._request(

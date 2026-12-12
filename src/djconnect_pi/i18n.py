@@ -3567,6 +3567,13 @@ _MUSIC_CANVAS_TRANSLATIONS = {
         "Fin",
         "Estrecho",
     ),
+    "canvas_last_confirmed_artwork": (
+        "Last confirmed artwork",
+        "Laatst bevestigd kunstwerk",
+        "Zuletzt bestätigtes Kunstwerk",
+        "Dernière œuvre confirmée",
+        "Última obra confirmada",
+    ),
     "canvas_new_artwork": (
         "Refresh artwork",
         "Kunstwerk vernieuwen",
