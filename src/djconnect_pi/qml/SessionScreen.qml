@@ -7029,12 +7029,10 @@ Item {
                     }
                 }
             }
-            GlassButton {
+            ConnectionStatusPopup.StopDemoAction {
                 objectName: "sessionConnectionStopDemo"
                 visible: screen.backend.demoMode
                 text: screen.tr("exit_demo")
-                tint: BrandTheme.colors.danger
-                Layout.fillWidth: true
                 onClicked: {
                     connectionInfo.stopDemoOnClose = true
                     connectionInfo.close()

@@ -16,6 +16,12 @@ GlassPopup {
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
+    component StopDemoAction: GlassButton {
+        iconName: "stop"
+        tint: BrandTheme.colors.danger
+        primary: true
+        Layout.fillWidth: true
+    }
     required property Item sourceControl
     parent: sourceControl
     width: Overlay.overlay ? Math.max(0, Math.min(420, Overlay.overlay.width - 32)) : 0

@@ -13,7 +13,7 @@ Button {
     property real cornerRadius: height / 2
     property bool primary: false
     property color tint: BrandTheme.colors.actionAccent
-    property bool destructive: tint === BrandTheme.colors.danger || tint === BrandTheme.colors.actionDanger
+    property bool destructive: Qt.colorEqual(tint, BrandTheme.colors.danger) || Qt.colorEqual(tint, BrandTheme.colors.actionDanger)
     property bool tertiary: false
     property color selectionFill: "transparent"
     property color foregroundColor: destructive ? BrandTheme.colors.actionDanger : BrandTheme.colors.text

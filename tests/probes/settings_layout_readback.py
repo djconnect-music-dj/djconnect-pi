@@ -340,6 +340,17 @@ try:
     QTest.keyClick(window, Qt.Key_Escape)
     wait_for(lambda: not about.isVisible() and window.activeFocusItem() is connection)
     print(f"PASS width {width}: About omits client type, retains plain values without copy links, touch close")
+    window.setProperty("activeScreen", "settings")
+    demo_action = item("settingsDemoMode")
+    assert not demo_action.property("destructive")
+    # Present the demo state independently of the held profile and refresh jobs above.
+    backend._demo_mode = True
+    backend.demoModeChanged.emit()
+    wait_for(lambda: demo_action.property("text") == backend.t("exit_demo"))
+    assert demo_action.property("destructive") and demo_action.property("foreground").name() == "#ff453a"
+    assert not item("settingsPairAgain").isVisible()
+    click_center(demo_action)
+    wait_for(lambda: not backend.demoMode and window.property("activeScreen") == "session")
 finally:
     delete(window)
     delete(engine)

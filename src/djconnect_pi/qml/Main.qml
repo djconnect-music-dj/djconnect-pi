@@ -3535,6 +3535,7 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "settingsDemoMode"
+                        destructive: djconnect.demoMode
                         fieldLabel: root.tr("demo_mode")
                         iconName: "play_circle"
                         text: djconnect.demoMode ? root.tr("exit_demo") : root.tr("start_demo_mode")

@@ -90,13 +90,10 @@ Control {
                     bar.pairAgainRequested()
                 }
             }
-            GlassButton {
+            ConnectionStatusPopup.StopDemoAction {
                 objectName: "pageToolbarStopDemo"
                 visible: bar.stopDemoLabel.length > 0
                 text: bar.stopDemoLabel
-                iconName: "end"
-                tint: BrandTheme.colors.danger
-                Layout.fillWidth: true
                 onClicked: {
                     connectionInfo.close()
                     bar.stopDemoRequested()
