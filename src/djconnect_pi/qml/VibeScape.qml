@@ -8,6 +8,7 @@ import "VibeScapeCompact.js" as CompactWorld
 Rectangle {
     id: scene
     objectName: "vibeScapeVisit"
+    Accessible.ignored: helpPanel.visible
     Accessible.role: Accessible.Grouping
     Accessible.name: tr("vibescape_title")
     Accessible.description: tr(motionProfile ? motionProfile.titleKey : "vibescape_persona_unavailable")
@@ -357,7 +358,7 @@ Rectangle {
         anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Math.min(Math.max(4, scene.pickerTop), Math.max(4, scene.height - height - 12))
         visible: scene.controlsVisible || opacity > 0
-        enabled: scene.controlsVisible
+        enabled: scene.controlsVisible && !helpPanel.visible
         opacity: scene.controlsVisible ? 1 : 0
         Behavior on opacity {
             enabled: !scene.reduceMotion
@@ -379,6 +380,7 @@ Rectangle {
         font.pixelSize: 16
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
+        Accessible.ignored: helpPanel.visible
         visible: dynamicsCard.visible && !scene.motionProfile
         opacity: dynamicsCard.opacity
         Accessible.role: Accessible.StaticText
@@ -389,7 +391,7 @@ Rectangle {
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: 32; width: Math.min(parent.width - 32, 480); height: 90
         visible: scene.renderable && (scene.controlsVisible || opacity > 0)
-        enabled: scene.controlsVisible
+        enabled: scene.controlsVisible && !helpPanel.visible
         opacity: scene.controlsVisible ? 1 : 0
         elevated: true
         Behavior on opacity {
@@ -429,6 +431,12 @@ Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     Layout.minimumHeight: 44
                     from: 0; to: 1; value: scene.dynamics
+                    palette.window: BrandTheme.colors.white
+                    palette.light: BrandTheme.colors.muted
+                    palette.dark: Qt.rgba(1, 1, 1, 0.50)
+                    palette.midlight: Qt.rgba(1, 1, 1, 0.22)
+                    palette.mid: visualFocus ? BrandTheme.colors.focus : "transparent"
+                    Accessible.ignored: !enabled
                     Accessible.name: scene.tr("vibescape_dynamics")
                     Accessible.description: dynamicsPercent.text + " · " + dynamicsMode.text
                     onMoved: {
@@ -457,6 +465,15 @@ Rectangle {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
+                        objectName: "vibeScapeDynamicsFollow"
+                        text: scene.tr("vibescape_dynamics_reset")
+                        color: BrandTheme.colors.muted
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                        Accessible.ignored: true
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
                         objectName: "vibeScapeDynamicsIntense"
                         text: scene.tr("vibescape_dynamics_intense")
                         color: BrandTheme.colors.muted
@@ -468,10 +485,11 @@ Rectangle {
             GlassButton {
                 id: resetDynamics
                 objectName: "vibeScapeResetDynamics"
-                iconName: "refresh"
+                iconName: "undo"
                 tertiary: true
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
+                Accessible.ignored: !enabled
                 Accessible.name: scene.tr("vibescape_dynamics_reset")
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: helpButton
@@ -486,10 +504,11 @@ Rectangle {
             GlassButton {
                 id: helpButton
                 objectName: "vibeScapeHelpButton"
-                iconName: "info"
+                iconName: "help"
                 tertiary: true
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
+                Accessible.ignored: !enabled
                 Accessible.name: scene.tr("vibescape_help")
                 KeyNavigation.priority: KeyNavigation.BeforeItem
                 KeyNavigation.tab: modeStrip.firstTabControl
@@ -506,6 +525,8 @@ Rectangle {
         padding: 20
         modal: true
         focus: true
+        onOpened: closeHelp.forceActiveFocus(Qt.PopupFocusReason)
+        onClosed: if (scene.visible && scene.admitted && helpButton.enabled) helpButton.forceActiveFocus(Qt.PopupFocusReason)
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: 12
@@ -522,6 +543,7 @@ Rectangle {
                     wrapMode: Text.Wrap
                 }
                 GlassButton {
+                    id: closeHelp
                     objectName: "vibeScapeCloseHelp"
                     iconName: "close"
                     tertiary: true

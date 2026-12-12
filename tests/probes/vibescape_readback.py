@@ -418,12 +418,28 @@ with (
                     assert phase < visit.property("phase") and still != field_pixels()
                 slider = find(visit, "vibeScapeDynamics")
                 percent = find(visit, "vibeScapeDynamicsPercent")
-                click(w, find(visit, "vibeScapeHelpButton"))
+                help_button = find(visit, "vibeScapeHelpButton")
+                click(w, help_button)
                 close_help = find(w.contentItem(), "vibeScapeCloseHelp")
-                assert close_help.isVisible() and visit.property("controlsVisible")
+                assert close_help.hasActiveFocus() and visit.property("controlsVisible")
+                modal_actions = [
+                    name for role, name in exposed_nodes(QAccessible.queryAccessibleInterface(w))
+                    if role in (QAccessible.Role.Button, QAccessible.Role.Slider)
+                ]
+                assert modal_actions == [TRANSLATIONS["nl"]["close"]], modal_actions
+                for modifier in (Qt.NoModifier, Qt.ShiftModifier):
+                    QTest.keyClick(w, Qt.Key_Tab, modifier)
+                    assert close_help.hasActiveFocus()
+                QTest.keyClick(w, Qt.Key_Escape)
+                assert not close_help.isVisible() and help_button.hasActiveFocus()
+                click(w, help_button)
                 click(w, close_help)
-                assert not close_help.isVisible() and visit.property("controlsVisible")
+                assert not close_help.isVisible() and help_button.hasActiveFocus()
                 assert slider.property("visible") and slider.height() >= 44
+                handle = slider.property("handle")
+                frame = w.grabWindow()
+                thumb_center = handle.mapToScene(handle.boundingRect().center()) * frame.devicePixelRatio()
+                assert frame.pixelColor(thumb_center.toPoint()).lightness() > 225
                 assert visit.property("dynamics") == 0.5
                 for locale in ("en", "nl", "de", "fr", "es"):
                     b.setLanguage(locale)
@@ -432,6 +448,11 @@ with (
                     assert percent.property("text") == TRANSLATIONS[locale]["vibescape_dynamics_percent"].replace("%1", "50")
                     assert find(visit, "vibeScapeDynamicsCalm").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_calm"]
                     assert find(visit, "vibeScapeDynamicsIntense").property("text") == TRANSLATIONS[locale]["vibescape_dynamics_intense"]
+                    follow = find(visit, "vibeScapeDynamicsFollow")
+                    reset_button = find(visit, "vibeScapeResetDynamics")
+                    assert follow.property("text") == TRANSLATIONS[locale]["vibescape_dynamics_default"]
+                    assert QAccessible.queryAccessibleInterface(reset_button).text(QAccessible.Text.Name) == follow.property("text")
+                    assert not follow.property("truncated")
                 point = slider.mapToScene(QPoint(int(slider.width() * 0.8), int(slider.height() / 2))).toPoint()
                 QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, point)
                 QTest.qWait(100)

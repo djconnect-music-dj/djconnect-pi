@@ -528,6 +528,22 @@ Canvas {
                 line(14, 8, 18, 8)
                 line(15, 6, 17, 6)
                 roundRect(11, 11, 10, 15, 1.5)
+            } else if (iconName === "undo") {
+                ctx.beginPath()
+                ctx.moveTo(px(7), py(12))
+                ctx.lineTo(px(20), py(12))
+                ctx.bezierCurveTo(px(30), py(12), px(30), py(25), px(20), py(25))
+                ctx.lineTo(px(15), py(25))
+                ctx.stroke()
+                line(7, 12, 13, 6)
+                line(7, 12, 13, 18)
+            } else if (iconName === "help") {
+                ctx.beginPath()
+                ctx.moveTo(px(10), py(11))
+                ctx.bezierCurveTo(px(10), py(3), px(23), py(3), px(23), py(11))
+                ctx.bezierCurveTo(px(23), py(16), px(16), py(16), px(16), py(21))
+                ctx.stroke()
+                circle(16, 26, 1.5, true)
             } else if (iconName === "info") {
                 circle(16, 16, 10, false)
                 line(16, 15, 16, 22); circle(16, 10.5, 1.2, true)
