@@ -173,6 +173,28 @@ def probe_optional_roles(source, width):
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
+        artwork_name = "sessionRetainedEntryArtworkLoad"
+        discover_name = "sessionRetainedMusicOriginDiscover"
+        assert not card.findChild(QQuickItem, artwork_name) and not card.findChild(QQuickItem, discover_name)
+        card.setProperty("selectionAvailable", True)
+        card.setProperty("musicOriginDiscoveryAvailable", True)
+        card.setProperty("entry", {**base, "music_origin_display": {"can_discover_original": True}})
+        card.setProperty("entryArtwork", {"can_prepare": True})
+        QTest.qWait(50)
+        requests = []
+        card.discoverOriginal.connect(lambda sid, eid: requests.append(("discover", sid, eid)))
+        card.entryArtworkRequested.connect(lambda sid, eid: requests.append(("artwork", sid, eid)))
+        for action_name in (discover_name, artwork_name):
+            button = card.findChild(QQuickItem, action_name)
+            assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
+        assert requests == [(kind, "same-session", "same-entry") for kind in ("discover", "artwork")]
+        card.setProperty("entry", base)
+        card.setProperty("entryArtwork", {})
+        card.setProperty("selectionAvailable", False)
+        QTest.qWait(50)
+        assert not card.findChild(QQuickItem, artwork_name) and not card.findChild(QQuickItem, discover_name)
+        assert card.implicitHeight() == ordinary_height
         assert all(card.findChild(QQuickItem, name) is None for name in names)
         card.setProperty("entry", {**base, "kind": "dj_moment",
                                     "archive_basis": "runtime_accepted_settings_v1", "mood": "energy"})

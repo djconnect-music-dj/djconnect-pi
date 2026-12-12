@@ -566,14 +566,17 @@ GlassCard {
             Layout.fillWidth: true
         }
     }
-    GlassButton {
-        objectName: "sessionRetainedEntryArtworkLoad"
-        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.can_prepare === true
-        enabled: !historyCard.entryArtwork.prepare_busy
-        text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
-        wrapText: true
-        tertiary: true
-        onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+    Loader {
+        active: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.can_prepare === true
+        visible: active
+        sourceComponent: GlassButton {
+            objectName: "sessionRetainedEntryArtworkLoad"
+            enabled: !historyCard.entryArtwork.prepare_busy
+            text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
+            wrapText: true
+            tertiary: true
+            onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+        }
     }
     Text {
         objectName: "sessionRetainedEntryArtworkStatus"
@@ -584,15 +587,18 @@ GlassCard {
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }
-    GlassButton {
-        objectName: "sessionRetainedMusicOriginDiscover"
-        visible: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.can_discover_original
-        enabled: !historyCard.selectionBusy
-        text: historyCard.translate("music_origin_discover")
-        wrapText: true
+    Loader {
+        active: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.can_discover_original
+        visible: active
         Layout.fillWidth: true
-        tertiary: true
-        onClicked: historyCard.discoverOriginal(entry.session_id, entry.entry_id)
+        sourceComponent: GlassButton {
+            objectName: "sessionRetainedMusicOriginDiscover"
+            enabled: !historyCard.selectionBusy
+            text: historyCard.translate("music_origin_discover")
+            wrapText: true
+            tertiary: true
+            onClicked: historyCard.discoverOriginal(entry.session_id, entry.entry_id)
+        }
     }
     ColumnLayout {
         id: attributionRail
