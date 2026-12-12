@@ -18,7 +18,7 @@ GlassPopup {
     }
     required property Item sourceControl
     parent: sourceControl
-    width: Math.min(420, Overlay.overlay.width - 32)
+    width: Overlay.overlay ? Math.max(0, Math.min(420, Overlay.overlay.width - 32)) : 0
     x: (sourceControl.width - width) / 2
     y: sourceControl.height + 12
     margins: 16
