@@ -27,7 +27,7 @@ BrandWindow {
     property string vibeScapeOwner: ""
     property string vibeScapeSession: ""
     property real vibeScapePickerTop: 64
-    readonly property bool vibeScapeAllowed: wallProfile && visible && active && activeScreen === "session" &&
+    readonly property bool vibeScapeAllowed: (wallProfile || lowMemoryProfile) && visible && active && activeScreen === "session" &&
         root.sessionHeader.runtime_state === "active" && (djconnect.demoMode
             ? root.sessionHeader.session_id === "demo-session"
             : djconnect.paired && vibeScapeCurrentOwner.length > 0 && root.sessionHeader.session_id.length > 0 &&
@@ -96,6 +96,7 @@ BrandWindow {
         }
         sourceComponent: VibeScape {
             backend: djconnect; admitted: root.vibeScapeAllowed
+            compactScene: root.lowMemoryProfile
             mood: root.appearanceMood
             personaObservation: root.sessionHeader.vibescape_persona
             pickerTop: root.vibeScapePickerTop

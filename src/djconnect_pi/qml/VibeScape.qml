@@ -19,7 +19,9 @@ Rectangle {
     property bool personaConflict: false
     property bool reduceMotion: GlassStyle.reduceMotion
     property bool shaderFailed: false
-    readonly property bool renderable: GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
+    property bool compactScene: false
+    readonly property bool shaderRenderable: !compactScene && GraphicsInfo.api === GraphicsInfo.OpenGL && !shaderFailed
+    readonly property bool renderable: compactScene || shaderRenderable
     property real phase: 0
     property real dynamics: 0.5
     property bool manualDynamics: false
@@ -102,6 +104,7 @@ Rectangle {
         if (!controlsEngaged) controlsTimeout.restart()
     }
     function hideControls() {
+        hoverReveal.stop()
         controlsTimeout.stop()
         controlsVisible = false
         forceActiveFocus()
@@ -118,7 +121,7 @@ Rectangle {
     function impulse(x, y, strength) {
         if (!admitted || reduceMotion || !motionProfile) return
         var fresh = touches.filter(function(t) { return touchClock-t.at < 2.6 })
-        // Accept at most one impulse in each 33 ms animation tick.
+        // Accept at most one impulse per animation tick.
         if (fresh.length && fresh[fresh.length-1].at === touchClock) return
         fresh.push({x: (x / width * 2 - 1) * width / height, y: 1 - y / height * 2,
                     at: touchClock, strength: strength})
@@ -155,12 +158,12 @@ Rectangle {
         showControls()
     }
     Timer {
-        interval: 33; repeat: true
+        interval: scene.compactScene ? 100 : 33; repeat: true
         running: scene.visible && scene.admitted && scene.renderable && !scene.reduceMotion
         onTriggered: {
             // Bounded local animation clock, independent of track progress/beat.
-            scene.touchClock += 0.033
-            scene.phase += 0.033 * scene.baselineMotion * scene.motionSpeed
+            scene.touchClock += interval / 1000
+            scene.phase += interval / 1000 * scene.baselineMotion * scene.motionSpeed
             if (scene.touches.length && scene.touchClock-scene.touches[scene.touches.length-1].at > 2.6) scene.touches = []
         }
     }
@@ -172,11 +175,11 @@ Rectangle {
         anchors.fill: parent
         // Fixed pixel budget; GPU renders the field at <=480x768 then scales.
         layer.smooth: true
-        layer.enabled: scene.renderable && scene.admitted
+        layer.enabled: scene.shaderRenderable && scene.admitted
         layer.textureSize: Qt.size(Math.min(480,width), Math.min(768,height))
         Loader {
             anchors.fill: parent
-            active: scene.renderable && scene.admitted
+            active: scene.shaderRenderable && scene.admitted
             sourceComponent: ShaderEffect {
                 objectName: "vibeScapeShader"
                 property vector4d resolutionTime: Qt.vector4d(width,height,scene.phase,0)
@@ -192,6 +195,72 @@ Rectangle {
                 property vector4d touch3: scene.touchVector(3)
                 onStatusChanged: if (status === ShaderEffect.Error) scene.shaderFailed = true
                 fragmentShader: "vibescape.frag.qsb"
+            }
+        }
+    }
+    Loader {
+        anchors.fill: parent
+        active: scene.compactScene && scene.admitted
+        sourceComponent: Item {
+            Canvas {
+                id: compactField
+                objectName: "vibeScapeCompactField"
+                // Paint a small image and let Qt scale it once for the square panel.
+                width: 180
+                height: 180
+                scale: parent.width / width
+                transformOrigin: Item.TopLeft
+                smooth: true
+                onPaint: {
+                    const ctx = getContext("2d")
+                    const palette = scene.scenePalette
+                    const seed = scene.composition
+                    const phase = scene.phase
+                    ctx.fillStyle = "#050811"
+                    ctx.fillRect(0, 0, width, height)
+                    // The luminous band bends locally under a tap or stroke.
+                    ctx.lineWidth = 0.8
+                    for (let lane = -5; lane <= 5; ++lane) {
+                        ctx.strokeStyle = palette[Math.abs(lane) % palette.length]
+                        ctx.beginPath()
+                        for (let x = 0; x <= width; x += 3) {
+                            const u = x / width
+                            let y = height * (0.62 + 0.08 * Math.sin(u * 5 + phase + seed.x * 4)) + lane * 2.4
+                            for (const touch of scene.touches) {
+                                const dx = (u - 0.5) * 2 * width / height - touch.x
+                                const dy = 1 - 2 * y / height - touch.y
+                                const age = scene.touchClock - touch.at
+                                y += 7 * touch.strength * Math.exp(-10 * (dx * dx + dy * dy) - 1.8 * age)
+                            }
+                            if (x === 0) ctx.moveTo(x, y)
+                            else ctx.lineTo(x, y)
+                        }
+                        ctx.stroke()
+                    }
+                    function pool(x, y, radius, color) {
+                        const fill = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.4,
+                                                             0, x, y, radius)
+                        fill.addColorStop(0, "#e1faff")
+                        fill.addColorStop(0.26, color)
+                        fill.addColorStop(1, "#101320")
+                        ctx.fillStyle = fill
+                        ctx.beginPath()
+                        ctx.arc(x, y, radius, 0, 2 * Math.PI)
+                        ctx.fill()
+                    }
+                    const drift = Math.sin(phase + seed.w * 5) * scene.motionExcursion
+                    pool(width * (0.35 + seed.x * 0.12), height * 0.26 + drift * 4, width * 0.20, palette[0])
+                    pool(width * 0.77 + drift * 3, height * 0.40, width * (0.04 + seed.y * 0.03), palette[1])
+                    pool(width * 0.15, height * 1.01, width * 0.23, palette[2])
+                }
+                Connections {
+                    target: scene
+                    function onPhaseChanged() { compactField.requestPaint() }
+                    function onCompositionChanged() { compactField.requestPaint() }
+                    function onScenePaletteChanged() { compactField.requestPaint() }
+                    function onTouchesChanged() { compactField.requestPaint() }
+                    function onMotionExcursionChanged() { compactField.requestPaint() }
+                }
             }
         }
     }

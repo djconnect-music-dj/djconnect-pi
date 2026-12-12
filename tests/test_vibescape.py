@@ -11,7 +11,7 @@ import pytest
 @pytest.mark.parametrize(
     ("width", "slow_splash"), [(720, False), (1200, False), (1200, True)]
 )
-def test_native_visit_is_pi10_only_and_context_bound(width, slow_splash):
+def test_native_visit_is_context_bound_on_both_profiles(width, slow_splash):
     probe = Path(__file__).parent / "probes/vibescape_readback.py"
     result = subprocess.run(
         [sys.executable, str(probe), str(width), *(["--slow-splash"] if slow_splash else [])],
