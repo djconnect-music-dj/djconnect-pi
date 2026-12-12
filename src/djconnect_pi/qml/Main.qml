@@ -7795,6 +7795,8 @@ BrandWindow {
                                                 return djconnect.formatAskDjAnswer(body, askDjPanel.searchQuery)
                                             return djconnect.highlightAskDjMessage(body, askDjPanel.searchQuery)
                                         }
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: visible ? body : ""
                                         text: formatted || body
                                         textFormat: formatted ? Text.StyledText : Text.PlainText
                                         color: BrandTheme.colors.text
@@ -8982,6 +8984,8 @@ BrandWindow {
                 }
                 Text {
                     objectName: "askDjDeliveryStatus"
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                     text: visible && askDjDeliveryNotice.statusKey ? root.tr(askDjDeliveryNotice.statusKey) : ""
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.muted
