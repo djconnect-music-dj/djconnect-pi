@@ -3620,6 +3620,7 @@ _MUSIC_CANVAS_TRANSLATIONS = {
         "Renseignez uniquement les informations manquantes.",
         "Introduce solo los datos de pantalla que faltan.",
     ),
+    "canvas_back": ("Back", "Terug", "Zurück", "Retour", "Atrás"),
     "canvas_screens": (
         "Screens",
         "Schermen",

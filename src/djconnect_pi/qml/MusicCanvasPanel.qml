@@ -53,11 +53,34 @@ GlassSheet {
         scroller.contentY = Math.max(first, Math.min(last, scroller.contentY + adjustment))
     }
     function selectScreen(id) {
+        const previous = targetId
         if (!controller.select(id)) return
         widthInput.text = ""
         heightInput.text = ""
         input = null
         scroller.contentY = 0
+        if (id) backButton.forceActiveFocus(Qt.OtherFocusReason)
+        else {
+            for (let i = 0; i < targets.count; ++i) {
+                const row = targets.itemAt(i)
+                if (row && row.modelData.id === previous && row.settingsButton.enabled) {
+                    row.settingsButton.forceActiveFocus(Qt.OtherFocusReason)
+                    break
+                }
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: panel.opened && panel.activeFocus && !forgetConfirmation.visible
+        onActivated: {
+            if (panel.input) panel.input = null
+            else if (panel.expandedChoice) panel.expandedChoice = ""
+            else if (panel.state.detail_open) {
+                if (panel.state.can_navigate) panel.selectScreen("")
+            } else panel.close()
+        }
     }
 
     onClosed: {
@@ -77,6 +100,8 @@ GlassSheet {
     }
 
     component CanvasText: Text {
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
         color: BrandTheme.colors.text
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
@@ -194,29 +219,56 @@ GlassSheet {
     contentItem: ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        RowLayout {
+        Item {
             Layout.fillWidth: true
             Layout.margins: 12
+            Layout.preferredHeight: Math.max(56, canvasHeading.implicitHeight)
             GlassButton {
+                id: backButton
                 objectName: "musicCanvasBack"
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
                 visible: !!panel.state.detail_open
                 iconName: "back"
-                Accessible.name: panel.tr("screens")
+                Accessible.name: panel.tr("back")
                 implicitWidth: 52
                 enabled: !!panel.state.can_navigate
                 onClicked: panel.selectScreen("")
             }
-            CanvasText { text: panel.tr("title"); font.pixelSize: panel.compact ? 24 : 34; font.bold: true }
+            ColumnLayout {
+                id: canvasHeading
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 128)
+                spacing: 2
+                FeatureIcon {
+                    iconName: "image"
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: panel.compact ? 24 : 36
+                    Layout.preferredHeight: Layout.preferredWidth
+                    Accessible.ignored: true
+                }
+                CanvasText {
+                    objectName: "musicCanvasTitle"
+                    text: panel.tr("title")
+                    horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: panel.compact ? 24 : 34
+                    font.bold: true
+                    Accessible.role: Accessible.Heading
+                }
+            }
             BrandBusyIndicator {
                 objectName: "musicCanvasListProgress"
-                Layout.preferredWidth: 32
-                Layout.preferredHeight: 32
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 32; height: 32
                 running: !!panel.state.busy && !!panel.state.loaded && !panel.state.detail_open
                 visible: running
                 Accessible.name: panel.tr("working")
             }
             GlassButton {
                 objectName: "musicCanvasHideKeypad"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 visible: keypad.visible
                 iconName: "chevron_down"
                 implicitWidth: 52
@@ -296,9 +348,11 @@ GlassSheet {
                     color: BrandTheme.colors.muted
                 }
                 Repeater {
+                    id: targets
                     model: panel.state.loaded && !panel.state.detail_open ? panel.state.targets : []
                     RowLayout {
                         id: screenRow
+                        readonly property alias settingsButton: screenSettings
                         required property var modelData
                         Layout.fillWidth: true
                         GlassButton {
@@ -396,16 +450,21 @@ GlassSheet {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 4
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: [targetName.text, targetStatus.text].filter(Boolean).join(" · ")
                         CanvasText {
+                            id: targetName
                             objectName: "musicCanvasTargetName"
                             text: panel.target.name || ""
                             horizontalAlignment: Text.AlignHCenter
                             font.bold: true
                             font.pixelSize: panel.compact ? 22 : 30
-                            Accessible.role: Accessible.Heading
+                            Accessible.ignored: true
                         }
                         CanvasText {
+                            id: targetStatus
                             objectName: "musicCanvasTargetStatus"
+                            Accessible.ignored: true
                             visible: text.length > 0
                             text: panel.target.status ? panel.status(panel.target.status) : ""
                             horizontalAlignment: Text.AlignHCenter
