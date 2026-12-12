@@ -396,6 +396,13 @@ try:
         complete_job()
         view = item("sessionOutputChoices")
         assert view.property("count") == 25
+        panel = popup("sessionOutputPanel")
+        source = panel.property("sourceRect")
+        edge = panel.property("sourceEdge")
+        assert edge in {"top", "bottom"}
+        y, h = panel.property("y"), panel.property("height")
+        assert y >= panel.property("edgeMargin") and y + h <= window.height() - panel.property("edgeMargin")
+        assert y >= source.bottom() if edge == "top" else y + h <= source.top()
         click(item("sessionOutputRead"))
         assert len(jobs) == 1 and item("sessionOutputReadSpinner")
         assert QMetaObject.invokeMethod(view, "flick", Qt.DirectConnection, Q_ARG(float, 0), Q_ARG(float, -1150))

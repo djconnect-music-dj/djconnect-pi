@@ -5316,8 +5316,10 @@ Item {
             }
         }
         contentItem: ColumnLayout {
+            id: outputLayout
             spacing: 16
             RowLayout {
+                id: outputHeader
                 Layout.fillWidth: true
                 Text {
                     objectName: "sessionOutputHeading"
@@ -5357,7 +5359,18 @@ Item {
                 id: outputChoices
                 objectName: "sessionOutputChoices"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(300 * screen.ipadScale, contentHeight)
+                readonly property real availableListHeight: {
+                    const normal = 300 * screen.ipadScale
+                    if (!screen.compact || !outputsPanel.anchored) return normal
+                    const source = outputsPanel.sourceRect
+                    const room = Math.max(source.y, screen.height - source.y - source.height)
+                        - outputsPanel.edgeMargin - outputsPanel.pointingGap
+                    const chrome = outputsPanel.topPadding + outputsPanel.bottomPadding
+                        + outputHeader.implicitHeight + outputFooter.implicitHeight + 2 * outputLayout.spacing
+                        + (outputNotice.visible ? outputNotice.implicitHeight + outputLayout.spacing : 0)
+                    return Math.max(56, Math.min(normal, room - chrome))
+                }
+                Layout.preferredHeight: Math.min(availableListHeight, contentHeight)
                 // Never leave stale speakers presented as choices after an invalidated read.
                 visible: count > 0 && (outputsPanel.observation.lease !== undefined
                     || outputsPanel.refreshingChoices || outputsPanel.switchingOutput)
@@ -5475,6 +5488,7 @@ Item {
                 }
             }
             RowLayout {
+                id: outputNotice
                 Layout.fillWidth: true
                 visible: outputStatus.text.length > 0
                 Text {
@@ -5500,6 +5514,7 @@ Item {
                 }
             }
             RowLayout {
+                id: outputFooter
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 GlassButton { objectName: "sessionOutputClose"; text: screen.tr("close"); onClicked: outputsPanel.close() }

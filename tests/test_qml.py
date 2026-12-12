@@ -1200,9 +1200,11 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
 @pytest.mark.parametrize("width", (720, 1200))
 def test_qml_session_transport_remains_available_during_passive_poll(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/session_transport_shortcuts_readback.py"
+    display = tmp_path / "offscreen.json"
+    display.write_text(json.dumps({"screens": [{"width": width, "height": 720 if width == 720 else 1920}]}))
     result = subprocess.run(
         [sys.executable, str(probe), str(width), str(tmp_path / "transport.json")],
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={display}", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
         timeout=20,
