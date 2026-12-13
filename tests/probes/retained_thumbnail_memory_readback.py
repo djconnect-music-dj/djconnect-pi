@@ -162,7 +162,7 @@ def probe_optional_roles(source, width):
             "role": "assistant", "text": "A retained reply with the same exact body."}
     card = component.createWithInitialProperties({
         "entry": base, "translate": engine.evaluate("(function(k) { return k; })"),
-        "savedPhotoAvailable": True,
+        "savedPhotoAvailable": True, "dateText": "9 dec. 2026",
     })
     assert card is not None, [x.toString() for x in component.errors()]
     card.setParentItem(window.contentItem())
@@ -171,16 +171,29 @@ def probe_optional_roles(source, width):
     cover_frames = ("sessionRetainedContributionArtworkFrame", "sessionRetainedPlaybackCoverFrame")
     try:
         QTest.qWait(50)
-        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
+        fields = ("sessionRetainedTrackTitle", "sessionRetainedTrackArtist", "sessionRetainedTrackAlbum")
+        reply = ("sessionRetainedReplyArtwork", "sessionRetainedReplyArtworkAttribution")
+        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames + fields + reply)
+        card.setProperty("entryArtwork", {"role": "captured_reply_subject"})
+        QTest.qWait(20)
+        reply_items = [card.findChild(QQuickItem, name) for name in reply]
+        assert all(item is not None and not item.isVisible() for item in reply_items)
+        card.setProperty("entryArtwork", {})
+        QTest.qWait(20)
+        assert all(not isValid(item) for item in reply_items)
         for kind, expected in zip(("dj_moment", "playback_observed"), cover_frames):
             card.setProperty("entry", {**base, "kind": kind})
             QTest.qWait(20)
             frame = card.findChild(QQuickItem, expected)
             assert frame is not None and not frame.isVisible()
             assert [name for name in cover_frames if card.findChild(QQuickItem, name)] == [expected]
+            editors = [card.findChild(QQuickItem, name) for name in fields]
+            assert all((editor is not None) == (kind == "playback_observed") for editor in editors)
         card.setProperty("entry", base)
         QTest.qWait(20)
         assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
+        assert all(not isValid(editor) for editor in editors)
+        assert card.findChild(QQuickItem, "sessionHistoryEntryDate").isVisible()
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
