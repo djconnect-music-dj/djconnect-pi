@@ -175,6 +175,25 @@ try:
             QTest.qWait(50)
             assert all(button.property("text") == label for button in expanders)
             assert sum(call.args == ("live_impression_read_more",) for call in translated.call_args_list) == 1
+    # Refreshes should only update the reply that owns a playback offer.
+    replies = [evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)") for i in (2, 3)]
+    choice_updates = []
+    for i, reply in enumerate(replies):
+        reply.playbackChoicesChanged.connect(lambda index=i: choice_updates.append(index))
+    with patch.object(owner, "_reply_playback_view", return_value={}) as offer:
+        owner.changed.emit()
+        assert not choice_updates
+        for index in (0, 1):
+            offer.return_value = {"entry_id": f"entry-{index + 2}", "choices": [{"id": "test", "title": "Track"}]}
+            owner.changed.emit()
+            assert evaluate("firstPlaybackChoice().text", replies[index]) == "Track"
+            assert not evaluate("firstPlaybackChoice()", replies[1 - index])
+            choice_updates.clear()
+            owner.changed.emit()
+            assert set(choice_updates) <= {index}
+    owner.changed.emit()
+    assert all(not evaluate("firstPlaybackChoice()", reply) for reply in replies)
+    QTest.qWait(100)
     initial_y = flick.property("contentY")
     check_artwork_targets("flow", "test-flow", rows, flick)
     flick.setProperty("contentY", initial_y)

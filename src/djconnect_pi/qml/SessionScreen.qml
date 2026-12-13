@@ -879,6 +879,9 @@ Item {
     }
     readonly property string composerContext: state.session_id + "|" + scopeProfileId + "|" + (state.owner_epoch || 0)
     readonly property var replyPlaybackOffer: state.reply_playback || ({})
+    // A runtime refresh replaces the offer map even when no card has an offer.
+    // Let unrelated cards observe only its scalar identity.
+    readonly property string replyPlaybackEntryId: replyPlaybackOffer.entry_id || ""
     readonly property bool replyOutputOffered: replyPlaybackOffer.output === true
     property var awaitingReplyOutput: null
     onReplyOutputOfferedChanged: if (replyOutputOffered && awaitingReplyOutput) replyOutputPosition.restart()
@@ -4018,7 +4021,8 @@ Item {
                             objectName: "sessionConversationCard"
                             sourceView: "flow"
                             readonly property var modelData: flowRow.modelData.contribution
-                            readonly property var playbackOffer: screen.replyPlaybackOffer
+                            readonly property var playbackOffer: screen.replyPlaybackEntryId === modelData.entry_id
+                                ? screen.replyPlaybackOffer : null
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
                             selectionAvailable: !modelData.inline_history_only && screen.state.composer_available
@@ -4031,11 +4035,11 @@ Item {
                             draftAvailable: feedbackAvailable && screen.state.composer_available
                             draftEnabled: screen.conversationDraftEnabled
                             playbackChoices: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
-                                && playbackOffer.entry_id === modelData.entry_id ? playbackOffer.choices : []
+                                && playbackOffer ? playbackOffer.choices : []
                             playbackChoiceEnabled: !selectionBusy
-                            playbackChoiceSending: playbackOffer.sending || ""
-                            playbackChoiceIsOutput: playbackOffer.output === true
-                            playbackQueueSourceUrl: playbackOffer.entry_id === modelData.entry_id
+                            playbackChoiceSending: playbackOffer ? playbackOffer.sending || "" : ""
+                            playbackChoiceIsOutput: !!playbackOffer && playbackOffer.output === true
+                            playbackQueueSourceUrl: playbackOffer
                                 ? playbackOffer.queue_source_url || "" : ""
                             onPlaybackChoiceRequested: (entryId, actionId) => screen.chooseReplyPlayback(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
