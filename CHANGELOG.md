@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1.24
+
+- Open Flow with fewer hidden controls and reuse unchanged cards when messages arrive or change.
+- Preserve the reading position, selection and keyboard focus while browsing saved sessions.
+- Limit artwork and playback updates to the relevant cards on both screen sizes.
+
 ## 4.1.23
 
 - Align playback controls, settings, connection details and keyboard navigation with iPad on both Pi screen sizes.
