@@ -449,9 +449,14 @@ Item {
                     }
                 }
             }
-            Item {
+            Loader {
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: Layout.preferredWidth
+                active: archiveRow.opening
+                sourceComponent: BrandBusyIndicator {
+                    objectName: "sessionArchiveRowOpening"
+                    running: visible
+                }
                 FeatureIcon {
                     objectName: "sessionArchiveRowChevron"
                     anchors.fill: parent
@@ -459,12 +464,6 @@ Item {
                     iconName: "chevron_right"
                     iconColor: BrandTheme.colors.muted
                     Accessible.ignored: true
-                }
-                BrandBusyIndicator {
-                    objectName: "sessionArchiveRowOpening"
-                    anchors.fill: parent
-                    visible: archiveRow.opening
-                    running: visible
                 }
             }
         }

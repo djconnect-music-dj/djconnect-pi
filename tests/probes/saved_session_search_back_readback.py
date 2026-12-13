@@ -122,6 +122,19 @@ try:
     assert not any(t.startswith("Stemming:") for t in copy)
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
+    # Only the session being opened needs an animated control.
+    screen = expect("djSessionScreen")
+    assert row.findChild(QObject, "sessionArchiveRowOpening") is None
+    assert screen.setProperty("openingArchiveSessionId", row.property("modelData")["session_id"])
+    owner._set_running(98, "refresh")
+    owner.changed.emit()
+    spinner = expect("sessionArchiveRowOpening")
+    assert spinner.property("running") and spinner.width() == spinner.height() == 22
+    assert visible_item(row, "sessionArchiveRowChevron") is None
+    owner._set_running()
+    owner.changed.emit()
+    QTest.qWait(100)
+    assert not isValid(spinner) and visible_item(row, "sessionArchiveRowChevron") is not None
     # Simulate extending the admitted archive without changing the open
     # row. Focus and identity should survive both insertion and removal.
     row.forceActiveFocus()
