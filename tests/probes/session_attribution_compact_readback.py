@@ -8,7 +8,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -71,6 +71,25 @@ try:
         return QQmlExpression(QQmlEngine.contextForObject(group), group, script).evaluate()
     assert evaluate("destinationMenu.opened && destinationMenu.count === 2") == (True, False)
     assert evaluate("destinationMenu.itemAt(0).Accessible.description + '|' + destinationMenu.itemAt(1).Accessible.description") == ("|".join(rows[2]["links"]), False)
+    assert all(QQmlExpression(QQmlEngine.contextForObject(link), link,
+                              "destinationMenu === null").evaluate() == (True, False) for link in links)
+    QTest.keyClick(window, Qt.Key_Escape)
+    QTest.qWait(80)
+    plain.setProperty("sources", rows[2:])
+    QTest.qWait(80)
+    assert len(visible_descendants(plain, "sessionAttributionSourceLink")) == 2
+    plain.setProperty("individualSourceLinks", False)
+    QTest.qWait(80)
+    button, = visible_descendants(plain, "sessionAttributionSourceGroup")
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
+                     button.mapToScene(button.boundingRect().center()).toPoint())
+    QTest.qWait(100)
+    menu = QQmlExpression(QQmlEngine.contextForObject(button), button, "sourceMenu").evaluate()[0]
+    assert menu.property("opened") and menu.property("count") == 2
+    plain.setProperty("individualSourceLinks", True)
+    QTest.qWait(100)
+    assert not isValid(button) and not isValid(menu)
+    assert len(visible_descendants(plain, "sessionAttributionSourceLink")) == 2
 finally:
     delete(window)
     delete(engine)

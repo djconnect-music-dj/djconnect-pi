@@ -142,6 +142,7 @@ ColumnLayout {
         Flow {
             id: sourceRow
             required property var modelData
+            readonly property Menu sourceMenu: menuLoader.item
             readonly property string providerName: modelData.provider || ""
             readonly property var sourceUrls: (modelData.links || []).filter(url => !attribution.ready
                 || !attribution.spotifyDestinations.includes(url))
@@ -168,15 +169,15 @@ ColumnLayout {
 
             SourceLink {
                 id: compactCredit
-                readonly property alias destinationMenu: sourceMenu
+                readonly property Menu destinationMenu: sourceRow.sourceMenu
                 visible: attribution.compactCredits && sourceRow.sourceUrls.length > 0
                 compact: true
                 grouped: sourceRow.sourceUrls.length > 1
                 text: sourceRow.creditLabel
                 targetUrl: visible && !grouped ? sourceRow.sourceUrls[0] : ""
                 width: Math.min(implicitWidth, sourceRow.width)
-                onGroupRequested: sourceMenu.open()
-                onVisibleChanged: if (!visible && attribution.compactCredits) sourceMenu.close()
+                onGroupRequested: if (destinationMenu) destinationMenu.open()
+                onVisibleChanged: if (!visible && destinationMenu) destinationMenu.close()
             }
             Repeater {
                 model: !attribution.compactCredits
@@ -189,44 +190,52 @@ ColumnLayout {
                     width: Math.min(implicitWidth, sourceRow.width)
                 }
             }
-            GlassButton {
-                id: sourceGroup
-                objectName: "sessionAttributionSourceGroup"
-                visible: !attribution.compactCredits && !attribution.individualSourceLinks && sourceRow.sourceUrls.length > 1
-                text: sourceRow.linkLabel
-                iconName: "chevron_down"
-                tertiary: true
-                wrapText: true
+            Loader {
+                id: groupLoader
+                active: !attribution.compactCredits && !attribution.individualSourceLinks && sourceRow.sourceUrls.length > 1
+                visible: active
                 width: Math.min(implicitWidth, sourceRow.width)
-                onClicked: sourceMenu.open()
-                onVisibleChanged: if (!visible) sourceMenu.close()
+                sourceComponent: GlassButton {
+                    objectName: "sessionAttributionSourceGroup"
+                    text: sourceRow.linkLabel
+                    iconName: "chevron_down"
+                    tertiary: true
+                    wrapText: true
+                    onClicked: if (sourceRow.sourceMenu) sourceRow.sourceMenu.open()
+                    onVisibleChanged: if (!visible && sourceRow.sourceMenu) sourceRow.sourceMenu.close()
+                }
             }
-            Menu {
-                id: sourceMenu
-                objectName: "sessionAttributionSourceMenu"
-                margins: 8
-                parent: attribution.compactCredits ? compactCredit : sourceGroup
-                y: parent.height
-                width: Math.min(attribution.width, 420)
-                Instantiator {
-                    model: sourceRow.sourceUrls.length > 1 ? sourceRow.sourceUrls : []
-                    onObjectAdded: (index, item) => sourceMenu.insertItem(index, item)
-                    onObjectRemoved: (index, item) => sourceMenu.removeItem(item)
-                    MenuItem {
-                        id: destination
-                        required property string modelData
-                        objectName: "sessionAttributionSourceDestination"
-                        text: attribution.compactCredits
-                            ? ((sourceRow.modelData.link_titles || {})[modelData] || attribution.destinationLabel(modelData))
-                            : attribution.destinationLabel(modelData)
-                        Accessible.description: modelData
-                        contentItem: Text {
-                            text: destination.text
-                            textFormat: Text.PlainText
-                            wrapMode: Text.WrapAnywhere
-                            color: destination.palette.text
+            Loader {
+                id: menuLoader
+                active: sourceRow.sourceUrls.length > 1 && (attribution.compactCredits || !attribution.individualSourceLinks)
+                visible: false
+                sourceComponent: Menu {
+                    id: destinationsMenu
+                    objectName: "sessionAttributionSourceMenu"
+                    margins: 8
+                    parent: attribution.compactCredits ? compactCredit : groupLoader.item
+                    y: parent ? parent.height : 0
+                    width: Math.min(attribution.width, 420)
+                    Instantiator {
+                        model: sourceRow.sourceUrls.length > 1 ? sourceRow.sourceUrls : []
+                        onObjectAdded: (index, item) => destinationsMenu.insertItem(index, item)
+                        onObjectRemoved: (index, item) => destinationsMenu.removeItem(item)
+                        MenuItem {
+                            id: destination
+                            required property string modelData
+                            objectName: "sessionAttributionSourceDestination"
+                            text: attribution.compactCredits
+                                ? ((sourceRow.modelData.link_titles || {})[modelData] || attribution.destinationLabel(modelData))
+                                : attribution.destinationLabel(modelData)
+                            Accessible.description: modelData
+                            contentItem: Text {
+                                text: destination.text
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                                color: destination.palette.text
+                            }
+                            onTriggered: Qt.openUrlExternally(modelData)
                         }
-                        onTriggered: Qt.openUrlExternally(modelData)
                     }
                 }
             }
