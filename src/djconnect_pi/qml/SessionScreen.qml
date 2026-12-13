@@ -60,6 +60,11 @@ Item {
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner
         ? owner.replyFeedbackAnswer : ""
+    // Read shared action state once per screen instead of crossing into
+    // Python from every retained card and archive row on each refresh.
+    readonly property bool sessionBusy: owner.busy
+    readonly property bool replyActionsBusy: sessionBusy || owner.questionBusy
+    readonly property bool savedReplyActionsBusy: replyActionsBusy || (historical && backend.askDjBusy)
     readonly property bool conversationDraftEnabled: liveViewOpen && !showForecast && !vibeScapeActive
         && state.composer_available && !draft.length && !state.selection.kind && !owner.busy && !owner.questionBusy
     function openConversationDraft(prompt) {
@@ -201,24 +206,30 @@ Item {
             if (outputsPanel && outputsPanel.speakerChoice) outputsPanel.close()
         }
     }
+    // Keep an unchanged empty value on cards unrelated to a media update.
+    readonly property var emptyEntryMedia: Object.freeze({})
     component PhotoRetainedEntry: SessionRetainedEntry {
-        id: photoEntry
         required property string sourceView
         copyHost: screen
         copyMenu: sessionCopyMenu
         copyAllowed: sourceView === "timeline" ? screen.historyViewOpen
             : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive && !entry.inline_history_only
         copyScope: JSON.stringify([screen.composerContext, sourceView, entry.session_id, entry.entry_id])
-        readonly property var selectedPhoto: screen.savedImpressionPhoto || ({})
-        savedPhotoAvailable: selectedPhoto.available === true && selectedPhoto.view === sourceView
-        savedPhoto: selectedPhoto.view === sourceView && selectedPhoto.session_id === photoEntry.entry.session_id
-            && selectedPhoto.entry_id === photoEntry.entry.entry_id ? selectedPhoto : ({})
+        savedPhotoAvailable: screen.savedImpressionPhoto.available === true
+            && screen.savedImpressionPhoto.view === sourceView
+        savedPhoto: {
+            const photo = screen.savedImpressionPhoto
+            return photo.view === sourceView && photo.session_id === entry.session_id
+                && photo.entry_id === entry.entry_id ? photo : screen.emptyEntryMedia
+        }
         compactPhoto: screen.compact
         lowMemoryPhoto: screen.lowMemoryProfile
-        readonly property var artwork: screen.retainedEntryArtwork[entry.entry_id] || ({})
-        entryArtwork: artwork.view === sourceView && artwork.session_id === entry.session_id
-            && (artwork.can_prepare === true || artwork.explicit === true
-                || artwork.revision === (entry.session_media || {}).revision) ? artwork : ({})
+        entryArtwork: {
+            const artwork = screen.retainedEntryArtwork[entry.entry_id]
+            return artwork && artwork.view === sourceView && artwork.session_id === entry.session_id
+                && (artwork.can_prepare === true || artwork.explicit === true
+                    || artwork.revision === (entry.session_media || {}).revision) ? artwork : screen.emptyEntryMedia
+        }
         onEntryArtworkRequested: (sessionId, entryId) =>
             screen.owner.prepareRetainedEntryArtwork(sourceView, sessionId, entryId)
         onSavedPhotoRequested: (sessionId, entryId, photoId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId, photoId)
@@ -294,8 +305,10 @@ Item {
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
-    property var displayedFlow: []
-    onProjectedFlowChanged: syncDisplayedFlow()
+    readonly property alias displayedFlow: flowSlots.displayed
+    onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)
+    onArchiveSessionsChanged: syncRowSlots(archiveSlots, archiveSessions)
+    onVisibleTimelineEntriesChanged: syncRowSlots(timelineSlots, visibleTimelineEntries)
     // The controller supplies an ordered list of JSON-like values, never
     // mutable QML objects. Compare it directly instead of retaining a second,
     // serialized copy of every card's text and nested data.
@@ -305,8 +318,19 @@ Item {
                 || typeof previous !== "object" || typeof next !== "object") return false
         const isArray = Array.isArray(previous)
         if (isArray !== Array.isArray(next) || (isArray && previous.length !== next.length)) return false
-        if (!isArray && (Object.prototype.toString.call(previous) !== "[object Object]"
-                || Object.prototype.toString.call(next) !== "[object Object]")) return false
+        if (!isArray) {
+            const tag = Object.prototype.toString.call(previous)
+            // Qt 6.12 exposes nested QVariant maps and lists as reference
+            // objects and sequences. Unknown wrappers force a safe rebuild.
+            if (tag !== Object.prototype.toString.call(next)) return false
+            if (tag === "[object V4Sequence]") {
+                if (previous.length !== next.length) return false
+                for (let i = 0; i < previous.length; ++i) {
+                    if (!sameFlowValue(previous[i], next[i], depth + 1)) return false
+                }
+                return true
+            } else if (tag !== "[object Object]" && tag !== "[object V4ReferenceObject]") return false
+        }
         const keys = Object.keys(previous)
         if (keys.length !== Object.keys(next).length) return false
         for (let i = 0; i < keys.length; ++i) {
@@ -316,9 +340,65 @@ Item {
         }
         return true
     }
-    function syncDisplayedFlow() {
-        const rows = projectedFlow || []
-        if (!sameFlowValue(displayedFlow, rows, 0)) displayedFlow = rows
+    // Replace only the changed interval. Keep the original QVariant payloads
+    // outside the roles (ListModel would convert nested arrays to models).
+    ListModel { id: flowSlots; property var displayed: [] }
+    ListModel { id: archiveSlots; property var displayed: [] }
+    ListModel { id: timelineSlots; property var displayed: [] }
+    // A bounded window can lose one end as it gains rows at the other.
+    // Verify the whole overlap, including edits, before reusing any card.
+    function flowOverlap(left, right) {
+        if (!left.length || !right.length) return 0
+        let start = Math.max(1, left.length - right.length)
+        while (start < left.length && !sameFlowValue(left[start], right[0], 0)) ++start
+        for (let i = start + 1; i < left.length; ++i) {
+            if (!sameFlowValue(left[i], right[i - start], 0)) return 0
+        }
+        return Math.max(0, left.length - start)
+    }
+    function syncRowSlots(rowSlots, rows) {
+        if (!rowSlots || !rows) return
+        const previous = rowSlots.displayed
+        const limit = Math.min(previous.length, rows.length)
+        let first = 0
+        while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
+        if (first === previous.length && first === rows.length) return
+        let tail = 0
+        while (tail < limit - first && sameFlowValue(previous[previous.length - tail - 1],
+                                                     rows[rows.length - tail - 1], 0)) ++tail
+        let removeAt = first
+        let insertAt = first
+        let kept = first + tail
+        if (!kept && limit > 1) {
+            kept = flowOverlap(rows, previous)
+            if (kept) removeAt = kept
+            else {
+                kept = flowOverlap(previous, rows)
+                insertAt = kept
+            }
+        }
+        // Two separate edits can surround an unchanged, focused card.
+        // Keep equal runs at the same indices unless this is a sliding window.
+        if (previous.length === rows.length && kept === first + tail && limit - kept > 2) {
+            const end = limit - tail
+            const edits = []
+            let start = first
+            for (let i = first + 1; i < end - 1; ++i) {
+                if (!sameFlowValue(previous[i], rows[i], 0)) continue
+                if (start < i) edits.push({index: start, count: i - start})
+                start = i + 1
+            }
+            edits.push({index: start, count: end - start})
+            for (let i = edits.length - 1; i >= 0; --i)
+                rowSlots.remove(edits[i].index, edits[i].count)
+            rowSlots.displayed = rows
+            for (const edit of edits)
+                rowSlots.insert(edit.index, Array(edit.count).fill({ occupied: true }))
+            return
+        }
+        if (previous.length > kept) rowSlots.remove(removeAt, previous.length - kept)
+        rowSlots.displayed = rows
+        if (rows.length > kept) rowSlots.insert(insertAt, Array(rows.length - kept).fill({ occupied: true }))
     }
     readonly property var contentDeletion: state.content_delete || ({})
     readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available
@@ -352,7 +432,7 @@ Item {
         required property var modelData
         id: archiveRow
         signal sessionRequested(string sessionId)
-        readonly property bool opening: screen.owner.busy && screen.openingArchiveSessionId === modelData.session_id
+        readonly property bool opening: screen.sessionBusy && screen.openingArchiveSessionId === modelData.session_id
         readonly property string lifecycleNote: modelData.lifecycle_status === "INTERRUPTED"
             ? screen.tr("session_history_interrupted") : ""
         Layout.fillWidth: true
@@ -399,9 +479,14 @@ Item {
                     }
                 }
             }
-            Item {
+            Loader {
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: Layout.preferredWidth
+                active: archiveRow.opening
+                sourceComponent: BrandBusyIndicator {
+                    objectName: "sessionArchiveRowOpening"
+                    running: visible
+                }
                 FeatureIcon {
                     objectName: "sessionArchiveRowChevron"
                     anchors.fill: parent
@@ -410,18 +495,13 @@ Item {
                     iconColor: BrandTheme.colors.muted
                     Accessible.ignored: true
                 }
-                BrandBusyIndicator {
-                    objectName: "sessionArchiveRowOpening"
-                    anchors.fill: parent
-                    visible: archiveRow.opening
-                    running: visible
-                }
             }
         }
-        enabled: !screen.owner.busy && !screen.archiveIntent
+        enabled: !screen.sessionBusy && !screen.archiveIntent
         opacity: enabled || opening ? 1 : 0.4
         text: {
             screen.backend.translationVersion
+            if (!modelData.session_id) return ""
             return screen.owner.formatArchiveTiming(modelData) || screen.tr("session_title")
         }
         onClicked: sessionRequested(modelData.session_id)
@@ -829,6 +909,9 @@ Item {
     }
     readonly property string composerContext: state.session_id + "|" + scopeProfileId + "|" + (state.owner_epoch || 0)
     readonly property var replyPlaybackOffer: state.reply_playback || ({})
+    // A runtime refresh replaces the offer map even when no card has an offer.
+    // Let unrelated cards observe only its scalar identity.
+    readonly property string replyPlaybackEntryId: replyPlaybackOffer.entry_id || ""
     readonly property bool replyOutputOffered: replyPlaybackOffer.output === true
     property var awaitingReplyOutput: null
     onReplyOutputOfferedChanged: if (replyOutputOffered && awaitingReplyOutput) replyOutputPosition.restart()
@@ -957,7 +1040,9 @@ Item {
         if (owner) owner.setViewActive(liveViewOpen)
     }
     Component.onCompleted: {
-        syncDisplayedFlow()
+        syncRowSlots(flowSlots, projectedFlow)
+        syncRowSlots(timelineSlots, visibleTimelineEntries)
+        syncRowSlots(archiveSlots, archiveSessions)
         syncSessionVisibility()
         syncLiveContributionSurfaces()
         syncMediaVisibility()
@@ -1048,10 +1133,12 @@ Item {
     property real readingOffset: 0
     function readingAnchor() {
         if (!historical || !historyRows) return ""
+        const flick = historyScroll.contentItem
+        const top = historyContent.mapFromItem(flick, 0, 0).y
         for (var i = 0; i < historyRows.count; i++) {
             var card = historyRows.itemAt(i)
-            if (!card) continue
-            var y = card.mapToItem(historyScroll.contentItem, 0, 0).y
+            if (!card || card.y + card.height <= top) continue
+            var y = card.mapToItem(flick, 0, 0).y
             if (y + card.height > 0) { readingOffset = y; return card.modelData.entry_id }
         }
         readingOffset = 0
@@ -1108,13 +1195,20 @@ Item {
         pendingQuestionPosition.stop()
         // Use actual visible order, including current-only replies above saved rows.
         var best = null
-        var groups = [liveMomentRows, conversationRows]
-        for (var g = 0; g < groups.length; g++) {
-            for (var i = 0; i < groups[g].count; i++) {
-                var card = flowCardAt(groups[g], i)
+        const flick = historyScroll.contentItem
+        const top = historyContent.mapFromItem(flick, 0, 0).y
+        const bottom = top + flick.height
+        const groups = [liveMomentRows, conversationRows]
+        for (const rows of groups) {
+            for (let i = 0; i < rows.count; ++i) {
+                // Both groups share the column. Only resolve a loaded card and
+                // map its exact anchor if its row intersects the viewport.
+                const row = rows.itemAt(i)
+                if (!row || row.y >= bottom || row.y + row.height <= top) continue
+                const card = rows === conversationRows ? row.item : row
                 if (!card || !card.visible) continue
-                var y = card.mapToItem(historyScroll.contentItem, 0, 0).y
-                if (y + card.height > 0 && y < historyScroll.contentItem.height && isFinite(y) && Math.abs(y) <= 1000000 && (!best || y < best.offset)) {
+                const y = card.mapToItem(flick, 0, 0).y
+                if (y + card.height > 0 && y < flick.height && isFinite(y) && Math.abs(y) <= 1000000 && (!best || y < best.offset)) {
                     best = {session: state.session_id, profile: scopeProfileId,
                         kind: card.modelData.entry_id ? "conversation" : "moment",
                         id: card.modelData.entry_id || card.modelData.moment_id, offset: y}
@@ -1343,9 +1437,11 @@ Item {
         var flick = historyScroll.contentItem
         if (flick.dragging) return
         historyContent.ensurePolished()
+        const top = historyContent.mapFromItem(flick, 0, 0).y
+        const bottom = top + flick.height
         for (var i = 0; i < archiveRows.count; i++) {
             var row = archiveRows.itemAt(i)
-            if (!row) continue
+            if (!row || row.y >= bottom || row.y + row.height <= top) continue
             var y = row.mapToItem(flick, 0, 0).y
             if (y + row.height > 0 && y < flick.height && isFinite(y) && Math.abs(y) <= 1000000) {
                 archiveReturn = {id: row.modelData.session_id, profile: scopeProfileId, offset: y}
@@ -1671,8 +1767,20 @@ Item {
     signal askAboutSavedInChat(string sessionId, string entryId)
     signal pairingRecoveryRequested()
     signal stopDemoRequested()
-    function tr(key) { backend.translationVersion; return backend.t(key) }
-    function displayDate(value) { backend.translationVersion; return owner.formatTimestamp(value || "") }
+    // Reuse static labels across cards. A language change replaces the map
+    // and invalidates every binding that read it, including cache hits.
+    readonly property var translatedLabels: {
+        backend.translationVersion
+        return new Map()
+    }
+    function tr(key) {
+        const labels = translatedLabels
+        if (labels.has(key)) return labels.get(key)
+        const label = backend.t(key)
+        if (typeof key === "string" && label !== key) labels.set(key, label)
+        return label
+    }
+    function displayDate(value) { backend.translationVersion; return value ? owner.formatTimestamp(value) : "" }
     function savedDurationSuffix(header) {
         backend.translationVersion
         var duration = owner.formatSavedDuration(header || ({}))
@@ -2823,9 +2931,15 @@ Item {
                 const rows = timeline ? historyRows : conversationRows
                 const flick = historyScroll.contentItem
                 const candidates = []
+                // Both repeaters place their delegates in historyContent. A Flow
+                // loader fills its row, so reject offscreen rows before reading
+                // their QVariant metadata or mapping individual card positions.
+                const top = flick && rows.count ? historyContent.mapFromItem(flick, 0, 0).y : 0
+                const bottom = top + (flick ? flick.height : 0)
                 for (let i = 0; flick && i < rows.count; ++i) {
                     const delegate = rows.itemAt(i)
-                    const card = timeline ? delegate : (delegate ? delegate.item : null)
+                    if (!delegate || delegate.y >= bottom || delegate.y + delegate.height <= top) continue
+                    const card = timeline ? delegate : delegate.item
                     const entry = card ? card.entry : null
                     if (!entry || entry.session_id !== sid) continue
                     const media = (entry.session_media || {}).artwork || {}
@@ -2833,9 +2947,7 @@ Item {
                             && (entry.kind !== "playback_observed" || (!timeline && media.state !== "ready"))
                             && (entry.kind !== "dj_moment" || (!(media.state === "ready"
                                 && ["cover", "contextual_artist"].includes(media.role)) && !entry.spotify_source_url))) continue
-                    const position = card.mapToItem(flick, 0, 0).y
-                    if (card.visible && position < flick.height && position + card.height > 0)
-                        candidates.push(entry.entry_id)
+                    if (card.visible) candidates.push(entry.entry_id)
                 }
                 screen.owner.observeRetainedEntryArtwork(timeline ? "timeline" : "flow", sid, candidates)
             }
@@ -3923,14 +4035,15 @@ Item {
                 objectName: "sessionConversationRows"
                 onItemAdded: retainedCoverVisibility.start()
                 onItemRemoved: retainedCoverVisibility.start()
-                // Presentation only: canonical owner/model order remains ascending.
-                // Keep the canonical rows and Flow anchor; discard only the hidden presentation.
-                model: screen.flowProjectionVisible ? screen.displayedFlow : []
+                model: flowSlots
                 Loader {
                     id: flowRow
-                    required property var modelData
+                    required property int index
+                    // Snapshot once. Index shifts must not rebind a surviving card.
+                    property var modelData
+                    Component.onCompleted: modelData = screen.displayedFlow[index]
                     Layout.fillWidth: true
-                    sourceComponent: modelData.bulletin ? bulletin : retained
+                    sourceComponent: !modelData ? null : modelData.bulletin ? bulletin : retained
                     onLoaded: screen.restoreFlowImpressionExpansion(item)
                     Component {
                         id: bulletin
@@ -3942,24 +4055,25 @@ Item {
                             objectName: "sessionConversationCard"
                             sourceView: "flow"
                             readonly property var modelData: flowRow.modelData.contribution
-                            readonly property var playbackOffer: screen.replyPlaybackOffer
+                            readonly property var playbackOffer: screen.replyPlaybackEntryId === modelData.entry_id
+                                ? screen.replyPlaybackOffer : null
                             entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                             confirmationMood: screen.state.mood || ""
                             selectionAvailable: !modelData.inline_history_only && screen.state.composer_available
                             musicOriginDiscoveryAvailable: !modelData.inline_history_only && screen.state.composer_available
                             onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
-                            selectionBusy: screen.owner.busy || screen.owner.questionBusy
+                            selectionBusy: screen.replyActionsBusy
                             explorationAvailable: !modelData.inline_history_only && screen.state.contribution_exploration
                             feedbackAvailable: !modelData.inline_history_only && screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
                                 && screen.state.retained_conversation_actions_available
                             draftAvailable: feedbackAvailable && screen.state.composer_available
                             draftEnabled: screen.conversationDraftEnabled
                             playbackChoices: screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
-                                && playbackOffer.entry_id === modelData.entry_id ? playbackOffer.choices : []
+                                && playbackOffer ? playbackOffer.choices : []
                             playbackChoiceEnabled: !selectionBusy
-                            playbackChoiceSending: playbackOffer.sending || ""
-                            playbackChoiceIsOutput: playbackOffer.output === true
-                            playbackQueueSourceUrl: playbackOffer.entry_id === modelData.entry_id
+                            playbackChoiceSending: playbackOffer ? playbackOffer.sending || "" : ""
+                            playbackChoiceIsOutput: !!playbackOffer && playbackOffer.output === true
+                            playbackQueueSourceUrl: playbackOffer
                                 ? playbackOffer.queue_source_url || "" : ""
                             onPlaybackChoiceRequested: (entryId, actionId) => screen.chooseReplyPlayback(entryId, actionId)
                             onDraftRequested: (sessionId, entryId, turnId, displayedText) => {
@@ -4021,8 +4135,11 @@ Item {
             Repeater {
                 id: archiveRows
                 objectName: "sessionArchiveRows"
-                model: screen.archiveSessions
+                model: archiveSlots
                 ArchiveSessionRow {
+                    required property int index
+                    modelData: ({})
+                    Component.onCompleted: modelData = archiveSlots.displayed[index]
                     onSessionRequested: sessionId => screen.openArchiveSession(sessionId)
                 }
             }
@@ -4153,10 +4270,13 @@ Item {
                 objectName: "sessionHistoryRows"
                 onItemAdded: retainedCoverVisibility.start()
                 onItemRemoved: retainedCoverVisibility.start()
-                model: screen.visibleTimelineEntries
+                model: timelineSlots
                 PhotoRetainedEntry {
                     sourceView: "timeline"
-                    required property var modelData
+                    required property int index
+                    // A retained card keeps its entry when an adjacent row moves.
+                    property var modelData: ({})
+                    Component.onCompleted: modelData = timelineSlots.displayed[index]
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                     selected: !sourceWithdrawn && attributionReady && modelData.entry_id === screen.state.timeline.selected_entry_id
                         && modelData.session_id === (screen.state.timeline.session || {}).session_id
@@ -4169,7 +4289,7 @@ Item {
                             if (screen.backend.exploreSavedAskDjEntry(sessionId, entryId, true)) screen.navigate("askdj")
                         } else screen.discoverMusicOrigin(sessionId, entryId, "timeline")
                     }
-                    selectionBusy: screen.owner.busy || screen.owner.questionBusy || screen.backend.askDjBusy
+                    selectionBusy: screen.savedReplyActionsBusy
                     explorationAvailable: screen.historyViewOpen
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)
                     deletionAvailable: screen.canDeleteUnrelatedContent

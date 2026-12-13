@@ -4,12 +4,12 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
@@ -103,8 +103,11 @@ try:
     # More and all archive subviews must use the same persistent page shell.
     backdrop = expect("persistentPageBackdrop")
     assert window.property("usesPageBackdrop") is True
-    click(window, "openSessionArchive")
-    row = expect("sessionArchiveRow")
+    with patch.object(owner, "_archive_timing", wraps=owner._archive_timing) as timing:
+        click(window, "openSessionArchive")
+        row = expect("sessionArchiveRow")
+        # No formatting pass for a temporary empty header.
+        assert timing.called and all(call.args[0] for call in timing.call_args_list)
     title = visible_item(row, "sessionArchiveRowTitle")
     assert "10 uur en 7 minuten" in title.property("text")
     assert title.property("contentWidth") <= title.width() + 1
@@ -122,6 +125,58 @@ try:
     assert not any(t.startswith("Stemming:") for t in copy)
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
+    # Only the session being opened needs an animated control.
+    screen = expect("djSessionScreen")
+    assert row.findChild(QObject, "sessionArchiveRowOpening") is None
+    assert screen.setProperty("openingArchiveSessionId", row.property("modelData")["session_id"])
+    owner._set_running(98, "refresh")
+    owner.changed.emit()
+    spinner = expect("sessionArchiveRowOpening")
+    assert spinner.property("running") and spinner.width() == spinner.height() == 22
+    assert visible_item(row, "sessionArchiveRowChevron") is None
+    owner._set_running()
+    owner.changed.emit()
+    QTest.qWait(100)
+    assert not isValid(spinner) and visible_item(row, "sessionArchiveRowChevron") is not None
+    # Simulate extending the admitted archive without changing the open
+    # row. Focus and identity should survive both insertion and removal.
+    row.forceActiveFocus()
+    first_id = row.property("modelData")["session_id"]
+    extra = {**synthetic_archive()[1], "session_id": "extra-session"}
+    with patch.object(owner, "_archive_view", side_effect=lambda: [extra, *synthetic_archive()]):
+        owner.changed.emit()
+        QTest.qWait(100)
+        inserted = expect("sessionArchiveRow")
+        assert inserted.property("modelData")["session_id"] == "extra-session"
+        assert isValid(row) and row.hasActiveFocus() and row.property("modelData")["session_id"] == first_id
+        # The first row remains the anchor until its final pixel leaves the viewport.
+        flick = expect("sessionHistoryScroll").property("contentItem")
+        start = flick.property("contentY")
+        edge = start + inserted.mapToItem(flick, QPointF()).y() + inserted.height()
+        for delta, expected in ((-1, inserted), (0, row), (1, row)):
+            flick.setProperty("contentY", edge + delta)
+            screen.rememberArchive()
+            anchor = screen.property("archiveReturn").toVariant()
+            assert anchor["id"] == expected.property("modelData")["session_id"]
+            assert anchor["offset"] == expected.mapToItem(flick, QPointF()).y()
+        flick.setProperty("contentY", start)
+        screen.setProperty("archiveReturn", None)
+    owner.changed.emit()
+    QTest.qWait(100)
+    assert not isValid(inserted) and expect("sessionArchiveRow") == row and row.hasActiveFocus()
+    # The same session can get new metrics. Its old values must disappear.
+    def revised_archive():
+        revised = synthetic_archive()
+        revised[0]["summary_metrics"][0]["value"] = 51
+        return revised
+    with patch.object(owner, "_archive_view", side_effect=revised_archive):
+        owner.changed.emit()
+        QTest.qWait(100)
+        updated = expect("sessionArchiveRow")
+        assert not isValid(row) and "Geregistreerde nummers: 51" in texts(updated)
+    owner.changed.emit()
+    QTest.qWait(100)
+    assert "Geregistreerde nummers: 44" in texts(expect("sessionArchiveRow"))
     click(window, "sessionToolbarSearch")
     field = expect("sessionSearchInput")
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True

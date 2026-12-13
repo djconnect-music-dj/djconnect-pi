@@ -122,7 +122,7 @@ def probe(source, width, role, image_name):
             card.setProperty("entryArtwork", {})
             card.setProperty("entry", {**edition, "requires_spotify_attribution": False, "spotify_source_url": ""})
             QTest.qWait(40)
-            assert not logo.isVisible() and image.property("source").isEmpty()
+            assert not isValid(footer) and not isValid(logo) and image.property("source").isEmpty()
             fallback = card.findChild(QQuickItem, "sessionRetainedContributionAvatar")
             assert fallback and fallback.isVisible() and fallback.width() <= 44
             card.setProperty("entryArtwork", {"role": role, "source": data, "source_url": expected_url,
@@ -162,7 +162,7 @@ def probe_optional_roles(source, width):
             "role": "assistant", "text": "A retained reply with the same exact body."}
     card = component.createWithInitialProperties({
         "entry": base, "translate": engine.evaluate("(function(k) { return k; })"),
-        "savedPhotoAvailable": True,
+        "savedPhotoAvailable": True, "dateText": "9 dec. 2026",
     })
     assert card is not None, [x.toString() for x in component.errors()]
     card.setParentItem(window.contentItem())
@@ -171,19 +171,97 @@ def probe_optional_roles(source, width):
     cover_frames = ("sessionRetainedContributionArtworkFrame", "sessionRetainedPlaybackCoverFrame")
     try:
         QTest.qWait(50)
-        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
+        queue_name = "sessionRetainedQueueAttribution"
+        assert card.findChild(QQuickItem, queue_name) is None
+        card.setProperty("playbackQueueSourceUrl", expected_url)
+        assert card.findChild(QQuickItem, queue_name) is None
+        card.setProperty("playbackChoices", [{"id": "test", "title": "Play fixture"}])
+        QTest.qWait(50)
+        queue = card.findChild(QQuickItem, queue_name)
+        assert queue and queue.isVisible() and queue.property("ready")
+        assert queue.property("spotifyURL") == expected_url
+        choice = QQmlExpression(engine.rootContext(), card, "firstPlaybackChoice()")
+        assert choice.evaluate()[0].isVisible()
+        card.setProperty("entry", {**base, "state": "source_withdrawn"})
+        QTest.qWait(30)
+        assert not isValid(queue) and not choice.evaluate()[0]
+        card.setProperty("entry", base)
+        QTest.qWait(30)
+        queue = card.findChild(QQuickItem, queue_name)
+        assert queue and queue.isVisible() and choice.evaluate()[0].isVisible()
+        card.setProperty("playbackQueueSourceUrl", "")
+        QTest.qWait(30)
+        assert not isValid(queue) and choice.evaluate()[0].isVisible()
+        card.setProperty("playbackChoices", [])
+        assert not choice.evaluate()[0]
+        delete(choice)
+        fields = ("sessionRetainedTrackTitle", "sessionRetainedTrackArtist", "sessionRetainedTrackAlbum")
+        reply = ("sessionRetainedReplyArtwork", "sessionRetainedReplyArtworkAttribution")
+        assert all(card.findChild(QQuickItem, name) is None for name in cover_frames + fields + reply)
+        card.setProperty("entryArtwork", {"role": "captured_reply_subject"})
+        QTest.qWait(20)
+        reply_items = [card.findChild(QQuickItem, name) for name in reply]
+        assert all(item is not None and not item.isVisible() for item in reply_items)
+        card.setProperty("entryArtwork", {})
+        QTest.qWait(20)
+        assert all(not isValid(item) for item in reply_items)
         for kind, expected in zip(("dj_moment", "playback_observed"), cover_frames):
             card.setProperty("entry", {**base, "kind": kind})
             QTest.qWait(20)
             frame = card.findChild(QQuickItem, expected)
             assert frame is not None and not frame.isVisible()
             assert [name for name in cover_frames if card.findChild(QQuickItem, name)] == [expected]
+            editors = [card.findChild(QQuickItem, name) for name in fields]
+            assert all((editor is not None) == (kind == "playback_observed") for editor in editors)
         card.setProperty("entry", base)
         QTest.qWait(20)
         assert all(card.findChild(QQuickItem, name) is None for name in cover_frames)
+        assert all(not isValid(editor) for editor in editors)
+        assert card.findChild(QQuickItem, "sessionHistoryEntryDate").isVisible()
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
+        footer_name = "sessionContributionAttribution"
+        assert card.findChild(QQuickItem, footer_name) is None
+        sources = [{"provider": "Wikipedia", "license": "CC-BY-SA-4.0", "links": ["https://example.invalid/a"]}]
+        card.setProperty("entry", {**base, "display_sources": sources})
+        QTest.qWait(50)
+        footer = card.findChild(QQuickItem, footer_name)
+        assert footer and footer.height() > 0 and card.implicitHeight() > ordinary_height
+        def has_link(item):
+            return item.isVisible() and (item.objectName() == "sessionAttributionSourceLink"
+                                         or any(has_link(child) for child in item.childItems()))
+        assert has_link(footer)
+        card.setProperty("entry", {**base, "requires_spotify_attribution": True, "spotify_source_url": ""})
+        QTest.qWait(30)
+        assert not card.property("attributionReady") and not ordinary_body.isVisible()
+        card.setProperty("entry", {**base, "requires_spotify_attribution": True, "spotify_source_url": expected_url})
+        QTest.qWait(50)
+        assert card.property("attributionReady") and footer.property("spotifyFocusTarget").isVisible()
+        card.setProperty("entry", base)
+        QTest.qWait(50)
+        assert not isValid(footer)
+        assert ordinary_body.isVisible()
+        assert card.implicitHeight() == ordinary_height, (card.implicitHeight(), ordinary_height)
+        voice_name = "sessionRetainedVoiceOrigin"
+        title_name = "sessionContributionTitle"
+        assert not card.findChild(QQuickItem, voice_name) and not card.findChild(QQuickItem, title_name)
+        for kind in ("conversation_dj", "conversation_user"):
+            card.setProperty("entry", {**base, "kind": kind, "input_type": "voice"})
+            QTest.qWait(30)
+            voice = card.findChild(QQuickItem, voice_name)
+            assert voice and voice.isVisible() and card.implicitHeight() > ordinary_height
+            card.setProperty("entry", {**base, "kind": kind, "input_type": "voice", "state": "source_withdrawn"})
+            QTest.qWait(30)
+            assert not isValid(voice)
+        card.setProperty("entry", {**base, "kind": "dj_moment", "music_announcement_display": True})
+        QTest.qWait(30)
+        title = card.findChild(QQuickItem, title_name)
+        assert title and title.isVisible() and title.property("text") == "session_music_announcement"
+        assert title.parentItem().property("iconName") == "megaphone"
+        card.setProperty("entry", base)
+        QTest.qWait(30)
+        assert not isValid(title) and card.implicitHeight() == ordinary_height
         draft_name = "sessionRetainedConversationUseAsDraft"
         feedback_name = "sessionReplyFeedback"
         assert not card.findChild(QQuickItem, draft_name) and not card.findChild(QQuickItem, feedback_name)

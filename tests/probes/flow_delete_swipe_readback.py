@@ -4,10 +4,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
+from shiboken6 import isValid
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -79,39 +80,59 @@ def swipe(dx, dy, *, was_revealed, should_reveal, replacement_scope=""):
     assert action.property("revealed") == should_reveal, (dx, dy)
 
 
+assert not action.childItems(), "Idle swipes must not build the delete button"
 swipe(-58, 0, was_revealed=False, should_reveal=False)
 swipe(-96, 76, was_revealed=False, should_reveal=False)
 swipe(0, 100, was_revealed=False, should_reveal=False)
 swipe(-96, 32, was_revealed=False, should_reveal=True)
+button = action.property("item")
+assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
+assert action.property("revealWidth") == button.width() + 8
+assert QQmlExpression(QQmlEngine.contextForObject(button), button, "Accessible.name").evaluate()[0] == "Delete contribution"
 swipe(40, 0, was_revealed=True, should_reveal=False)
+assert not isValid(button) and not action.childItems()
 swipe(-96, 32, was_revealed=False, should_reveal=False,
       replacement_scope="session|replacement-after-swipe")
 
-menu = window.findChild(QObject, "sessionFlowContextMenu")
+
+def current_menu():
+    return window.findChild(QObject, "sessionFlowContextMenu")
+
+
+assert current_menu() is None, "Idle cards must not allocate a context menu"
 point = card.mapToScene(card.boundingRect().center()).toPoint()
 QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=point)
 QTest.qWait(120)
 action.setProperty("scope", "session|replacement-after-press")
 QTest.qWait(900)
 QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=point)
-assert not menu.property("opened"), "Long press cannot open a replacement contribution's actions"
+assert current_menu() is None, "Long press cannot open a replacement contribution's actions"
 QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
 QTest.qWait(120)
-assert menu.property("opened") and not action.property("revealed")
+menu = current_menu()
+assert menu is not None and menu.property("opened") and not action.property("revealed")
 assert menu.property("width") >= 300
 assert menu.property("background").metaObject().indexOfProperty("glassEnabled") >= 0
 QTest.keyClick(window, Qt.Key.Key_Escape)
 QTest.qWait(120)
-assert not menu.property("opened")
+assert not isValid(menu) and current_menu() is None
 QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
 QTest.qWait(120)
-assert menu.property("opened")
+menu = current_menu()
+assert menu is not None and menu.property("opened")
+action.setProperty("scope", "session|replacement-while-open")
+QTest.qWait(120)
+assert not isValid(menu) and current_menu() is None
+QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
+QTest.qWait(120)
+menu = current_menu()
+assert menu is not None and menu.property("opened")
 action.setProperty("allowed", False)
 QTest.qWait(120)
-assert not menu.property("opened")
+assert not isValid(menu) and current_menu() is None
 QTest.mouseClick(window, Qt.MouseButton.RightButton, pos=point)
 QTest.qWait(120)
-assert not menu.property("opened")
+assert not isValid(menu) and current_menu() is None
 
 
 def visible_item(parent, name):
@@ -125,6 +146,20 @@ def visible_item(parent, name):
     return None
 
 
+# The archive supplies an inline action with no reveal gesture.
+action.setProperty("gesturesOnly", False)
+action.setProperty("allowed", True)
+QTest.qWait(100)
+inline = action.property("item")
+assert inline and inline.isVisible() and not action.property("revealWidth")
+deletions = []
+action.deleteRequested.connect(lambda: deletions.append(True))
+inline.forceActiveFocus()
+QTest.keyClick(window, Qt.Key_Space)
+assert deletions == [True]
+action.setProperty("allowed", False)
+QTest.qWait(100)
+assert not isValid(inline)
 card.setVisible(False)
 conversation = window.findChild(QQuickItem, "conversation")
 conversation.setVisible(True)
@@ -152,6 +187,7 @@ for name in ("copy", "draft", "feedback"):
     assert palette is not None and palette.metaObject().indexOfProperty("glassEnabled") >= 0
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=item.mapToScene(item.boundingRect().center()).toPoint())
     QTest.qWait(120)
+    assert current_menu() is None
 assert QGuiApplication.clipboard().text() == "An earlier reply"
 assert window.property("capturedDraft") == "An earlier reply"
 assert window.property("capturedFeedback") == "answer"

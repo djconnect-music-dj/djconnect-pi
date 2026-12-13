@@ -198,11 +198,15 @@ GlassCard {
         visible: historySources.ready && !historyCard.playbackRow
         Layout.fillWidth: true
         spacing: 8
-        SessionContributionHeading {
-            visible: !historyCard.sourceWithdrawn && entry.kind === "dj_moment"
-            iconName: entry.music_announcement_display === true ? "megaphone" : "sparkles"
-            label: historyCard.translate(entry.music_announcement_display === true
-                ? "session_music_announcement" : "session_dj_contribution")
+        Loader {
+            active: !historyCard.sourceWithdrawn && entry.kind === "dj_moment"
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: SessionContributionHeading {
+                iconName: entry.music_announcement_display === true ? "megaphone" : "sparkles"
+                label: historyCard.translate(entry.music_announcement_display === true
+                    ? "session_music_announcement" : "session_dj_contribution")
+            }
         }
         Text {
             visible: historyCard.sourceWithdrawn || entry.kind !== "dj_moment"
@@ -381,26 +385,29 @@ GlassCard {
             }
         }
     }
-    RowLayout {
-        objectName: "sessionRetainedVoiceOrigin"
-        visible: retainedBody.hasBody && !historyCard.sourceWithdrawn && entry.input_type === "voice"
+    Loader {
+        active: retainedBody.hasBody && !historyCard.sourceWithdrawn && entry.input_type === "voice"
             && (entry.kind === "conversation_user" || entry.kind === "conversation_dj")
+        visible: active
         Layout.fillWidth: true
-        spacing: 6
-        FeatureIcon {
-            iconName: "voice"
-            iconColor: BrandTheme.colors.muted
-            Layout.preferredWidth: 18
-            Layout.preferredHeight: 18
-            Accessible.ignored: true
-        }
-        Text {
-            text: historyCard.translate("session_history_voice")
-            textFormat: Text.PlainText
-            color: BrandTheme.colors.muted
-            font.pixelSize: 16
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
+        sourceComponent: RowLayout {
+            objectName: "sessionRetainedVoiceOrigin"
+            spacing: 6
+            FeatureIcon {
+                iconName: "voice"
+                iconColor: BrandTheme.colors.muted
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+                Accessible.ignored: true
+            }
+            Text {
+                text: historyCard.translate("session_history_voice")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 16
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
         }
     }
     Text {
@@ -414,14 +421,19 @@ GlassCard {
         font.pixelSize: 18
         Layout.fillWidth: true
     }
-    SessionAttribution {
+    Loader {
         id: playbackQueueSource
-        objectName: "sessionRetainedQueueAttribution"
-        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.playbackChoices.length > 0
+        active: historySources.ready && !historyCard.sourceWithdrawn && historyCard.playbackChoices.length > 0
             && !!historyCard.playbackQueueSourceUrl
-        requiresSpotify: visible
-        spotifyURL: historyCard.playbackQueueSourceUrl
+        visible: active
+        // A queue offer must wait for its own attribution before exposing choices.
+        readonly property bool ready: !historyCard.playbackQueueSourceUrl || (!!item && item.ready)
         Layout.fillWidth: true
+        sourceComponent: SessionAttribution {
+            objectName: "sessionRetainedQueueAttribution"
+            requiresSpotify: true
+            spotifyURL: historyCard.playbackQueueSourceUrl
+        }
     }
     Repeater {
         id: retainedPlaybackChoices
@@ -503,76 +515,86 @@ GlassCard {
             onClicked: historyCard.playbackChoiceRequested(historyCard.entry.entry_id, modelData.id)
         }
     }
-    RowLayout {
-        visible: historySources.ready && historyCard.playbackRow
+    // Keep editors and gesture handlers out of non-playback cards.
+    Loader {
+        id: playbackLoader
+        active: historyCard.entry.kind === "playback_observed"
+        visible: active && historySources.ready && historyCard.playbackRow
         Layout.fillWidth: true
-        spacing: historyCard.compactPhoto ? 10 : 18
-        RetainedCover {
-            active: entry.kind === "playback_observed"
-            admitted: historyCard.visible && historyCard.playbackRow && historySources.ready
-                && historyCard.entryArtwork.role === "playback_thumbnail"
-                && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
-            frameName: "sessionRetainedPlaybackCoverFrame"
-            imageName: "sessionRetainedPlaybackCover"
-            Layout.preferredWidth: historyCard.compactPhoto ? 84 : 124
-            Layout.preferredHeight: Layout.preferredWidth
-            Layout.alignment: Qt.AlignTop
-        }
-        ColumnLayout {
-            id: playbackDetails
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            spacing: 4
-            RowLayout {
+        sourceComponent: RowLayout {
+            readonly property alias details: playbackDetails
+            spacing: historyCard.compactPhoto ? 10 : 18
+            RetainedCover {
+                active: entry.kind === "playback_observed"
+                admitted: historyCard.visible && historyCard.playbackRow && historySources.ready
+                    && historyCard.entryArtwork.role === "playback_thumbnail"
+                    && !!historyCard.entryArtwork.source && historyCard.entryArtwork.source_url === entry.spotify_source_url
+                frameName: "sessionRetainedPlaybackCoverFrame"
+                imageName: "sessionRetainedPlaybackCover"
+                Layout.preferredWidth: historyCard.compactPhoto ? 84 : 124
+                Layout.preferredHeight: Layout.preferredWidth
+                Layout.alignment: Qt.AlignTop
+            }
+            ColumnLayout {
+                id: playbackDetails
                 Layout.fillWidth: true
-                SessionContributionHeading {
-                    iconName: "music"
-                    label: historyCard.translate("session_history_playback")
+                Layout.minimumWidth: 0
+                spacing: 4
+                RowLayout {
+                    Layout.fillWidth: true
+                    SessionContributionHeading {
+                        iconName: "music"
+                        label: historyCard.translate("session_history_playback")
+                    }
+                    RetainedAskButton {}
                 }
-                RetainedAskButton {}
-            }
-            PlaybackField {
-                id: observedTrackTitle
-                objectName: "sessionRetainedTrackTitle"
-                text: historyCard.played.title || ""
-                color: BrandTheme.colors.text; font.pixelSize: historyCard.compactPhoto ? 21 : 26
-                activeFocusOnTab: visible && historyCard.canExplore && !historyCard.selectionBusy
-                Keys.onReturnPressed: if (activeFocusOnTab) historyCard.tellMore(entry.session_id, entry.entry_id)
-            }
-            PlaybackField {
-                objectName: "sessionRetainedTrackArtist"
-                text: historyCard.played.artist || ""; font.pixelSize: historyCard.compactPhoto ? 18 : 23
-            }
-            PlaybackField {
-                objectName: "sessionRetainedTrackAlbum"
-                text: historyCard.played.album || ""; font.pixelSize: historyCard.compactPhoto ? 16 : 19
+                PlaybackField {
+                    id: observedTrackTitle
+                    objectName: "sessionRetainedTrackTitle"
+                    text: historyCard.played.title || ""
+                    color: BrandTheme.colors.text; font.pixelSize: historyCard.compactPhoto ? 21 : 26
+                    activeFocusOnTab: visible && historyCard.canExplore && !historyCard.selectionBusy
+                    Keys.onReturnPressed: if (activeFocusOnTab) historyCard.tellMore(entry.session_id, entry.entry_id)
+                }
+                PlaybackField {
+                    objectName: "sessionRetainedTrackArtist"
+                    text: historyCard.played.artist || ""; font.pixelSize: historyCard.compactPhoto ? 18 : 23
+                }
+                PlaybackField {
+                    objectName: "sessionRetainedTrackAlbum"
+                    text: historyCard.played.album || ""; font.pixelSize: historyCard.compactPhoto ? 16 : 19
+                }
             }
         }
     }
-    ColumnLayout {
-        visible: replyArtwork.status === Image.Ready && replyArtworkAttribution.ready
+    Loader {
+        active: historyCard.entryArtwork.role === "captured_reply_subject"
+        visible: active && item && item.ready
         Layout.fillWidth: true
-        Image {
-            id: replyArtwork
-            objectName: "sessionRetainedReplyArtwork"
-            sourceSize: historyCard.thumbnailDecodeSize
-            readonly property var asset: historyCard.entryArtwork
-            source: historyCard.visible && !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
-                ? (asset.source || "") : ""
-            cache: false
-            smooth: true
-            fillMode: Image.PreserveAspectFit
-            Layout.preferredWidth: 100 * (asset.width || 1) / Math.max(asset.width || 1, asset.height || 1)
-            Layout.preferredHeight: 100 * (asset.height || 1) / Math.max(asset.width || 1, asset.height || 1)
-            Accessible.name: visible ? (asset.alt || "") : ""
-            Accessible.role: Accessible.Graphic
-        }
-        SessionAttribution {
-            id: replyArtworkAttribution
-            objectName: "sessionRetainedReplyArtworkAttribution"
-            requiresSpotify: true
-            spotifyURL: replyArtwork.source.toString().length > 0 ? (replyArtwork.asset.source_url || "") : ""
-            Layout.fillWidth: true
+        sourceComponent: ColumnLayout {
+            readonly property bool ready: replyArtwork.status === Image.Ready && replyArtworkAttribution.ready
+            Image {
+                id: replyArtwork
+                objectName: "sessionRetainedReplyArtwork"
+                sourceSize: historyCard.thumbnailDecodeSize
+                readonly property var asset: historyCard.entryArtwork
+                source: historyCard.visible && !historyCard.sourceWithdrawn && historySources.ready && asset.role === "captured_reply_subject"
+                    ? (asset.source || "") : ""
+                cache: false
+                smooth: true
+                fillMode: Image.PreserveAspectFit
+                Layout.preferredWidth: 100 * (asset.width || 1) / Math.max(asset.width || 1, asset.height || 1)
+                Layout.preferredHeight: 100 * (asset.height || 1) / Math.max(asset.width || 1, asset.height || 1)
+                Accessible.name: visible ? (asset.alt || "") : ""
+                Accessible.role: Accessible.Graphic
+            }
+            SessionAttribution {
+                id: replyArtworkAttribution
+                objectName: "sessionRetainedReplyArtworkAttribution"
+                requiresSpotify: true
+                spotifyURL: replyArtwork.source.toString().length > 0 ? (replyArtwork.asset.source_url || "") : ""
+                Layout.fillWidth: true
+            }
         }
     }
     Loader {
@@ -611,7 +633,7 @@ GlassCard {
     }
     ColumnLayout {
         id: attributionRail
-        parent: historyCard.playbackRow ? playbackDetails : historyCard.contentItem
+        parent: historyCard.playbackRow && playbackLoader.item ? playbackLoader.item.details : historyCard.contentItem
         Layout.fillWidth: true
         spacing: 4
         Text {
@@ -622,16 +644,24 @@ GlassCard {
             font.pixelSize: 16
             textFormat: Text.PlainText
         }
-        SessionAttribution {
+        Loader {
             id: historySources
-            compactCredits: entry.kind === "dj_moment" && !["dj_bulletin", "live_impression"].includes(entry.moment_type)
-            objectName: "sessionContributionAttribution"
-            sources: entry.display_sources || []
-            sourceHeading: !historyCard.sourceWithdrawn && entry.moment_type === "live_impression"
-                ? historyCard.translate("sources") : ""
-            requiresSpotify: entry.requires_spotify_attribution === true || historyCard.contributionArtworkAvailable
-            spotifyURL: entry.spotify_source_url || (historyCard.contributionArtworkAvailable ? historyCard.entryArtwork.source_url : "")
+            readonly property bool needsSpotify: entry.requires_spotify_attribution === true
+                || historyCard.contributionArtworkAvailable
+            readonly property bool ready: !needsSpotify || (!!item && item.requiresSpotify && item.ready)
+            active: needsSpotify || (entry.display_sources || []).length > 0
+            // Do not retain the last logo height after the sources disappear.
+            Layout.preferredHeight: item ? item.implicitHeight : 0
             Layout.fillWidth: true
+            sourceComponent: SessionAttribution {
+                compactCredits: entry.kind === "dj_moment" && !["dj_bulletin", "live_impression"].includes(entry.moment_type)
+                objectName: "sessionContributionAttribution"
+                sources: entry.display_sources || []
+                sourceHeading: !historyCard.sourceWithdrawn && entry.moment_type === "live_impression"
+                    ? historyCard.translate("sources") : ""
+                requiresSpotify: historySources.needsSpotify
+                spotifyURL: entry.spotify_source_url || (historyCard.contributionArtworkAvailable ? historyCard.entryArtwork.source_url : "")
+            }
         }
     }
     readonly property bool compactContributionActions:

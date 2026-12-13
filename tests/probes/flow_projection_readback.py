@@ -120,6 +120,21 @@ try:
         return result
 
     assert evaluate("typeof displayedFlowKey === 'undefined'"), "foreground kept a second serialized Flow payload"
+    # A single remaining pixel of the last live Moment still takes
+    # precedence over retained rows in the same viewport.
+    flick = screen.findChild(QObject, "sessionHistoryScroll").property("contentItem")
+    initial_y = flick.property("contentY")
+    last_live = moment_at(rows, rows.property("count") - 1)
+    live_bottom = initial_y + last_live.mapToItem(flick, QPointF()).y() + last_live.height()
+    flick.setProperty("contentY", live_bottom - 1)
+    evaluate("rememberFlow(); true")
+    assert evaluate("flowReturn.id") == last_live.property("modelData")["moment_id"]
+    assert evaluate("flowReturn.offset") == 1 - last_live.height()
+    flick.setProperty("contentY", live_bottom)
+    evaluate("rememberFlow(); true")
+    assert evaluate("flowReturn.id") == wrappers_and_cards[0][1].property("modelData")["entry_id"]
+    evaluate("clearFlowReturn(); true")
+    flick.setProperty("contentY", initial_y)
     compatibility_before = moment_at(flow_rows, 0)
     # A new current-only Moment revision invalidates the controller source,
     # but changes none of the retained or Bulletin rows.
@@ -241,6 +256,8 @@ try:
     owner.changed.emit()
     QTest.qWait(70)
     assert evaluate(f"displayedFlow[{index}].contribution.metadata.order.join(',')") == "y,x"
+    updated = moment_at(flow_rows, index).property("item")
+    assert updated.property("entry")["metadata"]["order"] == ["y", "x"]
     print(f"{width}: same source rows preserved actual delegate; nested changed order committed with no serialized identity.")
 finally:
     delete(window)

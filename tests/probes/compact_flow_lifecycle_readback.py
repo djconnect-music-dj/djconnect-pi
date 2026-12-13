@@ -87,8 +87,8 @@ screen.setParentItem(window.contentItem())
 window.show()
 
 
-def evaluate(script):
-    expression = QQmlExpression(engine.rootContext(), screen, script)
+def evaluate(script, target=screen):
+    expression = QQmlExpression(engine.rootContext(), target, script)
     value, _ = expression.evaluate()
     assert not expression.hasError(), expression.error().toString()
     return value
@@ -129,6 +129,74 @@ def scroll_selector_away(view):
     return flickable
 
 
+def check_artwork_targets(view, sid, repeater, flick):
+    # Independent reference: map each actual card, including a one-pixel
+    # intersection on either side of the viewport.
+    suffix = ".item" if view == "flow" else ""
+    cards = [evaluate(f"itemAt({i}){suffix}", repeater) for i in range(repeater.property("count"))]
+    assert len(cards) == 24
+    # Session actions block both views. Standalone Ask DJ blocks only the archive.
+    def check_busy(expected):
+        assert all(card.property("selectionBusy") == expected for card in cards)
+
+    check_busy(False)
+    with patch.object(owner, "_question_running", 98):
+        owner.changed.emit()
+        check_busy(True)
+    owner.changed.emit()
+    check_busy(False)
+    with patch.object(backend, "_ask_dj_busy", True):
+        backend.askDjChanged.emit()
+        check_busy(view == "timeline")
+    backend.askDjChanged.emit()
+    check_busy(False)
+    # A single media change must not invalidate every other card. Reusing an
+    # entry ID in a different session or view must still clear both assets.
+    updates = []
+    for i, card in enumerate(cards):
+        card.entryArtworkChanged.connect(lambda index=i: updates.append(("art", index)))
+        card.savedPhotoChanged.connect(lambda index=i: updates.append(("photo", index)))
+    target = cards[0].property("entry")["entry_id"]
+    media = {"view": view, "session_id": sid, "entry_id": target, "status": "loading"}
+    with patch.object(owner._retained_entry_artwork, "snapshot") as artwork, \
+            patch.object(owner._saved_impression_images, "state") as photo:
+        for record in (media, dict(media, session_id="other"), media, dict(media, view="other")):
+            artwork.return_value = {target: dict(record, explicit=True)}
+            photo.return_value = record
+            updates.clear()
+            owner.retainedEntryArtworkChanged.emit()
+            owner.savedImpressionPhotoChanged.emit()
+            assert sorted(updates) == [("art", 0), ("photo", 0)]
+            for prop in ("entryArtwork", "savedPhoto"):
+                assert evaluate(f"{prop}.status || ''", cards[0]) == ("loading" if record is media else "")
+    owner.retainedEntryArtworkChanged.emit()
+    owner.savedImpressionPhotoChanged.emit()
+    anchor = cards[12]
+    top = anchor.mapToItem(flick, QPointF()).y() + flick.property("contentY")
+    for edge in (top - flick.height(), top + anchor.height()):
+        for offset in (-1, 0, 1):
+            flick.setProperty("contentY", edge + offset)
+            QTest.qWait(100)
+            expected = []
+            anchors = []
+            for card in cards:
+                entry = card.property("entry")
+                y = card.mapToItem(flick, QPointF()).y()
+                if card.isVisible() and -card.height() < y < flick.height():
+                    anchors.append((y, entry["entry_id"]))
+                    if entry["kind"] == "conversation_dj":
+                        expected.append((view, sid, entry["entry_id"]))
+            if view == "flow":
+                evaluate("rememberFlow(); true")
+                assert (evaluate("flowReturn.offset"), evaluate("flowReturn.id")) == min(anchors)
+                evaluate("clearFlowReturn(); true")
+            else:
+                first = next(c for c in cards if c.mapToItem(flick, QPointF()).y() + c.height() > 0)
+                assert evaluate("readingAnchor()") == first.property("entry")["entry_id"]
+                assert screen.property("readingOffset") == first.mapToItem(flick, QPointF()).y()
+            assert expected and owner._retained_entry_artwork.targets == expected[:12], (view, offset, expected)
+
+
 try:
     QTest.qWait(250)
     scroll = screen.findChild(QObject, "sessionHistoryScroll")
@@ -136,6 +204,40 @@ try:
     rows = screen.findChild(QObject, "sessionConversationRows")
     count = rows.property("count")
     assert count == len(owner.flowRows) == 24
+    # Both the first label and its cache hit must follow language changes.
+    cards = [evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)") for i in (0, 1)]
+    expanders = [card.findChild(QObject, "sessionRetainedImpressionExpand") for card in cards]
+    for language, label in (("en", "Read more"), ("nl", "Lees verder")):
+        with patch.object(backend, "tr_key", wraps=backend.tr_key) as translated:
+            backend.cfg.language = language
+            owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
+            backend._notify_language_changed()
+            QTest.qWait(50)
+            assert all(button.property("text") == label for button in expanders)
+            assert sum(call.args == ("live_impression_read_more",) for call in translated.call_args_list) == 1
+    # Refreshes should only update the reply that owns a playback offer.
+    replies = [evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)") for i in (2, 3)]
+    choice_updates = []
+    for i, reply in enumerate(replies):
+        reply.playbackChoicesChanged.connect(lambda index=i: choice_updates.append(index))
+    with patch.object(owner, "_reply_playback_view", return_value={}) as offer:
+        owner.changed.emit()
+        assert not choice_updates
+        for index in (0, 1):
+            offer.return_value = {"entry_id": f"entry-{index + 2}", "choices": [{"id": "test", "title": "Track"}]}
+            owner.changed.emit()
+            assert evaluate("firstPlaybackChoice().text", replies[index]) == "Track"
+            assert not evaluate("firstPlaybackChoice()", replies[1 - index])
+            choice_updates.clear()
+            owner.changed.emit()
+            assert set(choice_updates) <= {index}
+    owner.changed.emit()
+    assert all(not evaluate("firstPlaybackChoice()", reply) for reply in replies)
+    QTest.qWait(100)
+    initial_y = flick.property("contentY")
+    check_artwork_targets("flow", "test-flow", rows, flick)
+    flick.setProperty("contentY", initial_y)
+    QTest.qWait(100)
     if compact:
         for i in (0, 1):
             card = evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)")
@@ -143,6 +245,53 @@ try:
             assert button is not None and button.isVisible() and button.isEnabled()
             button.clicked.emit()
             assert card.property("impressionExpanded") is True
+    # Newest first. A live insert and its withdrawal should leave all other
+    # wrappers, cards and local expansion state in place.
+    original = owner._retained_flow
+    newest = dict(original[-1], entry_id="new", turn_id="new", occurred_at="2026-01-02T11:00:00Z")
+    first = evaluate("itemAt(0)", rows)
+    first_card = first.property("item")
+    added, discarded, durations = [], [], []
+    def record_add(index, _):
+        added.append(index)
+    def record_remove(index, _):
+        discarded.append(index)
+    rows.itemAdded.connect(record_add)
+    rows.itemRemoved.connect(record_remove)
+    for step in range(12):
+        inserted = step % 2 == 0
+        owner._retained_flow = [*original, newest] if inserted else original
+        started = perf_counter()
+        owner._notify_flow_rows()
+        durations.append((perf_counter() - started) * 1000)
+        QTest.qWait(50)
+        assert rows.property("count") == count + int(inserted)
+        assert evaluate(f"itemAt({int(inserted)})", rows) == first
+        assert first.property("item") == first_card
+        assert first_card.property("entry")["entry_id"] == "entry-23"
+        if inserted:
+            assert evaluate("itemAt(0).item.entry.entry_id", rows) == "new"
+    assert added == discarded == [0] * 6
+    # Roll a full window in both directions. The oldest row leaves the
+    # window, so keep the second oldest expanded as the continuity check.
+    for entries, position in (([*original[1:], newest], 1), (original, 0)):
+        owner._retained_flow = entries
+        owner._notify_flow_rows()
+        QTest.qWait(50)
+        assert evaluate(f"itemAt({position})", rows) == first
+        assert first.property("item") == first_card
+        assert [evaluate(f"itemAt({i}).item.entry.entry_id", rows) for i in range(count)] == [
+            entry["entry_id"] for entry in reversed(entries)]
+    rows.itemAdded.disconnect(record_add)
+    rows.itemRemoved.disconnect(record_remove)
+    assert added[6:] == [0, count - 1] and discarded[6:] == [count - 1, 0]
+    if compact:
+        assert evaluate("findFlowCard('entry_id', 'entry-1', row => true).impressionExpanded") is True
+        restored = evaluate("findFlowCard('entry_id', 'entry-0', row => true)")
+        if not restored.property("impressionExpanded"):
+            restored.findChild(QObject, "sessionRetainedImpressionExpand").clicked.emit()
+    print(f"{width}: {len(added)} inserts and {len(discarded)} removals, "
+          f"median synchronous notification {median(durations):.2f} ms.")
     selector = screen.findChild(QObject, "sessionModeStrip")
     flow_mode = screen.findChild(QObject, "sessionFlowMode")
     horizon_mode = screen.findChild(QObject, "sessionForecastMode")
@@ -260,6 +409,64 @@ try:
                            (backend._session_executor, backend._question_executor)]
     print(f"{width}: 20 detached Horizon trees destroyed ({subtree_objects} QObjects each in the fixture); "
           f"Session state retained, no extra reads, median synchronous rebuild {median(reload_times):.1f} ms.")
+    screen.setProperty("forecastMode", False)
+    screen.setProperty("pollingAllowed", True)
+    screen.setProperty("historical", True)
+    owner._timeline = {
+        "session": {"session_id": "archive", "read_only": True, "lifecycle_status": "ENDED"},
+        "entries": [dict(row, session_id="archive") for row in owner._retained_flow],
+    }
+    owner.changed.emit()
+    QTest.qWait(250)
+    with patch.object(session_controller, "timestamp", wraps=session_controller.timestamp) as parse:
+        assert evaluate("displayDate(undefined)") == ""
+        assert evaluate("displayDate('')") == ""
+        parse.assert_not_called()
+        assert evaluate("displayDate('2026-01-02T10:00:00Z')")
+        assert parse.called
+    timeline = screen.findChild(QObject, "sessionHistoryRows")
+    check_artwork_targets("timeline", "archive", timeline, flick)
+    # Selection is independent from entry data. Editing one archived reply
+    # should not destroy the other cards or bind them to a shifted index.
+    original_entries = owner._timeline["entries"]
+    stable = evaluate("itemAt(12)", timeline)
+    revised = evaluate("itemAt(11)", timeline)
+    owner._timeline = {**owner._timeline, "selected_entry_id": "entry-12"}
+    owner.changed.emit()
+    assert stable.property("selected") and evaluate("itemAt(11)", timeline) == revised
+    entries = list(original_entries)
+    entries[11] = {**entries[11], "text": "Updated saved reply"}
+    owner._timeline = {**owner._timeline, "entries": entries}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert not isValid(revised) and evaluate("itemAt(11).entry.text", timeline) == "Updated saved reply"
+    assert evaluate("itemAt(12)", timeline) == stable
+    # Simultaneous changes on either side leave the selected card intact.
+    entries = [dict(row, text=f"Edited {i}") if i in (0, 1, 11, 13, 23) else row
+               for i, row in enumerate(entries)]
+    owner._timeline = {**owner._timeline, "entries": entries}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert evaluate("itemAt(12)", timeline) == stable and stable.property("selected")
+    for i, row in enumerate(entries):
+        assert evaluate(f"itemAt({i}).entry.text", timeline) == row["text"]
+    owner._timeline = {**owner._timeline, "entries": entries[1:], "selected_entry_id": "entry-13"}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert evaluate("itemAt(11)", timeline) == stable and not stable.property("selected")
+    assert stable.property("entry")["entry_id"] == "entry-12" and evaluate("itemAt(12).selected", timeline)
+    # A withdrawn selected entry must lose both its text and its selection.
+    withdrawn = evaluate("itemAt(12)", timeline)
+    entries[13] = {**entries[13], "state": "source_withdrawn"}
+    owner._timeline = {**owner._timeline, "entries": [dict(entries[0], kind="dj_publication"), *entries[1:]]}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert timeline.property("count") == 23 and not isValid(withdrawn)
+    assert evaluate("itemAt(12).bodyItem.text", timeline) == "" and not evaluate("itemAt(12).selected", timeline)
+    assert evaluate("itemAt(11)", timeline) == stable
+    screen.setVisible(False)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert timeline.property("count") == 0 and not isValid(stable)
 finally:
     window.hide()
     delete(component)

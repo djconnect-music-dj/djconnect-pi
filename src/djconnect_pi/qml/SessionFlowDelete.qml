@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 
-GlassButton {
+Loader {
     id: deletionAction
     required property Item card
     required property bool allowed
@@ -15,6 +15,7 @@ GlassButton {
     property var contextActions: []
     property bool compactContributionMenu: false
     property bool revealed: false
+    property Menu contextMenu: null
     readonly property real revealWidth: revealed ? width + 8 : 0
     readonly property bool canReveal: gesturesOnly && scope.length > 0 && allowed && enabled && card.visible
     readonly property bool canOpenContext: scope.length > 0 && card.visible && (canReveal || contextActions.length > 0)
@@ -23,15 +24,20 @@ GlassButton {
     signal contextActionRequested(string name)
 
     parent: gesturesOnly ? card : card.contentItem
-    primary: gesturesOnly && revealed
     anchors.right: gesturesOnly && parent === card ? parent.right : undefined
     anchors.rightMargin: 4
     anchors.verticalCenter: gesturesOnly && parent === card ? parent.verticalCenter : undefined
     z: gesturesOnly ? 1 : 0
-    visible: allowed && (!gesturesOnly || revealed)
-    iconName: "trash"
-    tint: BrandTheme.colors.danger
-    Accessible.name: actionLabel
+    // Keep gestures on the card. Only a revealed or inline action needs a button.
+    active: allowed && (!gesturesOnly || revealed)
+    visible: active
+    sourceComponent: GlassButton {
+        primary: deletionAction.gesturesOnly && deletionAction.revealed
+        iconName: "trash"
+        tint: BrandTheme.colors.danger
+        Accessible.name: deletionAction.actionLabel
+        onClicked: deletionAction.requestDelete()
+    }
 
     onCanRevealChanged: if (!canReveal) dismiss()
     onCanOpenContextChanged: if (!canOpenContext && contextMenu) contextMenu.close()
@@ -47,11 +53,10 @@ GlassButton {
             dismissalSurface.revealedFlowAction = null
         }
     }
-    onClicked: requestDelete()
 
     function dismiss() {
         revealed = false
-        contextMenu.close()
+        if (contextMenu) contextMenu.close()
     }
 
     function requestDelete() {
@@ -63,7 +68,8 @@ GlassButton {
     function openContext(source, position) {
         if (!canOpenContext) return
         if (revealed) revealed = false
-        contextMenu.popup(card, source.mapToItem(card, position))
+        if (!contextMenu) contextMenu = menuComponent.createObject(deletionAction)
+        if (contextMenu) contextMenu.popup(card, source.mapToItem(card, position))
     }
 
     DragHandler {
@@ -110,50 +116,58 @@ GlassButton {
         onTapped: if (pressedScope === deletionAction.scope) deletionAction.openContext(deletionAction.card, point.position)
     }
 
-    FlowContextMenu {
-        id: contextMenu
-        objectName: "sessionFlowContextMenu"
-        dim: deletionAction.compactContributionMenu
-        width: Math.min(deletionAction.compactContributionMenu ? 300 : 380,
-                        (Overlay.overlay ? Overlay.overlay.width : 420) - 24)
-        FlowContextMenuItem {
-            id: removeContribution
-            objectName: "sessionFlowContext-delete"
-            visible: deletionAction.canReveal
-            enabled: visible
-            text: deletionAction.actionLabel
-            contentItem: RowLayout {
-                spacing: 10
-                FeatureIcon {
-                    iconName: "trash"
-                    iconColor: BrandTheme.colors.actionDanger
-                    Layout.preferredWidth: 22
-                    Layout.preferredHeight: 22
-                    Accessible.ignored: true
-                }
-                Text {
-                    text: removeContribution.text
-                    textFormat: Text.PlainText
-                    font: removeContribution.font
-                    color: BrandTheme.colors.actionDanger
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
-                    Accessible.ignored: true
-                }
+    // Keep the glass menu and its actions alive only for an open interaction.
+    Component {
+        id: menuComponent
+        FlowContextMenu {
+            id: popupMenu
+            onClosed: {
+                if (deletionAction.contextMenu === popupMenu) deletionAction.contextMenu = null
+                popupMenu.destroy()
             }
-            onTriggered: deletionAction.requestDelete()
-        }
-        Instantiator {
-            model: deletionAction.contextActions
-            delegate: FlowContextMenuItem {
-                required property var modelData
-                objectName: "sessionFlowContext-" + modelData.name
-                text: modelData.label
-                onTriggered: if (deletionAction.card.visible && deletionAction.contextActions.some(item => item.name === modelData.name))
-                    deletionAction.contextActionRequested(modelData.name)
+            objectName: "sessionFlowContextMenu"
+            dim: deletionAction.compactContributionMenu
+            width: Math.min(deletionAction.compactContributionMenu ? 300 : 380,
+                            (Overlay.overlay ? Overlay.overlay.width : 420) - 24)
+            FlowContextMenuItem {
+                id: removeContribution
+                objectName: "sessionFlowContext-delete"
+                visible: deletionAction.canReveal
+                enabled: visible
+                text: deletionAction.actionLabel
+                contentItem: RowLayout {
+                    spacing: 10
+                    FeatureIcon {
+                        iconName: "trash"
+                        iconColor: BrandTheme.colors.actionDanger
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 22
+                        Accessible.ignored: true
+                    }
+                    Text {
+                        text: removeContribution.text
+                        textFormat: Text.PlainText
+                        font: removeContribution.font
+                        color: BrandTheme.colors.actionDanger
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Accessible.ignored: true
+                    }
+                }
+                onTriggered: deletionAction.requestDelete()
             }
-            onObjectAdded: (index, item) => contextMenu.insertItem(index + 1, item)
-            onObjectRemoved: (index, item) => contextMenu.removeItem(item)
+            Instantiator {
+                model: deletionAction.contextActions
+                delegate: FlowContextMenuItem {
+                    required property var modelData
+                    objectName: "sessionFlowContext-" + modelData.name
+                    text: modelData.label
+                    onTriggered: if (deletionAction.card.visible && deletionAction.contextActions.some(item => item.name === modelData.name))
+                        deletionAction.contextActionRequested(modelData.name)
+                }
+                onObjectAdded: (index, item) => popupMenu.insertItem(index + 1, item)
+                onObjectRemoved: (index, item) => popupMenu.removeItem(item)
+            }
         }
     }
 }
