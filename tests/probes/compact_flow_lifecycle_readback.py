@@ -129,6 +129,27 @@ def scroll_selector_away(view):
     return flickable
 
 
+def check_artwork_targets(view, sid, repeater, flick):
+    # Independent reference: map each actual card, including a one-pixel
+    # intersection on either side of the viewport.
+    suffix = ".item" if view == "flow" else ""
+    cards = [evaluate(f"itemAt({i}){suffix}", repeater) for i in range(repeater.property("count"))]
+    assert len(cards) == 24
+    anchor = cards[12]
+    top = anchor.mapToItem(flick, QPointF()).y() + flick.property("contentY")
+    for edge in (top - flick.height(), top + anchor.height()):
+        for offset in (-1, 0, 1):
+            flick.setProperty("contentY", edge + offset)
+            QTest.qWait(100)
+            expected = []
+            for card in cards:
+                entry = card.property("entry")
+                y = card.mapToItem(flick, QPointF()).y()
+                if card.isVisible() and entry["kind"] == "conversation_dj" and -card.height() < y < flick.height():
+                    expected.append((view, sid, entry["entry_id"]))
+            assert expected and owner._retained_entry_artwork.targets == expected[:12], (view, offset, expected)
+
+
 try:
     QTest.qWait(250)
     scroll = screen.findChild(QObject, "sessionHistoryScroll")
@@ -136,6 +157,10 @@ try:
     rows = screen.findChild(QObject, "sessionConversationRows")
     count = rows.property("count")
     assert count == len(owner.flowRows) == 24
+    initial_y = flick.property("contentY")
+    check_artwork_targets("flow", "test-flow", rows, flick)
+    flick.setProperty("contentY", initial_y)
+    QTest.qWait(100)
     if compact:
         for i in (0, 1):
             card = evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)")
@@ -307,6 +332,16 @@ try:
                            (backend._session_executor, backend._question_executor)]
     print(f"{width}: 20 detached Horizon trees destroyed ({subtree_objects} QObjects each in the fixture); "
           f"Session state retained, no extra reads, median synchronous rebuild {median(reload_times):.1f} ms.")
+    screen.setProperty("forecastMode", False)
+    screen.setProperty("pollingAllowed", True)
+    screen.setProperty("historical", True)
+    owner._timeline = {
+        "session": {"session_id": "archive", "read_only": True, "lifecycle_status": "ENDED"},
+        "entries": [dict(row, session_id="archive") for row in owner._retained_flow],
+    }
+    owner.changed.emit()
+    QTest.qWait(250)
+    check_artwork_targets("timeline", "archive", screen.findChild(QObject, "sessionHistoryRows"), flick)
 finally:
     window.hide()
     delete(component)

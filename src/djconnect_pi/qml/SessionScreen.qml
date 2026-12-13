@@ -2870,9 +2870,15 @@ Item {
                 const rows = timeline ? historyRows : conversationRows
                 const flick = historyScroll.contentItem
                 const candidates = []
+                // Both repeaters place their delegates in historyContent. A Flow
+                // loader fills its row, so reject offscreen rows before reading
+                // their QVariant metadata or mapping individual card positions.
+                const top = flick && rows.count ? historyContent.mapFromItem(flick, 0, 0).y : 0
+                const bottom = top + (flick ? flick.height : 0)
                 for (let i = 0; flick && i < rows.count; ++i) {
                     const delegate = rows.itemAt(i)
-                    const card = timeline ? delegate : (delegate ? delegate.item : null)
+                    if (!delegate || delegate.y >= bottom || delegate.y + delegate.height <= top) continue
+                    const card = timeline ? delegate : delegate.item
                     const entry = card ? card.entry : null
                     if (!entry || entry.session_id !== sid) continue
                     const media = (entry.session_media || {}).artwork || {}
@@ -2880,9 +2886,7 @@ Item {
                             && (entry.kind !== "playback_observed" || (!timeline && media.state !== "ready"))
                             && (entry.kind !== "dj_moment" || (!(media.state === "ready"
                                 && ["cover", "contextual_artist"].includes(media.role)) && !entry.spotify_source_url))) continue
-                    const position = card.mapToItem(flick, 0, 0).y
-                    if (card.visible && position < flick.height && position + card.height > 0)
-                        candidates.push(entry.entry_id)
+                    if (card.visible) candidates.push(entry.entry_id)
                 }
                 screen.owner.observeRetainedEntryArtwork(timeline ? "timeline" : "flow", sid, candidates)
             }
