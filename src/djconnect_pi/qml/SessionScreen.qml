@@ -294,8 +294,9 @@ Item {
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
-    property var displayedFlow: []
-    onProjectedFlowChanged: syncDisplayedFlow()
+    readonly property alias displayedFlow: flowSlots.displayed
+    onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)
+    onVisibleTimelineEntriesChanged: syncRowSlots(timelineSlots, visibleTimelineEntries)
     // The controller supplies an ordered list of JSON-like values, never
     // mutable QML objects. Compare it directly instead of retaining a second,
     // serialized copy of every card's text and nested data.
@@ -327,9 +328,10 @@ Item {
         }
         return true
     }
-    // Only the changed interval needs new Loaders. Keep the original QVariant
-    // payloads in displayedFlow (ListModel would convert nested arrays to models).
-    ListModel { id: flowSlots }
+    // Replace only the changed interval. Keep the original QVariant payloads
+    // outside the roles (ListModel would convert nested arrays to models).
+    ListModel { id: flowSlots; property var displayed: [] }
+    ListModel { id: timelineSlots; property var displayed: [] }
     // A bounded window can lose one end as it gains rows at the other.
     // Verify the whole overlap, including edits, before reusing any card.
     function flowOverlap(left, right) {
@@ -341,10 +343,9 @@ Item {
         }
         return Math.max(0, left.length - start)
     }
-    function syncDisplayedFlow() {
-        const rows = projectedFlow || []
-        if (!flowSlots) return
-        const previous = displayedFlow
+    function syncRowSlots(rowSlots, rows) {
+        if (!rowSlots || !rows) return
+        const previous = rowSlots.displayed
         const limit = Math.min(previous.length, rows.length)
         let first = 0
         while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
@@ -363,9 +364,9 @@ Item {
                 insertAt = kept
             }
         }
-        if (previous.length > kept) flowSlots.remove(removeAt, previous.length - kept)
-        displayedFlow = rows
-        if (rows.length > kept) flowSlots.insert(insertAt, Array(rows.length - kept).fill({ occupied: true }))
+        if (previous.length > kept) rowSlots.remove(removeAt, previous.length - kept)
+        rowSlots.displayed = rows
+        if (rows.length > kept) rowSlots.insert(insertAt, Array(rows.length - kept).fill({ occupied: true }))
     }
     readonly property var contentDeletion: state.content_delete || ({})
     readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available
@@ -1004,7 +1005,8 @@ Item {
         if (owner) owner.setViewActive(liveViewOpen)
     }
     Component.onCompleted: {
-        syncDisplayedFlow()
+        syncRowSlots(flowSlots, projectedFlow)
+        syncRowSlots(timelineSlots, visibleTimelineEntries)
         syncSessionVisibility()
         syncLiveContributionSurfaces()
         syncMediaVisibility()
@@ -4212,10 +4214,13 @@ Item {
                 objectName: "sessionHistoryRows"
                 onItemAdded: retainedCoverVisibility.start()
                 onItemRemoved: retainedCoverVisibility.start()
-                model: screen.visibleTimelineEntries
+                model: timelineSlots
                 PhotoRetainedEntry {
                     sourceView: "timeline"
-                    required property var modelData
+                    required property int index
+                    // A retained card keeps its entry when an adjacent row moves.
+                    property var modelData: ({})
+                    Component.onCompleted: modelData = timelineSlots.displayed[index]
                     entry: modelData; translate: screen.tr; dateText: screen.displayDate(modelData.occurred_at)
                     selected: !sourceWithdrawn && attributionReady && modelData.entry_id === screen.state.timeline.selected_entry_id
                         && modelData.session_id === (screen.state.timeline.session || {}).session_id

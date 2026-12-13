@@ -348,7 +348,40 @@ try:
     }
     owner.changed.emit()
     QTest.qWait(250)
-    check_artwork_targets("timeline", "archive", screen.findChild(QObject, "sessionHistoryRows"), flick)
+    timeline = screen.findChild(QObject, "sessionHistoryRows")
+    check_artwork_targets("timeline", "archive", timeline, flick)
+    # Selection is independent from entry data. Editing one archived reply
+    # should not destroy the other cards or bind them to a shifted index.
+    original_entries = owner._timeline["entries"]
+    stable = evaluate("itemAt(12)", timeline)
+    revised = evaluate("itemAt(11)", timeline)
+    owner._timeline = {**owner._timeline, "selected_entry_id": "entry-12"}
+    owner.changed.emit()
+    assert stable.property("selected") and evaluate("itemAt(11)", timeline) == revised
+    entries = list(original_entries)
+    entries[11] = {**entries[11], "text": "Updated saved reply"}
+    owner._timeline = {**owner._timeline, "entries": entries}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert not isValid(revised) and evaluate("itemAt(11).entry.text", timeline) == "Updated saved reply"
+    assert evaluate("itemAt(12)", timeline) == stable
+    owner._timeline = {**owner._timeline, "entries": entries[1:], "selected_entry_id": "entry-13"}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert evaluate("itemAt(11)", timeline) == stable and not stable.property("selected")
+    assert stable.property("entry")["entry_id"] == "entry-12" and evaluate("itemAt(12).selected", timeline)
+    # A withdrawn selected entry must lose both its text and its selection.
+    withdrawn = evaluate("itemAt(12)", timeline)
+    entries[13] = {**entries[13], "state": "source_withdrawn"}
+    owner._timeline = {**owner._timeline, "entries": [dict(entries[0], kind="dj_publication"), *entries[1:]]}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert timeline.property("count") == 23 and not isValid(withdrawn)
+    assert evaluate("itemAt(12).bodyItem.text", timeline) == "" and not evaluate("itemAt(12).selected", timeline)
+    assert evaluate("itemAt(11)", timeline) == stable
+    screen.setVisible(False)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert timeline.property("count") == 0 and not isValid(stable)
 finally:
     window.hide()
     delete(component)
