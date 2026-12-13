@@ -135,6 +135,21 @@ def check_artwork_targets(view, sid, repeater, flick):
     suffix = ".item" if view == "flow" else ""
     cards = [evaluate(f"itemAt({i}){suffix}", repeater) for i in range(repeater.property("count"))]
     assert len(cards) == 24
+    # Session actions block both views. Standalone Ask DJ blocks only the archive.
+    def check_busy(expected):
+        assert all(card.property("selectionBusy") == expected for card in cards)
+
+    check_busy(False)
+    with patch.object(owner, "_question_running", 98):
+        owner.changed.emit()
+        check_busy(True)
+    owner.changed.emit()
+    check_busy(False)
+    with patch.object(backend, "_ask_dj_busy", True):
+        backend.askDjChanged.emit()
+        check_busy(view == "timeline")
+    backend.askDjChanged.emit()
+    check_busy(False)
     # A single media change must not invalidate every other card. Reusing an
     # entry ID in a different session or view must still clear both assets.
     updates = []

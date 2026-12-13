@@ -60,6 +60,11 @@ Item {
     readonly property var retainedEntryArtwork: owner ? owner.retainedEntryArtwork : ({})
     readonly property string replyFeedbackAnswer: liveViewOpen && !showForecast && !vibeScapeActive && owner
         ? owner.replyFeedbackAnswer : ""
+    // Read shared action state once per screen instead of crossing into
+    // Python from every retained card and archive row on each refresh.
+    readonly property bool sessionBusy: owner.busy
+    readonly property bool replyActionsBusy: sessionBusy || owner.questionBusy
+    readonly property bool savedReplyActionsBusy: replyActionsBusy || (historical && backend.askDjBusy)
     readonly property bool conversationDraftEnabled: liveViewOpen && !showForecast && !vibeScapeActive
         && state.composer_available && !draft.length && !state.selection.kind && !owner.busy && !owner.questionBusy
     function openConversationDraft(prompt) {
@@ -408,7 +413,7 @@ Item {
         required property var modelData
         id: archiveRow
         signal sessionRequested(string sessionId)
-        readonly property bool opening: screen.owner.busy && screen.openingArchiveSessionId === modelData.session_id
+        readonly property bool opening: screen.sessionBusy && screen.openingArchiveSessionId === modelData.session_id
         readonly property string lifecycleNote: modelData.lifecycle_status === "INTERRUPTED"
             ? screen.tr("session_history_interrupted") : ""
         Layout.fillWidth: true
@@ -473,7 +478,7 @@ Item {
                 }
             }
         }
-        enabled: !screen.owner.busy && !screen.archiveIntent
+        enabled: !screen.sessionBusy && !screen.archiveIntent
         opacity: enabled || opening ? 1 : 0.4
         text: {
             screen.backend.translationVersion
@@ -4034,7 +4039,7 @@ Item {
                             selectionAvailable: !modelData.inline_history_only && screen.state.composer_available
                             musicOriginDiscoveryAvailable: !modelData.inline_history_only && screen.state.composer_available
                             onDiscoverOriginal: (sessionId, entryId) => screen.discoverMusicOrigin(sessionId, entryId, "flow")
-                            selectionBusy: screen.owner.busy || screen.owner.questionBusy
+                            selectionBusy: screen.replyActionsBusy
                             explorationAvailable: !modelData.inline_history_only && screen.state.contribution_exploration
                             feedbackAvailable: !modelData.inline_history_only && screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive
                                 && screen.state.retained_conversation_actions_available
@@ -4261,7 +4266,7 @@ Item {
                             if (screen.backend.exploreSavedAskDjEntry(sessionId, entryId, true)) screen.navigate("askdj")
                         } else screen.discoverMusicOrigin(sessionId, entryId, "timeline")
                     }
-                    selectionBusy: screen.owner.busy || screen.owner.questionBusy || screen.backend.askDjBusy
+                    selectionBusy: screen.savedReplyActionsBusy
                     explorationAvailable: screen.historyViewOpen
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)
                     deletionAvailable: screen.canDeleteUnrelatedContent
