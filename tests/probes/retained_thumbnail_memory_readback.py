@@ -122,7 +122,7 @@ def probe(source, width, role, image_name):
             card.setProperty("entryArtwork", {})
             card.setProperty("entry", {**edition, "requires_spotify_attribution": False, "spotify_source_url": ""})
             QTest.qWait(40)
-            assert not logo.isVisible() and image.property("source").isEmpty()
+            assert not isValid(footer) and not isValid(logo) and image.property("source").isEmpty()
             fallback = card.findChild(QQuickItem, "sessionRetainedContributionAvatar")
             assert fallback and fallback.isVisible() and fallback.width() <= 44
             card.setProperty("entryArtwork", {"role": role, "source": data, "source_url": expected_url,
@@ -221,6 +221,28 @@ def probe_optional_roles(source, width):
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
+        footer_name = "sessionContributionAttribution"
+        assert card.findChild(QQuickItem, footer_name) is None
+        sources = [{"provider": "Wikipedia", "license": "CC-BY-SA-4.0", "links": ["https://example.invalid/a"]}]
+        card.setProperty("entry", {**base, "display_sources": sources})
+        QTest.qWait(50)
+        footer = card.findChild(QQuickItem, footer_name)
+        assert footer and footer.height() > 0 and card.implicitHeight() > ordinary_height
+        def has_link(item):
+            return item.isVisible() and (item.objectName() == "sessionAttributionSourceLink"
+                                         or any(has_link(child) for child in item.childItems()))
+        assert has_link(footer)
+        card.setProperty("entry", {**base, "requires_spotify_attribution": True, "spotify_source_url": ""})
+        QTest.qWait(30)
+        assert not card.property("attributionReady") and not ordinary_body.isVisible()
+        card.setProperty("entry", {**base, "requires_spotify_attribution": True, "spotify_source_url": expected_url})
+        QTest.qWait(50)
+        assert card.property("attributionReady") and footer.property("spotifyFocusTarget").isVisible()
+        card.setProperty("entry", base)
+        QTest.qWait(50)
+        assert not isValid(footer)
+        assert ordinary_body.isVisible()
+        assert card.implicitHeight() == ordinary_height, (card.implicitHeight(), ordinary_height)
         voice_name = "sessionRetainedVoiceOrigin"
         title_name = "sessionContributionTitle"
         assert not card.findChild(QQuickItem, voice_name) and not card.findChild(QQuickItem, title_name)

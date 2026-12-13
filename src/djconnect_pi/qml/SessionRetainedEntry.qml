@@ -644,16 +644,24 @@ GlassCard {
             font.pixelSize: 16
             textFormat: Text.PlainText
         }
-        SessionAttribution {
+        Loader {
             id: historySources
-            compactCredits: entry.kind === "dj_moment" && !["dj_bulletin", "live_impression"].includes(entry.moment_type)
-            objectName: "sessionContributionAttribution"
-            sources: entry.display_sources || []
-            sourceHeading: !historyCard.sourceWithdrawn && entry.moment_type === "live_impression"
-                ? historyCard.translate("sources") : ""
-            requiresSpotify: entry.requires_spotify_attribution === true || historyCard.contributionArtworkAvailable
-            spotifyURL: entry.spotify_source_url || (historyCard.contributionArtworkAvailable ? historyCard.entryArtwork.source_url : "")
+            readonly property bool needsSpotify: entry.requires_spotify_attribution === true
+                || historyCard.contributionArtworkAvailable
+            readonly property bool ready: !needsSpotify || (!!item && item.requiresSpotify && item.ready)
+            active: needsSpotify || (entry.display_sources || []).length > 0
+            // Do not retain the last logo height after the sources disappear.
+            Layout.preferredHeight: item ? item.implicitHeight : 0
             Layout.fillWidth: true
+            sourceComponent: SessionAttribution {
+                compactCredits: entry.kind === "dj_moment" && !["dj_bulletin", "live_impression"].includes(entry.moment_type)
+                objectName: "sessionContributionAttribution"
+                sources: entry.display_sources || []
+                sourceHeading: !historyCard.sourceWithdrawn && entry.moment_type === "live_impression"
+                    ? historyCard.translate("sources") : ""
+                requiresSpotify: historySources.needsSpotify
+                spotifyURL: entry.spotify_source_url || (historyCard.contributionArtworkAvailable ? historyCard.entryArtwork.source_url : "")
+            }
         }
     }
     readonly property bool compactContributionActions:
