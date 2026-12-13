@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
 
-GlassButton {
+Loader {
     id: deletionAction
     required property Item card
     required property bool allowed
@@ -24,15 +24,20 @@ GlassButton {
     signal contextActionRequested(string name)
 
     parent: gesturesOnly ? card : card.contentItem
-    primary: gesturesOnly && revealed
     anchors.right: gesturesOnly && parent === card ? parent.right : undefined
     anchors.rightMargin: 4
     anchors.verticalCenter: gesturesOnly && parent === card ? parent.verticalCenter : undefined
     z: gesturesOnly ? 1 : 0
-    visible: allowed && (!gesturesOnly || revealed)
-    iconName: "trash"
-    tint: BrandTheme.colors.danger
-    Accessible.name: actionLabel
+    // Keep gestures on the card. Only a revealed or inline action needs a button.
+    active: allowed && (!gesturesOnly || revealed)
+    visible: active
+    sourceComponent: GlassButton {
+        primary: deletionAction.gesturesOnly && deletionAction.revealed
+        iconName: "trash"
+        tint: BrandTheme.colors.danger
+        Accessible.name: deletionAction.actionLabel
+        onClicked: deletionAction.requestDelete()
+    }
 
     onCanRevealChanged: if (!canReveal) dismiss()
     onCanOpenContextChanged: if (!canOpenContext && contextMenu) contextMenu.close()
@@ -48,7 +53,6 @@ GlassButton {
             dismissalSurface.revealedFlowAction = null
         }
     }
-    onClicked: requestDelete()
 
     function dismiss() {
         revealed = false

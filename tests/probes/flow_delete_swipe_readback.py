@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -80,11 +80,17 @@ def swipe(dx, dy, *, was_revealed, should_reveal, replacement_scope=""):
     assert action.property("revealed") == should_reveal, (dx, dy)
 
 
+assert not action.childItems(), "Idle swipes must not build the delete button"
 swipe(-58, 0, was_revealed=False, should_reveal=False)
 swipe(-96, 76, was_revealed=False, should_reveal=False)
 swipe(0, 100, was_revealed=False, should_reveal=False)
 swipe(-96, 32, was_revealed=False, should_reveal=True)
+button = action.property("item")
+assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
+assert action.property("revealWidth") == button.width() + 8
+assert QQmlExpression(QQmlEngine.contextForObject(button), button, "Accessible.name").evaluate()[0] == "Delete contribution"
 swipe(40, 0, was_revealed=True, should_reveal=False)
+assert not isValid(button) and not action.childItems()
 swipe(-96, 32, was_revealed=False, should_reveal=False,
       replacement_scope="session|replacement-after-swipe")
 
@@ -140,6 +146,20 @@ def visible_item(parent, name):
     return None
 
 
+# The archive supplies an inline action with no reveal gesture.
+action.setProperty("gesturesOnly", False)
+action.setProperty("allowed", True)
+QTest.qWait(100)
+inline = action.property("item")
+assert inline and inline.isVisible() and not action.property("revealWidth")
+deletions = []
+action.deleteRequested.connect(lambda: deletions.append(True))
+inline.forceActiveFocus()
+QTest.keyClick(window, Qt.Key_Space)
+assert deletions == [True]
+action.setProperty("allowed", False)
+QTest.qWait(100)
+assert not isValid(inline)
 card.setVisible(False)
 conversation = window.findChild(QQuickItem, "conversation")
 conversation.setVisible(True)
