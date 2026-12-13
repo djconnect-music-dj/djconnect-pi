@@ -1437,9 +1437,11 @@ Item {
         var flick = historyScroll.contentItem
         if (flick.dragging) return
         historyContent.ensurePolished()
+        const top = historyContent.mapFromItem(flick, 0, 0).y
+        const bottom = top + flick.height
         for (var i = 0; i < archiveRows.count; i++) {
             var row = archiveRows.itemAt(i)
-            if (!row) continue
+            if (!row || row.y >= bottom || row.y + row.height <= top) continue
             var y = row.mapToItem(flick, 0, 0).y
             if (y + row.height > 0 && y < flick.height && isFinite(y) && Math.abs(y) <= 1000000) {
                 archiveReturn = {id: row.modelData.session_id, profile: scopeProfileId, offset: y}

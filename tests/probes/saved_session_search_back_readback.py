@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -149,6 +149,18 @@ try:
         inserted = expect("sessionArchiveRow")
         assert inserted.property("modelData")["session_id"] == "extra-session"
         assert isValid(row) and row.hasActiveFocus() and row.property("modelData")["session_id"] == first_id
+        # The first row remains the anchor until its final pixel leaves the viewport.
+        flick = expect("sessionHistoryScroll").property("contentItem")
+        start = flick.property("contentY")
+        edge = start + inserted.mapToItem(flick, QPointF()).y() + inserted.height()
+        for delta, expected in ((-1, inserted), (0, row), (1, row)):
+            flick.setProperty("contentY", edge + delta)
+            screen.rememberArchive()
+            anchor = screen.property("archiveReturn").toVariant()
+            assert anchor["id"] == expected.property("modelData")["session_id"]
+            assert anchor["offset"] == expected.mapToItem(flick, QPointF()).y()
+        flick.setProperty("contentY", start)
+        screen.setProperty("archiveReturn", None)
     owner.changed.emit()
     QTest.qWait(100)
     assert not isValid(inserted) and expect("sessionArchiveRow") == row and row.hasActiveFocus()
