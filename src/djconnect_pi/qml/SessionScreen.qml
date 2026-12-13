@@ -305,8 +305,19 @@ Item {
                 || typeof previous !== "object" || typeof next !== "object") return false
         const isArray = Array.isArray(previous)
         if (isArray !== Array.isArray(next) || (isArray && previous.length !== next.length)) return false
-        if (!isArray && (Object.prototype.toString.call(previous) !== "[object Object]"
-                || Object.prototype.toString.call(next) !== "[object Object]")) return false
+        if (!isArray) {
+            const tag = Object.prototype.toString.call(previous)
+            // Qt 6.12 exposes nested QVariant maps and lists as reference
+            // objects and sequences. Unknown wrappers force a safe rebuild.
+            if (tag !== Object.prototype.toString.call(next)) return false
+            if (tag === "[object V4Sequence]") {
+                if (previous.length !== next.length) return false
+                for (let i = 0; i < previous.length; ++i) {
+                    if (!sameFlowValue(previous[i], next[i], depth + 1)) return false
+                }
+                return true
+            } else if (tag !== "[object Object]" && tag !== "[object V4ReferenceObject]") return false
+        }
         const keys = Object.keys(previous)
         if (keys.length !== Object.keys(next).length) return false
         for (let i = 0; i < keys.length; ++i) {
@@ -316,9 +327,45 @@ Item {
         }
         return true
     }
+    // Only the changed interval needs new Loaders. Keep the original QVariant
+    // payloads in displayedFlow (ListModel would convert nested arrays to models).
+    ListModel { id: flowSlots }
+    // A bounded window can lose one end as it gains rows at the other.
+    // Verify the whole overlap, including edits, before reusing any card.
+    function flowOverlap(left, right) {
+        if (!left.length || !right.length) return 0
+        let start = Math.max(1, left.length - right.length)
+        while (start < left.length && !sameFlowValue(left[start], right[0], 0)) ++start
+        for (let i = start + 1; i < left.length; ++i) {
+            if (!sameFlowValue(left[i], right[i - start], 0)) return 0
+        }
+        return Math.max(0, left.length - start)
+    }
     function syncDisplayedFlow() {
         const rows = projectedFlow || []
-        if (!sameFlowValue(displayedFlow, rows, 0)) displayedFlow = rows
+        if (!flowSlots) return
+        const previous = displayedFlow
+        const limit = Math.min(previous.length, rows.length)
+        let first = 0
+        while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
+        if (first === previous.length && first === rows.length) return
+        let tail = 0
+        while (tail < limit - first && sameFlowValue(previous[previous.length - tail - 1],
+                                                     rows[rows.length - tail - 1], 0)) ++tail
+        let removeAt = first
+        let insertAt = first
+        let kept = first + tail
+        if (!kept && limit > 1) {
+            kept = flowOverlap(rows, previous)
+            if (kept) removeAt = kept
+            else {
+                kept = flowOverlap(previous, rows)
+                insertAt = kept
+            }
+        }
+        if (previous.length > kept) flowSlots.remove(removeAt, previous.length - kept)
+        displayedFlow = rows
+        if (rows.length > kept) flowSlots.insert(insertAt, Array(rows.length - kept).fill({ occupied: true }))
     }
     readonly property var contentDeletion: state.content_delete || ({})
     readonly property bool canDeleteUnrelatedContent: !!contentDeletion.available
@@ -3923,14 +3970,15 @@ Item {
                 objectName: "sessionConversationRows"
                 onItemAdded: retainedCoverVisibility.start()
                 onItemRemoved: retainedCoverVisibility.start()
-                // Presentation only: canonical owner/model order remains ascending.
-                // Keep the canonical rows and Flow anchor; discard only the hidden presentation.
-                model: screen.flowProjectionVisible ? screen.displayedFlow : []
+                model: flowSlots
                 Loader {
                     id: flowRow
-                    required property var modelData
+                    required property int index
+                    // Snapshot once. Index shifts must not rebind a surviving card.
+                    property var modelData
+                    Component.onCompleted: modelData = screen.displayedFlow[index]
                     Layout.fillWidth: true
-                    sourceComponent: modelData.bulletin ? bulletin : retained
+                    sourceComponent: !modelData ? null : modelData.bulletin ? bulletin : retained
                     onLoaded: screen.restoreFlowImpressionExpansion(item)
                     Component {
                         id: bulletin

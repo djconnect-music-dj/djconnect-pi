@@ -241,6 +241,8 @@ try:
     owner.changed.emit()
     QTest.qWait(70)
     assert evaluate(f"displayedFlow[{index}].contribution.metadata.order.join(',')") == "y,x"
+    updated = moment_at(flow_rows, index).property("item")
+    assert updated.property("entry")["metadata"]["order"] == ["y", "x"]
     print(f"{width}: same source rows preserved actual delegate; nested changed order committed with no serialized identity.")
 finally:
     delete(window)

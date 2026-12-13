@@ -87,8 +87,8 @@ screen.setParentItem(window.contentItem())
 window.show()
 
 
-def evaluate(script):
-    expression = QQmlExpression(engine.rootContext(), screen, script)
+def evaluate(script, target=screen):
+    expression = QQmlExpression(engine.rootContext(), target, script)
     value, _ = expression.evaluate()
     assert not expression.hasError(), expression.error().toString()
     return value
@@ -143,6 +143,53 @@ try:
             assert button is not None and button.isVisible() and button.isEnabled()
             button.clicked.emit()
             assert card.property("impressionExpanded") is True
+    # Newest first. A live insert and its withdrawal should leave all other
+    # wrappers, cards and local expansion state in place.
+    original = owner._retained_flow
+    newest = dict(original[-1], entry_id="new", turn_id="new", occurred_at="2026-01-02T11:00:00Z")
+    first = evaluate("itemAt(0)", rows)
+    first_card = first.property("item")
+    added, discarded, durations = [], [], []
+    def record_add(index, _):
+        added.append(index)
+    def record_remove(index, _):
+        discarded.append(index)
+    rows.itemAdded.connect(record_add)
+    rows.itemRemoved.connect(record_remove)
+    for step in range(12):
+        inserted = step % 2 == 0
+        owner._retained_flow = [*original, newest] if inserted else original
+        started = perf_counter()
+        owner._notify_flow_rows()
+        durations.append((perf_counter() - started) * 1000)
+        QTest.qWait(50)
+        assert rows.property("count") == count + int(inserted)
+        assert evaluate(f"itemAt({int(inserted)})", rows) == first
+        assert first.property("item") == first_card
+        assert first_card.property("entry")["entry_id"] == "entry-23"
+        if inserted:
+            assert evaluate("itemAt(0).item.entry.entry_id", rows) == "new"
+    assert added == discarded == [0] * 6
+    # Roll a full window in both directions. The oldest row leaves the
+    # window, so keep the second oldest expanded as the continuity check.
+    for entries, position in (([*original[1:], newest], 1), (original, 0)):
+        owner._retained_flow = entries
+        owner._notify_flow_rows()
+        QTest.qWait(50)
+        assert evaluate(f"itemAt({position})", rows) == first
+        assert first.property("item") == first_card
+        assert [evaluate(f"itemAt({i}).item.entry.entry_id", rows) for i in range(count)] == [
+            entry["entry_id"] for entry in reversed(entries)]
+    rows.itemAdded.disconnect(record_add)
+    rows.itemRemoved.disconnect(record_remove)
+    assert added[6:] == [0, count - 1] and discarded[6:] == [count - 1, 0]
+    if compact:
+        assert evaluate("findFlowCard('entry_id', 'entry-1', row => true).impressionExpanded") is True
+        restored = evaluate("findFlowCard('entry_id', 'entry-0', row => true)")
+        if not restored.property("impressionExpanded"):
+            restored.findChild(QObject, "sessionRetainedImpressionExpand").clicked.emit()
+    print(f"{width}: {len(added)} inserts and {len(discarded)} removals, "
+          f"median synchronous notification {median(durations):.2f} ms.")
     selector = screen.findChild(QObject, "sessionModeStrip")
     flow_mode = screen.findChild(QObject, "sessionFlowMode")
     horizon_mode = screen.findChild(QObject, "sessionForecastMode")
