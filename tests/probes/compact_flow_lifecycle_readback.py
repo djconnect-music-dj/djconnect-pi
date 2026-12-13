@@ -441,6 +441,15 @@ try:
     QTest.qWait(50)
     assert not isValid(revised) and evaluate("itemAt(11).entry.text", timeline) == "Updated saved reply"
     assert evaluate("itemAt(12)", timeline) == stable
+    # Simultaneous changes on either side leave the selected card intact.
+    entries = [dict(row, text=f"Edited {i}") if i in (0, 1, 11, 13, 23) else row
+               for i, row in enumerate(entries)]
+    owner._timeline = {**owner._timeline, "entries": entries}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert evaluate("itemAt(12)", timeline) == stable and stable.property("selected")
+    for i, row in enumerate(entries):
+        assert evaluate(f"itemAt({i}).entry.text", timeline) == row["text"]
     owner._timeline = {**owner._timeline, "entries": entries[1:], "selected_entry_id": "entry-13"}
     owner.changed.emit()
     QTest.qWait(50)

@@ -377,6 +377,25 @@ Item {
                 insertAt = kept
             }
         }
+        // Two separate edits can surround an unchanged, focused card.
+        // Keep equal runs at the same indices unless this is a sliding window.
+        if (previous.length === rows.length && kept === first + tail && limit - kept > 2) {
+            const end = limit - tail
+            const edits = []
+            let start = first
+            for (let i = first + 1; i < end - 1; ++i) {
+                if (!sameFlowValue(previous[i], rows[i], 0)) continue
+                if (start < i) edits.push({index: start, count: i - start})
+                start = i + 1
+            }
+            edits.push({index: start, count: end - start})
+            for (let i = edits.length - 1; i >= 0; --i)
+                rowSlots.remove(edits[i].index, edits[i].count)
+            rowSlots.displayed = rows
+            for (const edit of edits)
+                rowSlots.insert(edit.index, Array(edit.count).fill({ occupied: true }))
+            return
+        }
         if (previous.length > kept) rowSlots.remove(removeAt, previous.length - kept)
         rowSlots.displayed = rows
         if (rows.length > kept) rowSlots.insert(insertAt, Array(rows.length - kept).fill({ occupied: true }))
