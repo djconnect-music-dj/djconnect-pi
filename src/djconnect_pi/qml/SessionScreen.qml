@@ -201,24 +201,30 @@ Item {
             if (outputsPanel && outputsPanel.speakerChoice) outputsPanel.close()
         }
     }
+    // Keep an unchanged empty value on cards unrelated to a media update.
+    readonly property var emptyEntryMedia: Object.freeze({})
     component PhotoRetainedEntry: SessionRetainedEntry {
-        id: photoEntry
         required property string sourceView
         copyHost: screen
         copyMenu: sessionCopyMenu
         copyAllowed: sourceView === "timeline" ? screen.historyViewOpen
             : screen.liveViewOpen && !screen.showForecast && !screen.vibeScapeActive && !entry.inline_history_only
         copyScope: JSON.stringify([screen.composerContext, sourceView, entry.session_id, entry.entry_id])
-        readonly property var selectedPhoto: screen.savedImpressionPhoto || ({})
-        savedPhotoAvailable: selectedPhoto.available === true && selectedPhoto.view === sourceView
-        savedPhoto: selectedPhoto.view === sourceView && selectedPhoto.session_id === photoEntry.entry.session_id
-            && selectedPhoto.entry_id === photoEntry.entry.entry_id ? selectedPhoto : ({})
+        savedPhotoAvailable: screen.savedImpressionPhoto.available === true
+            && screen.savedImpressionPhoto.view === sourceView
+        savedPhoto: {
+            const photo = screen.savedImpressionPhoto
+            return photo.view === sourceView && photo.session_id === entry.session_id
+                && photo.entry_id === entry.entry_id ? photo : screen.emptyEntryMedia
+        }
         compactPhoto: screen.compact
         lowMemoryPhoto: screen.lowMemoryProfile
-        readonly property var artwork: screen.retainedEntryArtwork[entry.entry_id] || ({})
-        entryArtwork: artwork.view === sourceView && artwork.session_id === entry.session_id
-            && (artwork.can_prepare === true || artwork.explicit === true
-                || artwork.revision === (entry.session_media || {}).revision) ? artwork : ({})
+        entryArtwork: {
+            const artwork = screen.retainedEntryArtwork[entry.entry_id]
+            return artwork && artwork.view === sourceView && artwork.session_id === entry.session_id
+                && (artwork.can_prepare === true || artwork.explicit === true
+                    || artwork.revision === (entry.session_media || {}).revision) ? artwork : screen.emptyEntryMedia
+        }
         onEntryArtworkRequested: (sessionId, entryId) =>
             screen.owner.prepareRetainedEntryArtwork(sourceView, sessionId, entryId)
         onSavedPhotoRequested: (sessionId, entryId, photoId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId, photoId)

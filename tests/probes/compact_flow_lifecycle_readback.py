@@ -135,6 +135,27 @@ def check_artwork_targets(view, sid, repeater, flick):
     suffix = ".item" if view == "flow" else ""
     cards = [evaluate(f"itemAt({i}){suffix}", repeater) for i in range(repeater.property("count"))]
     assert len(cards) == 24
+    # A single media change must not invalidate every other card. Reusing an
+    # entry ID in a different session or view must still clear both assets.
+    updates = []
+    for i, card in enumerate(cards):
+        card.entryArtworkChanged.connect(lambda index=i: updates.append(("art", index)))
+        card.savedPhotoChanged.connect(lambda index=i: updates.append(("photo", index)))
+    target = cards[0].property("entry")["entry_id"]
+    media = {"view": view, "session_id": sid, "entry_id": target, "status": "loading"}
+    with patch.object(owner._retained_entry_artwork, "snapshot") as artwork, \
+            patch.object(owner._saved_impression_images, "state") as photo:
+        for record in (media, dict(media, session_id="other"), media, dict(media, view="other")):
+            artwork.return_value = {target: dict(record, explicit=True)}
+            photo.return_value = record
+            updates.clear()
+            owner.retainedEntryArtworkChanged.emit()
+            owner.savedImpressionPhotoChanged.emit()
+            assert sorted(updates) == [("art", 0), ("photo", 0)]
+            for prop in ("entryArtwork", "savedPhoto"):
+                assert evaluate(f"{prop}.status || ''", cards[0]) == ("loading" if record is media else "")
+    owner.retainedEntryArtworkChanged.emit()
+    owner.savedImpressionPhotoChanged.emit()
     anchor = cards[12]
     top = anchor.mapToItem(flick, QPointF()).y() + flick.property("contentY")
     for edge in (top - flick.height(), top + anchor.height()):
