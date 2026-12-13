@@ -232,8 +232,12 @@ try:
             assert window.activeFocusItem() is focus_before
         assert all_orders() == list(range(all_orders()[0], all_orders()[-1]+1))
         assert len(all_orders()) <= 100
-    assert all_orders()[0] == 1 and not owner.screenState["flow_reader_older"]
-    assert owner.screenState["flow_reader_newer"]
+    assert all_orders()[0] == 1
+    with patch.object(owner, "_flow_read_scope", wraps=owner._flow_read_scope) as read_scope:
+        state = owner.screenState
+        assert state["flow_reader_enabled"] and not state["flow_reader_older"] and state["flow_reader_newer"]
+        read_scope.assert_called_once_with()
+        assert owner.screenState["flow_reader_newer"] and read_scope.call_count == 2
     for page in range(20):
         if not owner.screenState["flow_reader_newer"]:
             break

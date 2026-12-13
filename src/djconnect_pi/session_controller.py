@@ -613,9 +613,7 @@ class SessionController(QObject):
             "flow_more": active_history and self._can_expand_flow(),
             "flow_retry_earlier": bool(retained_scope and self._can_expand_flow() and self._flow_retry_earlier),
             "flow_history_hint": active_history and self._incomplete_flow_limit == 50,
-            "flow_reader_enabled": bool(self._flow_read_scope()),
-            "flow_reader_older": self._flow_reader.older if self._flow_reader_current() else bool(self._incomplete_flow_limit),
-            "flow_reader_newer": bool(self._flow_reader_current() and self._flow_reader.newer),
+            **self._flow_reader_flags(),
             "flow_reader_busy": self._flow_page_pending is not None,
             **({
                 "retained_flow": [] if revoked else deepcopy(flow),
@@ -2826,9 +2824,20 @@ class SessionController(QObject):
         low, high = self._flow_tail_bounds
         return [row for row in self._retained_flow if low <= row["order"] <= high]
 
-    def _flow_reader_current(self):
+    def _flow_reader_flags(self):
+        # Resolve the live tail and binding once for these three flags. Never
+        # reuse the result across snapshots or asynchronous page reads.
+        scope = self._flow_read_scope()
+        reader = self._flow_reader if scope and self._flow_reader_current(scope=scope) else None
+        return {
+            "flow_reader_enabled": bool(scope),
+            "flow_reader_older": reader.older if reader else bool(self._incomplete_flow_limit),
+            "flow_reader_newer": bool(reader and reader.newer),
+        }
+
+    def _flow_reader_current(self, *, scope=None):
         return bool(self._flow_reader_visible and self._flow_reader
-                    and self._flow_reader.scope == self._flow_read_scope())
+                    and self._flow_reader.scope == (scope if scope is not None else self._flow_read_scope()))
 
     def _reset_flow_reader(self):
         self._flow_reader = self._flow_page_pending = None
