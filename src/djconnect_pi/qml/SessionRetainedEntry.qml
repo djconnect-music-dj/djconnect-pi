@@ -414,14 +414,19 @@ GlassCard {
         font.pixelSize: 18
         Layout.fillWidth: true
     }
-    SessionAttribution {
+    Loader {
         id: playbackQueueSource
-        objectName: "sessionRetainedQueueAttribution"
-        visible: historySources.ready && !historyCard.sourceWithdrawn && historyCard.playbackChoices.length > 0
+        active: historySources.ready && !historyCard.sourceWithdrawn && historyCard.playbackChoices.length > 0
             && !!historyCard.playbackQueueSourceUrl
-        requiresSpotify: visible
-        spotifyURL: historyCard.playbackQueueSourceUrl
+        visible: active
+        // A queue offer must wait for its own attribution before exposing choices.
+        readonly property bool ready: !historyCard.playbackQueueSourceUrl || (!!item && item.ready)
         Layout.fillWidth: true
+        sourceComponent: SessionAttribution {
+            objectName: "sessionRetainedQueueAttribution"
+            requiresSpotify: true
+            spotifyURL: historyCard.playbackQueueSourceUrl
+        }
     }
     Repeater {
         id: retainedPlaybackChoices

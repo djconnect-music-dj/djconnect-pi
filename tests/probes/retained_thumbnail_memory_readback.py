@@ -171,6 +171,30 @@ def probe_optional_roles(source, width):
     cover_frames = ("sessionRetainedContributionArtworkFrame", "sessionRetainedPlaybackCoverFrame")
     try:
         QTest.qWait(50)
+        queue_name = "sessionRetainedQueueAttribution"
+        assert card.findChild(QQuickItem, queue_name) is None
+        card.setProperty("playbackQueueSourceUrl", expected_url)
+        assert card.findChild(QQuickItem, queue_name) is None
+        card.setProperty("playbackChoices", [{"id": "test", "title": "Play fixture"}])
+        QTest.qWait(50)
+        queue = card.findChild(QQuickItem, queue_name)
+        assert queue and queue.isVisible() and queue.property("ready")
+        assert queue.property("spotifyURL") == expected_url
+        choice = QQmlExpression(engine.rootContext(), card, "firstPlaybackChoice()")
+        assert choice.evaluate()[0].isVisible()
+        card.setProperty("entry", {**base, "state": "source_withdrawn"})
+        QTest.qWait(30)
+        assert not isValid(queue) and not choice.evaluate()[0]
+        card.setProperty("entry", base)
+        QTest.qWait(30)
+        queue = card.findChild(QQuickItem, queue_name)
+        assert queue and queue.isVisible() and choice.evaluate()[0].isVisible()
+        card.setProperty("playbackQueueSourceUrl", "")
+        QTest.qWait(30)
+        assert not isValid(queue) and choice.evaluate()[0].isVisible()
+        card.setProperty("playbackChoices", [])
+        assert not choice.evaluate()[0]
+        delete(choice)
         fields = ("sessionRetainedTrackTitle", "sessionRetainedTrackArtist", "sessionRetainedTrackAlbum")
         reply = ("sessionRetainedReplyArtwork", "sessionRetainedReplyArtworkAttribution")
         assert all(card.findChild(QQuickItem, name) is None for name in cover_frames + fields + reply)
