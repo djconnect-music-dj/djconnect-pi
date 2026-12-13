@@ -142,11 +142,18 @@ def check_artwork_targets(view, sid, repeater, flick):
             flick.setProperty("contentY", edge + offset)
             QTest.qWait(100)
             expected = []
+            anchors = []
             for card in cards:
                 entry = card.property("entry")
                 y = card.mapToItem(flick, QPointF()).y()
-                if card.isVisible() and entry["kind"] == "conversation_dj" and -card.height() < y < flick.height():
-                    expected.append((view, sid, entry["entry_id"]))
+                if card.isVisible() and -card.height() < y < flick.height():
+                    anchors.append((y, entry["entry_id"]))
+                    if entry["kind"] == "conversation_dj":
+                        expected.append((view, sid, entry["entry_id"]))
+            if view == "flow":
+                evaluate("rememberFlow(); true")
+                assert (evaluate("flowReturn.offset"), evaluate("flowReturn.id")) == min(anchors)
+                evaluate("clearFlowReturn(); true")
             assert expected and owner._retained_entry_artwork.targets == expected[:12], (view, offset, expected)
 
 

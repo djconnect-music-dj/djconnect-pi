@@ -1155,13 +1155,20 @@ Item {
         pendingQuestionPosition.stop()
         // Use actual visible order, including current-only replies above saved rows.
         var best = null
-        var groups = [liveMomentRows, conversationRows]
-        for (var g = 0; g < groups.length; g++) {
-            for (var i = 0; i < groups[g].count; i++) {
-                var card = flowCardAt(groups[g], i)
+        const flick = historyScroll.contentItem
+        const top = historyContent.mapFromItem(flick, 0, 0).y
+        const bottom = top + flick.height
+        const groups = [liveMomentRows, conversationRows]
+        for (const rows of groups) {
+            for (let i = 0; i < rows.count; ++i) {
+                // Both groups share the column. Only resolve a loaded card and
+                // map its exact anchor if its row intersects the viewport.
+                const row = rows.itemAt(i)
+                if (!row || row.y >= bottom || row.y + row.height <= top) continue
+                const card = rows === conversationRows ? row.item : row
                 if (!card || !card.visible) continue
-                var y = card.mapToItem(historyScroll.contentItem, 0, 0).y
-                if (y + card.height > 0 && y < historyScroll.contentItem.height && isFinite(y) && Math.abs(y) <= 1000000 && (!best || y < best.offset)) {
+                const y = card.mapToItem(flick, 0, 0).y
+                if (y + card.height > 0 && y < flick.height && isFinite(y) && Math.abs(y) <= 1000000 && (!best || y < best.offset)) {
                     best = {session: state.session_id, profile: scopeProfileId,
                         kind: card.modelData.entry_id ? "conversation" : "moment",
                         id: card.modelData.entry_id || card.modelData.moment_id, offset: y}
