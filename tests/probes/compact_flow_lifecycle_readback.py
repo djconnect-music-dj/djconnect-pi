@@ -190,6 +190,10 @@ def check_artwork_targets(view, sid, repeater, flick):
                 evaluate("rememberFlow(); true")
                 assert (evaluate("flowReturn.offset"), evaluate("flowReturn.id")) == min(anchors)
                 evaluate("clearFlowReturn(); true")
+            else:
+                first = next(c for c in cards if c.mapToItem(flick, QPointF()).y() + c.height() > 0)
+                assert evaluate("readingAnchor()") == first.property("entry")["entry_id"]
+                assert screen.property("readingOffset") == first.mapToItem(flick, QPointF()).y()
             assert expected and owner._retained_entry_artwork.targets == expected[:12], (view, offset, expected)
 
 

@@ -1114,10 +1114,12 @@ Item {
     property real readingOffset: 0
     function readingAnchor() {
         if (!historical || !historyRows) return ""
+        const flick = historyScroll.contentItem
+        const top = historyContent.mapFromItem(flick, 0, 0).y
         for (var i = 0; i < historyRows.count; i++) {
             var card = historyRows.itemAt(i)
-            if (!card) continue
-            var y = card.mapToItem(historyScroll.contentItem, 0, 0).y
+            if (!card || card.y + card.height <= top) continue
+            var y = card.mapToItem(flick, 0, 0).y
             if (y + card.height > 0) { readingOffset = y; return card.modelData.entry_id }
         }
         readingOffset = 0
