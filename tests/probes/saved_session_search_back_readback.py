@@ -9,7 +9,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
@@ -122,6 +122,33 @@ try:
     assert not any(t.startswith("Stemming:") for t in copy)
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
+    # Simulate extending the admitted archive without changing the open
+    # row. Focus and identity should survive both insertion and removal.
+    row.forceActiveFocus()
+    first_id = row.property("modelData")["session_id"]
+    extra = {**synthetic_archive()[1], "session_id": "extra-session"}
+    with patch.object(owner, "_archive_view", side_effect=lambda: [extra, *synthetic_archive()]):
+        owner.changed.emit()
+        QTest.qWait(100)
+        inserted = expect("sessionArchiveRow")
+        assert inserted.property("modelData")["session_id"] == "extra-session"
+        assert isValid(row) and row.hasActiveFocus() and row.property("modelData")["session_id"] == first_id
+    owner.changed.emit()
+    QTest.qWait(100)
+    assert not isValid(inserted) and expect("sessionArchiveRow") == row and row.hasActiveFocus()
+    # The same session can get new metrics. Its old values must disappear.
+    def revised_archive():
+        revised = synthetic_archive()
+        revised[0]["summary_metrics"][0]["value"] = 51
+        return revised
+    with patch.object(owner, "_archive_view", side_effect=revised_archive):
+        owner.changed.emit()
+        QTest.qWait(100)
+        updated = expect("sessionArchiveRow")
+        assert not isValid(row) and "Geregistreerde nummers: 51" in texts(updated)
+    owner.changed.emit()
+    QTest.qWait(100)
+    assert "Geregistreerde nummers: 44" in texts(expect("sessionArchiveRow"))
     click(window, "sessionToolbarSearch")
     field = expect("sessionSearchInput")
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True

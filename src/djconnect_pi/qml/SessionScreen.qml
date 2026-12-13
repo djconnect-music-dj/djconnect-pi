@@ -296,6 +296,7 @@ Item {
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
     readonly property alias displayedFlow: flowSlots.displayed
     onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)
+    onArchiveSessionsChanged: syncRowSlots(archiveSlots, archiveSessions)
     onVisibleTimelineEntriesChanged: syncRowSlots(timelineSlots, visibleTimelineEntries)
     // The controller supplies an ordered list of JSON-like values, never
     // mutable QML objects. Compare it directly instead of retaining a second,
@@ -331,6 +332,7 @@ Item {
     // Replace only the changed interval. Keep the original QVariant payloads
     // outside the roles (ListModel would convert nested arrays to models).
     ListModel { id: flowSlots; property var displayed: [] }
+    ListModel { id: archiveSlots; property var displayed: [] }
     ListModel { id: timelineSlots; property var displayed: [] }
     // A bounded window can lose one end as it gains rows at the other.
     // Verify the whole overlap, including edits, before reusing any card.
@@ -1007,6 +1009,7 @@ Item {
     Component.onCompleted: {
         syncRowSlots(flowSlots, projectedFlow)
         syncRowSlots(timelineSlots, visibleTimelineEntries)
+        syncRowSlots(archiveSlots, archiveSessions)
         syncSessionVisibility()
         syncLiveContributionSurfaces()
         syncMediaVisibility()
@@ -4082,8 +4085,11 @@ Item {
             Repeater {
                 id: archiveRows
                 objectName: "sessionArchiveRows"
-                model: screen.archiveSessions
+                model: archiveSlots
                 ArchiveSessionRow {
+                    required property int index
+                    modelData: ({})
+                    Component.onCompleted: modelData = archiveSlots.displayed[index]
                     onSessionRequested: sessionId => screen.openArchiveSession(sessionId)
                 }
             }
