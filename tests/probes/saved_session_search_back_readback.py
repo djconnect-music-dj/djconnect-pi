@@ -103,8 +103,11 @@ try:
     # More and all archive subviews must use the same persistent page shell.
     backdrop = expect("persistentPageBackdrop")
     assert window.property("usesPageBackdrop") is True
-    click(window, "openSessionArchive")
-    row = expect("sessionArchiveRow")
+    with patch.object(owner, "_archive_timing", wraps=owner._archive_timing) as timing:
+        click(window, "openSessionArchive")
+        row = expect("sessionArchiveRow")
+        # No formatting pass for a temporary empty header.
+        assert timing.called and all(call.args[0] for call in timing.call_args_list)
     title = visible_item(row, "sessionArchiveRowTitle")
     assert "10 uur en 7 minuten" in title.property("text")
     assert title.property("contentWidth") <= title.width() + 1

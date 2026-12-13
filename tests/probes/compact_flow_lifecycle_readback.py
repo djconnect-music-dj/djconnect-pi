@@ -348,6 +348,12 @@ try:
     }
     owner.changed.emit()
     QTest.qWait(250)
+    with patch.object(session_controller, "timestamp", wraps=session_controller.timestamp) as parse:
+        assert evaluate("displayDate(undefined)") == ""
+        assert evaluate("displayDate('')") == ""
+        parse.assert_not_called()
+        assert evaluate("displayDate('2026-01-02T10:00:00Z')")
+        assert parse.called
     timeline = screen.findChild(QObject, "sessionHistoryRows")
     check_artwork_targets("timeline", "archive", timeline, flick)
     # Selection is independent from entry data. Editing one archived reply

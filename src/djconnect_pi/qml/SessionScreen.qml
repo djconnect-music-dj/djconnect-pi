@@ -471,6 +471,7 @@ Item {
         opacity: enabled || opening ? 1 : 0.4
         text: {
             screen.backend.translationVersion
+            if (!modelData.session_id) return ""
             return screen.owner.formatArchiveTiming(modelData) || screen.tr("session_title")
         }
         onClicked: sessionRequested(modelData.session_id)
@@ -1730,7 +1731,7 @@ Item {
     signal pairingRecoveryRequested()
     signal stopDemoRequested()
     function tr(key) { backend.translationVersion; return backend.t(key) }
-    function displayDate(value) { backend.translationVersion; return owner.formatTimestamp(value || "") }
+    function displayDate(value) { backend.translationVersion; return value ? owner.formatTimestamp(value) : "" }
     function savedDurationSuffix(header) {
         backend.translationVersion
         var duration = owner.formatSavedDuration(header || ({}))
