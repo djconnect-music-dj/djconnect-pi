@@ -1730,7 +1730,19 @@ Item {
     signal askAboutSavedInChat(string sessionId, string entryId)
     signal pairingRecoveryRequested()
     signal stopDemoRequested()
-    function tr(key) { backend.translationVersion; return backend.t(key) }
+    // Reuse static labels across cards. A language change replaces the map
+    // and invalidates every binding that read it, including cache hits.
+    readonly property var translatedLabels: {
+        backend.translationVersion
+        return new Map()
+    }
+    function tr(key) {
+        const labels = translatedLabels
+        if (labels.has(key)) return labels.get(key)
+        const label = backend.t(key)
+        if (typeof key === "string" && label !== key) labels.set(key, label)
+        return label
+    }
     function displayDate(value) { backend.translationVersion; return value ? owner.formatTimestamp(value) : "" }
     function savedDurationSuffix(header) {
         backend.translationVersion

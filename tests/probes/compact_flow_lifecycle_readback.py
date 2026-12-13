@@ -164,6 +164,17 @@ try:
     rows = screen.findChild(QObject, "sessionConversationRows")
     count = rows.property("count")
     assert count == len(owner.flowRows) == 24
+    # Both the first label and its cache hit must follow language changes.
+    cards = [evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)") for i in (0, 1)]
+    expanders = [card.findChild(QObject, "sessionRetainedImpressionExpand") for card in cards]
+    for language, label in (("en", "Read more"), ("nl", "Lees verder")):
+        with patch.object(backend, "tr_key", wraps=backend.tr_key) as translated:
+            backend.cfg.language = language
+            owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
+            backend._notify_language_changed()
+            QTest.qWait(50)
+            assert all(button.property("text") == label for button in expanders)
+            assert sum(call.args == ("live_impression_read_more",) for call in translated.call_args_list) == 1
     initial_y = flick.property("contentY")
     check_artwork_targets("flow", "test-flow", rows, flick)
     flick.setProperty("contentY", initial_y)
