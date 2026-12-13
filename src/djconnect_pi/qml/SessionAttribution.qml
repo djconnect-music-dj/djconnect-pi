@@ -26,6 +26,7 @@ ColumnLayout {
         }
         return Array.from(destinations)
     }
+    readonly property Menu spotifyMenu: destinationLoader.item
     property int spotifyDestinationsRevision: 0
     onSpotifyDestinationsChanged: {
         spotifyDestinationsRevision += 1
@@ -73,25 +74,31 @@ ColumnLayout {
 
         function activate() {
             if (!visible || !attribution.ready) return
-            if (attribution.spotifyDestinations.length > 1) spotifyMenu.open()
-            else Qt.openUrlExternally(attribution.spotifyURL)
+            if (attribution.spotifyDestinations.length > 1) {
+                if (attribution.spotifyMenu) attribution.spotifyMenu.open()
+            } else Qt.openUrlExternally(attribution.spotifyURL)
         }
 
-        Menu {
-            id: spotifyMenu
-            objectName: "sessionSpotifyDestinationMenu"
-            margins: 8
-            y: spotifyLogo.height
-            Instantiator {
-                model: attribution.spotifyDestinations
-                onObjectAdded: (index, item) => spotifyMenu.insertItem(index, item)
-                onObjectRemoved: (index, item) => spotifyMenu.removeItem(item)
-                MenuItem {
-                    required property string modelData
-                    objectName: "sessionSpotifyDestination"
-                    text: attribution.destinationLabel(modelData)
-                    Accessible.description: modelData
-                    onTriggered: Qt.openUrlExternally(modelData)
+        Loader {
+            id: destinationLoader
+            active: attribution.spotifyDestinations.length > 1
+            sourceComponent: Menu {
+                id: destinations
+                parent: spotifyLogo
+                objectName: "sessionSpotifyDestinationMenu"
+                margins: 8
+                y: spotifyLogo.height
+                Instantiator {
+                    model: attribution.spotifyDestinations
+                    onObjectAdded: (index, item) => destinations.insertItem(index, item)
+                    onObjectRemoved: (index, item) => destinations.removeItem(item)
+                    MenuItem {
+                        required property string modelData
+                        objectName: "sessionSpotifyDestination"
+                        text: attribution.destinationLabel(modelData)
+                        Accessible.description: modelData
+                        onTriggered: Qt.openUrlExternally(modelData)
+                    }
                 }
             }
         }
