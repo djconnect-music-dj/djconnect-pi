@@ -198,11 +198,15 @@ GlassCard {
         visible: historySources.ready && !historyCard.playbackRow
         Layout.fillWidth: true
         spacing: 8
-        SessionContributionHeading {
-            visible: !historyCard.sourceWithdrawn && entry.kind === "dj_moment"
-            iconName: entry.music_announcement_display === true ? "megaphone" : "sparkles"
-            label: historyCard.translate(entry.music_announcement_display === true
-                ? "session_music_announcement" : "session_dj_contribution")
+        Loader {
+            active: !historyCard.sourceWithdrawn && entry.kind === "dj_moment"
+            visible: active
+            Layout.fillWidth: true
+            sourceComponent: SessionContributionHeading {
+                iconName: entry.music_announcement_display === true ? "megaphone" : "sparkles"
+                label: historyCard.translate(entry.music_announcement_display === true
+                    ? "session_music_announcement" : "session_dj_contribution")
+            }
         }
         Text {
             visible: historyCard.sourceWithdrawn || entry.kind !== "dj_moment"
@@ -381,26 +385,29 @@ GlassCard {
             }
         }
     }
-    RowLayout {
-        objectName: "sessionRetainedVoiceOrigin"
-        visible: retainedBody.hasBody && !historyCard.sourceWithdrawn && entry.input_type === "voice"
+    Loader {
+        active: retainedBody.hasBody && !historyCard.sourceWithdrawn && entry.input_type === "voice"
             && (entry.kind === "conversation_user" || entry.kind === "conversation_dj")
+        visible: active
         Layout.fillWidth: true
-        spacing: 6
-        FeatureIcon {
-            iconName: "voice"
-            iconColor: BrandTheme.colors.muted
-            Layout.preferredWidth: 18
-            Layout.preferredHeight: 18
-            Accessible.ignored: true
-        }
-        Text {
-            text: historyCard.translate("session_history_voice")
-            textFormat: Text.PlainText
-            color: BrandTheme.colors.muted
-            font.pixelSize: 16
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
+        sourceComponent: RowLayout {
+            objectName: "sessionRetainedVoiceOrigin"
+            spacing: 6
+            FeatureIcon {
+                iconName: "voice"
+                iconColor: BrandTheme.colors.muted
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+                Accessible.ignored: true
+            }
+            Text {
+                text: historyCard.translate("session_history_voice")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 16
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
         }
     }
     Text {

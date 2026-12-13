@@ -221,6 +221,25 @@ def probe_optional_roles(source, width):
         ordinary_body = card.findChild(QQuickItem, "sessionRetainedBody")
         assert ordinary_body.isVisible() and ordinary_body.property("text") == base["text"]
         ordinary_height = card.implicitHeight()
+        voice_name = "sessionRetainedVoiceOrigin"
+        title_name = "sessionContributionTitle"
+        assert not card.findChild(QQuickItem, voice_name) and not card.findChild(QQuickItem, title_name)
+        for kind in ("conversation_dj", "conversation_user"):
+            card.setProperty("entry", {**base, "kind": kind, "input_type": "voice"})
+            QTest.qWait(30)
+            voice = card.findChild(QQuickItem, voice_name)
+            assert voice and voice.isVisible() and card.implicitHeight() > ordinary_height
+            card.setProperty("entry", {**base, "kind": kind, "input_type": "voice", "state": "source_withdrawn"})
+            QTest.qWait(30)
+            assert not isValid(voice)
+        card.setProperty("entry", {**base, "kind": "dj_moment", "music_announcement_display": True})
+        QTest.qWait(30)
+        title = card.findChild(QQuickItem, title_name)
+        assert title and title.isVisible() and title.property("text") == "session_music_announcement"
+        assert title.parentItem().property("iconName") == "megaphone"
+        card.setProperty("entry", base)
+        QTest.qWait(30)
+        assert not isValid(title) and card.implicitHeight() == ordinary_height
         draft_name = "sessionRetainedConversationUseAsDraft"
         feedback_name = "sessionReplyFeedback"
         assert not card.findChild(QQuickItem, draft_name) and not card.findChild(QQuickItem, feedback_name)
