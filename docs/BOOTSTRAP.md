@@ -1,7 +1,7 @@
 # Bootstrap a DJConnect Raspberry Pi appliance
 
 The download examples below use the published stable release 4.1.0. The
-source tree also supports release qualification for 4.1.24.
+source tree also supports release qualification for 4.1.25.
 
 Use this guide for both supported native DJConnect appliances: the 10-inch Pi
 5 wall display and the 4-inch Pi Zero 2 W HyperPixel display. Both use the
@@ -340,6 +340,13 @@ sudo ./scripts/install.sh
 The unattended app updater uses the same release layout under
 `/opt/djconnect/releases` and is still the preferred normal update path once the
 device is installed.
+
+During the first 45 minutes of a running `djconnect-updater.service`, the
+application watchdog records a failed probe and clears the consecutive failure
+count. The oneshot unit stays in the activating state during installation.
+Once it exits or the window expires, normal failure counting resumes. If systemd
+cannot confirm the update, normal checks apply. Direct command-line installs
+outside this unit do not get this grace period. The hardware watchdog stays active.
 
 From a development checkout:
 

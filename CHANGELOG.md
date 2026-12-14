@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.25
+
+- Prevent the DJConnect watchdog from rebooting the Pi on failed health checks during the first 45 minutes of a systemd app update.
+- Resume normal failure counting when the updater finishes or the grace period expires.
+
 ## 4.1.24
 
 - Open Flow with fewer hidden controls and reuse unchanged cards when messages arrive or change.
