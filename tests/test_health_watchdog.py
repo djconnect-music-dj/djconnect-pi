@@ -56,7 +56,7 @@ def test_slow_update_resets_streak_then_requires_five_new_failures(tmp_path, mon
     monkeypatch.setattr(health_watchdog, "update_in_progress", updater)
     reboot = Mock()
     monkeypatch.setattr(health_watchdog.subprocess, "run", reboot)
-    args = dict(local_url="http://localhost", state_file=state, threshold=5, timeout=4, reboot=True)
+    args = {"local_url": "http://localhost", "state_file": state, "threshold": 5, "timeout": 4, "reboot": True}
 
     for _ in range(6):
         assert health_watchdog.run_check(**args) == "deferred during update"
