@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -83,6 +83,11 @@ def overlay(scroll, top, bottom):
     # and internally owned Flickable are ready. Keep the geometry assertions
     # below; only wait for the real viewport to exist before inspecting it.
     wait_for(lambda: scroll.height() > 0 and scroll.property("contentItem") is not None)
+    # A nonzero implicit height can precede the first layout pass. Check
+    # the actual rendered viewport, without polling for a passing geometry.
+    frames = QSignalSpy(window.frameSwapped)
+    window.update()
+    wait_for(lambda: frames.count() > 0)
     flick = scroll.property("contentItem")
     assert scroll.height() > 0
     assert y(scroll) <= y(top) + 2

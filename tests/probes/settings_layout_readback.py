@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -371,6 +371,12 @@ try:
     wait_for(lambda: demo_action.property("text") == backend.t("exit_demo"))
     assert demo_action.property("destructive") and demo_action.property("foreground").name() == "#ff453a"
     assert not item("settingsPairAgain").isVisible()
+    # Setting demoMode changes the rows synchronously, but Qt only lays
+    # them out on the next frame. Hit-test once at the rendered position.
+    frames = QSignalSpy(window.frameSwapped)
+    window.update()
+    wait_for(lambda: frames.count() > 0)
+    assert demo_action.isVisible() and demo_action.isEnabled()
     click_center(demo_action)
     wait_for(lambda: not backend.demoMode and window.property("activeScreen") == "session")
 finally:
