@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import subprocess
+import time
 from pathlib import Path
 
 import requests
@@ -12,6 +13,7 @@ from .config import DEFAULT_CONFIG_PATH, DEFAULT_LOG_LEVEL, load_config
 from .logging_config import setup_logging
 
 _LOGGER = logging.getLogger(__name__)
+UPDATE_GRACE_SECONDS = 45 * 60
 DEFAULT_STATE_FILE = Path("/opt/djconnect/config/watchdog-state.json")
 
 
@@ -33,6 +35,34 @@ def systemd_active(service_name: str) -> bool:
         timeout=5,
     )
     return result.returncode == 0
+
+
+def update_in_progress() -> bool:
+    """Bound the exception to the current systemd updater invocation."""
+    try:
+        result = subprocess.run(
+            [
+                "systemctl",
+                "show",
+                "djconnect-updater.service",
+                "--property=ActiveState,InactiveExitTimestampMonotonic",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        fields = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        # Type=oneshot stays "activating" until the installer exits.
+        if fields.get("ActiveState") not in {"activating", "active"}:
+            return False
+        started_us = int(fields["InactiveExitTimestampMonotonic"])
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+        _LOGGER.warning("Cannot verify updater activity, keeping normal watchdog checks")
+        return False
+
+    age_us = time.monotonic_ns() // 1000 - started_us
+    return started_us > 0 and 0 <= age_us < UPDATE_GRACE_SECONDS * 1_000_000
 
 
 def load_failures(path: Path) -> int:
@@ -79,6 +109,12 @@ def run_check(
     if healthy:
         save_failures(state_file, 0)
         return "healthy"
+
+    # Check after probing so an update starting during an API timeout is covered.
+    if update_in_progress():
+        save_failures(state_file, 0)
+        _LOGGER.warning("Watchdog failure deferred during DJConnect update: %s", checks)
+        return "deferred during update"
 
     failures = load_failures(state_file) + 1
     save_failures(state_file, failures)
