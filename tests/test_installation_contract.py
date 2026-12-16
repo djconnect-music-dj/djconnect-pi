@@ -113,6 +113,7 @@ def test_systemd_runs_api_separately_from_touch_ui() -> None:
     assert "Wants=network-online.target" in client_service
     assert "After=network-online.target systemd-user-sessions.service" in client_service
     assert "SuccessExitStatus=SIGTERM" in client_service
+    assert "Restart=always" in client_service
     assert "djconnect-updater.service" not in client_service
     assert "DJCONNECT_DISABLE_CLIENT_API" not in client_service
     assert "Conflicts=djconnect-client.service djconnect-vnc.service" in update_ui_service
