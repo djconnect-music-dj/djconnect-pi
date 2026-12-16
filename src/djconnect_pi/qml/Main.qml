@@ -10700,8 +10700,15 @@ BrandWindow {
                         AboutReadout {
                             objectName: "aboutMusicBackendStatus"
                             readonly property string availability: djconnect.aboutMusicAvailability
-                            text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
-                                : "music_backend_" + availability + "_state")
+                            text: {
+                                if (availability === "unconfirmed") return root.tr("about_music_unconfirmed")
+                                if (availability === "unavailable") return root.tr("music_backend_unavailable_state")
+                                switch (djconnect.musicBackendId) {
+                                case "spotify_direct": return root.tr("about_music_spotify_active")
+                                case "music_assistant": return root.tr("about_music_assistant_active")
+                                default: return root.tr("music_backend_available_state")
+                                }
+                            }
                             color: availability === "available" ? BrandTheme.colors.success
                                 : availability === "unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
                             font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap

@@ -2157,6 +2157,11 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "about_connection_demo_transport": ("Demo", "Demo", "Demo", "Démo", "Demo"),
     "about_connection_http": ("HTTP · network", "HTTP · netwerk", "HTTP · Netzwerk", "HTTP · réseau", "HTTP · red"),
     "about_music_unconfirmed": ("Cannot be checked", "Niet te controleren", "Nicht prüfbar", "Impossible à vérifier", "No se puede comprobar"),
+    "about_music_spotify_active": ("Spotify active", "Spotify actief", "Spotify aktiv", "Spotify actif", "Spotify activo"),
+    "about_music_assistant_active": (
+        "Music Assistant active", "Music Assistant actief", "Music Assistant aktiv",
+        "Music Assistant actif", "Music Assistant activo",
+    ),
     "about_connection_websocket": ("WebSocket", "WebSocket", "WebSocket", "WebSocket", "WebSocket"),
     "active_ha_address": ("Active HA address", "Actief HA-adres", "Aktive HA-Adresse", "Adresse HA active", "Dirección activa de HA"),
     "copy_active_ha_address": ("Copy active HA address", "Kopieer actief HA-adres", "Aktive HA-Adresse kopieren", "Copier l’adresse HA active", "Copiar la dirección activa de HA"),

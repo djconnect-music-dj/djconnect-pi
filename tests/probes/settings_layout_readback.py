@@ -333,6 +333,18 @@ try:
     wait_for(lambda: not portal.isVisible() and not portal_label.isVisible())
     assert address.property("text") == backend.t("about_connection_route_unconfirmed")
     assert music.property("text") == backend.t("about_music_unconfirmed")
+    for provider, key in (("spotify_direct", "about_music_spotify_active"),
+                          ("music_assistant", "about_music_assistant_active"),
+                          ("example_provider", "music_backend_available_state")):
+        backend.cfg.music_backend = provider
+        backend.settingsChanged.emit()
+        backend._reconcile_about_status()
+        assert music.property("text") == backend.t("about_music_unconfirmed")
+        scope = backend._about_music_scope()
+        backend._apply_about_music_availability(scope, True, backend._about_music_request_time + 1)
+        assert music.property("text") == backend.t(key)
+        backend._apply_about_music_availability(scope, False, backend._about_music_request_time + 1)
+        assert music.property("text") == backend.t("music_backend_unavailable_state")
     backend._about_connection_origin = (backend._private_read_context(), "https://remote.example", False)
     backend.aboutConnectionOriginChanged.emit()
     wait_for(lambda: transport.property("text") == "HTTPS · TLS")
