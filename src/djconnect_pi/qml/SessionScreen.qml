@@ -3155,6 +3155,8 @@ Item {
             SessionStartCard {
                 visible: screen.idleWelcome
                 Layout.fillWidth: true
+                Layout.maximumWidth: screen.width > screen.height ? 960 : Infinity
+                Layout.alignment: Qt.AlignHCenter
                 backend: screen.backend
                 ownerConfirmed: !screen.state.profile_confirmation_required && !screen.state.owner_read_only
                     && !screen.connectionOffline

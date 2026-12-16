@@ -238,6 +238,9 @@ try:
         backend.showLogs()
         verify_centered("logsView", 1048)
         backend.hideLogs()
+        owner._demo_action("end", None)
+        window.setProperty("activeScreen", "session")
+        verify_centered("sessionStartCard", 960)
         print("Landscape list and More detail columns stay centered", flush=True)
     else:
         owner._demo_action("end", None)
