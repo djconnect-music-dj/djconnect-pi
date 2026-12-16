@@ -6665,7 +6665,8 @@ Item {
                             required property var modelData
                             readonly property bool selectedMatch: modelData.entry_id === searchPanel.selectedMatchId
                             readonly property var playbackFields: modelData.highlighted_playback || ({})
-                            readonly property bool structuredPlayback: !screen.compact && modelData.kind === "playback_observed"
+                            readonly property bool observedPlayback: modelData.kind === "playback_observed"
+                            readonly property bool structuredPlayback: !screen.compact && observedPlayback
                                 && !!(playbackFields.title || playbackFields.artist || playbackFields.album)
                             Layout.fillWidth: true
                             Accessible.selected: selectedMatch
@@ -6676,7 +6677,7 @@ Item {
                                 label: screen.tr("session_music_announcement")
                                 iconName: "megaphone"
                             }
-                            Text { visible: searchSources.ready; text: searchMatch.structuredPlayback ? screen.tr("session_history_playback") : modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Text { visible: searchSources.ready; text: searchMatch.observedPlayback ? screen.tr("session_history_playback") : modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Text { objectName: "sessionSearchHighlightedBody"; visible: searchSources.ready && !searchMatch.structuredPlayback; text: modelData.highlighted_text || ""; textFormat: Text.StyledText; color: BrandTheme.colors.text; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Repeater {
                                 model: searchMatch.structuredPlayback && searchSources.ready ? ["title", "artist", "album"] : []
@@ -6704,7 +6705,7 @@ Item {
                             }
                             Text {
                                 objectName: "sessionSearchPlaybackCoverage"
-                                visible: searchSources.ready && modelData.kind === "playback_observed"
+                                visible: searchSources.ready && searchMatch.observedPlayback
                                     && (modelData.playback || {}).coverage === "observed_playing_not_full_listen"
                                 text: screen.tr("session_search_playback_coverage")
                                 textFormat: Text.PlainText
