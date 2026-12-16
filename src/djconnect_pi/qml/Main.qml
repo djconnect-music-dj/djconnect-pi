@@ -1243,8 +1243,14 @@ BrandWindow {
             || (loadFailed && djconnect.paired && !djconnect.versionMismatchVisible))
         readonly property bool trackQueue: playCommand === "play_context_at"
         readonly property var visibleItems: trackQueue && hasRepeatedQueuePlaceholder(items) ? [] : items
-        readonly property string query: searchInput.text.trim()
-        readonly property var matches: filterItems(visibleItems, query)
+        readonly property string query: searching ? searchInput.text.trim() : ""
+        readonly property var searchableItems: searching
+            ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
+        readonly property var matches: {
+            const term = searchText(query)
+            return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
+                : visibleItems
+        }
         signal refreshRequested()
         signal profileReloadRequested()
 
@@ -1285,20 +1291,14 @@ BrandWindow {
                 && String(item.artist || "").trim().toLowerCase() === artist)
         }
 
-        function filterItems(source, query) {
-            var term = searchText(query.trim())
-            if (!term) return source
-            return source.filter(function(item) {
-                var values = [panel.rowTitle(item), item.subtitle, item.artist, item.album, item.uri]
-                if (panel.trackQueue) {
-                    var artist = (item.artist || item.subtitle || "").trim()
-                    if (item.title && artist) values.push(item.title + " - " + artist)
-                    values.push(panel.queueSubtitle(item))
-                }
-                return values.some(function(value) {
-                    return searchText(value || "").indexOf(term) >= 0
-                })
-            })
+        function mediaSearchFields(item) {
+            const values = [rowTitle(item), item.subtitle, item.artist, item.album, item.uri]
+            if (trackQueue) {
+                const artist = (item.artist || item.subtitle || "").trim()
+                if (item.title && artist) values.push(item.title + " - " + artist)
+                values.push(queueSubtitle(item))
+            }
+            return values.map(value => searchText(value || ""))
         }
         function searchText(value) {
             return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
