@@ -9,6 +9,7 @@ GlassPopup {
     required property var translate
     signal unlocked()
     signal cancelled()
+    signal activity()
     property bool incorrect: false
 
     modal: true
@@ -61,6 +62,7 @@ GlassPopup {
             echoMode: TextInput.Password
             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
             validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
+            onPressed: popup.activity()
             onTextChanged: if (length > 0) popup.incorrect = false
             onAccepted: popup.submit()
         }
@@ -87,6 +89,7 @@ GlassPopup {
                     Layout.fillWidth: true
                     Layout.minimumHeight: 44
                     focusPolicy: Qt.NoFocus
+                    onPressed: popup.activity()
                     onClicked: pin.insert(pin.length, modelData)
                 }
             }
@@ -98,6 +101,7 @@ GlassPopup {
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
                 focusPolicy: Qt.NoFocus
+                onPressed: popup.activity()
                 onClicked: pin.insert(pin.length, "0")
             }
             GlassButton {
@@ -107,6 +111,7 @@ GlassPopup {
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
                 focusPolicy: Qt.NoFocus
+                onPressed: popup.activity()
                 onClicked: pin.remove(pin.length - 1, pin.length)
             }
         }
@@ -118,6 +123,7 @@ GlassPopup {
                 text: popup.translate("cancel")
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
+                onPressed: popup.activity()
                 onClicked: popup.cancelled()
             }
             GlassButton {
@@ -127,6 +133,7 @@ GlassPopup {
                 enabled: pin.length === pin.maximumLength
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
+                onPressed: popup.activity()
                 onClicked: popup.submit()
             }
         }

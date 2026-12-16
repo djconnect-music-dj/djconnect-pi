@@ -97,8 +97,15 @@ try:
     QTest.qWait(220)
     assert not game.isVisible()
     assert not find(content, "gamePinSubmit").isEnabled()
+    backend.cfg.screen_timeout_seconds = 2
+    backend.screenTimeoutChanged.emit()
+    assert QMetaObject.invokeMethod(window, "restartIdleTimer")
     for _ in range(4):
         click(window, center(find(content, "gamePinDigit-1")))
+        QTest.qWait(640)
+        assert not window.property("screenBlanked")
+    backend.cfg.screen_timeout_seconds = 30
+    backend.screenTimeoutChanged.emit()
     click(window, center(find(content, "gamePinSubmit")))
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")

@@ -9280,6 +9280,7 @@ BrandWindow {
             && !root.splashVisible && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         onUnlocked: root.gamesUnlocked = true
         onCancelled: root.activeScreen = "more"
+        onActivity: root.recordActivity()
     }
 
     GamesPanel {
