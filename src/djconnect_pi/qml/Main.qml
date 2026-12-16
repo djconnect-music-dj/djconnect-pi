@@ -9256,7 +9256,7 @@ BrandWindow {
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
-            onFeedbackActivity: root.recordActivity()
+            onPopupInputActivity: root.recordActivity()
             onOpenVibeScape: function(pickerTop) { root.openVibeScape(pickerTop) }
             onPairingRecoveryRequested: root.resetPairingConfirmOpen = true
             onStopDemoRequested: root.leaveDemoMode()

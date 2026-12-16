@@ -157,7 +157,7 @@ Item {
         width: Math.min(screen.width - 40, 620)
         answer: screen.replyFeedbackAnswer
         onClosed: screen.owner.clearReplyFeedback()
-        onActivity: screen.feedbackActivity()
+        onActivity: screen.popupInputActivity()
         onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
         onIssueRequested: {
             if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
@@ -241,7 +241,7 @@ Item {
     readonly property url trackArtworkSource: coverTile.visible && trackArtworkFrame.admittedCover
         ? (owner.playbackArtwork.source || "") : ""
     signal expandTrackArtwork(Item source)
-    signal feedbackActivity()
+    signal popupInputActivity()
     // Observe taps from the ancestor without an overlay above the trash button.
     TapHandler {
         enabled: !!screen.revealedFlowAction
@@ -7652,6 +7652,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: (mouse) => {
+                        screen.popupInputActivity()
                         codeInput.forceActiveFocus(Qt.MouseFocusReason)
                         const cell = Math.floor(mouse.x / (codeInput.cellWidth + codeInput.cellGap))
                         codeInput.cursorPosition = Math.min(codeInput.length, cell)
@@ -7698,6 +7699,7 @@ Item {
                         Layout.preferredHeight: 42
                         focusPolicy: Qt.NoFocus
                         Accessible.name: modelData === "⌫" ? screen.tr("keyboard_delete") : modelData
+                        onPressed: screen.popupInputActivity()
                         onClicked: {
                             if (modelData !== "⌫") {
                                 codeInput.writeDigits(modelData)
