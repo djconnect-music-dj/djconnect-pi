@@ -7480,7 +7480,6 @@ BrandWindow {
                     tertiary: true
                     checkable: true
                     checked: askDjPanel.searchOpen
-                    enabled: askDjPanel.searchOpen || askDjPanel.hasSavedMessages
                     Accessible.name: actionLabel
                     ToolTip.visible: hovered
                     ToolTip.text: actionLabel
