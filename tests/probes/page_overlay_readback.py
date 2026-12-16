@@ -94,7 +94,7 @@ def overlay(scroll, top, bottom, *, scrolls_under_title=True):
         assert y(scroll) <= y(top) + 2
         assert flick.property("topMargin") >= top.height()
     else:
-        assert y(scroll) >= y(top) + top.height()
+        assert y(scroll) >= y(top) + top.height(), (scroll.objectName(), y(scroll), y(top), top.height())
     assert y(scroll) + scroll.height() >= y(bottom) + bottom.height() - 3
     assert flick.property("bottomMargin") >= bottom.height()
     return flick
@@ -172,6 +172,9 @@ try:
     # Bindings and the Layout polish can settle on different frames.
     wait_for(lambda: ask.property("bottomOverlay") >= chat.height() + nav.height()
              and y(ask) + ask.height() > y(chat) + chat.height())
+    toolbar = next(child for child in ask.parentItem().childItems() if child.objectName() == "pageToolbar")
+    wait_for(lambda: y(toolbar) > 0)
+    overlay(ask, toolbar, nav, scrolls_under_title=False)
     assert chat.property("overlayChrome") and chat.property("color").alphaF() < 0.6
     tap(item("appTab-trackinsight"))
     wait_for(lambda: window.property("activeScreen") == "trackinsight")

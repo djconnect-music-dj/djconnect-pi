@@ -7461,7 +7461,6 @@ BrandWindow {
             spacing: 10
 
             AppPageToolbar {
-                id: askDjToolbar
                 title: root.playbackScreenTitle("ask_dj")
                 showConnection: true
                 connectionLabel: root.tr("ha_connection_status")
@@ -7528,7 +7527,6 @@ BrandWindow {
             }
 
             Control {
-                id: askDjSearchHeader
                 z: 2
                 visible: askDjPanel.searchOpen
                 Layout.fillWidth: true
@@ -7593,8 +7591,6 @@ BrandWindow {
 
             PageScrollView {
                 id: askDjScroll
-                topOverlay: askDjToolbar.y + askDjToolbar.height + parent.spacing
-                    + (askDjSearchHeader.visible ? askDjSearchHeader.height + parent.spacing : 0)
                 bottomOverlay: askDjPanel.chatKeyboardOpen || askDjPanel.searchKeyboardOpen
                     || askDjPanel.helpOpen ? 0 : parent.anchors.bottomMargin
                         + (chatOverlayBar.visible ? chatOverlayBar.height + parent.spacing : 0)
