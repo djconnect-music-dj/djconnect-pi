@@ -49,11 +49,19 @@ GlassPopup {
             font.bold: true
             Layout.fillWidth: true
         }
+        Text {
+            objectName: "gamePinPrompt"
+            text: popup.translate("games_pin_prompt")
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.muted
+            font.pixelSize: 16
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
         TextField {
             id: pin
             objectName: "gamePinInput"
-            placeholderText: popup.translate("games_pin_prompt")
-            Accessible.name: placeholderText
+            Accessible.name: popup.translate("games_pin_prompt")
             horizontalAlignment: TextInput.AlignHCenter
             font.pixelSize: 22
             Layout.fillWidth: true

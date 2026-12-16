@@ -110,6 +110,8 @@ try:
     assert not game.isVisible() and not game.property("gameplayActive")
     wait_for(lambda: (pin_input := find(content, "gamePinInput")) is not None
              and pin_input.isVisible() and pin_input.hasActiveFocus(), "Games PIN did not receive focus")
+    prompt = find(content, "gamePinPrompt")
+    assert prompt.isVisible() and prompt.property("text") == backend.t("games_pin_prompt")
     for _ in range(4):
         QTest.keyClick(window, Qt.Key.Key_0)
     QTest.keyClick(window, Qt.Key.Key_Return)
