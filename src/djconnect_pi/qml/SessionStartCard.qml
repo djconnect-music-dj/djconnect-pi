@@ -31,6 +31,7 @@ GlassCard {
         && !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy
         && (!settings.error || settings.error === "offline"))
     signal startRequested(string mood)
+    signal advancedSettingsShown(Item panel)
     padding: compact ? 24 : 32 * ipadScale
     spacing: compact ? 18 : 29 * ipadScale
     background: Rectangle {
@@ -287,10 +288,20 @@ GlassCard {
         onClicked: card.advancedSettingsOpen = !card.advancedSettingsOpen
     }
     Loader {
+        id: advancedSettings
         active: card.visible && card.advancedSettingsOpen && !card.backend.demoMode
             && card.backend.paired && !card.settings.active
         visible: active
         Layout.fillWidth: true
+        onLoaded: revealAfterLayout.restart()
+        Timer {
+            id: revealAfterLayout
+            interval: 32
+            onTriggered: {
+                if (advancedSettings.visible && advancedSettings.item)
+                    card.advancedSettingsShown(advancedSettings.item)
+            }
+        }
         sourceComponent: SharedSettingsPanel {
             backend: card.backend
             fields: ["voice", "gender", "announcement_output"]

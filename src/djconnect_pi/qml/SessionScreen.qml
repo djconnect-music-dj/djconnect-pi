@@ -3163,6 +3163,16 @@ Item {
                 busy: screen.owner.busy
                 starting: screen.owner.startingSession
                 onStartRequested: function(mood) { screen.owner.start(mood) }
+                onAdvancedSettingsShown: function(panel) {
+                    const flick = historyScroll.contentItem
+                    if (!historyScroll.visible || !flick || flick.dragging || flick.moving) return
+                    historyContent.ensurePolished()
+                    panel.ensurePolished()
+                    const top = panel.mapToItem(flick, 0, 0).y
+                    const bottom = flick.height - historyScroll.dockClearance
+                    const delta = Math.min(top - 12, top + panel.height + 12 - bottom)
+                    if (delta > 0) flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + delta)
+                }
             }
             // Current music context precedes admitted native Moments, as in the Apple header.
             GlassCard {
