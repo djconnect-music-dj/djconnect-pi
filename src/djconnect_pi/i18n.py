@@ -1894,6 +1894,7 @@ _KEYBOARD_TRANSLATIONS = {
     "settings_clear": ("Clear", "Wissen", "Löschen", "Effacer", "Borrar"),
     "settings_profile": ("Profile", "Profiel", "Profil", "Profil", "Perfil"),
     "settings_display_group": ("Appearance", "Weergave", "Darstellung", "Affichage", "Apariencia"),
+    "settings_reduce_motion": ("Reduce Motion", "Minder beweging", "Bewegung reduzieren", "Réduire les animations", "Reducir movimiento"),
     "settings_connection_group": ("Connection", "Verbinding", "Verbindung", "Connexion", "Conexión"),
     "settings_maintenance_group": ("Maintenance", "Onderhoud", "Wartung", "Maintenance", "Mantenimiento"),
     "settings_device_group": ("Device actions", "Apparaatacties", "Geräteaktionen", "Actions de l’appareil", "Acciones del dispositivo"),

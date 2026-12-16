@@ -2262,6 +2262,23 @@ class DJConnectBackend(QObject):
     def screenBrightnessPercent(self) -> int:
         return self.cfg.screen_brightness_percent
 
+    @Property(bool, notify=settingsChanged)
+    def reduceMotion(self) -> bool:
+        return self.cfg.reduce_motion
+
+    @Slot(bool)
+    def setReduceMotion(self, enabled: bool) -> None:
+        if self.cfg.reduce_motion == enabled:
+            return
+        previous = self.cfg.reduce_motion
+        self.cfg.reduce_motion = enabled
+        try:
+            save_config(self.config_path, self.cfg)
+        except OSError:
+            self.cfg.reduce_motion = previous
+            self.showToastForContext(self.tr_key("save_failed"), "settings")
+        self.settingsChanged.emit()
+
     @Property(str, notify=settingsChanged)
     def releaseProfile(self) -> str:
         return self.cfg.release_profile
@@ -2702,6 +2719,7 @@ class DJConnectBackend(QObject):
             and latest.language == self.cfg.language
             and latest.log_level == self.cfg.log_level
             and latest.screen_brightness_percent == self.cfg.screen_brightness_percent
+            and latest.reduce_motion == self.cfg.reduce_motion
             and latest.session_refresh_seconds == self.cfg.session_refresh_seconds
             and latest.screen_timeout_seconds == self.cfg.screen_timeout_seconds
             and latest.return_to_now_seconds == self.cfg.return_to_now_seconds

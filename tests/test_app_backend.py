@@ -4767,6 +4767,25 @@ def test_backend_clamps_screen_brightness(tmp_path: Path) -> None:
     assert backend.screenBrightnessPercent == 100
 
 
+def test_backend_persists_reduce_motion_and_applies_reload(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    config_path.write_text("{}", encoding="utf-8")
+    backend = DJConnectBackend(config_path)
+    try:
+        assert not backend.reduceMotion
+        backend.setReduceMotion(True)
+        settings = load_config(config_path)
+        assert backend.reduceMotion and settings.reduce_motion
+
+        settings.reduce_motion = False
+        save_config(config_path, settings)
+        backend._sync_config_from_disk()
+        assert not backend.reduceMotion
+    finally:
+        backend.shutdown()
+
+
 def test_backend_persists_language_and_translates(tmp_path: Path) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"

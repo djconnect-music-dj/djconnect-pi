@@ -143,6 +143,7 @@ BrandWindow {
     Binding { target: GlassStyle; property: "heroMid"; value: MoodTheme.mix("#211745",MoodTheme.moodColor(root.appearanceMood,"gradientMid"),GlassStyle.heroMoodStrength) }
     Binding { target: GlassStyle; property: "heroEnd"; value: MoodTheme.mix("#2B1452",MoodTheme.moodColor(root.appearanceMood,"gradientEnd"),GlassStyle.heroMoodStrength) }
     Binding { target: GlassStyle; property: "enabled"; value: root.liquidGlassEnabled }
+    Binding { target: GlassStyle; property: "reduceMotion"; value: djconnect.reduceMotion }
     Binding { target: GlassStyle; property: "hardware"; value: root.wallProfile && root.GraphicsInfo.api === GraphicsInfo.OpenGL }
     Binding { target: GlassStyle; property: "awake"; value: root.visible && !root.screenBlanked }
     readonly property real navigationBottomInset: bottomNav.routeVisible ? root.height - bottomNav.y : 0
@@ -3722,6 +3723,17 @@ BrandWindow {
                     objectName: "settingsDisplayGroup"
                     title: root.tr("settings_display_group")
                     iconName: "control"
+
+                    SettingsRow {
+                        title: root.tr("settings_reduce_motion")
+                        BrandSwitch {
+                            objectName: "settingsReduceMotion"
+                            Layout.minimumHeight: 48
+                            Accessible.name: root.tr("settings_reduce_motion")
+                            checked: djconnect.reduceMotion
+                            onToggled: djconnect.setReduceMotion(checked)
+                        }
+                    }
 
                     SettingsRow {
                         title: root.tr("screen_off")
