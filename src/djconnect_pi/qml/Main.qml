@@ -1180,6 +1180,8 @@ BrandWindow {
         property real shift: 0
         readonly property real overflow: Math.max(0, metrics.advanceWidth - width)
         readonly property bool scrolling: queueLabel && root.active && GlassStyle.awake && !reduceMotion && overflow > 1
+        onTextChanged: if (textMotion.running) textMotion.restart()
+        onOverflowChanged: if (textMotion.running) textMotion.restart()
         implicitHeight: label.implicitHeight
         clip: scrolling
 
@@ -1197,7 +1199,9 @@ BrandWindow {
                 ? Text.ElideNone : Text.ElideRight
         }
         SequentialAnimation {
-            running: overflowLabel.scrolling && overflowLabel.inViewport && overflowLabel.visible
+            id: textMotion
+            running: overflowLabel.scrolling && overflowLabel.visible
+            paused: running && !overflowLabel.inViewport
             loops: Animation.Infinite
             onRunningChanged: if (!running) overflowLabel.shift = 0
             PauseAnimation { duration: 1250 }
