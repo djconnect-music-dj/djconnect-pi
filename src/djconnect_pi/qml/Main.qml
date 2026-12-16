@@ -10509,14 +10509,14 @@ BrandWindow {
         Loader {
             id: aboutScrollLoader
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.top: parent.top
+            anchors.top: aboutToolbar.bottom
+            anchors.topMargin: 24
             anchors.leftMargin: 24; anchors.rightMargin: 24
             active: !root.lowMemoryProfile || root.aboutOpen
             // The outer shell still owns visibility and its existing costs
             // read gate. Only the closed compact scroll contents are released.
             sourceComponent: PageScrollView {
                 id: aboutScroll
-                topOverlay: aboutToolbar.y + aboutToolbar.height + 24
                 bottomOverlay: root.navigationBottomInset + 22
                 objectName: "aboutScroll"
                 function scrollToStart() {
@@ -10531,7 +10531,7 @@ BrandWindow {
                         if (!root.aboutOpen || !view || !aboutAiCostsCard.visible) return
                         aboutCostsHeading.forceActiveFocus(Qt.TabFocusReason)
                         const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
-                        view.contentY = aboutScroll.insetBounds.clamp(top - aboutScroll.topOverlay)
+                        view.contentY = aboutScroll.insetBounds.clamp(top)
                     }
                 }
                 clip: true
