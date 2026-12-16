@@ -239,6 +239,13 @@ try:
         verify_centered("logsView", 1048)
         backend.hideLogs()
         print("Landscape list and More detail columns stay centered", flush=True)
+    else:
+        owner._demo_action("end", None)
+        window.setProperty("activeScreen", "session")
+        welcome = item("sessionStartCard")
+        idle = item("sessionHistoryScroll")
+        overlay(idle, item("sessionWorkbar"), nav, scrolls_under_title=False)
+        assert y(welcome) >= y(idle) + 15
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets
