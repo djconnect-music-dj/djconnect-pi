@@ -356,7 +356,9 @@ BrandWindow {
     property double lastWakeDisplayAt: 0
     property int wakeDisplayDebounceMs: 800
     property int standardButtonRadius: 24
-    readonly property int mediaPageHorizontalInset: width < 900 ? 16 : 24
+    // Keep a 1000-pixel content column plus the two 24-pixel gutters in landscape.
+    readonly property real detailSideInset: width > height ? Math.max(0, (width - 1048) / 2) : 0
+    readonly property real mediaPageHorizontalInset: detailSideInset + (width < 900 ? 16 : 24)
     property bool screenBlanked: djconnect.screenTimeoutSeconds > 0 && idleTimer.expired && !root.forceScreenAwake && !vibeScapeLoader.active
     property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0 : 1 - (djconnect.screenBrightnessPercent / 100.0)
     property int trVersion: djconnect.translationVersion
@@ -3449,6 +3451,8 @@ BrandWindow {
             id: settingsToolbar
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 22
+            anchors.leftMargin: root.detailSideInset + anchors.margins
+            anchors.rightMargin: anchors.leftMargin
             title: root.tr("setup_title")
             leading: [ GlassButton { objectName: "settingsBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
         }
@@ -3456,10 +3460,11 @@ BrandWindow {
         PageScrollView {
             id: settingsScroll
             objectName: "settingsScroll"
+            readonly property int gutter: settingsPanel.width < 900 ? 18 : 24
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             anchors.top: settingsToolbar.bottom
-            anchors.topMargin: anchors.leftMargin
-            anchors.leftMargin: settingsPanel.width < 900 ? 18 : 24
+            anchors.topMargin: gutter
+            anchors.leftMargin: root.detailSideInset + gutter
             anchors.rightMargin: anchors.leftMargin
             bottomOverlay: root.navigationBottomInset + 18
             clip: true
@@ -4031,6 +4036,7 @@ BrandWindow {
             active: !root.lowMemoryProfile || informationLayer.visible
             sourceComponent: InformationPage {
                 objectName: "informationPage"
+                detailSideInset: root.detailSideInset
                 privacy: root.activeScreen === "privacy"
                 feedback: root.activeScreen === "feedback"
                 navigationBottomInset: root.navigationBottomInset
@@ -9873,6 +9879,8 @@ BrandWindow {
             anchors.fill: parent
             // Closed Logs has no retained selection or search; keep the outer
             // shell and blocker, but instantiate its controls only when needed.
+            anchors.leftMargin: root.detailSideInset
+            anchors.rightMargin: anchors.leftMargin
             active: !root.lowMemoryProfile || logsPanel.visible
             sourceComponent: LogsView {
                 backend: djconnect
@@ -10502,6 +10510,8 @@ BrandWindow {
             id: aboutToolbar
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 22
+            anchors.leftMargin: root.detailSideInset + anchors.margins
+            anchors.rightMargin: anchors.leftMargin
             title: root.tr("about")
             leadingGlass: false
             leading: [ AboutTextAction { id: aboutClose; objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
@@ -10512,7 +10522,7 @@ BrandWindow {
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             anchors.top: aboutToolbar.bottom
             anchors.topMargin: 24
-            anchors.leftMargin: 24; anchors.rightMargin: 24
+            anchors.leftMargin: root.detailSideInset + 24; anchors.rightMargin: anchors.leftMargin
             active: !root.lowMemoryProfile || root.aboutOpen
             // The outer shell still owns visibility and its existing costs
             // read gate. Only the closed compact scroll contents are released.

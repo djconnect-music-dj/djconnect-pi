@@ -208,6 +208,30 @@ try:
         assert y(viewport) + viewport.height() >= y(nav) + nav.height()
         assert viewport.property("topMargin") >= toolbar.height()
         assert viewport.property("bottomMargin") >= nav.height()
+    if width == 1200:
+        window.resize(1920, 1200)
+        wait_for(lambda: window.width() == 1920 and window.height() == 1200)
+
+        def verify_centered(name, expected_width):
+            target = item(name)
+            QTest.qWait(80)
+            midpoint = target.mapToScene(QPointF(target.width() / 2, 0)).x()
+            assert abs(midpoint - window.width() / 2) <= 1, (name, midpoint)
+            assert abs(target.width() - expected_width) <= 1, (name, target.width())
+
+        for route, name in (("queue", "mediaRows"), ("playlists", "mediaRows"), ("askdj", "askDjScroll"),
+                            ("settings", "settingsScroll"), ("legal", "informationScroll"),
+                            ("privacy", "informationScroll")):
+            window.setProperty("activeScreen", route)
+            verify_centered(name, 1000)
+        window.setProperty("aboutOpen", True)
+        verify_centered("aboutScroll", 1000)
+        window.setProperty("aboutOpen", False)
+        backend.cfg.log_level = "DEBUG"
+        backend.showLogs()
+        verify_centered("logsView", 1048)
+        backend.hideLogs()
+        print("Landscape list and More detail columns stay centered", flush=True)
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets

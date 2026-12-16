@@ -6,6 +6,7 @@ import "BrandTheme.js" as BrandTheme
 Item {
     id: page
     property real navigationBottomInset: 112
+    property real detailSideInset: 0
     property var backend
     property bool privacy: false
     property bool feedback: false
@@ -116,6 +117,8 @@ Item {
         visible: !page.feedback
         anchors.fill: parent
         anchors.margins: 24
+        anchors.leftMargin: page.detailSideInset + anchors.margins
+        anchors.rightMargin: anchors.leftMargin
         anchors.bottomMargin: page.navigationBottomInset + 18
         spacing: 20
         PageToolbar {
