@@ -21,6 +21,7 @@ Control {
     property string aiCostsLabel: ""
     property string aiBackendTitle: ""
     property string aiBackendMessage: ""
+    property string aiBackendStatus: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
     signal aboutRequested(Item opener)
@@ -71,6 +72,7 @@ Control {
                 wrapMode: Text.Wrap
             }
             ConnectionAiBackendStatus {
+                status: bar.aiBackendStatus
                 costsLabel: bar.aiCostsLabel
                 onCostsRequested: {
                     connectionInfo.close()

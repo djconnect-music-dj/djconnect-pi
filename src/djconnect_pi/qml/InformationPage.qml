@@ -6,6 +6,7 @@ import "BrandTheme.js" as BrandTheme
 Item {
     id: page
     property real navigationBottomInset: 112
+    property real detailSideInset: 0
     property var backend
     property bool privacy: false
     property bool feedback: false
@@ -116,16 +117,16 @@ Item {
         visible: !page.feedback
         anchors.fill: parent
         anchors.margins: 24
+        anchors.leftMargin: page.detailSideInset + anchors.margins
+        anchors.rightMargin: anchors.leftMargin
         anchors.bottomMargin: page.navigationBottomInset + 18
         spacing: 20
         PageToolbar {
-            id: informationToolbar
             title: page.tr(page.privacy ? "privacy" : "legal")
             leading: [ GlassButton { objectName: "informationBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: page.tr("more"); onClicked: page.back() } ]
         }
         PageScrollView {
             id: scroll
-            topOverlay: informationToolbar.y + informationToolbar.height + parent.spacing
             bottomOverlay: parent.anchors.bottomMargin
             objectName: "informationScroll"
             Layout.fillWidth: true; Layout.fillHeight: true

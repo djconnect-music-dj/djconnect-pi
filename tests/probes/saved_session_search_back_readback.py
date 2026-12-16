@@ -212,6 +212,10 @@ try:
     owner.changed.emit()
     QTest.qWait(120)
     assert access_label.property("text") == backend.t("session_history_view_readonly")
+    viewport = expect("sessionHistoryScroll")
+    workbar = expect("sessionWorkbar")
+    assert viewport.clip()
+    assert viewport.mapToScene(QPointF()).y() >= workbar.mapToScene(QPointF(0, workbar.height())).y()
     expect("sessionSearchInput")
     click(window, "sessionHistoryBack")
     restored = expect("sessionSearchInput")
@@ -222,6 +226,16 @@ try:
     click(window, "sessionSearchSubmit")
     expect("sessionArchiveSearchRow")
     assert owner._archive_search_context["deadline"] > original_deadline, "Refresh must bypass reuse"
+    if width == 1200:
+        window.resize(1920, 1200)
+        QTest.qWait(180)
+        for detail_open in (False, True):
+            if detail_open:
+                click(window, "sessionArchiveSearchRow")
+                expect("sessionSavedStartTime")
+            viewport = expect("sessionHistoryScroll")
+            assert abs(viewport.width() - 1000) <= 1, viewport.width()
+            assert abs(viewport.mapToScene(QPointF(viewport.width() / 2, 0)).x() - window.width() / 2) <= 1
     print(f"PASS width {width}: archive Back reuses original lease; explicit refresh renews it")
 finally:
     delete(window)

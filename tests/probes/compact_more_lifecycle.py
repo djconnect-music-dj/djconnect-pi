@@ -118,6 +118,8 @@ try:
     assert abs(scroll.width() - (width - 48)) < 1
     flick = scroll.property("contentItem")
     assert flick.property("atYBeginning")
+    toolbar_bottom = evaluate(scroll, "moreToolbar.mapToItem(null, 0, moreToolbar.height).y")
+    assert flick.mapToScene(QPointF()).y() >= toolbar_bottom, "More rows must be clipped below the fixed title"
 
     open_from_more("openLegal")
     QTest.qWait(90)
@@ -157,7 +159,10 @@ try:
         assert flick.property("contentY") == offset
     counts = tuple(pool.submit.call_count for pool in (
         backend._executor, backend._session_executor, backend._question_executor))
-    assert counts == (0, 2 if width < 900 else 1, 0), counts
+    # The initial Session read can finish scheduling after a wide fixture has
+    # already opened More. More must not schedule an additional read of its own.
+    assert counts[0] == counts[2] == 0, counts
+    assert counts[1] in ((2,) if width < 900 else (0, 1)), counts
     print(f"{width}: More menu {closed_count} QObjects initially closed / {shown_count} open; "
           f"synchronous entry ({input_ms:.1f} ms host input dispatch), Legal back, offset {offset}, "
           f"keyboard focus and unchanged mocked scheduling {counts}.")

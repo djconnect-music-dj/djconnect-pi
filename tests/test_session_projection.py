@@ -43,6 +43,19 @@ def live_fixture():
                 'source_expires_at':None,'display_expires_at':'2026-10-20T01:00:00+00:00'}]}}}
 
 
+@pytest.mark.parametrize("field", ["admissions", "dj_moments"])
+def test_live_projection_rejects_duplicate_original_rows(field):
+    session = live_fixture()
+    snapshot = session["broadcast"]
+    now = timestamp("2026-10-20T00:00:00+00:00")
+    rows = snapshot["native_delivery"][field] if field == "admissions" else snapshot[field]
+    rows.append({**rows[0], "moment_id": []})
+    assert [card["moment_id"] for card in live_moments(session, now=now)] == ["m1"]
+
+    rows.append(dict(rows[0]))
+    assert live_moments(session, now=now) == []
+
+
 @pytest.mark.parametrize("change", [None, "expired", "different-text", "local-only", "duplicate", "wrong-moment"])
 def test_live_moment_speaker_replay_requires_its_exact_original_grant(change):
     from djconnect_pi.session_history_view import live_presentations

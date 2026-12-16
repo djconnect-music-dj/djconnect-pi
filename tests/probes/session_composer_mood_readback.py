@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QMetaObject, QObject, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -57,6 +57,26 @@ try:
     field = window.findChild(QQuickItem, "openSessionComposer")
     dock = window.findChild(QQuickItem, "sessionComposerDock")
     wait_for(lambda: mark.isVisible() and mark.property("available"))
+    screen = dock.parentItem()
+    idle_width = dock.width()
+    expanded_width = dock.property("expandedWidth")
+    assert 0 < idle_width < expanded_width
+    screen.setProperty("draft", "A draft that remains editable")
+    wait_for(lambda: dock.width() == expanded_width)
+    assert field.property("contentItem").property("text") == screen.property("draft")
+    assert QMetaObject.invokeMethod(field, "click")
+    panel = window.findChild(QObject, "sessionComposerPanel")
+    editor = window.findChild(QQuickItem, "sessionComposerInput")
+    wait_for(lambda: panel.property("opened") and editor.property("activeFocus"))
+    assert editor.property("text") == screen.property("draft") and dock.width() == expanded_width
+    assert QMetaObject.invokeMethod(panel, "close")
+    wait_for(lambda: not panel.property("visible"))
+    assert field.property("contentItem").property("text") == screen.property("draft")
+    screen.forceActiveFocus()
+    screen.setProperty("draft", "")
+    wait_for(lambda: dock.width() == idle_width)
+    assert window.findChild(QQuickItem, "openSessionComposer") == field
+    QTest.qWait(120)  # Let the row resize after the dock returns to its idle width.
     assert not mark.isEnabled()
     original_field = (field.isEnabled(), field.width(), field.height())
     send = next(control for control in field.parentItem().childItems() if control != field)
@@ -103,7 +123,7 @@ try:
         assert [mark.property(name).name() for name in ("leadingColor", "midColor", "trailingColor")] == colors
         left, right = render(mood)
         assert left != right
-    assert (field.isEnabled(), field.width(), field.height()) == original_field
+    assert (field.isEnabled(), field.width(), field.height()) == original_field, (field.width(), original_field)
     assert (send.isEnabled(), send.width(), send.height()) == original_send
     assert (field_content.property("text"), field_content.property("color")) == original_hint
 

@@ -68,6 +68,16 @@ def check_connection_anchor(opener):
     message = named("connectionAiBackendMessage")
     status_ax = QAccessible.queryAccessibleInterface(message.parentItem())
     assert status_ax.text(QAccessible.Text.Name) == backend.t("ai_backend_title") + " · " + message.property("text")
+    icon = named("connectionAiBackendIcon")
+    assert icon is not None and icon.property("iconName") == "sparkles"
+    neutral = icon.property("iconColor")
+    for status in ("billing", "configuration_required", "unavailable", "configured", "active"):
+        backend._apply_ai_backend_status(backend._ai_backend_status_scope(), status, elapsed_time())
+        needs_attention = status in ("billing", "configuration_required", "unavailable")
+        assert icon.property("iconName") == ("warning" if needs_attention else "sparkles")
+        assert (icon.property("iconColor") != neutral) == needs_attention
+        assert message.property("text") == backend.t(f"ai_backend_{status}")
+    backend._invalidate_ai_backend_status()
     pointer = named("connectionStatusPointer")
     assert pointer is not None
     target = opener.mapToScene(QPointF(opener.width() / 2, opener.height()))
@@ -131,6 +141,9 @@ try:
     QTest.qWait(120)
     reader = named("aboutScroll")
     assert reader is not None and reader.width() == window.width() - 48
+    title = find(panel, lambda item: item.objectName() == "pageToolbar")
+    assert title is not None
+    assert reader.mapToScene(QPointF()).y() >= title.mapToScene(QPointF(0, title.height())).y()
     assert panel.property("visible") and backend._about_ai_costs_visible
     assert named("aboutDeviceName").property("text") == backend.deviceName
     assert named("aboutAppVersion").property("text") == backend.version
@@ -177,13 +190,13 @@ try:
     assert linked_reader is not None
     content = linked_reader.property("contentItem")
     expected = evaluate(linked_reader, """insetBounds.clamp(
-        aboutAiCostsCard.mapToItem(contentItem.contentItem, 0, 0).y - topOverlay)""")
+        aboutAiCostsCard.mapToItem(contentItem.contentItem, 0, 0).y)""")
     actual = content.property("contentY")
     # The stock jump clamps before Qt settles a small final layout adjustment.
     assert abs(actual - expected) <= 16, (actual, expected)
     costs_top = named("aboutAiCosts").mapToScene(QPointF(0, 0)).y()
     viewport_top = linked_reader.mapToScene(QPointF(0, 0)).y()
-    assert viewport_top + linked_reader.property("topOverlay") - 16 <= costs_top
+    assert viewport_top - 16 <= costs_top
     assert costs_top < viewport_top + linked_reader.height() - linked_reader.property("bottomOverlay")
     if width < 900:
         assert actual > 0

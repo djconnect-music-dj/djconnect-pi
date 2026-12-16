@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPointF, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -96,8 +96,13 @@ def rendered(item):
     raise AssertionError(item.objectName())
 
 try:
+    viewport = visible("musicDnaScroll")
+    refresh = visible("musicDnaRefreshButton")
+    QTest.qWait(120)
+    assert viewport.clip()
+    assert viewport.mapToScene(QPointF()).y() >= refresh.mapToScene(QPointF(0, refresh.height())).y()
     if cover_fixtures:
-        scroll = visible("musicDnaScroll").property("contentItem")
+        scroll = viewport.property("contentItem")
         results = []
         for key, _, color in cover_fixtures:
             card = visible("music_dna_card_" + key)

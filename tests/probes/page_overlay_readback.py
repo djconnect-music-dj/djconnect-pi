@@ -78,7 +78,7 @@ def tap(target):
                      target.mapToScene(target.boundingRect().center()).toPoint())
 
 
-def overlay(scroll, top, bottom):
+def overlay(scroll, top, bottom, *, scrolls_under_title=True):
     # A compact loader can expose a visible ScrollView before its layout
     # and internally owned Flickable are ready. Keep the geometry assertions
     # below; only wait for the real viewport to exist before inspecting it.
@@ -90,9 +90,12 @@ def overlay(scroll, top, bottom):
     wait_for(lambda: frames.count() > 0)
     flick = scroll.property("contentItem")
     assert scroll.height() > 0
-    assert y(scroll) <= y(top) + 2
+    if scrolls_under_title:
+        assert y(scroll) <= y(top) + 2
+        assert flick.property("topMargin") >= top.height()
+    else:
+        assert y(scroll) >= y(top) + top.height(), (scroll.objectName(), y(scroll), y(top), top.height())
     assert y(scroll) + scroll.height() >= y(bottom) + bottom.height() - 3
-    assert flick.property("topMargin") >= top.height()
     assert flick.property("bottomMargin") >= bottom.height()
     return flick
 
@@ -158,7 +161,7 @@ try:
     tap(item("appTab-more"))
     wait_for(lambda: window.property("activeScreen") == "more")
     more = item("moreMenuScroll")
-    overlay(more, item("pageToolbar"), nav)
+    overlay(more, item("pageToolbar"), nav, scrolls_under_title=False)
     assert item("appTab-more").property("currentTab") and not selected.property("currentTab")
     assert item("navLabel-more").property("color") == selected_colors[0]
     # Standalone Ask DJ also lets its list paint under its composer; the
@@ -169,6 +172,9 @@ try:
     # Bindings and the Layout polish can settle on different frames.
     wait_for(lambda: ask.property("bottomOverlay") >= chat.height() + nav.height()
              and y(ask) + ask.height() > y(chat) + chat.height())
+    toolbar = next(child for child in ask.parentItem().childItems() if child.objectName() == "pageToolbar")
+    wait_for(lambda: y(toolbar) > 0)
+    overlay(ask, toolbar, nav, scrolls_under_title=False)
     assert chat.property("overlayChrome") and chat.property("color").alphaF() < 0.6
     tap(item("appTab-trackinsight"))
     wait_for(lambda: window.property("activeScreen") == "trackinsight")
@@ -179,6 +185,7 @@ try:
     hero = item("trackInsightSubjectHero")
     motion = item("trackInsightHeroMotionArea")
     scroll = item("trackInsightScroll")
+    overlay(scroll, item("pageToolbar"), nav, scrolls_under_title=False)
     if width == 720:
         wait_for(lambda: hero.height() >= scroll.height() - scroll.property("topOverlay")
                  - scroll.property("bottomOverlay") - 2 and motion.height() >= 108)
@@ -192,19 +199,46 @@ try:
         window.setProperty("activeScreen", route)
         viewport = item(name)
         toolbar = item("pageToolbar")
-        overlay(viewport, toolbar, nav)
+        overlay(viewport, toolbar, nav, scrolls_under_title=False)
         assert toolbar.property("z") > viewport.property("z"), route
         print(f"{width} {route}: viewport [{y(viewport):.0f},{y(viewport)+viewport.height():.0f}] "
-              f"behind toolbar [{y(toolbar):.0f},{y(toolbar)+toolbar.height():.0f}]", flush=True)
+              f"toolbar [{y(toolbar):.0f},{y(toolbar)+toolbar.height():.0f}]", flush=True)
     for route in ("queue", "playlists"):
         window.setProperty("activeScreen", route)
         viewport = item("mediaRows")
         toolbar = item("pageToolbar")
         wait_for(lambda viewport=viewport: viewport.height() > 0)
-        assert y(viewport) <= y(toolbar) + 2
+        assert viewport.clip()
+        assert y(viewport) >= y(toolbar) + toolbar.height()
         assert y(viewport) + viewport.height() >= y(nav) + nav.height()
-        assert viewport.property("topMargin") >= toolbar.height()
         assert viewport.property("bottomMargin") >= nav.height()
+    if width == 1200:
+        window.resize(1920, 1200)
+        wait_for(lambda: window.width() == 1920 and window.height() == 1200)
+
+        def verify_centered(name, expected_width):
+            target = item(name)
+            QTest.qWait(80)
+            midpoint = target.mapToScene(QPointF(target.width() / 2, 0)).x()
+            assert abs(midpoint - window.width() / 2) <= 1, (name, midpoint)
+            assert abs(target.width() - expected_width) <= 1, (name, target.width())
+
+        backend._music_dna_enabled = backend._music_dna_loaded = True
+        backend.musicDnaChanged.emit()
+        for route, name in (("queue", "mediaRows"), ("playlists", "mediaRows"), ("askdj", "askDjScroll"),
+                            ("trackinsight", "trackInsightScroll"), ("discover", "discoveryFeed"), ("musicdna", "musicDnaScroll"),
+                            ("settings", "settingsScroll"), ("legal", "informationScroll"),
+                            ("privacy", "informationScroll")):
+            window.setProperty("activeScreen", route)
+            verify_centered(name, 1000)
+        window.setProperty("aboutOpen", True)
+        verify_centered("aboutScroll", 1000)
+        window.setProperty("aboutOpen", False)
+        backend.cfg.log_level = "DEBUG"
+        backend.showLogs()
+        verify_centered("logsView", 1048)
+        backend.hideLogs()
+        print("Landscape list and More detail columns stay centered", flush=True)
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets

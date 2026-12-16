@@ -8,7 +8,16 @@ from pathlib import Path
 from time import process_time
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import (
+    QCoreApplication,
+    QDeadlineTimer,
+    QEvent,
+    QMetaObject,
+    QObject,
+    QPointF,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -134,6 +143,16 @@ try:
     evaluate("rememberFlow(); true")
     assert evaluate("flowReturn.id") == wrappers_and_cards[0][1].property("modelData")["entry_id"]
     evaluate("clearFlowReturn(); true")
+    # A withdrawn reading anchor falls back to the first unobscured Flow row.
+    evaluate('flowReturn = {session: state.session_id, profile: scopeProfileId, kind: "entry", id: "withdrawn"}; true')
+    restore = screen.findChild(QObject, "sessionArtworkReadingRestore")
+    assert QMetaObject.invokeMethod(restore, "restart")
+    deadline = QDeadlineTimer(4000)
+    while evaluate("!!flowReturn") and not deadline.hasExpired():
+        QTest.qWait(25)
+    assert not evaluate("!!flowReturn")
+    start = flick.property("originY") - flick.property("topMargin")
+    assert abs(flick.property("contentY") - start) <= 1
     flick.setProperty("contentY", initial_y)
     compatibility_before = moment_at(flow_rows, 0)
     # A new current-only Moment revision invalidates the controller source,

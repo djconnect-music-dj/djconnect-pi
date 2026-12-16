@@ -141,6 +141,16 @@ try:
     held.pop()()
     QTest.qWait(140)
     assert item("sessionSearchRows").property("count")==1
+    # The previously visible anchor is now the only result, so the search
+    # viewport has no room to preserve its former offset.
+    result_view = item("sessionSearchScroll").property("contentItem")
+    assert result_view.property("contentHeight") < result_view.height()
+    evaluate('searchReturn = {id: "outside-loaded-window", offset: 96, selectedId: "outside-loaded-window"}; true')
+    owner.searchUpdated.emit()
+    QTest.qWait(170)
+    position = result_view.property("contentY")
+    origin = result_view.property("originY")
+    assert abs(position - origin) <= 1, (width, position, origin)
     assert not scroll.isVisible() and not item("sessionSearchErrorMessage").isVisible()
     assert item("sessionSearchOpenEntry").property("text") == "Selecteer resultaat"
     click(item("sessionSearchOpenEntry"), touch=True)

@@ -26,6 +26,10 @@ def forecast_supported(session, caps):
 
 
 def projection(session, caps, now):
+    return _projection(session, caps, now)
+
+
+def _projection(session, caps, now, playback=None):
     if not forecast_supported(session, caps):
         return None
     broadcast = session.get('broadcast')
@@ -55,7 +59,8 @@ def projection(session, caps, now):
     source = ''
     anchor = value.get('current_anchor')
     if anchor is not None:
-        playback = session_playback(session)
+        if playback is None:
+            playback = session_playback(session)
         if (not isinstance(anchor, dict) or not playback or anchor.get('item_id') != playback['item_id']
                 or anchor.get('source_url', '') != playback['source_url']):
             return None
@@ -101,7 +106,7 @@ class ForecastReceiver:
         self.playing = False
         self.handoff = None
 
-    def _runtime_scope(self, session):
+    def _runtime_scope(self, session, playback):
         allowed = {
             'selected_mood': ('mood_revision', {'chill', 'groove', 'energy', 'party'}),
             'selected_presence': ('presence_revision', {'music_only', 'occasional', 'balanced', 'talkative', 'presenter'}),
@@ -142,7 +147,6 @@ class ForecastReceiver:
             return None
         if len(direction) > 4096:
             return None
-        playback = session_playback(session)
         raw = session.get('broadcast', {}).get('playback')
         if isinstance(raw, dict) and raw.get('item_id') and not playback:
             return None
@@ -153,14 +157,15 @@ class ForecastReceiver:
         if sid != self.session_id:
             self.reset()
             self.session_id = sid
-        scope = self._runtime_scope(session)
-        incoming = projection(session, caps, now)
+        playback = session_playback(session)
+        scope = self._runtime_scope(session, playback)
+        incoming = _projection(session, caps, now, playback)
         broadcast = session.get('broadcast', {})
         status = broadcast.get('broadcast') if isinstance(broadcast, dict) else None
         pending = (forecast_supported(session, caps) and isinstance(broadcast, dict)
                    and 'session_forecast' not in broadcast
                    and not (isinstance(status, dict) and status.get('subscription_state') == 'revoked'))
-        playing = session_playback(session).get('state') == 'playing'
+        playing = playback.get('state') == 'playing'
         if (preserve_transport and pending and scope is not None and scope == self.scope
                 and owner_scope is not None and owner_scope == self.owner_scope
                 and playing == self.playing and self.value['sections'] and now < self.deadline):

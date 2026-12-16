@@ -191,6 +191,7 @@ BrandWindow {
     property string activeScreen: "session"
     property bool settingsOpen: activeScreen === "settings"
     property bool gamesOpen: activeScreen === "games"
+    property bool gamesUnlocked: false
     property bool aboutOpen: false
     property Item aboutOpener: null
     function openAboutFrom(opener) {
@@ -356,7 +357,9 @@ BrandWindow {
     property double lastWakeDisplayAt: 0
     property int wakeDisplayDebounceMs: 800
     property int standardButtonRadius: 24
-    readonly property int mediaPageHorizontalInset: width < 900 ? 16 : 24
+    // Keep a 1000-pixel content column plus the two 24-pixel gutters in landscape.
+    readonly property real detailSideInset: width > height ? Math.max(0, (width - 1048) / 2) : 0
+    readonly property real mediaPageHorizontalInset: detailSideInset + (width < 900 ? 16 : 24)
     property bool screenBlanked: djconnect.screenTimeoutSeconds > 0 && idleTimer.expired && !root.forceScreenAwake && !vibeScapeLoader.active
     property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0 : 1 - (djconnect.screenBrightnessPercent / 100.0)
     property int trVersion: djconnect.translationVersion
@@ -455,7 +458,7 @@ BrandWindow {
         }
         connectionText: djconnect.demoMode ? root.tr("demo_mode")
             : connectionProblem ? root.tr(connectionProblem) : djconnect.connectionStatusLabel
-        connectionDetail: connectionProblem === "backend_unavailable" ? root.tr("music_backend_retry_notice") : ""
+        connectionDetail: connectionProblem === "backend_unavailable" ? root.tr(djconnect.musicBackendRecoveryKey) : ""
         connectionIcon: connectionProblem ? "info" : "globe"
         connectionIconColor: connectionProblem === "ha_connection_unavailable" ? BrandTheme.colors.danger
             : connectionProblem ? BrandTheme.colors.warning : BrandTheme.colors.text
@@ -463,6 +466,7 @@ BrandWindow {
         aiCostsLabel: root.tr("ai_costs_title")
         onAiCostsRequested: opener => root.openAboutAiCosts(opener)
         aiBackendTitle: djconnect.paired && !djconnect.demoMode ? root.tr("ai_backend_title") : ""
+        aiBackendStatus: djconnect.aiBackendStatus
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
@@ -549,6 +553,7 @@ BrandWindow {
     }
 
     onActiveScreenChanged: {
+        if (activeScreen !== "games") gamesUnlocked = false
         if (activeScreen !== "askdj" && activeScreen !== "session-history") askDjHistoryReturnReading = null
         if (activeScreen !== "askdj") pendingAskDjSavedContext = null
         root.trackArtworkOpen = false
@@ -1243,8 +1248,14 @@ BrandWindow {
             || (loadFailed && djconnect.paired && !djconnect.versionMismatchVisible))
         readonly property bool trackQueue: playCommand === "play_context_at"
         readonly property var visibleItems: trackQueue && hasRepeatedQueuePlaceholder(items) ? [] : items
-        readonly property string query: searchInput.text.trim()
-        readonly property var matches: filterItems(visibleItems, query)
+        readonly property string query: searching ? searchInput.text.trim() : ""
+        readonly property var searchableItems: searching
+            ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
+        readonly property var matches: {
+            const term = searchText(query)
+            return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
+                : visibleItems
+        }
         signal refreshRequested()
         signal profileReloadRequested()
 
@@ -1285,20 +1296,14 @@ BrandWindow {
                 && String(item.artist || "").trim().toLowerCase() === artist)
         }
 
-        function filterItems(source, query) {
-            var term = searchText(query.trim())
-            if (!term) return source
-            return source.filter(function(item) {
-                var values = [panel.rowTitle(item), item.subtitle, item.artist, item.album, item.uri]
-                if (panel.trackQueue) {
-                    var artist = (item.artist || item.subtitle || "").trim()
-                    if (item.title && artist) values.push(item.title + " - " + artist)
-                    values.push(panel.queueSubtitle(item))
-                }
-                return values.some(function(value) {
-                    return searchText(value || "").indexOf(term) >= 0
-                })
-            })
+        function mediaSearchFields(item) {
+            const values = [rowTitle(item), item.subtitle, item.artist, item.album, item.uri]
+            if (trackQueue) {
+                const artist = (item.artist || item.subtitle || "").trim()
+                if (item.title && artist) values.push(item.title + " - " + artist)
+                values.push(queueSubtitle(item))
+            }
+            return values.map(value => searchText(value || ""))
         }
         function searchText(value) {
             return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -1481,7 +1486,6 @@ BrandWindow {
             spacing: panel.compact ? 10 : 16
 
             AppPageToolbar {
-                id: mediaToolbar
                 title: panel.heading
                 showLeading: panel.playCommand === "start_playlist"
                 leading: [ GlassButton {
@@ -1518,7 +1522,6 @@ BrandWindow {
                 }
             }
             Control {
-                id: mediaSearchHeader
                 z: 2
                 visible: panel.searching
                 Layout.fillWidth: true
@@ -1579,10 +1582,7 @@ BrandWindow {
             }
             Item {
                 id: mediaViewport
-                readonly property real topOverlay: mediaToolbar.y + mediaToolbar.height + parent.spacing
-                    + (mediaSearchHeader.visible ? mediaSearchHeader.height + parent.spacing : 0)
                 readonly property real bottomOverlay: panel.keyboardOpen ? 0 : parent.anchors.bottomMargin
-                Layout.topMargin: -topOverlay
                 Layout.bottomMargin: -bottomOverlay
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1590,7 +1590,6 @@ BrandWindow {
                 PageScrollInsets {
                     id: mediaInsets
                     viewport: mediaRows
-                    topInset: mediaViewport.topOverlay
                     bottomInset: mediaViewport.bottomOverlay
                 }
                 ListView {
@@ -3448,6 +3447,8 @@ BrandWindow {
             id: settingsToolbar
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 22
+            anchors.leftMargin: root.detailSideInset + anchors.margins
+            anchors.rightMargin: anchors.leftMargin
             title: root.tr("setup_title")
             leading: [ GlassButton { objectName: "settingsBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
         }
@@ -3455,18 +3456,20 @@ BrandWindow {
         PageScrollView {
             id: settingsScroll
             objectName: "settingsScroll"
+            readonly property int gutter: settingsPanel.width < 900 ? 18 : 24
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.top: parent.top
-            anchors.leftMargin: settingsPanel.width < 900 ? 18 : 24
+            anchors.top: settingsToolbar.bottom
+            anchors.topMargin: gutter
+            anchors.leftMargin: root.detailSideInset + gutter
             anchors.rightMargin: anchors.leftMargin
-            topOverlay: settingsToolbar.y + settingsToolbar.height + anchors.leftMargin
             bottomOverlay: root.navigationBottomInset + 18
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             contentWidth: availableWidth
             contentHeight: settingsGroups.height
 
-            function revealKeyboardFocus(item) {
+            function revealKeyboardFocus() {
+                const item = root.activeFocusItem
                 if (!visible || !item || item.visualFocus !== true || !contentItem) return
                 let current = item
                 while (current && current !== settingsGroups) current = current.parent
@@ -3474,7 +3477,7 @@ BrandWindow {
                 const flick = contentItem
                 const position = item.mapToItem(flick.contentItem, 0, 0).y
                 const y = flick.contentY
-                const leading = settingsScroll.topOverlay + 12
+                const leading = 12
                 const trailing = settingsScroll.bottomOverlay + 12
                 const targetY = position < y + leading ? position - leading
                     : position + item.height > y + flick.height - trailing ? position + item.height + trailing - flick.height : y
@@ -3483,8 +3486,9 @@ BrandWindow {
 
             Connections {
                 target: root
+                enabled: settingsScroll.visible
                 function onActiveFocusItemChanged() {
-                    Qt.callLater(() => settingsScroll.revealKeyboardFocus(root.activeFocusItem))
+                    Qt.callLater(settingsScroll.revealKeyboardFocus)
                 }
             }
 
@@ -3945,7 +3949,6 @@ BrandWindow {
                 PageToolbar { id: moreToolbar; title: root.tr("more") }
 
                 PageScrollView {
-                    topOverlay: moreToolbar.y + moreToolbar.height + parent.spacing
                     bottomOverlay: parent.anchors.bottomMargin
                     objectName: "moreMenuScroll"
                     Layout.fillWidth: true
@@ -3976,6 +3979,7 @@ BrandWindow {
                             onClicked: { root.activeScreen = "playlists"; djconnect.loadPlaylists() }
                         }
                         MoreMenuButton {
+                            objectName: "openGamesMenuItem"
                             text: root.tr("games"); iconName: "gamepad"
                             onClicked: root.activeScreen = "games"
                         }
@@ -4029,6 +4033,7 @@ BrandWindow {
             active: !root.lowMemoryProfile || informationLayer.visible
             sourceComponent: InformationPage {
                 objectName: "informationPage"
+                detailSideInset: root.detailSideInset
                 privacy: root.activeScreen === "privacy"
                 feedback: root.activeScreen === "feedback"
                 navigationBottomInset: root.navigationBottomInset
@@ -4527,9 +4532,9 @@ BrandWindow {
         ColumnLayout {
             id: trackInsightLayout
             anchors.fill: parent
-            anchors.leftMargin: 20
+            anchors.leftMargin: root.width > root.height ? root.mediaPageHorizontalInset : 20
             anchors.topMargin: 20
-            anchors.rightMargin: 20
+            anchors.rightMargin: anchors.leftMargin
             anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: 12
 
@@ -4589,7 +4594,6 @@ BrandWindow {
 
             PageScrollView {
                 id: trackInsightScroll
-                topOverlay: trackInsightToolbar.y + trackInsightToolbar.height + parent.spacing + (0)
                 bottomOverlay: parent.anchors.bottomMargin
                 objectName: "trackInsightScroll"
                 Layout.fillWidth: true
@@ -5684,14 +5688,13 @@ BrandWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 20
+            anchors.leftMargin: root.width > root.height ? root.mediaPageHorizontalInset : 20
             anchors.topMargin: root.wallProfile ? 32 : 10
-            anchors.rightMargin: 20
+            anchors.rightMargin: anchors.leftMargin
             anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: root.wallProfile ? 22 : 10
 
             AppPageToolbar {
-                id: discoveryToolbar
                 title: root.playbackScreenTitle("music_discovery")
                 Layout.preferredHeight: compact ? implicitHeight : 140
                 showConnection: true
@@ -5710,7 +5713,6 @@ BrandWindow {
 
             PageScrollView {
                 id: discoveryScroll
-                topOverlay: discoveryToolbar.y + discoveryToolbar.height + parent.spacing + (0)
                 bottomOverlay: parent.anchors.bottomMargin
                 objectName: "discoveryFeed"
                 Layout.fillWidth: true
@@ -6498,14 +6500,13 @@ BrandWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 24
+            anchors.leftMargin: root.detailSideInset + 24
             anchors.topMargin: 22
-            anchors.rightMargin: 24
+            anchors.rightMargin: anchors.leftMargin
             anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: 14
 
             AppPageToolbar {
-                id: musicDnaToolbar
                 title: root.playbackScreenTitle("music_dna")
                 leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
                 showConnection: true
@@ -6595,7 +6596,6 @@ BrandWindow {
 
             PageScrollView {
                 id: musicDnaScroll
-                topOverlay: musicDnaToolbar.y + musicDnaToolbar.height + parent.spacing + (0)
                 bottomOverlay: parent.anchors.bottomMargin
                 objectName: "musicDnaScroll"
                 visible: musicDnaPanel.showProfile
@@ -7053,6 +7053,7 @@ BrandWindow {
             translate: root.tr
             answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
             onClosed: askDjPanel.feedbackMessageId = ""
+            onActivity: root.recordActivity()
             onCopyRequested: (note, editedAnswer) =>
                 djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
             onIssueRequested: {
@@ -7249,17 +7250,20 @@ BrandWindow {
             interval: 75
             onTriggered: askDjPanel.restoreHistoryReturnReading()
         }
-        readonly property var matches: {
-            const query = searchText(searchQuery)
-            const messages = displayedMessages
+        readonly property var searchableMessages: {
+            if (!searchOpen) return []
             const results = []
-            if (query) {
-                for (let i = 0; i < messages.length; i++) {
-                    if (!messages[i].privateCatalogue && searchText(plainMessageText(messages[i])).includes(query))
-                        results.push({row: i, messageId: messages[i].id || ""})
+            for (let row = 0; row < displayedMessages.length; row++) {
+                const message = displayedMessages[row]
+                if (!message.privateCatalogue) {
+                    results.push({row: row, messageId: message.id || "", text: searchText(plainMessageText(message))})
                 }
             }
             return results
+        }
+        readonly property var matches: {
+            const query = searchText(searchQuery)
+            return query ? searchableMessages.filter(message => message.text.includes(query)) : []
         }
         readonly property int selectedRow: matches[selectedMatch] ? matches[selectedMatch].row : -1
 
@@ -7461,7 +7465,6 @@ BrandWindow {
             spacing: 10
 
             AppPageToolbar {
-                id: askDjToolbar
                 title: root.playbackScreenTitle("ask_dj")
                 showConnection: true
                 connectionLabel: root.tr("ha_connection_status")
@@ -7475,7 +7478,6 @@ BrandWindow {
                     tertiary: true
                     checkable: true
                     checked: askDjPanel.searchOpen
-                    enabled: askDjPanel.searchOpen || askDjPanel.hasSavedMessages
                     Accessible.name: actionLabel
                     ToolTip.visible: hovered
                     ToolTip.text: actionLabel
@@ -7529,7 +7531,6 @@ BrandWindow {
             }
 
             Control {
-                id: askDjSearchHeader
                 z: 2
                 visible: askDjPanel.searchOpen
                 Layout.fillWidth: true
@@ -7594,8 +7595,6 @@ BrandWindow {
 
             PageScrollView {
                 id: askDjScroll
-                topOverlay: askDjToolbar.y + askDjToolbar.height + parent.spacing
-                    + (askDjSearchHeader.visible ? askDjSearchHeader.height + parent.spacing : 0)
                 bottomOverlay: askDjPanel.chatKeyboardOpen || askDjPanel.searchKeyboardOpen
                     || askDjPanel.helpOpen ? 0 : parent.anchors.bottomMargin
                         + (chatOverlayBar.visible ? chatOverlayBar.height + parent.spacing : 0)
@@ -9241,6 +9240,8 @@ BrandWindow {
         SessionScreen {
             id: sharedSessionScreen
             anchors.fill: parent
+            anchors.leftMargin: root.activeScreen === "history" && root.detailSideInset > 0 ? root.detailSideInset + 4 : 0
+            anchors.rightMargin: anchors.leftMargin
             backend: djconnect
             routeOpen: sessionPage.routeOpen
             introductionNavigationTarget: bottomNav
@@ -9255,6 +9256,7 @@ BrandWindow {
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
+            onPopupInputActivity: root.recordActivity()
             onOpenVibeScape: function(pickerTop) { root.openVibeScape(pickerTop) }
             onPairingRecoveryRequested: root.resetPairingConfirmOpen = true
             onStopDemoRequested: root.leaveDemoMode()
@@ -9274,10 +9276,19 @@ BrandWindow {
         }
     }
 
+    GamePinPopup {
+        translate: key => root.tr(key)
+        visible: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
+            && !root.splashVisible && !djconnect.versionMismatchVisible && !djconnect.logsVisible
+        onUnlocked: root.gamesUnlocked = true
+        onCancelled: root.activeScreen = "more"
+        onActivity: root.recordActivity()
+    }
+
     GamesPanel {
         id: gamesPanel
         anchors.fill: parent
-        routeOpen: root.gamesOpen && !root.aboutOpen
+        routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
         foreground: root.active && !root.screenBlanked && !root.splashVisible
             && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
@@ -9869,6 +9880,8 @@ BrandWindow {
             anchors.fill: parent
             // Closed Logs has no retained selection or search; keep the outer
             // shell and blocker, but instantiate its controls only when needed.
+            anchors.leftMargin: root.detailSideInset
+            anchors.rightMargin: anchors.leftMargin
             active: !root.lowMemoryProfile || logsPanel.visible
             sourceComponent: LogsView {
                 backend: djconnect
@@ -10498,6 +10511,8 @@ BrandWindow {
             id: aboutToolbar
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 22
+            anchors.leftMargin: root.detailSideInset + anchors.margins
+            anchors.rightMargin: anchors.leftMargin
             title: root.tr("about")
             leadingGlass: false
             leading: [ AboutTextAction { id: aboutClose; objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
@@ -10506,14 +10521,14 @@ BrandWindow {
         Loader {
             id: aboutScrollLoader
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.top: parent.top
-            anchors.leftMargin: 24; anchors.rightMargin: 24
+            anchors.top: aboutToolbar.bottom
+            anchors.topMargin: 24
+            anchors.leftMargin: root.detailSideInset + 24; anchors.rightMargin: anchors.leftMargin
             active: !root.lowMemoryProfile || root.aboutOpen
             // The outer shell still owns visibility and its existing costs
             // read gate. Only the closed compact scroll contents are released.
             sourceComponent: PageScrollView {
                 id: aboutScroll
-                topOverlay: aboutToolbar.y + aboutToolbar.height + 24
                 bottomOverlay: root.navigationBottomInset + 22
                 objectName: "aboutScroll"
                 function scrollToStart() {
@@ -10528,7 +10543,7 @@ BrandWindow {
                         if (!root.aboutOpen || !view || !aboutAiCostsCard.visible) return
                         aboutCostsHeading.forceActiveFocus(Qt.TabFocusReason)
                         const top = aboutAiCostsCard.mapToItem(view.contentItem, 0, 0).y
-                        view.contentY = aboutScroll.insetBounds.clamp(top - aboutScroll.topOverlay)
+                        view.contentY = aboutScroll.insetBounds.clamp(top)
                     }
                 }
                 clip: true
@@ -10696,8 +10711,15 @@ BrandWindow {
                         AboutReadout {
                             objectName: "aboutMusicBackendStatus"
                             readonly property string availability: djconnect.aboutMusicAvailability
-                            text: root.tr(availability === "unconfirmed" ? "about_music_unconfirmed"
-                                : "music_backend_" + availability + "_state")
+                            text: {
+                                if (availability === "unconfirmed") return root.tr("about_music_unconfirmed")
+                                if (availability === "unavailable") return root.tr("music_backend_unavailable_state")
+                                switch (djconnect.musicBackendId) {
+                                case "spotify_direct": return root.tr("about_music_spotify_active")
+                                case "music_assistant": return root.tr("about_music_assistant_active")
+                                default: return root.tr("music_backend_available_state")
+                                }
+                            }
                             color: availability === "available" ? BrandTheme.colors.success
                                 : availability === "unavailable" ? BrandTheme.colors.danger : BrandTheme.colors.muted
                             font.pixelSize: 20; font.bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap

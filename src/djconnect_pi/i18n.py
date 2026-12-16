@@ -2157,6 +2157,11 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "about_connection_demo_transport": ("Demo", "Demo", "Demo", "Démo", "Demo"),
     "about_connection_http": ("HTTP · network", "HTTP · netwerk", "HTTP · Netzwerk", "HTTP · réseau", "HTTP · red"),
     "about_music_unconfirmed": ("Cannot be checked", "Niet te controleren", "Nicht prüfbar", "Impossible à vérifier", "No se puede comprobar"),
+    "about_music_spotify_active": ("Spotify active", "Spotify actief", "Spotify aktiv", "Spotify actif", "Spotify activo"),
+    "about_music_assistant_active": (
+        "Music Assistant active", "Music Assistant actief", "Music Assistant aktiv",
+        "Music Assistant actif", "Music Assistant activo",
+    ),
     "about_connection_websocket": ("WebSocket", "WebSocket", "WebSocket", "WebSocket", "WebSocket"),
     "active_ha_address": ("Active HA address", "Actief HA-adres", "Aktive HA-Adresse", "Adresse HA active", "Dirección activa de HA"),
     "copy_active_ha_address": ("Copy active HA address", "Kopieer actief HA-adres", "Aktive HA-Adresse kopieren", "Copier l’adresse HA active", "Copiar la dirección activa de HA"),
@@ -2290,6 +2295,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "%1. Touchez pour %2.", "%1. Toca para %2.",
     ),
     "music_backend_retry_notice": ("DJConnect checks again automatically.", "DJConnect controleert dit automatisch opnieuw.", "DJConnect prüft dies automatisch erneut.", "DJConnect vérifie à nouveau automatiquement.", "DJConnect vuelve a comprobarlo automáticamente."),
+    "music_backend_configure_provider": (
+        "Configure a music provider in Home Assistant.",
+        "Configureer een muziekprovider in Home Assistant.",
+        "Richte einen Musikanbieter in Home Assistant ein.",
+        "Configurez un fournisseur de musique dans Home Assistant.",
+        "Configura un proveedor de música en Home Assistant.",
+    ),
     "session_archive_refresh_search": ("Refresh search results", "Zoekresultaten verversen", "Suchergebnisse aktualisieren", "Actualiser les résultats de recherche", "Actualizar los resultados de búsqueda"),
     "music_discovery_load_failed": (
         "Could not load recommendations.",
@@ -3174,11 +3186,11 @@ _VIBECAST_SENDER_TRANSLATIONS = {
         "El uso compartido ha cambiado. Elige qué hacer ahora.",
     ),
     "vibecast_https_required": (
-        "Screen sharing requires a trusted local HTTPS address for Home Assistant.",
-        "Scherm delen vereist een vertrouwd lokaal HTTPS-adres voor Home Assistant.",
-        "Zum Teilen des Bildschirms benötigt Home Assistant eine vertrauenswürdige lokale HTTPS-Adresse.",
-        "Le partage d’écran nécessite une adresse HTTPS locale de confiance pour Home Assistant.",
-        "Para compartir la pantalla, Home Assistant necesita una dirección HTTPS local de confianza.",
+        "Screen sharing requires a trusted HTTPS address for Home Assistant.",
+        "Scherm delen vereist een vertrouwd HTTPS-adres voor Home Assistant.",
+        "Zum Teilen des Bildschirms benötigt Home Assistant eine vertrauenswürdige HTTPS-Adresse.",
+        "Le partage d’écran nécessite une adresse HTTPS de confiance pour Home Assistant.",
+        "Para compartir la pantalla, Home Assistant necesita una dirección HTTPS de confianza.",
     ),
     "vibecast_failed": (
         "Sharing status is unavailable. Refresh to try again.",
@@ -3990,11 +4002,9 @@ _AI_BACKEND_TRANSLATIONS = {
         "Activo. Las últimas solicitudes de IA se completaron correctamente.",
     ),
     "ai_backend_configured": (
-        "Configured in Home Assistant. Operation is still unconfirmed.",
-        "Ingesteld in Home Assistant. De werking is nog niet bevestigd.",
-        "In Home Assistant eingerichtet. Die Funktion ist noch nicht bestätigt.",
-        "Configuré dans Home Assistant. Le fonctionnement reste à confirmer.",
-        "Configurado en Home Assistant. El funcionamiento aún no se ha confirmado.",
+        "Configured in Home Assistant.", "Ingesteld in Home Assistant.",
+        "In Home Assistant eingerichtet.", "Configuré dans Home Assistant.",
+        "Configurado en Home Assistant.",
     ),
     "ai_backend_billing": (
         "An AI provider rejected a request. Check your API account and billing with the provider.",
@@ -4024,5 +4034,14 @@ _AI_BACKEND_TRANSLATIONS = {
     ),
 }
 for _key, _values in _AI_BACKEND_TRANSLATIONS.items():
+    for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
+        TRANSLATIONS[_locale][_key] = _value
+
+_GAMES_PIN_TRANSLATIONS = {
+    "games_pin_prompt": ("Enter PIN", "Voer de pincode in", "PIN eingeben", "Saisir le code PIN", "Introduce el PIN"),
+    "games_pin_incorrect": ("Incorrect PIN", "Onjuiste pincode", "Falsche PIN", "Code PIN incorrect", "PIN incorrecto"),
+    "games_pin_unlock": ("Unlock", "Ontgrendelen", "Entsperren", "Déverrouiller", "Desbloquear"),
+}
+for _key, _values in _GAMES_PIN_TRANSLATIONS.items():
     for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
         TRANSLATIONS[_locale][_key] = _value

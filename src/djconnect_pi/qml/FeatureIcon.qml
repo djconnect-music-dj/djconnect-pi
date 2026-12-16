@@ -547,6 +547,15 @@ Canvas {
             } else if (iconName === "info") {
                 circle(16, 16, 10, false)
                 line(16, 15, 16, 22); circle(16, 10.5, 1.2, true)
+            } else if (iconName === "warning") {
+                ctx.beginPath()
+                ctx.moveTo(px(16), py(5))
+                ctx.lineTo(px(28), py(26))
+                ctx.lineTo(px(4), py(26))
+                ctx.closePath()
+                ctx.stroke()
+                line(16, 12, 16, 18)
+                circle(16, 22, 1.2, true)
             } else if (iconName === "globe") {
                 circle(16, 16, 11, false)
                 line(5, 16, 27, 16)

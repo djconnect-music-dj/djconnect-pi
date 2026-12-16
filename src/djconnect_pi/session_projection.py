@@ -364,7 +364,24 @@ def volume_observation(status, backend):
             "output_name": name if isinstance(name, str) and len(name) <= 256 else ""}
 
 
+def _unique_live_rows(rows, moment_ids):
+    indexed = {}
+    for row in rows:
+        moment_id = row.get("moment_id") if isinstance(row, dict) else None
+        if isinstance(moment_id, str) and moment_id in moment_ids:
+            # A second row makes the reference ambiguous, even if both rows agree.
+            indexed[moment_id] = None if moment_id in indexed else row
+    return indexed
+
+
 def live_moments(session, now=None, *, spotify_attribution_available=False, requested=None):
+    return [card for card, _ in live_moment_projections(
+        session, now, spotify_attribution_available=spotify_attribution_available, requested=requested,
+    )]
+
+
+def live_moment_projections(session, now=None, *, spotify_attribution_available=False, requested=None):
+    """Return each display card with its uniquely matched original row."""
     now = datetime.now(UTC).timestamp() if now is None else now
     if not session or session.get("runtime_state") != "active":
         return []
@@ -387,22 +404,27 @@ def live_moments(session, now=None, *, spotify_attribution_available=False, requ
         return []
     # The original server order is preserved. No sorting or locally invented Flow.
     flow = flow_object["items"]
-    flow_ids = [item.get("moment_id") for item in flow if isinstance(item, dict) and item.get("item_type") == "dj_moment"]
+    flow_ids = {item["moment_id"] for item in flow if isinstance(item, dict) and item.get("item_type") == "dj_moment"
+                and isinstance(item.get("moment_id"), str)}
     admitted_flow = authority.get("active_flow_moment_ids", [])
     if not isinstance(admitted_flow, list) or len(admitted_flow) > 512 or any(not isinstance(value, str) for value in admitted_flow):
         return []
-    ids = [value for value in admitted_flow if value in flow_ids]
-    if current_id and current_id not in ids:
-        ids.append(current_id)
+    ids = dict.fromkeys(value for value in admitted_flow if value in flow_ids)
+    if current_id:
+        ids.setdefault(current_id, None)
+    if requested is not None:
+        requested_id = requested[0]
+        ids = {requested_id: None} if isinstance(requested_id, str) and requested_id in ids else {}
+    if not ids:
+        return []
+    admissions = _unique_live_rows(authority["admissions"], ids)
+    moments = _unique_live_rows(snapshot["dj_moments"], ids)
+    admitted_flow_ids = set(admitted_flow)
     result = []
-    for moment_id in dict.fromkeys(ids):
-        if requested is not None and requested[0] != moment_id:
+    for moment_id in ids:
+        grant, moment = admissions.get(moment_id), moments.get(moment_id)
+        if grant is None or moment is None:
             continue
-        matches = [a for a in authority.get("admissions", []) if isinstance(a, dict) and a.get("moment_id") == moment_id]
-        moments = [m for m in snapshot.get("dj_moments", []) if isinstance(m, dict) and m.get("moment_id") == moment_id]
-        if len(matches) != 1 or len(moments) != 1:
-            continue
-        grant, moment = matches[0], moments[0]
         if type(grant.get("requires_spotify_attribution", False)) is not bool:
             continue
         if grant.get("qualification") != "qualified" or grant.get("executable_actions") != []:
@@ -449,7 +471,7 @@ def live_moments(session, now=None, *, spotify_attribution_available=False, requ
             current = current_allowed and now < display_expiry
             if not current and moment.get("type") not in NATIVE_FLOW_TYPES:
                 continue
-        if not current and (moment_id not in flow_ids or moment_id not in admitted_flow
+        if not current and (moment_id not in flow_ids or moment_id not in admitted_flow_ids
                             or grant.get("active_flow_display_allowed") is not True):
             continue
         attribution = moment.get("source_attribution") or {}
@@ -485,9 +507,9 @@ def live_moments(session, now=None, *, spotify_attribution_available=False, requ
             if navigation:
                 card["insight_navigation"] = navigation
         if current:
-            result.insert(0, card)
+            result.insert(0, (card, moment))
         else:
-            result.append(card)
+            result.append((card, moment))
     return result
 
 

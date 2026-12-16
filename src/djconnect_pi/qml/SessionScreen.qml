@@ -157,6 +157,7 @@ Item {
         width: Math.min(screen.width - 40, 620)
         answer: screen.replyFeedbackAnswer
         onClosed: screen.owner.clearReplyFeedback()
+        onActivity: screen.popupInputActivity()
         onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
         onIssueRequested: {
             if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
@@ -240,6 +241,7 @@ Item {
     readonly property url trackArtworkSource: coverTile.visible && trackArtworkFrame.admittedCover
         ? (owner.playbackArtwork.source || "") : ""
     signal expandTrackArtwork(Item source)
+    signal popupInputActivity()
     // Observe taps from the ancestor without an overlay above the trash button.
     TapHandler {
         enabled: !!screen.revealedFlowAction
@@ -1305,7 +1307,7 @@ Item {
                 historyContent.ensurePolished()
                 flick.ensurePolished()
                 flick.contentY = historyScroll.insetBounds.clamp(historyScroll.insetBounds.start + fallbackOffset)
-            } else if (resetIfMissing) flick.contentY = 0
+            } else if (resetIfMissing) historyScroll.insetBounds.rewind()
             screen.clearFlowReturn()
         }
         onTriggered: {
@@ -1316,7 +1318,7 @@ Item {
             if (fallbackOffset !== null && !screen.liveViewOpen) { screen.clearFlowReturn(); return }
             // Re-resolve admission and the visual item on every bounded attempt.
             if (saved && (saved.session !== screen.state.session_id || saved.profile !== screen.scopeProfileId)) {
-                if (fallbackOffset === null && resetIfMissing) flick.contentY = 0
+                if (fallbackOffset === null && resetIfMissing) historyScroll.insetBounds.rewind()
                 screen.clearFlowReturn()
                 return
             }
@@ -1513,7 +1515,7 @@ Item {
             var saved = screen.archiveReturn
             var flick = historyScroll.contentItem
             if (!screen.visible || !screen.historical || screen.currentHistory || screen.state.timeline.session || !saved || saved.profile !== screen.scopeProfileId || flick.dragging) { screen.archiveReturn = null; return }
-            if (!saved.id) { flick.contentY = 0; screen.archiveReturn = null; return }
+            if (!saved.id) { historyScroll.insetBounds.rewind(); screen.archiveReturn = null; return }
             historyContent.ensurePolished()
             var target = null
             for (var i = 0; i < archiveRows.count; i++) {
@@ -1526,7 +1528,7 @@ Item {
             if (!ready || mark !== screen.archiveLayoutMark) {
                 screen.archiveLayoutMark = mark; screen.archivePositionApplied = false
                 if (screen.archivePositionTries < 8) archivePosition.restart()
-                else { flick.contentY = 0; screen.archiveReturn = null }
+                else { historyScroll.insetBounds.rewind(); screen.archiveReturn = null }
                 return
             }
             var destination = historyScroll.insetBounds.clamp(flick.contentY + target.mapToItem(flick, 0, 0).y - saved.offset)
@@ -1593,7 +1595,7 @@ Item {
             for (var i = 0; saved && i < rows.count; i++) {
                 var card = rows.itemAt(i)
                 if (card && searchPanel.matchId(card.modelData) === saved.id) {
-                    flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + card.mapToItem(flick, 0, 0).y - saved.offset)
+                    flick.contentY = searchScroll.insetBounds.clamp(flick.contentY + card.mapToItem(flick, 0, 0).y - saved.offset)
                     return
                 }
             }
@@ -1601,7 +1603,7 @@ Item {
                 screen.searchReturn = null
                 return
             }
-            flick.contentY = 0
+            searchScroll.insetBounds.rewind()
         }
     }
     Connections {
@@ -2906,8 +2908,9 @@ Item {
         anchors.leftMargin: 20; anchors.rightMargin: 20
         readonly property int restingTopMargin: screen.idleWelcome && !screen.compact ? 44 : spaciousFlow ? flowSpacing : 20
         readonly property bool keyboardInset: searchPanel.inlineOpen && searchPanel.keyboardVisible
+        anchors.topMargin: screen.historical ? toolbar.y + toolbar.height : 0
         anchors.bottomMargin: keyboardInset ? searchKeyboard.height + screen.navigationBottomInset + 20 : 0
-        topOverlay: (screen.idleWelcome && !screen.compact ? 0 : toolbar.y + toolbar.height)
+        topOverlay: (screen.idleWelcome && !screen.compact ? 0 : toolbar.y + toolbar.height - anchors.topMargin)
             + (searchPanel.inlineOpen ? restingTopMargin + activeSearchHeader.height + 12
                 : screen.showSessionModes ? 10 : restingTopMargin)
         bottomOverlay: keyboardInset ? 0 : dockClearance
@@ -4460,7 +4463,11 @@ Item {
             && screen.state.composer_available
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: screen.navigationBottomInset + 8
-        width: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
+        readonly property real expandedWidth: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
+        readonly property bool fitsPlaceholder: !screen.draft.length && !composerPanel.visible
+            && !composerLauncher.activeFocus && !screen.state.selection.kind && composerColumn.visibleChildren.length === 1
+        width: fitsPlaceholder ? Math.min(expandedWidth, composerRow.implicitWidth + 2 * composerColumn.anchors.margins)
+            : expandedWidth
         height: composerColumn.implicitHeight + 16; radius: 30; elevated: true
         readonly property string confirmedMood: screen.state.runtime_state === "active" && screen.state.session_id
             ? MoodTheme.key(screen.state.mood) : "default"
@@ -4552,8 +4559,10 @@ Item {
                 onClicked: screen.deleteContent("request", target.session_id, target.request_id)
             }
             RowLayout {
+                id: composerRow
                 Layout.fillWidth: true; spacing: 8
                 GlassButton {
+                    id: composerLauncher
                     objectName: "openSessionComposer"
                     Accessible.name: screen.tr("session_question_placeholder")
                     Layout.fillWidth: true; enabled: !screen.owner.busy
@@ -6429,7 +6438,7 @@ Item {
             flick.cancelFlick()
             searchPosition.stop()
             var top = flick.contentY + card.mapToItem(flick, 0, 0).y - offset
-            flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height))
+            flick.contentY = searchScroll.insetBounds.clamp(top)
             screen.rememberSearch()
             return true
         }
@@ -6586,7 +6595,7 @@ Item {
                 color: BrandTheme.colors.muted; font.pixelSize: 18
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
-            ScrollView {
+            PageScrollView {
                 id: searchScroll
                 objectName: "sessionSearchScroll"
                 visible: !searchPanel.inlineOpen || searchPanel.inlineFiltering
@@ -6659,7 +6668,8 @@ Item {
                             required property var modelData
                             readonly property bool selectedMatch: modelData.entry_id === searchPanel.selectedMatchId
                             readonly property var playbackFields: modelData.highlighted_playback || ({})
-                            readonly property bool structuredPlayback: !screen.compact && modelData.kind === "playback_observed"
+                            readonly property bool observedPlayback: modelData.kind === "playback_observed"
+                            readonly property bool structuredPlayback: !screen.compact && observedPlayback
                                 && !!(playbackFields.title || playbackFields.artist || playbackFields.album)
                             Layout.fillWidth: true
                             Accessible.selected: selectedMatch
@@ -6670,7 +6680,7 @@ Item {
                                 label: screen.tr("session_music_announcement")
                                 iconName: "megaphone"
                             }
-                            Text { visible: searchSources.ready; text: searchMatch.structuredPlayback ? screen.tr("session_history_playback") : modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Text { visible: searchSources.ready; text: searchMatch.observedPlayback ? screen.tr("session_history_playback") : modelData.summary || screen.tr("session_title"); textFormat: Text.PlainText; color: BrandTheme.colors.text; font.bold: true; font.pixelSize: 22; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Text { objectName: "sessionSearchHighlightedBody"; visible: searchSources.ready && !searchMatch.structuredPlayback; text: modelData.highlighted_text || ""; textFormat: Text.StyledText; color: BrandTheme.colors.text; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             Repeater {
                                 model: searchMatch.structuredPlayback && searchSources.ready ? ["title", "artist", "album"] : []
@@ -6698,7 +6708,7 @@ Item {
                             }
                             Text {
                                 objectName: "sessionSearchPlaybackCoverage"
-                                visible: searchSources.ready && modelData.kind === "playback_observed"
+                                visible: searchSources.ready && searchMatch.observedPlayback
                                     && (modelData.playback || {}).coverage === "observed_playing_not_full_listen"
                                 text: screen.tr("session_search_playback_coverage")
                                 textFormat: Text.PlainText
@@ -7106,11 +7116,12 @@ Item {
             Text {
                 objectName: "sessionConnectionMusicRetry"
                 visible: screen.connectionMusicUnavailable
-                text: screen.tr("music_backend_retry_notice"); textFormat: Text.PlainText
+                text: screen.tr(screen.backend.musicBackendRecoveryKey); textFormat: Text.PlainText
                 font.pixelSize: 18; color: BrandTheme.colors.muted
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             ConnectionAiBackendStatus {
+                status: screen.backend.aiBackendStatus
                 costsLabel: screen.tr("ai_costs_title")
                 onCostsRequested: {
                     connectionInfo.close()
@@ -7641,6 +7652,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: (mouse) => {
+                        screen.popupInputActivity()
                         codeInput.forceActiveFocus(Qt.MouseFocusReason)
                         const cell = Math.floor(mouse.x / (codeInput.cellWidth + codeInput.cellGap))
                         codeInput.cursorPosition = Math.min(codeInput.length, cell)
@@ -7687,6 +7699,7 @@ Item {
                         Layout.preferredHeight: 42
                         focusPolicy: Qt.NoFocus
                         Accessible.name: modelData === "⌫" ? screen.tr("keyboard_delete") : modelData
+                        onPressed: screen.popupInputActivity()
                         onClicked: {
                             if (modelData !== "⌫") {
                                 codeInput.writeDigits(modelData)

@@ -148,6 +148,16 @@ try:
     assert shown_count > 700, (width, idle_count, shown_count)
     geometry = (round(panel.property("width")), round(panel.property("height")),
                 round(code.width()), round(code.height()))
+    backend.cfg.screen_timeout_seconds = 2
+    backend.screenTimeoutChanged.emit()
+    assert QMetaObject.invokeMethod(window, "restartIdleTimer")
+    for count in range(1, 5):
+        tap("sessionVibeCastDigit-2")
+        QTest.qWait(640)
+        assert not window.property("screenBlanked")
+        assert code.property("text") == "2" * count
+    backend.cfg.screen_timeout_seconds = 0
+    backend.screenTimeoutChanged.emit()
     code.setProperty("text", "123456")
     tap("sessionVibeCastCode", 0.25)
     assert code.property("cursorPosition") == 1 and code.hasActiveFocus()
