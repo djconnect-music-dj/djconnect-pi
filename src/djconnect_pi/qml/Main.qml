@@ -3456,10 +3456,10 @@ BrandWindow {
             id: settingsScroll
             objectName: "settingsScroll"
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.top: parent.top
+            anchors.top: settingsToolbar.bottom
+            anchors.topMargin: anchors.leftMargin
             anchors.leftMargin: settingsPanel.width < 900 ? 18 : 24
             anchors.rightMargin: anchors.leftMargin
-            topOverlay: settingsToolbar.y + settingsToolbar.height + anchors.leftMargin
             bottomOverlay: root.navigationBottomInset + 18
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -3475,7 +3475,7 @@ BrandWindow {
                 const flick = contentItem
                 const position = item.mapToItem(flick.contentItem, 0, 0).y
                 const y = flick.contentY
-                const leading = settingsScroll.topOverlay + 12
+                const leading = 12
                 const trailing = settingsScroll.bottomOverlay + 12
                 const targetY = position < y + leading ? position - leading
                     : position + item.height > y + flick.height - trailing ? position + item.height + trailing - flick.height : y
