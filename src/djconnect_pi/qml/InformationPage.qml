@@ -119,13 +119,11 @@ Item {
         anchors.bottomMargin: page.navigationBottomInset + 18
         spacing: 20
         PageToolbar {
-            id: informationToolbar
             title: page.tr(page.privacy ? "privacy" : "legal")
             leading: [ GlassButton { objectName: "informationBack"; iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: page.tr("more"); onClicked: page.back() } ]
         }
         PageScrollView {
             id: scroll
-            topOverlay: informationToolbar.y + informationToolbar.height + parent.spacing
             bottomOverlay: parent.anchors.bottomMargin
             objectName: "informationScroll"
             Layout.fillWidth: true; Layout.fillHeight: true
