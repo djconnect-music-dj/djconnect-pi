@@ -1484,7 +1484,6 @@ BrandWindow {
             spacing: panel.compact ? 10 : 16
 
             AppPageToolbar {
-                id: mediaToolbar
                 title: panel.heading
                 showLeading: panel.playCommand === "start_playlist"
                 leading: [ GlassButton {
@@ -1521,7 +1520,6 @@ BrandWindow {
                 }
             }
             Control {
-                id: mediaSearchHeader
                 z: 2
                 visible: panel.searching
                 Layout.fillWidth: true
@@ -1582,10 +1580,7 @@ BrandWindow {
             }
             Item {
                 id: mediaViewport
-                readonly property real topOverlay: mediaToolbar.y + mediaToolbar.height + parent.spacing
-                    + (mediaSearchHeader.visible ? mediaSearchHeader.height + parent.spacing : 0)
                 readonly property real bottomOverlay: panel.keyboardOpen ? 0 : parent.anchors.bottomMargin
-                Layout.topMargin: -topOverlay
                 Layout.bottomMargin: -bottomOverlay
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1593,7 +1588,6 @@ BrandWindow {
                 PageScrollInsets {
                     id: mediaInsets
                     viewport: mediaRows
-                    topInset: mediaViewport.topOverlay
                     bottomInset: mediaViewport.bottomOverlay
                 }
                 ListView {

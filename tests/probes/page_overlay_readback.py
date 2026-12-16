@@ -205,9 +205,9 @@ try:
         viewport = item("mediaRows")
         toolbar = item("pageToolbar")
         wait_for(lambda viewport=viewport: viewport.height() > 0)
-        assert y(viewport) <= y(toolbar) + 2
+        assert viewport.clip()
+        assert y(viewport) >= y(toolbar) + toolbar.height()
         assert y(viewport) + viewport.height() >= y(nav) + nav.height()
-        assert viewport.property("topMargin") >= toolbar.height()
         assert viewport.property("bottomMargin") >= nav.height()
     if width == 1200:
         window.resize(1920, 1200)
