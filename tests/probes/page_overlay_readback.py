@@ -223,7 +223,10 @@ try:
             assert abs(midpoint - window.width() / 2) <= 1, (name, midpoint)
             assert abs(target.width() - expected_width) <= 1, (name, target.width())
 
+        backend._music_dna_enabled = backend._music_dna_loaded = True
+        backend.musicDnaChanged.emit()
         for route, name in (("queue", "mediaRows"), ("playlists", "mediaRows"), ("askdj", "askDjScroll"),
+                            ("trackinsight", "trackInsightScroll"), ("discover", "discoveryFeed"), ("musicdna", "musicDnaScroll"),
                             ("settings", "settingsScroll"), ("legal", "informationScroll"),
                             ("privacy", "informationScroll")):
             window.setProperty("activeScreen", route)

@@ -4529,9 +4529,9 @@ BrandWindow {
         ColumnLayout {
             id: trackInsightLayout
             anchors.fill: parent
-            anchors.leftMargin: 20
+            anchors.leftMargin: root.width > root.height ? root.mediaPageHorizontalInset : 20
             anchors.topMargin: 20
-            anchors.rightMargin: 20
+            anchors.rightMargin: anchors.leftMargin
             anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: 12
 
@@ -5685,9 +5685,9 @@ BrandWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 20
+            anchors.leftMargin: root.width > root.height ? root.mediaPageHorizontalInset : 20
             anchors.topMargin: root.wallProfile ? 32 : 10
-            anchors.rightMargin: 20
+            anchors.rightMargin: anchors.leftMargin
             anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: root.wallProfile ? 22 : 10
 
@@ -6497,9 +6497,9 @@ BrandWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.leftMargin: 24
+            anchors.leftMargin: root.detailSideInset + 24
             anchors.topMargin: 22
-            anchors.rightMargin: 24
+            anchors.rightMargin: anchors.leftMargin
             anchors.bottomMargin: root.navigationBottomInset + 20
             spacing: 14
 
