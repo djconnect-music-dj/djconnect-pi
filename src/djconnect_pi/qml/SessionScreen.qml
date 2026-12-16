@@ -4460,7 +4460,11 @@ Item {
             && screen.state.composer_available
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: screen.navigationBottomInset + 8
-        width: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
+        readonly property real expandedWidth: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
+        readonly property bool fitsPlaceholder: !screen.draft.length && !composerPanel.visible
+            && !composerLauncher.activeFocus && !screen.state.selection.kind && composerColumn.visibleChildren.length === 1
+        width: fitsPlaceholder ? Math.min(expandedWidth, composerRow.implicitWidth + 2 * composerColumn.anchors.margins)
+            : expandedWidth
         height: composerColumn.implicitHeight + 16; radius: 30; elevated: true
         readonly property string confirmedMood: screen.state.runtime_state === "active" && screen.state.session_id
             ? MoodTheme.key(screen.state.mood) : "default"
@@ -4552,8 +4556,10 @@ Item {
                 onClicked: screen.deleteContent("request", target.session_id, target.request_id)
             }
             RowLayout {
+                id: composerRow
                 Layout.fillWidth: true; spacing: 8
                 GlassButton {
+                    id: composerLauncher
                     objectName: "openSessionComposer"
                     Accessible.name: screen.tr("session_question_placeholder")
                     Layout.fillWidth: true; enabled: !screen.owner.busy
