@@ -1305,7 +1305,7 @@ Item {
                 historyContent.ensurePolished()
                 flick.ensurePolished()
                 flick.contentY = historyScroll.insetBounds.clamp(historyScroll.insetBounds.start + fallbackOffset)
-            } else if (resetIfMissing) flick.contentY = 0
+            } else if (resetIfMissing) historyScroll.insetBounds.rewind()
             screen.clearFlowReturn()
         }
         onTriggered: {
@@ -1316,7 +1316,7 @@ Item {
             if (fallbackOffset !== null && !screen.liveViewOpen) { screen.clearFlowReturn(); return }
             // Re-resolve admission and the visual item on every bounded attempt.
             if (saved && (saved.session !== screen.state.session_id || saved.profile !== screen.scopeProfileId)) {
-                if (fallbackOffset === null && resetIfMissing) flick.contentY = 0
+                if (fallbackOffset === null && resetIfMissing) historyScroll.insetBounds.rewind()
                 screen.clearFlowReturn()
                 return
             }

@@ -134,6 +134,14 @@ try:
     evaluate("rememberFlow(); true")
     assert evaluate("flowReturn.id") == wrappers_and_cards[0][1].property("modelData")["entry_id"]
     evaluate("clearFlowReturn(); true")
+    # A withdrawn reading anchor falls back to the first unobscured Flow row.
+    evaluate('flowReturn = {session: state.session_id, profile: scopeProfileId, kind: "entry", id: "withdrawn"}; true')
+    restore = screen.findChild(QObject, "sessionArtworkReadingRestore")
+    restore.setProperty("running", True)
+    QTest.qWait(120)
+    assert not evaluate("!!flowReturn")
+    start = flick.property("originY") - flick.property("topMargin")
+    assert abs(flick.property("contentY") - start) <= 1
     flick.setProperty("contentY", initial_y)
     compatibility_before = moment_at(flow_rows, 0)
     # A new current-only Moment revision invalidates the controller source,
