@@ -1513,7 +1513,7 @@ Item {
             var saved = screen.archiveReturn
             var flick = historyScroll.contentItem
             if (!screen.visible || !screen.historical || screen.currentHistory || screen.state.timeline.session || !saved || saved.profile !== screen.scopeProfileId || flick.dragging) { screen.archiveReturn = null; return }
-            if (!saved.id) { flick.contentY = 0; screen.archiveReturn = null; return }
+            if (!saved.id) { historyScroll.insetBounds.rewind(); screen.archiveReturn = null; return }
             historyContent.ensurePolished()
             var target = null
             for (var i = 0; i < archiveRows.count; i++) {
@@ -1526,7 +1526,7 @@ Item {
             if (!ready || mark !== screen.archiveLayoutMark) {
                 screen.archiveLayoutMark = mark; screen.archivePositionApplied = false
                 if (screen.archivePositionTries < 8) archivePosition.restart()
-                else { flick.contentY = 0; screen.archiveReturn = null }
+                else { historyScroll.insetBounds.rewind(); screen.archiveReturn = null }
                 return
             }
             var destination = historyScroll.insetBounds.clamp(flick.contentY + target.mapToItem(flick, 0, 0).y - saved.offset)
