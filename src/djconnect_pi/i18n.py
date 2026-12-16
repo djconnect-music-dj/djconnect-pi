@@ -4036,3 +4036,12 @@ _AI_BACKEND_TRANSLATIONS = {
 for _key, _values in _AI_BACKEND_TRANSLATIONS.items():
     for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
         TRANSLATIONS[_locale][_key] = _value
+
+_GAMES_PIN_TRANSLATIONS = {
+    "games_pin_prompt": ("Enter PIN", "Voer de pincode in", "PIN eingeben", "Saisir le code PIN", "Introduce el PIN"),
+    "games_pin_incorrect": ("Incorrect PIN", "Onjuiste pincode", "Falsche PIN", "Code PIN incorrect", "PIN incorrecto"),
+    "games_pin_unlock": ("Unlock", "Ontgrendelen", "Entsperren", "Déverrouiller", "Desbloquear"),
+}
+for _key, _values in _GAMES_PIN_TRANSLATIONS.items():
+    for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
+        TRANSLATIONS[_locale][_key] = _value

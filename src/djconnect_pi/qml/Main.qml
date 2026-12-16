@@ -191,6 +191,7 @@ BrandWindow {
     property string activeScreen: "session"
     property bool settingsOpen: activeScreen === "settings"
     property bool gamesOpen: activeScreen === "games"
+    property bool gamesUnlocked: false
     property bool aboutOpen: false
     property Item aboutOpener: null
     function openAboutFrom(opener) {
@@ -552,6 +553,7 @@ BrandWindow {
     }
 
     onActiveScreenChanged: {
+        if (activeScreen !== "games") gamesUnlocked = false
         if (activeScreen !== "askdj" && activeScreen !== "session-history") askDjHistoryReturnReading = null
         if (activeScreen !== "askdj") pendingAskDjSavedContext = null
         root.trackArtworkOpen = false
@@ -3977,6 +3979,7 @@ BrandWindow {
                             onClicked: { root.activeScreen = "playlists"; djconnect.loadPlaylists() }
                         }
                         MoreMenuButton {
+                            objectName: "openGamesMenuItem"
                             text: root.tr("games"); iconName: "gamepad"
                             onClicked: root.activeScreen = "games"
                         }
@@ -9271,10 +9274,18 @@ BrandWindow {
         }
     }
 
+    GamePinPopup {
+        translate: key => root.tr(key)
+        visible: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
+            && !root.splashVisible && !djconnect.versionMismatchVisible && !djconnect.logsVisible
+        onUnlocked: root.gamesUnlocked = true
+        onCancelled: root.activeScreen = "more"
+    }
+
     GamesPanel {
         id: gamesPanel
         anchors.fill: parent
-        routeOpen: root.gamesOpen && !root.aboutOpen
+        routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
         foreground: root.active && !root.screenBlanked && !root.splashVisible
             && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
