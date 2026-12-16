@@ -6511,7 +6511,6 @@ BrandWindow {
             spacing: 14
 
             AppPageToolbar {
-                id: musicDnaToolbar
                 title: root.playbackScreenTitle("music_dna")
                 leading: [ GlassButton { iconName: "back"; tertiary: true; implicitWidth: 52; Accessible.name: root.tr("more"); onClicked: root.activeScreen = "more" } ]
                 showConnection: true
@@ -6601,7 +6600,6 @@ BrandWindow {
 
             PageScrollView {
                 id: musicDnaScroll
-                topOverlay: musicDnaToolbar.y + musicDnaToolbar.height + parent.spacing + (0)
                 bottomOverlay: parent.anchors.bottomMargin
                 objectName: "musicDnaScroll"
                 visible: musicDnaPanel.showProfile
