@@ -9,12 +9,14 @@ GlassCard {
     required property string description
     required property string mood
     required property bool animate
+    readonly property real illustrationBottom: topPadding + illustration.y + illustration.height
     property bool compact: true
     hero: true
     padding: compact ? 14 : 22
     spacing: 10
 
     Item {
+        id: illustration
         Layout.fillWidth: true
         Layout.preferredHeight: heroCard.compact ? 142 : 220
         Accessible.ignored: true

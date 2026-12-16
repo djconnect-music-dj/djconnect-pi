@@ -6632,7 +6632,7 @@ BrandWindow {
                         mood: root.appearanceMood
                         description: root.tr("music_dna_hero_description")
                         animate: musicDnaScroll.visible && root.active && GlassStyle.awake && !GlassStyle.reduceMotion
-                            && y + height > musicDnaScroll.contentItem.contentY
+                            && y + illustrationBottom > musicDnaScroll.contentItem.contentY
                     }
 
                     GlassCard {
