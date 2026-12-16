@@ -11,6 +11,7 @@ GlassPopup {
     property string answer: ""
     signal copyRequested(string note, string editedAnswer)
     signal issueRequested()
+    signal activity()
     modal: true
     padding: 20
     property Item keyboardTarget: null
@@ -74,7 +75,12 @@ GlassPopup {
                 Accessible.name: askDjFeedbackPopup.translate("ask_dj_feedback_edit_answer")
                 color: BrandTheme.colors.text; font.pixelSize: 20
                 background: GlassSurface { radius: 18; interactive: true; focused: answerText.activeFocus }
-                TapHandler { onTapped: askDjFeedbackPopup.keyboardTarget = answerText }
+                TapHandler {
+                    onTapped: {
+                        askDjFeedbackPopup.activity()
+                        askDjFeedbackPopup.keyboardTarget = answerText
+                    }
+                }
             }
         }
         Text {
@@ -96,7 +102,12 @@ GlassPopup {
             Layout.fillWidth: true
             Layout.minimumHeight: 48
             onAccepted: askDjFeedbackPopup.keyboardTarget = null
-            TapHandler { onTapped: askDjFeedbackPopup.keyboardTarget = feedbackNote }
+            TapHandler {
+                onTapped: {
+                    askDjFeedbackPopup.activity()
+                    askDjFeedbackPopup.keyboardTarget = feedbackNote
+                }
+            }
         }
         SearchKeyboardDock {
             visible: !!askDjFeedbackPopup.keyboardTarget
@@ -105,6 +116,7 @@ GlassPopup {
             target: askDjFeedbackPopup.keyboardTarget
             lazyKeys: askDjFeedbackPopup.backend.releaseProfile === "pi-zero-2w-arm64"
             keyboardName: "askDjFeedbackNoteKeyboard"
+            onEdited: askDjFeedbackPopup.activity()
             onSubmitted: askDjFeedbackPopup.keyboardTarget = null
             onDismissed: askDjFeedbackPopup.keyboardTarget = null
         }

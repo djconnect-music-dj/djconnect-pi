@@ -7053,6 +7053,7 @@ BrandWindow {
             translate: root.tr
             answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
             onClosed: askDjPanel.feedbackMessageId = ""
+            onActivity: root.recordActivity()
             onCopyRequested: (note, editedAnswer) =>
                 djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
             onIssueRequested: {
@@ -9255,6 +9256,7 @@ BrandWindow {
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
+            onFeedbackActivity: root.recordActivity()
             onOpenVibeScape: function(pickerTop) { root.openVibeScape(pickerTop) }
             onPairingRecoveryRequested: root.resetPairingConfirmOpen = true
             onStopDemoRequested: root.leaveDemoMode()

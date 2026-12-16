@@ -157,6 +157,7 @@ Item {
         width: Math.min(screen.width - 40, 620)
         answer: screen.replyFeedbackAnswer
         onClosed: screen.owner.clearReplyFeedback()
+        onActivity: screen.feedbackActivity()
         onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
         onIssueRequested: {
             if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
@@ -240,6 +241,7 @@ Item {
     readonly property url trackArtworkSource: coverTile.visible && trackArtworkFrame.admittedCover
         ? (owner.playbackArtwork.source || "") : ""
     signal expandTrackArtwork(Item source)
+    signal feedbackActivity()
     // Observe taps from the ancestor without an overlay above the trash button.
     TapHandler {
         enabled: !!screen.revealedFlowAction
