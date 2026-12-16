@@ -17,7 +17,7 @@ from .live_impression import (
 from .music_origin import music_origin, music_origin_moment
 from .session_projection import (
     history_page,
-    live_moments,
+    live_moment_projections,
     music_announcement_track_url,
     safe_link,
     settings_confirmation,
@@ -464,9 +464,10 @@ def moment_speaker_replay(grants, session_id, moment_id, body, now, *, requested
 def live_presentations(session, *, now=None, requested=None):
     now = datetime.now(UTC).timestamp() if now is None else now
     result = []
-    for card in live_moments(session, now=now, requested=requested,
-                             spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file()):
-        raw = next(row for row in session["broadcast"]["dj_moments"] if isinstance(row, dict) and row.get("moment_id") == card["moment_id"])
+    for card, raw in live_moment_projections(
+        session, now=now, requested=requested,
+        spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file(),
+    ):
         card["moment_type"] = text(raw.get("type"), 64)
         try:
             card["display_sources"] = sources(raw, include_titles=True)

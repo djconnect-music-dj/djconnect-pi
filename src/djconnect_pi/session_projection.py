@@ -375,6 +375,13 @@ def _unique_live_rows(rows, moment_ids):
 
 
 def live_moments(session, now=None, *, spotify_attribution_available=False, requested=None):
+    return [card for card, _ in live_moment_projections(
+        session, now, spotify_attribution_available=spotify_attribution_available, requested=requested,
+    )]
+
+
+def live_moment_projections(session, now=None, *, spotify_attribution_available=False, requested=None):
+    """Return each display card with its uniquely matched original row."""
     now = datetime.now(UTC).timestamp() if now is None else now
     if not session or session.get("runtime_state") != "active":
         return []
@@ -500,9 +507,9 @@ def live_moments(session, now=None, *, spotify_attribution_available=False, requ
             if navigation:
                 card["insight_navigation"] = navigation
         if current:
-            result.insert(0, card)
+            result.insert(0, (card, moment))
         else:
-            result.append(card)
+            result.append((card, moment))
     return result
 
 
