@@ -470,6 +470,9 @@ BrandWindow {
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
+        connectionRetryLabel: connectionProblem === "ha_connection_unavailable" ? root.tr("session_connection_retry") : ""
+        connectionRetryEnabled: !djconnect.busy && !djconnect.statusRefreshing
+        onConnectionRetryRequested: djconnect.refresh()
         onAboutRequested: opener => root.openAboutFrom(opener)
         onStopDemoRequested: root.leaveDemoMode()
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
