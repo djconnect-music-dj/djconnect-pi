@@ -17,7 +17,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -52,6 +52,20 @@ def send_key(window, key):
         QCoreApplication.sendEvent(window, QKeyEvent(event_type, key, Qt.NoModifier))
 
 
+def wait_for(predicate, message):
+    for _ in range(120):
+        if predicate():
+            return
+        QTest.qWait(30)
+    raise AssertionError(message)
+
+
+def wait_for_frame(window):
+    frames = QSignalSpy(window.frameSwapped)
+    window.update()
+    wait_for(lambda: frames.count() > 0, "Games fixture did not render a frame")
+
+
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width = int(sys.argv[1])
@@ -82,11 +96,20 @@ QTest.qWait(500)
 try:
     content = window.contentItem()
     game = find(content, "gamesPanel")
-    click(window, center(find(content, "openGamesMenuItem")))
-    QTest.qWait(220)
+    wait_for(lambda: find(content, "openGamesMenuItem") is not None, "Missing Games menu item")
+    wait_for_frame(window)
+    games_menu = find(content, "openGamesMenuItem")
+    viewport = find(content, "moreMenuScroll").property("contentItem")
+    item_y = games_menu.mapToItem(viewport.property("contentItem"), games_menu.boundingRect().center()).y()
+    origin = viewport.property("originY")
+    maximum = origin + max(0, viewport.property("contentHeight") - viewport.height())
+    viewport.setProperty("contentY", min(maximum, max(origin, item_y - viewport.height() / 2)))
+    wait_for_frame(window)
+    click(window, center(games_menu))
+    wait_for(lambda: window.property("activeScreen") == "games", "Games menu touch did not open the route")
     assert not game.isVisible() and not game.property("gameplayActive")
-    pin_input = find(content, "gamePinInput")
-    assert pin_input.isVisible() and pin_input.hasActiveFocus()
+    wait_for(lambda: (pin_input := find(content, "gamePinInput")) is not None
+             and pin_input.isVisible() and pin_input.hasActiveFocus(), "Games PIN did not receive focus")
     for _ in range(4):
         QTest.keyClick(window, Qt.Key.Key_0)
     QTest.keyClick(window, Qt.Key.Key_Return)
