@@ -9236,6 +9236,8 @@ BrandWindow {
         SessionScreen {
             id: sharedSessionScreen
             anchors.fill: parent
+            anchors.leftMargin: root.activeScreen === "history" && root.detailSideInset > 0 ? root.detailSideInset + 4 : 0
+            anchors.rightMargin: anchors.leftMargin
             backend: djconnect
             routeOpen: sessionPage.routeOpen
             introductionNavigationTarget: bottomNav

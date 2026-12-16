@@ -226,6 +226,16 @@ try:
     click(window, "sessionSearchSubmit")
     expect("sessionArchiveSearchRow")
     assert owner._archive_search_context["deadline"] > original_deadline, "Refresh must bypass reuse"
+    if width == 1200:
+        window.resize(1920, 1200)
+        QTest.qWait(180)
+        for detail_open in (False, True):
+            if detail_open:
+                click(window, "sessionArchiveSearchRow")
+                expect("sessionSavedStartTime")
+            viewport = expect("sessionHistoryScroll")
+            assert abs(viewport.width() - 1000) <= 1, viewport.width()
+            assert abs(viewport.mapToScene(QPointF(viewport.width() / 2, 0)).x() - window.width() / 2) <= 1
     print(f"PASS width {width}: archive Back reuses original lease; explicit refresh renews it")
 finally:
     delete(window)
