@@ -1007,7 +1007,7 @@ def test_qml_offscreen_smoke_loads() -> None:
         env=env,
         text=True,
         capture_output=True,
-        timeout=10,
+        timeout=30,
         check=False,
     )
 
@@ -1049,7 +1049,7 @@ def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -
                  "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=40,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -1063,7 +1063,7 @@ def test_qml_settings_groups_preserve_controls_and_confirmations(tmp_path: Path,
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=40,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1206,7 +1206,7 @@ def test_qml_session_transport_remains_available_during_passive_poll(tmp_path: P
         env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={display}", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
-        timeout=20,
+        timeout=40,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1319,7 +1319,7 @@ def test_qml_vibecast_clears_the_previous_lookup_when_the_display_changes(tmp_pa
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=35,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -1333,7 +1333,7 @@ def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Pa
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=35,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr

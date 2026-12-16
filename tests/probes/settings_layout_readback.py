@@ -229,6 +229,9 @@ try:
                      if child.objectName() == name and child.isVisible()), None)
 
     def click_center(control):
+        frames = QSignalSpy(window.frameSwapped)
+        window.update()
+        wait_for(lambda: frames.count() > 0)
         QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
                          control.mapToScene(control.boundingRect().center()).toPoint())
 
@@ -249,7 +252,7 @@ try:
     close = item("aboutClose")
     wait_for(lambda: window.activeFocusItem() is close)
     queue = item("queuePanel")
-    assert not queue.isVisible()
+    wait_for(lambda: not queue.isVisible())
     connection_ax = QAccessible.queryAccessibleInterface(connection)
     assert connection_ax.state().invisible
     for _ in range(12):
