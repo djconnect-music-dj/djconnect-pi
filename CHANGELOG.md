@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.26
+
+- Keep page headings clear during scrolling and align landscape content with iPad.
+- Improve Flow, saved session and media search responsiveness and reading-position recovery.
+- Require a PIN to enter Games and keep the display awake during Games PIN, VibeCast code and Ask DJ feedback input.
+- Restart the kiosk after a clean X11 exit and clarify connection and provider status.
+
 ## 4.1.25
 
 - Prevent the DJConnect watchdog from rebooting the Pi on failed health checks during the first 45 minutes of a systemd app update.
