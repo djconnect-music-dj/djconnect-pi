@@ -3466,7 +3466,8 @@ BrandWindow {
             contentWidth: availableWidth
             contentHeight: settingsGroups.height
 
-            function revealKeyboardFocus(item) {
+            function revealKeyboardFocus() {
+                const item = root.activeFocusItem
                 if (!visible || !item || item.visualFocus !== true || !contentItem) return
                 let current = item
                 while (current && current !== settingsGroups) current = current.parent
@@ -3483,8 +3484,9 @@ BrandWindow {
 
             Connections {
                 target: root
+                enabled: settingsScroll.visible
                 function onActiveFocusItemChanged() {
-                    Qt.callLater(() => settingsScroll.revealKeyboardFocus(root.activeFocusItem))
+                    Qt.callLater(settingsScroll.revealKeyboardFocus)
                 }
             }
 
