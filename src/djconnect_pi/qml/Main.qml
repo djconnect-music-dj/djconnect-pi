@@ -7249,17 +7249,20 @@ BrandWindow {
             interval: 75
             onTriggered: askDjPanel.restoreHistoryReturnReading()
         }
-        readonly property var matches: {
-            const query = searchText(searchQuery)
-            const messages = displayedMessages
+        readonly property var searchableMessages: {
+            if (!searchOpen) return []
             const results = []
-            if (query) {
-                for (let i = 0; i < messages.length; i++) {
-                    if (!messages[i].privateCatalogue && searchText(plainMessageText(messages[i])).includes(query))
-                        results.push({row: i, messageId: messages[i].id || ""})
+            for (let row = 0; row < displayedMessages.length; row++) {
+                const message = displayedMessages[row]
+                if (!message.privateCatalogue) {
+                    results.push({row: row, messageId: message.id || "", text: searchText(plainMessageText(message))})
                 }
             }
             return results
+        }
+        readonly property var matches: {
+            const query = searchText(searchQuery)
+            return query ? searchableMessages.filter(message => message.text.includes(query)) : []
         }
         readonly property int selectedRow: matches[selectedMatch] ? matches[selectedMatch].row : -1
 
