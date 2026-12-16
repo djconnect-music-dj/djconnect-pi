@@ -1593,7 +1593,7 @@ Item {
             for (var i = 0; saved && i < rows.count; i++) {
                 var card = rows.itemAt(i)
                 if (card && searchPanel.matchId(card.modelData) === saved.id) {
-                    flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + card.mapToItem(flick, 0, 0).y - saved.offset)
+                    flick.contentY = searchScroll.insetBounds.clamp(flick.contentY + card.mapToItem(flick, 0, 0).y - saved.offset)
                     return
                 }
             }
@@ -1601,7 +1601,7 @@ Item {
                 screen.searchReturn = null
                 return
             }
-            flick.contentY = 0
+            searchScroll.insetBounds.rewind()
         }
     }
     Connections {
@@ -6429,7 +6429,7 @@ Item {
             flick.cancelFlick()
             searchPosition.stop()
             var top = flick.contentY + card.mapToItem(flick, 0, 0).y - offset
-            flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height))
+            flick.contentY = searchScroll.insetBounds.clamp(top)
             screen.rememberSearch()
             return true
         }
@@ -6586,7 +6586,7 @@ Item {
                 color: BrandTheme.colors.muted; font.pixelSize: 18
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
-            ScrollView {
+            PageScrollView {
                 id: searchScroll
                 objectName: "sessionSearchScroll"
                 visible: !searchPanel.inlineOpen || searchPanel.inlineFiltering
