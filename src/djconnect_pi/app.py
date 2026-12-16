@@ -1966,6 +1966,12 @@ class DJConnectBackend(QObject):
     def musicBackendAvailable(self) -> bool:
         return self.cfg.music_backend_available
 
+    @Property(str, notify=settingsChanged)
+    def musicBackendRecoveryKey(self) -> str:
+        if self.cfg.music_backend == "later_manual":
+            return "music_backend_configure_provider"
+        return "music_backend_retry_notice"
+
     def _about_music_scope(self):
         return (self._private_read_context(), self.cfg.music_backend, self.cfg.music_backend_revision)
 

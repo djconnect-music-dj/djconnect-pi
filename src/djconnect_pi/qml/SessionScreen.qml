@@ -7106,7 +7106,7 @@ Item {
             Text {
                 objectName: "sessionConnectionMusicRetry"
                 visible: screen.connectionMusicUnavailable
-                text: screen.tr("music_backend_retry_notice"); textFormat: Text.PlainText
+                text: screen.tr(screen.backend.musicBackendRecoveryKey); textFormat: Text.PlainText
                 font.pixelSize: 18; color: BrandTheme.colors.muted
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }

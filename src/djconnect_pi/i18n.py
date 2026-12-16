@@ -2290,6 +2290,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
         "%1. Touchez pour %2.", "%1. Toca para %2.",
     ),
     "music_backend_retry_notice": ("DJConnect checks again automatically.", "DJConnect controleert dit automatisch opnieuw.", "DJConnect prüft dies automatisch erneut.", "DJConnect vérifie à nouveau automatiquement.", "DJConnect vuelve a comprobarlo automáticamente."),
+    "music_backend_configure_provider": (
+        "Configure a music provider in Home Assistant.",
+        "Configureer een muziekprovider in Home Assistant.",
+        "Richte einen Musikanbieter in Home Assistant ein.",
+        "Configurez un fournisseur de musique dans Home Assistant.",
+        "Configura un proveedor de música en Home Assistant.",
+    ),
     "session_archive_refresh_search": ("Refresh search results", "Zoekresultaten verversen", "Suchergebnisse aktualisieren", "Actualiser les résultats de recherche", "Actualizar los resultados de búsqueda"),
     "music_discovery_load_failed": (
         "Could not load recommendations.",
