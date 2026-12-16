@@ -2906,8 +2906,9 @@ Item {
         anchors.leftMargin: 20; anchors.rightMargin: 20
         readonly property int restingTopMargin: screen.idleWelcome && !screen.compact ? 44 : spaciousFlow ? flowSpacing : 20
         readonly property bool keyboardInset: searchPanel.inlineOpen && searchPanel.keyboardVisible
+        anchors.topMargin: screen.historical ? toolbar.y + toolbar.height : 0
         anchors.bottomMargin: keyboardInset ? searchKeyboard.height + screen.navigationBottomInset + 20 : 0
-        topOverlay: (screen.idleWelcome && !screen.compact ? 0 : toolbar.y + toolbar.height)
+        topOverlay: (screen.idleWelcome && !screen.compact ? 0 : toolbar.y + toolbar.height - anchors.topMargin)
             + (searchPanel.inlineOpen ? restingTopMargin + activeSearchHeader.height + 12
                 : screen.showSessionModes ? 10 : restingTopMargin)
         bottomOverlay: keyboardInset ? 0 : dockClearance
