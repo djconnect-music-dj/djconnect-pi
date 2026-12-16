@@ -8,7 +8,16 @@ from pathlib import Path
 from time import process_time
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import (
+    QCoreApplication,
+    QDeadlineTimer,
+    QEvent,
+    QMetaObject,
+    QObject,
+    QPointF,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -137,8 +146,10 @@ try:
     # A withdrawn reading anchor falls back to the first unobscured Flow row.
     evaluate('flowReturn = {session: state.session_id, profile: scopeProfileId, kind: "entry", id: "withdrawn"}; true')
     restore = screen.findChild(QObject, "sessionArtworkReadingRestore")
-    restore.setProperty("running", True)
-    QTest.qWait(120)
+    assert QMetaObject.invokeMethod(restore, "restart")
+    deadline = QDeadlineTimer(4000)
+    while evaluate("!!flowReturn") and not deadline.hasExpired():
+        QTest.qWait(25)
     assert not evaluate("!!flowReturn")
     start = flick.property("originY") - flick.property("topMargin")
     assert abs(flick.property("contentY") - start) <= 1
