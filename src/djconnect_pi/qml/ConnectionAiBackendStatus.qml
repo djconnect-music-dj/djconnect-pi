@@ -7,18 +7,30 @@ RowLayout {
     objectName: "connectionAiBackendStatus"
     property string heading: ""
     property string message: ""
+    required property string status
     required property string costsLabel
+    readonly property bool needsAttention: status === "billing" || status === "configuration_required"
+        || status === "unavailable"
     signal costsRequested()
     visible: heading.length > 0
     Layout.fillWidth: true
     spacing: 10
 
-    FeatureIcon {
-        iconName: "sparkles"
-        Layout.preferredWidth: 24
-        Layout.preferredHeight: 24
-        Layout.alignment: Qt.AlignTop
+    Rectangle {
+        readonly property color tint: row.needsAttention ? BrandTheme.colors.warning : BrandTheme.colors.text
+        Layout.preferredWidth: 28
+        Layout.preferredHeight: 28
+        radius: width / 2
+        color: Qt.rgba(tint.r, tint.g, tint.b, 0.12)
         Accessible.ignored: true
+        FeatureIcon {
+            objectName: "connectionAiBackendIcon"
+            anchors.centerIn: parent
+            width: 20; height: 20
+            iconName: row.needsAttention ? "warning" : "sparkles"
+            iconColor: parent.tint
+            Accessible.ignored: true
+        }
     }
     ColumnLayout {
         Accessible.role: Accessible.StaticText

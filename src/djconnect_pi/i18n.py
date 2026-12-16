@@ -3997,11 +3997,9 @@ _AI_BACKEND_TRANSLATIONS = {
         "Activo. Las últimas solicitudes de IA se completaron correctamente.",
     ),
     "ai_backend_configured": (
-        "Configured in Home Assistant. Operation is still unconfirmed.",
-        "Ingesteld in Home Assistant. De werking is nog niet bevestigd.",
-        "In Home Assistant eingerichtet. Die Funktion ist noch nicht bestätigt.",
-        "Configuré dans Home Assistant. Le fonctionnement reste à confirmer.",
-        "Configurado en Home Assistant. El funcionamiento aún no se ha confirmado.",
+        "Configured in Home Assistant.", "Ingesteld in Home Assistant.",
+        "In Home Assistant eingerichtet.", "Configuré dans Home Assistant.",
+        "Configurado en Home Assistant.",
     ),
     "ai_backend_billing": (
         "An AI provider rejected a request. Check your API account and billing with the provider.",

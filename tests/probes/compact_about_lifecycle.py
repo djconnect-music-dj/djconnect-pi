@@ -68,6 +68,16 @@ def check_connection_anchor(opener):
     message = named("connectionAiBackendMessage")
     status_ax = QAccessible.queryAccessibleInterface(message.parentItem())
     assert status_ax.text(QAccessible.Text.Name) == backend.t("ai_backend_title") + " · " + message.property("text")
+    icon = named("connectionAiBackendIcon")
+    assert icon is not None and icon.property("iconName") == "sparkles"
+    neutral = icon.property("iconColor")
+    for status in ("billing", "configuration_required", "unavailable", "configured", "active"):
+        backend._apply_ai_backend_status(backend._ai_backend_status_scope(), status, elapsed_time())
+        needs_attention = status in ("billing", "configuration_required", "unavailable")
+        assert icon.property("iconName") == ("warning" if needs_attention else "sparkles")
+        assert (icon.property("iconColor") != neutral) == needs_attention
+        assert message.property("text") == backend.t(f"ai_backend_{status}")
+    backend._invalidate_ai_backend_status()
     pointer = named("connectionStatusPointer")
     assert pointer is not None
     target = opener.mapToScene(QPointF(opener.width() / 2, opener.height()))

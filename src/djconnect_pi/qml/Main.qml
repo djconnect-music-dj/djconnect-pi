@@ -463,6 +463,7 @@ BrandWindow {
         aiCostsLabel: root.tr("ai_costs_title")
         onAiCostsRequested: opener => root.openAboutAiCosts(opener)
         aiBackendTitle: djconnect.paired && !djconnect.demoMode ? root.tr("ai_backend_title") : ""
+        aiBackendStatus: djconnect.aiBackendStatus
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""

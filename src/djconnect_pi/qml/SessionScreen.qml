@@ -7111,6 +7111,7 @@ Item {
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             ConnectionAiBackendStatus {
+                status: screen.backend.aiBackendStatus
                 costsLabel: screen.tr("ai_costs_title")
                 onCostsRequested: {
                     connectionInfo.close()
