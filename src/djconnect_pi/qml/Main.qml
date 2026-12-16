@@ -361,7 +361,9 @@ BrandWindow {
     readonly property real detailSideInset: width > height ? Math.max(0, (width - 1048) / 2) : 0
     readonly property real mediaPageHorizontalInset: detailSideInset + (width < 900 ? 16 : 24)
     property bool screenBlanked: djconnect.screenTimeoutSeconds > 0 && idleTimer.expired && !root.forceScreenAwake && !vibeScapeLoader.active
-    property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0 : 1 - (djconnect.screenBrightnessPercent / 100.0)
+    property int brightnessPreviewPercent: -1
+    property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0
+        : 1 - (root.brightnessPreviewPercent >= 0 ? root.brightnessPreviewPercent : djconnect.screenBrightnessPercent) / 100
     property int trVersion: djconnect.translationVersion
 
     readonly property string edgeBackRoute: {
@@ -3746,7 +3748,18 @@ BrandWindow {
                             stepSize: 1
                             value: djconnect.screenBrightnessPercent
                             Layout.fillWidth: true
-                            onMoved: djconnect.setScreenBrightnessPercent(Math.round(value))
+                            onMoved: {
+                                const percent = Math.round(value)
+                                if (pressed) root.brightnessPreviewPercent = percent
+                                else djconnect.setScreenBrightnessPercent(percent)
+                            }
+                            onPressedChanged: {
+                                if (pressed || root.brightnessPreviewPercent < 0) return
+                                if (visible && root.activeScreen === "settings" && !root.aboutOpen)
+                                    djconnect.setScreenBrightnessPercent(root.brightnessPreviewPercent)
+                                root.brightnessPreviewPercent = -1
+                            }
+                            onVisibleChanged: if (!visible) root.brightnessPreviewPercent = -1
                             background: Rectangle {
                                 x: brightnessSlider.leftPadding
                                 y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
