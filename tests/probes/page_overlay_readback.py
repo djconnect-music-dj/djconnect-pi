@@ -195,7 +195,7 @@ try:
         window.setProperty("activeScreen", route)
         viewport = item(name)
         toolbar = item("pageToolbar")
-        overlay(viewport, toolbar, nav, scrolls_under_title=route == "discover")
+        overlay(viewport, toolbar, nav, scrolls_under_title=False)
         assert toolbar.property("z") > viewport.property("z"), route
         print(f"{width} {route}: viewport [{y(viewport):.0f},{y(viewport)+viewport.height():.0f}] "
               f"toolbar [{y(toolbar):.0f},{y(toolbar)+toolbar.height():.0f}]", flush=True)

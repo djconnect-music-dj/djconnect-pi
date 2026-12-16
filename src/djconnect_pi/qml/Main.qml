@@ -5699,7 +5699,6 @@ BrandWindow {
             spacing: root.wallProfile ? 22 : 10
 
             AppPageToolbar {
-                id: discoveryToolbar
                 title: root.playbackScreenTitle("music_discovery")
                 Layout.preferredHeight: compact ? implicitHeight : 140
                 showConnection: true
@@ -5718,7 +5717,6 @@ BrandWindow {
 
             PageScrollView {
                 id: discoveryScroll
-                topOverlay: discoveryToolbar.y + discoveryToolbar.height + parent.spacing + (0)
                 bottomOverlay: parent.anchors.bottomMargin
                 objectName: "discoveryFeed"
                 Layout.fillWidth: true
