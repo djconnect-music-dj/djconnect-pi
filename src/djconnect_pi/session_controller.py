@@ -3402,6 +3402,7 @@ class SessionController(QObject):
     def _read_history_window(self, binding, value, view_epoch, *, deadline=None):
         start = page_cursor(value.get("start"))
         cursor, rows, cursors, scope = start, [], {start} if start else set(), None
+        seen_sessions = set()
         previous = value.get("before")
         for number in range(min(5, max(1, value.get("pages", 1)))):
             if not self._foreground or self._view_epoch != view_epoch:
@@ -3420,10 +3421,12 @@ class SessionController(QObject):
                 raise SessionError("conflict")
             scope = current
             for row in page["sessions"]:
+                session_id = row["session_id"]
                 stamp = timestamp(row.get("created_at"))
-                key = (stamp, row["session_id"]) if stamp is not None else None
-                if key is None or (previous is not None and key >= previous) or any(old["session_id"] == row["session_id"] for old in rows):
+                key = (stamp, session_id) if stamp is not None else None
+                if key is None or (previous is not None and key >= previous) or session_id in seen_sessions:
                     raise SessionError("invalid")
+                seen_sessions.add(session_id)
                 rows.append(row)
                 previous = key
             cursor = page_cursor(page.get("next_cursor"))
@@ -3440,6 +3443,7 @@ class SessionController(QObject):
     def _read_search(self, binding, value, view_epoch):
         # Re-read all displayed pages: no old body survives solely through pagination.
         cursor, rows, seen_cursors, revision = "", [], set(), None
+        seen_entries = set()
         match_target = value.get("match_target")
         for number in range(min(5, max(1, value.get("pages", 1)))):
             if not self._foreground or self._view_epoch != view_epoch:
@@ -3451,8 +3455,10 @@ class SessionController(QObject):
             revision = page["revision"]
             # Core's search traversal is canonical, increasing and non-overlapping.
             for row in page["matches"]:
-                if any(old["entry_id"] == row["entry_id"] or old["order"] >= row["order"] for old in rows):
+                entry_id = row["entry_id"]
+                if entry_id in seen_entries or (rows and rows[-1]["order"] >= row["order"]):
                     raise SessionError("invalid")
+                seen_entries.add(entry_id)
                 rows.append(row)
             cursor = page.get("next_cursor")
             if cursor and cursor in seen_cursors:
