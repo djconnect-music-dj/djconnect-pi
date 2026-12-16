@@ -7093,6 +7093,7 @@ Item {
         id: musicCanvasPanel
         controller: screen.musicCanvas
         translate: screen.tr
+        onActivity: screen.popupInputActivity()
     }
     ConnectionStatusPopup {
         sourceControl: sessionConnectionButton

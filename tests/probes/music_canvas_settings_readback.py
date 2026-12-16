@@ -37,6 +37,7 @@ Window {{
     property bool trackTitleEnabled: true
     property string composition: "central"
     property int writes: 0
+    property int inputActivity: 0
     property int artworkRequests: 0
     property int forgets: 0
     property bool forgotWithCleanup: false
@@ -89,6 +90,7 @@ Window {{
     }}
     MusicCanvasPanel {{
         controller: canvas
+        onActivity: fixture.inputActivity++
         translate: key => ({{canvas_composition: "Compositie", canvas_cadence: "Kunstwerk wisselen",
                             canvas_matte: "Passe-partout", canvas_new_artwork: "Kunstwerk vernieuwen"}})[key] || key
         Component.onCompleted: open()
@@ -365,6 +367,7 @@ QTest.qWait(100)
 click(geometry_input, geometry_input.width() / 2)
 panel = window.findChild(QObject, "sessionMusicCanvasPanel")
 assert panel.property("input") == geometry_input
+assert window.property("inputActivity") == 1
 input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
 assert 0 <= input_y and input_y + geometry_input.height() <= geometry_scroll.height()
 QTest.keyClick(window, Qt.Key.Key_Tab)
@@ -376,6 +379,7 @@ assert 0 <= height_y and height_y + height_input.height() <= geometry_scroll.hei
 digit = item_named("musicCanvasKeypad-4")
 click(digit, digit.width() / 2)
 assert height_input.property("text") == "4" and geometry_input.property("text") == "1920"
+assert window.property("inputActivity") == 2
 QTest.keyClick(window, Qt.Key.Key_Escape)
 QTest.qWait(120)
 assert panel.property("input") is None and panel.property("opened")

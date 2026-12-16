@@ -26,6 +26,7 @@ GlassSheet {
     property string expandedChoice: ""
     property string screenOrientation: "portrait"
     property var input: null
+    signal activity()
     onInputChanged: if (input) Qt.callLater(keepInputVisible)
     onTargetIdChanged: {
         presentationSettingsOpen = false
@@ -198,7 +199,12 @@ GlassSheet {
             validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
             Accessible.name: panel.tr(geometryRow.field)
             selectByMouse: true
-            TapHandler { onTapped: panel.input = numberInput }
+            TapHandler {
+                onTapped: {
+                    panel.activity()
+                    panel.input = numberInput
+                }
+            }
             onActiveFocusChanged: {
                 if (activeFocus && panel.input) {
                     panel.input = numberInput
@@ -273,6 +279,7 @@ GlassSheet {
                 iconName: "chevron_down"
                 implicitWidth: 52
                 Accessible.name: panel.translate ? panel.translate("keyboard_hide") : ""
+                onPressed: panel.activity()
                 onClicked: panel.input = null
             }
         }
@@ -791,6 +798,7 @@ GlassSheet {
                     text: modelData
                     Accessible.name: modelData === "⌫" ? panel.tr("delete_digit") : modelData === "✓" ? panel.tr("done") : modelData
                     focusPolicy: Qt.NoFocus
+                    onPressed: panel.activity()
                     onClicked: {
                         const entry = panel.input
                         if (!entry || !entry.enabled) return
