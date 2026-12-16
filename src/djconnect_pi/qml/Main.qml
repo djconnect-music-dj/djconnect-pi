@@ -4597,7 +4597,6 @@ BrandWindow {
 
             PageScrollView {
                 id: trackInsightScroll
-                topOverlay: trackInsightToolbar.y + trackInsightToolbar.height + parent.spacing + (0)
                 bottomOverlay: parent.anchors.bottomMargin
                 objectName: "trackInsightScroll"
                 Layout.fillWidth: true

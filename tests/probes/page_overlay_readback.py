@@ -182,6 +182,7 @@ try:
     hero = item("trackInsightSubjectHero")
     motion = item("trackInsightHeroMotionArea")
     scroll = item("trackInsightScroll")
+    overlay(scroll, item("pageToolbar"), nav, scrolls_under_title=False)
     if width == 720:
         wait_for(lambda: hero.height() >= scroll.height() - scroll.property("topOverlay")
                  - scroll.property("bottomOverlay") - 2 and motion.height() >= 108)
