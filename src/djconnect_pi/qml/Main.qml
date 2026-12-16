@@ -3947,7 +3947,6 @@ BrandWindow {
                 PageToolbar { id: moreToolbar; title: root.tr("more") }
 
                 PageScrollView {
-                    topOverlay: moreToolbar.y + moreToolbar.height + parent.spacing
                     bottomOverlay: parent.anchors.bottomMargin
                     objectName: "moreMenuScroll"
                     Layout.fillWidth: true

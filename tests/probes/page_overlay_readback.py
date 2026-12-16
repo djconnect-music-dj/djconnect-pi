@@ -78,7 +78,7 @@ def tap(target):
                      target.mapToScene(target.boundingRect().center()).toPoint())
 
 
-def overlay(scroll, top, bottom):
+def overlay(scroll, top, bottom, *, scrolls_under_title=True):
     # A compact loader can expose a visible ScrollView before its layout
     # and internally owned Flickable are ready. Keep the geometry assertions
     # below; only wait for the real viewport to exist before inspecting it.
@@ -90,9 +90,12 @@ def overlay(scroll, top, bottom):
     wait_for(lambda: frames.count() > 0)
     flick = scroll.property("contentItem")
     assert scroll.height() > 0
-    assert y(scroll) <= y(top) + 2
+    if scrolls_under_title:
+        assert y(scroll) <= y(top) + 2
+        assert flick.property("topMargin") >= top.height()
+    else:
+        assert y(scroll) >= y(top) + top.height()
     assert y(scroll) + scroll.height() >= y(bottom) + bottom.height() - 3
-    assert flick.property("topMargin") >= top.height()
     assert flick.property("bottomMargin") >= bottom.height()
     return flick
 
@@ -158,7 +161,7 @@ try:
     tap(item("appTab-more"))
     wait_for(lambda: window.property("activeScreen") == "more")
     more = item("moreMenuScroll")
-    overlay(more, item("pageToolbar"), nav)
+    overlay(more, item("pageToolbar"), nav, scrolls_under_title=False)
     assert item("appTab-more").property("currentTab") and not selected.property("currentTab")
     assert item("navLabel-more").property("color") == selected_colors[0]
     # Standalone Ask DJ also lets its list paint under its composer; the
