@@ -181,6 +181,7 @@ ColumnLayout {
                          (editor.backend.sharedSettings.writable || []).indexOf(fieldRow.modelData) >= 0
                 Accessible.name: editor.tr("shared_field_" + fieldRow.modelData)
                 delegate: ItemDelegate {
+                    id: option
                     required property var modelData
                     required property int index
                     width: choice.width
@@ -188,6 +189,14 @@ ColumnLayout {
                     font.pixelSize: 24
                     highlighted: choice.highlightedIndex === index
                     enabled: editor.canChoose(fieldRow.modelData, modelData)
+                    contentItem: Text {
+                        text: option.text
+                        textFormat: Text.PlainText
+                        font: option.font
+                        color: option.enabled ? BrandTheme.colors.text : BrandTheme.colors.disabledText
+                        verticalAlignment: Text.AlignVCenter
+                        wrapMode: Text.Wrap
+                    }
                 }
                 onActivated: function(index) {
                     const item = model[index]
