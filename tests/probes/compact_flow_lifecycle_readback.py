@@ -202,6 +202,7 @@ try:
     assert (screen.findChild(QObject, "liveImpressionPhotoViewer") is None) == compact
     assert (screen.findChild(QObject, "sessionMusicCanvasPanel") is None) == compact
     assert (screen.findChild(QObject, "sessionIntroduction") is None) == compact
+    assert (screen.findChild(QObject, "sessionStartCard") is None) == compact
     scroll = screen.findChild(QObject, "sessionHistoryScroll")
     flick = scroll.property("contentItem")
     rows = screen.findChild(QObject, "sessionConversationRows")
