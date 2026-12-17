@@ -349,19 +349,22 @@ class HAClient:
         self._validate_ha_version(data)
         return data
 
-    def ask_dj_history_export(self) -> dict[str, Any]:
-        url = self._djconnect_url("ask_dj/history/export")
-        body = self._ask_dj_payload(conversation_scope="profile")
-        response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
-        data = self._json(response)
-        self._validate_ha_version(data)
-        if (data.get("success") is not True or data.get("format") != "djconnect.ask_dj.history.export"
-                or type(data.get("schema_version")) is not int or data["schema_version"] != 1
-                or data.get("history_scope") != "profile"
-                or data.get("owner_profile_id") != self.cfg.active_profile_id
-                or not self.cfg.active_profile_id or not isinstance(data.get("messages"), list)):
-            raise DJConnectError("invalid_ask_dj_history_export")
-        return data
+    def profile_archive(self, *, scope_current: Callable[[], bool]) -> bytes:
+        owner = self.cfg.active_profile_id
+        if not owner or not scope_current():
+            raise DJConnectError("profile_changed")
+        response = requests.post(
+            self._djconnect_url("profile/export"), headers=self._headers(),
+            json=self._ask_dj_payload(profile_id=owner), timeout=self.timeout, allow_redirects=False,
+        )
+        self._require_command_scope(None, scope_current)
+        if response.status_code != 200:
+            self._json(response)
+            raise DJConnectError("profile_export_failed")
+        if (response.headers.get("Content-Type", "").split(";")[0] != "application/zip"
+                or not response.content.startswith(b"PK\x03\x04") or len(response.content) > 32 * 1024 * 1024):
+            raise DJConnectError("invalid_archive")
+        return response.content
 
     def ask_dj_history_clear(self) -> dict[str, Any]:
         body = self._ask_dj_payload()
@@ -478,42 +481,6 @@ class HAClient:
             "djconnect/music_dna/clear", "music_dna/clear", self._base_payload(request_source="music_dna"),
             scope_current=scope_current,
         )
-
-    def music_dna_export(self, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
-        self._require_command_scope(None, scope_current)
-        body = self._base_payload(request_source="music_dna")
-        if self.cfg.music_dna_key:
-            body["music_dna_key"] = self.cfg.music_dna_key
-        url = self._djconnect_url("music_dna/export")
-        _LOGGER.debug("POST %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
-        started = time.monotonic()
-        headers = self._headers()
-        self._require_command_scope(None, scope_current)
-        response = requests.post(url, json=body, headers=headers, timeout=self.timeout)
-        _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
-        self._require_command_scope(None, scope_current)
-        data = self._json(response)
-        self._require_command_scope(None, scope_current)
-        self.apply_profile_context(data)
-        self.update_backend_summary(data)
-        self._validate_ha_version(data)
-        return data
-
-    def music_dna_import(self, profile: dict[str, Any]) -> dict[str, Any]:
-        body = self._base_payload(profile=profile, request_source="music_dna")
-        if self.cfg.music_dna_key:
-            body["music_dna_key"] = self.cfg.music_dna_key
-        url = self._djconnect_url("music_dna/import")
-        _LOGGER.debug("POST %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
-        started = time.monotonic()
-        response = requests.post(url, json=body, headers=self._headers(), timeout=self.timeout)
-        _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
-        data = self._json(response)
-        self.apply_profile_context(data)
-        self.update_backend_summary(data)
-        self._apply_music_dna_key(data)
-        self._validate_ha_version(data)
-        return data
 
     def _music_dna_request(
         self, message_type: str, path: str, body: dict[str, Any], *,

@@ -180,7 +180,6 @@ GAME_SOUND_MAX_ACTIVE = 4
 DISPLAY_WAKE_DEBOUNCE_SECONDS = 0.8
 DISPLAY_WAKE_COMMAND_TIMEOUT_SECONDS = 1.0
 MEDIA_ARTWORK_CACHE_LIMIT = 6
-MUSIC_DNA_IMPORT_MAX_BYTES = 8 * 1024 * 1024
 QT_PIXMAP_CACHE_LIMIT_KB = 4096
 UI_WORKER_COUNT = 1
 TRACK_INSIGHT_REQUEST_TIMEOUT_MS = 30_000
@@ -350,7 +349,7 @@ class DJConnectBackend(QObject):
     _askDjBusyQuestionReady = Signal(object, object)
     _askDjDeliveryReady = Signal(object, str, str, object)
     musicDnaChanged = Signal()
-    profileExportProgress = Signal(int, bool, str)
+    profileExportProgress = Signal(int, str)
     musicDiscoveryChanged = Signal()
     musicDiscoveryItemsChanged = Signal()
     musicDiscoveryPlayed = Signal(str, str, str)
@@ -425,8 +424,6 @@ class DJConnectBackend(QObject):
     askDjSuggestionSelected = Signal(str, int)
     _askDjHelpReady = Signal(object, object, object)
     _musicDnaReady = Signal(object)
-    _musicDnaImportPrepared = Signal(object, object, object, str)
-    _musicDnaImportFinished = Signal(object, object, str)
     _musicDiscoveryReady = Signal(object)
     _musicDiscoveryConsentFinished = Signal(object, object)
     _musicDnaMutationFinished = Signal(object, object)
@@ -526,7 +523,6 @@ class DJConnectBackend(QObject):
         self._music_dna_summary = ""
         self._music_dna_error = ""
         self._music_dna_needs_recovery = False
-        self._music_dna_import = None
         self._music_dna_sections: list[dict[str, object]] = []
         self._music_dna_busy = False
         self._music_discovery_items: list[dict[str, object]] = []
@@ -737,8 +733,6 @@ class DJConnectBackend(QObject):
                        self.settingsChanged):
             signal.connect(self._invalidate_ask_dj_help_if_changed)
         self._musicDnaReady.connect(self._apply_music_dna_data)
-        self._musicDnaImportPrepared.connect(self._apply_music_dna_import)
-        self._musicDnaImportFinished.connect(self._finish_music_dna_import)
         self._musicDiscoveryReady.connect(self._apply_music_discovery_data)
         self._musicDiscoveryConsentFinished.connect(self._finish_music_discovery_consent)
         self._musicDnaMutationFinished.connect(self._finish_music_dna_mutation)
@@ -1343,26 +1337,6 @@ class DJConnectBackend(QObject):
     def musicDnaNeedsRecovery(self) -> bool:
         return self._music_dna_needs_recovery
 
-    @Property("QVariantMap", notify=musicDnaChanged)
-    def musicDnaImportPreview(self) -> dict[str, object]:
-        request = self._music_dna_import
-        return dict(request["preview"]) if request and self._music_dna_import_current(request) else {}
-
-    @Property(bool, notify=musicDnaChanged)
-    def musicDnaImportUploading(self) -> bool:
-        request = self._music_dna_import
-        return bool(request and request.get("uploading") and self._music_dna_import_current(request))
-
-    @Property(bool, notify=musicDnaChanged)
-    def musicDnaImportSaved(self) -> bool:
-        request = self._music_dna_import
-        return bool(request and request.get("saved") and self._music_dna_import_current(request))
-
-    @Property(str, notify=musicDnaChanged)
-    def musicDnaImportFailureKey(self) -> str:
-        request = self._music_dna_import
-        return request.get("failure", "") if request and self._music_dna_import_current(request) else ""
-
     @Property(str, notify=musicDnaChanged)
     def musicDnaSummary(self) -> str:
         return self._music_dna_summary
@@ -1523,11 +1497,10 @@ class DJConnectBackend(QObject):
         return self._local_export_destination(folder, f"DJConnect-{title}-{shape}.{extension}",
                                               QStandardPaths.StandardLocation.PicturesLocation)
 
-    @Slot(QUrl, bool, result=QUrl)
-    def profileExportDestination(self, folder: QUrl, music_dna: bool) -> QUrl:
-        data_kind = "music-dna" if music_dna else "ask-dj-history"
+    @Slot(QUrl, result=QUrl)
+    def profileExportDestination(self, folder: QUrl) -> QUrl:
         date = datetime.now(UTC).astimezone().strftime("%Y%m%d-%H%M%S")
-        return self._local_export_destination(folder, f"djconnect-{data_kind}-{CLIENT_TYPE}-{date}.json",
+        return self._local_export_destination(folder, f"djconnect-profile-{date}.zip",
                                               QStandardPaths.StandardLocation.DocumentsLocation)
 
     @staticmethod
@@ -4040,14 +4013,7 @@ class DJConnectBackend(QObject):
             self.askDjHelpChanged.emit()
 
     @Slot(QUrl, int)
-    def exportAskDjHistory(self, destination: QUrl, revision: int) -> None:
-        self._export_profile_file(destination, revision, music_dna=False)
-
-    @Slot(QUrl, int)
-    def exportMusicDna(self, destination: QUrl, revision: int) -> None:
-        self._export_profile_file(destination, revision, music_dna=True)
-
-    def _export_profile_file(self, destination: QUrl, revision: int, *, music_dna: bool) -> None:
+    def exportProfile(self, destination: QUrl, revision: int) -> None:
         ticket = self._private_read_context()
         self._sync_config_from_disk()
         if (revision != self._music_dna_context_revision or ticket != self._private_read_context()
@@ -4056,24 +4022,14 @@ class DJConnectBackend(QObject):
                 or not self._backend_available or self._version_mismatch_visible
                 or not self._application_foreground or self._shutting_down):
             return
-        dna_key = self.cfg.music_dna_key
-        if music_dna:
-            if self._music_dna_busy or not self._music_dna_loaded or not self._music_dna_enabled or not dna_key:
-                return
-            read = self.client.music_dna_export
-            set_busy = self._set_music_dna_busy
-            prefix, context = "music_dna_export", "musicdna"
-        else:
-            if self._ask_dj_busy:
-                return
-            read = self.client.ask_dj_history_export
-            set_busy = self._set_ask_dj_busy
-            prefix, context = "ask_dj_export", "askdj"
+        if self._ask_dj_busy:
+            return
+        set_busy = self._set_ask_dj_busy
+        prefix, context = "profile_export", "askdj"
 
         def current() -> bool:
             return (self._application_foreground and not self._shutting_down and not self._demo_mode
-                    and ticket == self._private_read_context()
-                    and (not music_dna or (self._music_dna_enabled and self.cfg.music_dna_key == dna_key)))
+                    and self.personalProfileExportAllowed and ticket == self._private_read_context())
 
         outcome = "failed"
 
@@ -4082,14 +4038,7 @@ class DJConnectBackend(QObject):
             if not current():
                 return
             try:
-                data = read(scope_current=current) if music_dna else read()
-                if music_dna:
-                    profile = data.get("profile")
-                    if (data.get("success") is not True or data.get("format") != "djconnect.music_dna.export"
-                            or type(data.get("schema_version")) is not int or data["schema_version"] != 1
-                            or not isinstance(profile, dict) or profile.get("enabled") is not True
-                            or profile.get("music_dna_key") != dna_key or not isinstance(profile.get("profile"), dict)):
-                        raise DJConnectError("invalid_music_dna_export")
+                contents = self.client.profile_archive(scope_current=current)
             except (AuthenticationError, ProtocolVersionMismatch):
                 if current():
                     raise
@@ -4101,11 +4050,6 @@ class DJConnectBackend(QObject):
                 return
             if not current():
                 return
-            if not music_dna and not data["messages"]:
-                outcome = "empty"
-                self._toastReady.emit(self.tr_key("ask_dj_export_empty"), 3500, context)
-                return
-            contents = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
             target = QSaveFile(destination.toLocalFile())
             if target.open(QIODevice.OpenModeFlag.WriteOnly):
                 if (target.setPermissions(QSaveFile.Permission.ReadOwner | QSaveFile.Permission.WriteOwner)
@@ -4119,10 +4063,10 @@ class DJConnectBackend(QObject):
 
         def finish() -> None:
             set_busy(False)
-            self.profileExportProgress.emit(revision, music_dna, outcome if current() else "")
+            self.profileExportProgress.emit(revision, outcome if current() else "")
 
         set_busy(True)
-        self.profileExportProgress.emit(revision, music_dna, "saving")
+        self.profileExportProgress.emit(revision, "saving")
         self._run(self.tr_key(prefix), export, done=finish, interactive=False)
 
     @Slot()
@@ -4705,108 +4649,6 @@ class DJConnectBackend(QObject):
     def refreshMusicDna(self) -> None:
         self._music_dna_request("profile", show_toast=True)
 
-    def _music_dna_import_current(self, request: dict) -> bool:
-        return (self._music_dna_import is request and self._application_foreground and not self._shutting_down
-                and not self._demo_mode and self._music_dna_enabled
-                and request["ticket"] == self._private_read_context() and request["key"] == self.cfg.music_dna_key)
-
-    @Slot(QUrl, int)
-    def prepareMusicDnaImport(self, source: QUrl, revision: int) -> None:
-        ticket = self._private_read_context()
-        self._sync_config_from_disk()
-        if (revision != self._music_dna_context_revision or ticket != self._private_read_context()
-                or not source.isLocalFile() or not source.toLocalFile()
-                or not self.paired or self._demo_mode or not self.personalProfileExportAllowed
-                or not self.musicDnaLoaded or not self.musicDnaEnabled or not self.cfg.music_dna_key
-                or not self._backend_available or self._version_mismatch_visible or self._music_dna_busy
-                or not self._application_foreground or self._shutting_down):
-            return
-        request = {"ticket": ticket, "key": self.cfg.music_dna_key, "preview": {}}
-        self._music_dna_import = request
-        self._set_music_dna_busy(True)
-
-        def prepare() -> None:
-            if not self._music_dna_import_current(request):
-                return
-            payload, preview = None, {}
-            failure = ""
-            try:
-                payload, preview = _read_music_dna_import(Path(source.toLocalFile()))
-            except OSError:
-                failure = "music_dna_import_read_failed"
-            except (ValueError, RecursionError):
-                failure = "music_dna_import_invalid"
-            self._musicDnaImportPrepared.emit(request, payload, preview, failure)
-
-        self._run(self.tr_key("music_dna_import"), prepare,
-                  done=lambda: self._set_music_dna_busy(False), interactive=False)
-
-    @Slot(object, object, object, str)
-    def _apply_music_dna_import(self, request: dict, payload: dict | None, preview: dict, failure: str) -> None:
-        if not self._music_dna_import_current(request):
-            return
-        if payload is None:
-            request["failure"] = failure
-            self.musicDnaChanged.emit()
-            return
-        request["payload"] = payload
-        request["preview"] = preview
-        self.musicDnaChanged.emit()
-
-    @Slot()
-    def cancelMusicDnaImport(self) -> None:
-        if self._music_dna_import is not None:
-            self._music_dna_import = None
-            self.musicDnaChanged.emit()
-
-    @Slot()
-    def confirmMusicDnaImport(self) -> None:
-        self._sync_config_from_disk()
-        request = self._music_dna_import
-        if (not request or not self._music_dna_import_current(request) or self._music_dna_busy
-                or not self.personalProfileExportAllowed or not self._backend_available or self._version_mismatch_visible
-                or "payload" not in request):
-            return
-        payload = request.pop("payload")
-        request["uploading"] = True
-        config = deepcopy(self.cfg)
-        config.explicit_profile_id = session_profile_id(config)
-        client = HAClient(config)
-        self._set_music_dna_busy(True)
-
-        def upload() -> None:
-            data = None
-            notice = "music_dna_import_uncertain"
-            try:
-                if not self._music_dna_import_current(request):
-                    return
-                response = client.music_dna_import(payload)
-                if (response.get("success") is True and response.get("enabled") is True
-                        and response.get("music_dna_key") == request["key"] and isinstance(response.get("profile"), dict)):
-                    data = response
-                elif response.get("success") is False:
-                    notice = "music_dna_import_failed"
-            except (AuthenticationError, ProfileContextError):
-                notice = "music_dna_import_failed"
-            except (requests.RequestException, DJConnectError):
-                pass
-            finally:
-                self._musicDnaImportFinished.emit(request, data, notice)
-
-        self._run(self.tr_key("music_dna_import"), upload,
-                  done=lambda: self._set_music_dna_busy(False), interactive=False)
-
-    @Slot(object, object, str)
-    def _finish_music_dna_import(self, request: dict, data: dict | None, notice: str) -> None:
-        if not self._music_dna_import_current(request):
-            return
-        request["uploading"] = False
-        if data is not None:
-            request["saved"] = True
-            self._apply_music_dna_data(self._profile_read_result(data, request["ticket"]))
-            return
-        request["failure"] = notice
-        self.musicDnaChanged.emit()
 
     @Slot(bool)
     @Slot(bool, int)
@@ -7171,7 +7013,6 @@ class DJConnectBackend(QObject):
         self._music_dna_context_revision += 1
         self._music_dna_updated_at = ""
         self._music_dna_summary = ""
-        self._music_dna_import = None
         self._music_dna_sections = []
 
     def _clear_music_discovery_projection(self) -> None:
@@ -7249,7 +7090,7 @@ class DJConnectBackend(QObject):
         self._music_dna_needs_recovery = profile_read and (data.retryable or context_changed)
         if failed:
             if context_changed:
-                if not was_recovering or self._music_dna_loaded or self._music_dna_import or self._music_discovery_loaded:
+                if not was_recovering or self._music_dna_loaded or self._music_discovery_loaded:
                     self._clear_music_dna_projection()
                 self._music_discovery_consent_epoch += 1
                 self._clear_music_discovery_projection()
@@ -7301,7 +7142,6 @@ class DJConnectBackend(QObject):
             self._music_dna_needs_recovery = False
             self._music_dna_summary = self._music_dna_updated_at = ""
             self._music_dna_sections = []
-            self._music_dna_import = None
             self._withdraw_discover_after_music_dna_opt_out(was_disabled)
             self._set_backend_available(True)
             self.musicDnaChanged.emit()
@@ -9664,60 +9504,6 @@ def _first_dict(*values: object) -> dict[str, object]:
         if isinstance(value, dict):
             return value
     return {}
-
-
-def _read_music_dna_import(path: Path) -> tuple[dict[str, object], dict[str, object]]:
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-            raise ValueError("invalid_music_dna_import")
-        contents = source.read(MUSIC_DNA_IMPORT_MAX_BYTES + 1)
-    if len(contents) > MUSIC_DNA_IMPORT_MAX_BYTES:
-        raise ValueError("invalid_music_dna_import")
-    document = json.loads(contents)
-    export_format = "djconnect.music_dna.export"
-    if not isinstance(document, dict) or ("format" in document and document["format"] != export_format):
-        raise ValueError("invalid_music_dna_import")
-    envelope = "format" in document
-    if envelope and (document.get("success") is not True or type(document.get("schema_version")) is not int
-                     or document["schema_version"] != 1):
-        raise ValueError("invalid_music_dna_import")
-    response = document.get("profile") if envelope else document
-    if (not isinstance(response, dict) or response.get("success") is not True
-            or type(response.get("enabled")) is not bool or not isinstance(response.get("profile"), dict)):
-        raise ValueError("invalid_music_dna_import")
-    profile = response["profile"]
-    json.dumps(profile, allow_nan=False)
-    preview = {"filename": path.name}
-    counts = []
-    for field, label in (("track_count", "music_dna_card_tracks"), ("artist_count", "music_dna_card_artists"),
-                         ("genre_count", "music_dna_card_genres")):
-        value = profile.get(field)
-        if type(value) is int and 0 <= value <= 2**53 - 1:
-            counts.append({"label": label, "value": value})
-    if counts:
-        preview["counts"] = counts
-    exported = document.get("exported_at") if envelope else None
-    if isinstance(exported, str) and timestamp(exported) is not None:
-        preview["exportedAt"] = exported
-    client_type = document.get("exported_by_client_type") if envelope else None
-    if isinstance(client_type, str):
-        client_label = {
-            "ios": "music_dna_origin_ios",
-            "macos": "music_dna_origin_macos",
-            "watchos": "music_dna_origin_watchos",
-            "raspberry_pi": "music_dna_origin_raspberry_pi",
-            "esp32": "music_dna_origin_esp32",
-        }.get(client_type)
-        if client_label:
-            preview["exportClientLabel"] = client_label
-    for updated in (response.get("updated_at"), profile.get("updated_at"), preview.get("exportedAt")):
-        if isinstance(updated, str) and timestamp(updated) is not None:
-            preview["updatedAt"] = updated
-            break
-    generation = response.get("generation")
-    if type(generation) is int and 0 <= generation <= 2**53 - 1:
-        preview["generation"] = generation
-    return {"success": True, "enabled": response["enabled"], "profile": profile}, preview
 
 
 def parse_music_dna_profile(data: dict[str, object], *, ha_url: str = "") -> dict[str, object]:
