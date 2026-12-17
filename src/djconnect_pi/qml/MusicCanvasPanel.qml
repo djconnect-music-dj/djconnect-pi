@@ -312,6 +312,11 @@ GlassSheet {
             contentWidth: width
             contentHeight: body.height + 24
             boundsBehavior: Flickable.StopAtBounds
+            onDraggingChanged: if (dragging) panel.activity()
+            onContentYChanged: if (dragging) panel.activity()
+            TapHandler {
+                onPressedChanged: if (pressed) panel.activity()
+            }
             ScrollBar.vertical: ScrollBar {}
             ColumnLayout {
                 id: body
