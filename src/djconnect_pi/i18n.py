@@ -2205,6 +2205,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "track_insight_share_story": ("Story", "Story", "Story", "Story", "Historia"),
     "track_insight_share_square": ("Square", "Vierkant", "Quadrat", "Carré", "Cuadrado"),
     "track_insight_share_animate": ("Animate preview", "Bewegend voorbeeld", "Vorschau animieren", "Animer l’aperçu", "Animar la vista previa"),
+    "track_insight_clip_checking": (
+        "Checking whether this device can save a video clip…",
+        "Controleren of dit apparaat een videoclip kan opslaan…",
+        "Es wird geprüft, ob dieses Gerät einen Videoclip speichern kann…",
+        "Vérification de la possibilité d’enregistrer un clip vidéo sur cet appareil…",
+        "Comprobando si este dispositivo puede guardar un vídeo…",
+    ),
     "track_insight_clip_unavailable": (
         "Saving a video clip is unavailable on this device.",
         "Op dit apparaat kun je geen videoclip opslaan.",

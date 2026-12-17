@@ -4192,8 +4192,7 @@ BrandWindow {
             && !root.screenBlanked && !root.splashVisible && !djconnect.versionMismatchVisible
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
         onCanShareInsightChanged: {
-            if (canShareInsight) djconnect.prepareTrackInsightClip()
-            else if (insightSharePopup) insightSharePopup.close()
+            if (!canShareInsight && insightSharePopup) insightSharePopup.close()
         }
         readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
             && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing))
@@ -4311,6 +4310,7 @@ BrandWindow {
                 flickable.cancelFlick()
                 flickable.contentY = flickable.originY
             }
+            onOpened: djconnect.prepareTrackInsightClip()
             onAboutToHide: {
                 saveIntent = ""
                 exportFile = ""
@@ -4463,7 +4463,8 @@ BrandWindow {
                 Text {
                     objectName: "trackInsightClipUnavailable"
                     visible: !djconnect.trackInsightClipSupported
-                    text: root.tr("track_insight_clip_unavailable")
+                    text: root.tr(djconnect.trackInsightClipSupportKnown
+                        ? "track_insight_clip_unavailable" : "track_insight_clip_checking")
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: BrandTheme.colors.muted

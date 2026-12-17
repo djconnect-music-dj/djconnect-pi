@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QMetaObject, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -75,6 +75,28 @@ try:
     backend._apply_track_insight_data({"error": "current_track_unavailable"})
     QTest.qWait(60)
     assert visible("trackInsightDescriptor-genre") is None and visible("trackInsightMetricsGrid") is None
+
+    with patch("djconnect_pi.app.clip_format", return_value=None) as qt_encoder, patch(
+        "djconnect_pi.app.ffmpeg_clip_encoder", return_value=None,
+    ):
+        assert backend.enterDemoMode()
+        backend._apply_track_insight_data({"track": track, "analysis": {"summary": "Gekwalificeerde beschrijving"}})
+        QTest.qWait(180)
+        qt_encoder.assert_not_called()
+        share = visible("trackInsightShareOpen")
+        assert share is not None and QMetaObject.invokeMethod(share, "click")
+        QTest.qWait(240)
+        qt_encoder.assert_called_once()
+        notice = visible("trackInsightClipUnavailable")
+        assert notice.property("text") == backend.t("track_insight_clip_checking")
+        assert not backend.trackInsightClipSupportKnown
+        pending = [call.args[0] for call in backend._executor.submit.call_args_list
+                   if call.args[0] == backend._probe_ffmpeg_clip_encoder]
+        assert len(pending) == 1
+        pending[0]()
+        assert backend.trackInsightClipSupportKnown
+        assert notice.property("text") == backend.t("track_insight_clip_unavailable")
+        assert visible("trackInsightShareAnimate") is not None
 finally:
     delete(window)
     delete(engine)

@@ -565,6 +565,7 @@ class DJConnectBackend(QObject):
         self._track_insight_deadline = None
         self._track_insight_clip = None
         self._track_insight_clip_probe_started = False
+        self._track_insight_clip_support_known = False
         self._track_insight_clip_format = None
         self._track_insight_ffmpeg = None
         self._ffmpegClipEncoderReady.connect(self._apply_ffmpeg_clip_encoder)
@@ -1562,6 +1563,7 @@ class DJConnectBackend(QObject):
         self._track_insight_clip_probe_started = True
         self._track_insight_clip_format = clip_format()
         if self._track_insight_clip_format is not None:
+            self._track_insight_clip_support_known = True
             self.trackInsightClipSupportChanged.emit()
         else:
             self._executor.submit(self._probe_ffmpeg_clip_encoder)
@@ -1573,10 +1575,15 @@ class DJConnectBackend(QObject):
 
     @Slot(object)
     def _apply_ffmpeg_clip_encoder(self, encoder: str | None) -> None:
-        if self._shutting_down or encoder is None:
+        if self._shutting_down:
             return
         self._track_insight_ffmpeg = encoder
+        self._track_insight_clip_support_known = True
         self.trackInsightClipSupportChanged.emit()
+
+    @Property(bool, notify=trackInsightClipSupportChanged)
+    def trackInsightClipSupportKnown(self) -> bool:
+        return self._track_insight_clip_support_known
 
     @Property(bool, notify=trackInsightClipSupportChanged)
     def trackInsightClipSupported(self) -> bool:

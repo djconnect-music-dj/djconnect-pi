@@ -27,14 +27,15 @@ def test_ffmpeg_clip_requires_libx264(monkeypatch, encoders, available):
         track_insight_clip.ffmpeg_clip_encoder.cache_clear()
 
 
-def test_track_insight_probes_external_encoder_without_blocking_the_ui(tmp_path, monkeypatch):
+@pytest.mark.parametrize("encoder", ["/usr/bin/ffmpeg", None])
+def test_track_insight_probes_external_encoder_without_blocking_the_ui(tmp_path, monkeypatch, encoder):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     app = QGuiApplication.instance() or QGuiApplication([])
     assert app
     backend = pi_app.DJConnectBackend(tmp_path / "config.json")
     backend._executor.submit = Mock()
     monkeypatch.setattr(pi_app, "clip_format", lambda: None)
-    probe = Mock(return_value="/usr/bin/ffmpeg")
+    probe = Mock(return_value=encoder)
     monkeypatch.setattr(pi_app, "ffmpeg_clip_encoder", probe)
     changes = Mock()
     backend.trackInsightClipSupportChanged.connect(changes)
@@ -42,10 +43,12 @@ def test_track_insight_probes_external_encoder_without_blocking_the_ui(tmp_path,
         backend.prepareTrackInsightClip()
         backend.prepareTrackInsightClip()
         assert not backend.trackInsightClipSupported
+        assert not backend.trackInsightClipSupportKnown
         probe.assert_not_called()
         backend._executor.submit.assert_called_once()
         backend._executor.submit.call_args.args[0]()
-        assert backend.trackInsightClipSupported
+        assert backend.trackInsightClipSupportKnown
+        assert backend.trackInsightClipSupported == bool(encoder)
         probe.assert_called_once()
         changes.assert_called_once()
     finally:
