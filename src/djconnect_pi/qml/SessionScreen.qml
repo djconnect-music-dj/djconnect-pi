@@ -5921,6 +5921,15 @@ Item {
                 Layout.fillHeight: true
                 contentWidth: availableWidth
                 clip: true
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                Connections {
+                    target: momentsScroll.contentItem
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                }
                 ColumnLayout {
                     width: momentsScroll.availableWidth
                     spacing: 10
