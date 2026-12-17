@@ -3,7 +3,6 @@ import os
 import re
 import shutil
 import subprocess
-from functools import cache
 
 from PySide6.QtCore import (
     QIODevice,
@@ -36,7 +35,6 @@ def clip_format():
     return fmt if fmt.isSupported(QMediaFormat.ConversionMode.Encode) else None
 
 
-@cache
 def ffmpeg_clip_encoder() -> str | None:
     executable = shutil.which("ffmpeg")
     if not executable:

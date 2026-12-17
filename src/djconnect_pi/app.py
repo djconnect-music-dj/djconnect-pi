@@ -565,7 +565,7 @@ class DJConnectBackend(QObject):
         self._track_insight_last_proof = None
         self._track_insight_deadline = None
         self._track_insight_clip = None
-        self._track_insight_clip_probe_started = False
+        self._track_insight_clip_probe_pending = False
         self._track_insight_clip_support_known = False
         self._track_insight_clip_format = None
         self._track_insight_ffmpeg = None
@@ -1559,15 +1559,19 @@ class DJConnectBackend(QObject):
 
     @Slot()
     def prepareTrackInsightClip(self) -> None:
-        if self._shutting_down or self._track_insight_clip_probe_started:
+        if self._shutting_down or self._track_insight_clip_probe_pending or self.trackInsightClipSupported:
             return
-        self._track_insight_clip_probe_started = True
-        self._track_insight_clip_format = clip_format()
+        if not self._track_insight_clip_support_known:
+            self._track_insight_clip_format = clip_format()
         if self._track_insight_clip_format is not None:
             self._track_insight_clip_support_known = True
             self.trackInsightClipSupportChanged.emit()
-        else:
-            self._executor.submit(self._probe_ffmpeg_clip_encoder)
+            return
+        self._track_insight_clip_probe_pending = True
+        if self._track_insight_clip_support_known:
+            self._track_insight_clip_support_known = False
+            self.trackInsightClipSupportChanged.emit()
+        self._executor.submit(self._probe_ffmpeg_clip_encoder)
 
     def _probe_ffmpeg_clip_encoder(self) -> None:
         encoder = ffmpeg_clip_encoder()
@@ -1578,6 +1582,7 @@ class DJConnectBackend(QObject):
     def _apply_ffmpeg_clip_encoder(self, encoder: str | None) -> None:
         if self._shutting_down:
             return
+        self._track_insight_clip_probe_pending = False
         self._track_insight_ffmpeg = encoder
         self._track_insight_clip_support_known = True
         self.trackInsightClipSupportChanged.emit()
