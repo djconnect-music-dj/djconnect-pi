@@ -8071,10 +8071,15 @@ def cached_image_url(url: str, ttl_seconds: int = 24 * 60 * 60, timeout_seconds:
         target = cache_dir / f"{hashlib.sha256(url.encode('utf-8')).hexdigest()}{suffix}"
         if target.exists() and time.time() - target.stat().st_mtime < ttl_seconds:
             return target.as_uri()
-        response = requests.get(url, timeout=timeout_seconds)
-        response.raise_for_status()
-        target.write_bytes(response.content)
-        return target.as_uri()
+        with requests.get(url, timeout=timeout_seconds, stream=True) as response:
+            response.raise_for_status()
+            cached = QSaveFile(str(target))
+            if not cached.open(QIODevice.OpenModeFlag.WriteOnly):
+                return url
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if cached.write(chunk) != len(chunk):
+                    return url
+            return target.as_uri() if cached.commit() else url
     except Exception as exc:  # noqa: BLE001 - remote artwork is an optional cache enhancement
         _LOGGER.debug("Album art cache fallback for %s: %s", url, exc)
         return url

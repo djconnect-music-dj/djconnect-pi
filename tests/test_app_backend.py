@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -2242,16 +2243,35 @@ def test_cached_image_url_reuses_24_hour_cache(tmp_path: Path, monkeypatch) -> N
     cache_root = tmp_path / "state" / "client.log"
     monkeypatch.setattr("djconnect_pi.app.DEFAULT_LOG_PATH", cache_root)
     response = Mock()
-    response.content = b"image"
-    response.raise_for_status.return_value = None
+    response.iter_content.return_value = iter((b"im", b"age"))
 
-    with patch("djconnect_pi.app.requests.get", return_value=response) as get:
+    with patch("djconnect_pi.app.requests.get", return_value=nullcontext(response)) as get:
         first = cached_image_url("https://example.test/art.jpg")
         second = cached_image_url("https://example.test/art.jpg")
 
     assert first == second
     assert first.startswith("file://")
-    get.assert_called_once()
+    assert Path(QUrl(first).toLocalFile()).read_bytes() == b"image"
+    get.assert_called_once_with("https://example.test/art.jpg", timeout=8, stream=True)
+
+
+def test_cached_image_url_keeps_complete_art_if_refresh_is_interrupted(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("djconnect_pi.app.DEFAULT_LOG_PATH", tmp_path / "state" / "client.log")
+    url = "https://example.test/art.jpg"
+    response = Mock()
+    response.iter_content.return_value = iter((b"original image",))
+
+    def interrupted_transfer():
+        yield b"incomplete"
+        raise requests.ConnectionError("transfer closed")
+
+    with patch("djconnect_pi.app.requests.get", return_value=nullcontext(response)):
+        target = Path(QUrl(cached_image_url(url)).toLocalFile())
+        response.iter_content.return_value = interrupted_transfer()
+        assert cached_image_url(url, ttl_seconds=0) == url
+
+    assert target.read_bytes() == b"original image"
+    assert list(target.parent.iterdir()) == [target]
 
 
 def test_media_list_parsers_accept_ha_artwork_aliases() -> None:
