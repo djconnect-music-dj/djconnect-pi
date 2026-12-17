@@ -238,6 +238,16 @@ def rounded_cover_case():
         fresh_status(True)
         wait_until(lambda: frame.property("scale") < 0.999, 1200)
         assert frame.property("scale") >= 0.97
+        if width == 720:
+            scales = []
+
+            def sample_scale():
+                scales.append(frame.scale())
+
+            frame.scaleChanged.connect(sample_scale)
+            QTest.qWait(640)
+            frame.scaleChanged.disconnect(sample_scale)
+            assert 0 < len(scales) <= 12, len(scales)
         playback = owner._session["broadcast"]["playback"]
         playback["state"] = "paused"
         owner.changed.emit()

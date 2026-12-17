@@ -3403,14 +3403,32 @@ Item {
                                         && screen.state.playback.state === "playing" && screen.backend.playing
                                         && screen.state.playback.item_id === screen.backend.trackInsightPlaybackItemId
                                         && screen.owner.artworkToggleCommand === "pause"
+                                    readonly property int breathingHalfCycle: 2100
+                                    readonly property real breathingMinimum: 0.97
+                                    property int breathingElapsed: 0
                                     property real breathingScale: 1
                                     scale: breathingScale
-                                    onBreathesChanged: if (!breathes) breathingScale = 1
+                                    onBreathesChanged: if (!breathes) {
+                                        breathingElapsed = 0
+                                        breathingScale = 1
+                                    }
+                                    Timer {
+                                        interval: 80
+                                        repeat: true
+                                        running: trackArtworkFrame.breathes && screen.lowMemoryProfile
+                                        onTriggered: {
+                                            const halfCycle = trackArtworkFrame.breathingHalfCycle
+                                            const elapsed = (trackArtworkFrame.breathingElapsed + interval) % (2 * halfCycle)
+                                            trackArtworkFrame.breathingElapsed = elapsed
+                                            trackArtworkFrame.breathingScale = 1 - (1 - trackArtworkFrame.breathingMinimum)
+                                                * (1 - Math.cos(Math.PI * elapsed / halfCycle)) / 2
+                                        }
+                                    }
                                     SequentialAnimation on breathingScale {
-                                        running: trackArtworkFrame.breathes
+                                        running: trackArtworkFrame.breathes && !screen.lowMemoryProfile
                                         loops: Animation.Infinite
-                                        NumberAnimation { to: 0.97; duration: 2100; easing.type: Easing.InOutSine }
-                                        NumberAnimation { to: 1; duration: 2100; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: trackArtworkFrame.breathingMinimum; duration: trackArtworkFrame.breathingHalfCycle; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 1; duration: trackArtworkFrame.breathingHalfCycle; easing.type: Easing.InOutSine }
                                     }
                                     admissionCheck: function() {
                                         return screen.owner.playbackArtwork.session_id === screen.state.session_id
