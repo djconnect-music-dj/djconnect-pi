@@ -7347,9 +7347,11 @@ Item {
                     && !screen.backend.sharedSettings.operation_unknown))
         y: fromTrackInsight ? trackInsightTop : toolbar.y + toolbar.height + 12
         width: Math.min(screen.width - 24, 560); padding: 22
+        height: field === "voice" ? Math.min(implicitHeight, Math.max(0, screen.height - y - 12)) : implicitHeight
         modal: true; dim: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onAboutToShow: voiceCatalog.contentY = 0
         onOpened: if (!settings.available) checkSettings(false)
         onClosed: {
             settingsAction = ""
@@ -7432,26 +7434,44 @@ Item {
                 color: BrandTheme.colors.text
                 Layout.fillWidth: true
             }
-            Flow {
-                id: voiceChoices
+            Flickable {
+                id: voiceCatalog
+                objectName: "sessionToolbarVoiceCatalog"
                 visible: !choices.iconPicker
                 Layout.fillWidth: true
-                spacing: 10
-                Repeater {
-                    model: choices.iconPicker ? [] : choices.options
-                    GlassButton {
-                        required property var modelData
-                        text: modelData.label_key ? screen.tr(modelData.label_key) : modelData.label || ""
-                        width: Math.min(implicitWidth, voiceChoices.width)
-                        implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
-                        wrapText: true
-                        checked: choices.isSelected(modelData)
-                        enabled: choices.canSubmit && choices.voiceOptionAllowed(modelData)
-                        objectName: "sessionToolbarOption"
-                        onClicked: {
-                            if (!choices.canSubmit || !choices.voiceOptionAllowed(modelData)) return
-                            if (checked) choices.close()
-                            else choices.submit(modelData.value)
+                Layout.fillHeight: true
+                Layout.preferredHeight: contentHeight
+                Layout.maximumHeight: contentHeight
+                clip: true
+                contentWidth: width
+                contentHeight: voiceChoices.implicitHeight
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                onContentYChanged: if (dragging) screen.popupInputActivity()
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                ScrollBar.vertical: ScrollBar {}
+                Flow {
+                    id: voiceChoices
+                    width: voiceCatalog.width
+                    spacing: 10
+                    Repeater {
+                        model: choices.iconPicker ? [] : choices.options
+                        GlassButton {
+                            required property var modelData
+                            text: modelData.label_key ? screen.tr(modelData.label_key) : modelData.label || ""
+                            width: Math.min(implicitWidth, voiceChoices.width)
+                            implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
+                            wrapText: true
+                            checked: choices.isSelected(modelData)
+                            enabled: choices.canSubmit && choices.voiceOptionAllowed(modelData)
+                            objectName: "sessionToolbarOption"
+                            onClicked: {
+                                if (!choices.canSubmit || !choices.voiceOptionAllowed(modelData)) return
+                                if (checked) choices.close()
+                                else choices.submit(modelData.value)
+                            }
                         }
                     }
                 }
