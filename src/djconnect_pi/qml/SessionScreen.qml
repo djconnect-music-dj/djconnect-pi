@@ -5775,6 +5775,26 @@ Item {
             }
         }
     }
+    component MomentsScrollView: ScrollView {
+        id: scroll
+        Layout.fillWidth: true
+        Layout.preferredHeight: contentHeight
+        Layout.fillHeight: true
+        contentWidth: availableWidth
+        clip: true
+        TapHandler {
+            onPressedChanged: if (pressed) screen.popupInputActivity()
+        }
+        Connections {
+            target: scroll.contentItem
+            function onDraggingChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+            function onContentYChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+        }
+    }
     GlassPopup {
         id: momentsPanel
         objectName: "sessionRequestedMomentsPanel"
@@ -5895,13 +5915,8 @@ Item {
                     onClicked: momentsPanel.close()
                 }
             }
-            ScrollView {
+            MomentsScrollView {
                 visible: momentsPanel.showingForYou
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredHeight: contentHeight
-                clip: true
-                contentWidth: availableWidth
                 SessionForYouCard {
                     width: parent.width
                     offer: screen.owner ? screen.owner.forYouOffer : ({})
@@ -5913,23 +5928,9 @@ Item {
                     }
                 }
             }
-            ScrollView {
+            MomentsScrollView {
                 id: momentsScroll
                 visible: !momentsPanel.showingForYou
-                Layout.fillWidth: true
-                Layout.preferredHeight: contentHeight
-                Layout.fillHeight: true
-                contentWidth: availableWidth
-                clip: true
-                TapHandler {
-                    onPressedChanged: if (pressed) screen.popupInputActivity()
-                }
-                Connections {
-                    target: momentsScroll.contentItem
-                    function onContentYChanged() {
-                        if (target.dragging) screen.popupInputActivity()
-                    }
-                }
                 ColumnLayout {
                     width: momentsScroll.availableWidth
                     spacing: 10
