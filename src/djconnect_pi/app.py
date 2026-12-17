@@ -398,6 +398,7 @@ class DJConnectBackend(QObject):
     _playbackModeFinished = Signal(object, object)
     _statusReady = Signal(str)
     _pairingReady = Signal(bool, str)
+    _pairingRejected = Signal(object)
     _busyReady = Signal(bool)
     _versionMismatchReady = Signal(str, str)
     _compatibleStatusReady = Signal(object)
@@ -690,6 +691,7 @@ class DJConnectBackend(QObject):
         self.versionMismatchChanged.connect(self._invalidate_output_choice)
         self.versionMismatchChanged.connect(self._invalidate_playback_mode)
         self._statusReady.connect(self._set_status_text)
+        self._pairingRejected.connect(self._apply_pairing_rejection)
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
         self._versionMismatchReady.connect(self._apply_version_mismatch)
@@ -2777,12 +2779,8 @@ class DJConnectBackend(QObject):
             self._apply_log_level()
         if scope_changed:
             self._clear_profile_scoped_caches()
-        if self._pairing_cache_key() != previous_pairing and not self._demo_mode:
-            self._pending_output_device = ""
-            self._pending_output_until = 0
-            self._set_backend_available(False)
-            self._apply_playback(Playback(), confirmed=False)
-            self._set_status_text(self.tr_key("ha_connection_unconfirmed" if self.paired else "ready_to_pair"))
+        if self._pairing_cache_key() != previous_pairing:
+            self._withdraw_pairing_playback()
         self._invalidate_shared_settings_if_context_changed()
         self.pairedChanged.emit()
         self.settingsChanged.emit()
@@ -6674,6 +6672,8 @@ class DJConnectBackend(QObject):
         self._playlist_items = []
         self._clear_ask_dj_cache()
         self._clear_profile_scoped_caches()
+        self._invalidate_about_connection()
+        self._withdraw_pairing_playback()
         from .config import generate_pairing_code
 
         self.cfg.pairing_code = generate_pairing_code()
@@ -6683,6 +6683,15 @@ class DJConnectBackend(QObject):
         self.settingsChanged.emit()
         self.mediaListsChanged.emit()
         self.profileChanged.emit()
+
+    def _withdraw_pairing_playback(self) -> None:
+        if self._demo_mode:
+            return
+        self._pending_output_device = ""
+        self._pending_output_until = 0
+        self._set_backend_available(False)
+        self._apply_playback(Playback(), confirmed=False)
+        self._set_status_text(self.tr_key("ha_connection_unconfirmed" if self.paired else "ready_to_pair"))
 
     def _play_demo_uri(self, uri: str) -> None:
         tracks = demo_queue_items()
@@ -6793,6 +6802,7 @@ class DJConnectBackend(QObject):
 
     def _run(self, label: str, worker, done=None, *, interactive=True,
              executor: ThreadPoolExecutor | None = None) -> Future:
+        pairing = self._pairing_cache_key()
         if interactive:
             self._set_busy(True)
             self._set_status_text(label)
@@ -6806,18 +6816,8 @@ class DJConnectBackend(QObject):
                 self._versionMismatchReady.emit(exc.client_version, exc.ha_version)
                 self._statusReady.emit(str(exc))
             except AuthenticationError as exc:
-                self._backendAvailableReady.emit(False)
-                message = self.tr_key("ha_auth_failed")
                 _LOGGER.warning("%s authentication failed: %s", label, exc)
-                if not self.paired:
-                    _LOGGER.info("Suppressing authentication toast while DJConnect is waiting for pairing")
-                    self._statusReady.emit(self.tr_key("ready_to_pair"))
-                    return
-                _LOGGER.info("Clearing local pairing after Home Assistant rejected the device token")
-                self._forget_pairing()
-                message = self.tr_key("ready_to_pair")
-                self._statusReady.emit(message)
-                self._toastReady.emit(message, 5000, "connectivity")
+                self._pairingRejected.emit(pairing)
             except BackendUnavailable as exc:
                 self._backendAvailableReady.emit(False)
                 _LOGGER.warning("%s backend unavailable: %s", label, exc)
@@ -7730,6 +7730,21 @@ class DJConnectBackend(QObject):
             self.settingsChanged.emit()
             self.pairingSuccessChanged.emit()
         self._set_status_text(message)
+
+    @Slot(object)
+    def _apply_pairing_rejection(self, pairing) -> None:
+        if self._shutting_down or pairing != self._pairing_cache_key():
+            return
+        self._sync_config_from_disk()
+        if pairing != self._pairing_cache_key():
+            return
+        if not self.paired:
+            self._set_backend_available(False)
+            self._set_status_text(self.tr_key("ready_to_pair"))
+            return
+        _LOGGER.info("Clearing local pairing after Home Assistant rejected the device token")
+        self._forget_pairing()
+        self._show_toast(self.tr_key("ready_to_pair"), 5000, "connectivity")
 
     @Slot(str)
     def _set_status_text(self, value: str) -> None:

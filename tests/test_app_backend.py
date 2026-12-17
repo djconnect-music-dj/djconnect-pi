@@ -4194,6 +4194,7 @@ def test_authentication_error_clears_pairing_and_ask_dj_cache(tmp_path: Path) ->
     backend.client.command = Mock(side_effect=AuthenticationError("stale pairing"))
     backend._run("status", lambda: backend.client.command("status"))
     backend._executor.shutdown(wait=True)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
 
     saved = load_config(config_path)
     assert saved.device_token == ""
@@ -4201,6 +4202,42 @@ def test_authentication_error_clears_pairing_and_ask_dj_cache(tmp_path: Path) ->
     assert backend.askDjMessages == []
     assert backend._ask_dj_history_revision == 0
     assert backend._ask_dj_clear_revision == 0
+
+
+@pytest.mark.parametrize("reload_before_rejection", (False, True))
+def test_authentication_error_from_the_old_ha_preserves_a_replacement_pairing(tmp_path, reload_before_rejection):
+    ensure_app()
+    path = tmp_path / "config.json"
+    old = Config(paired=True, device_token="old-fixture-token", ha_url="http://ha.fixture.invalid")
+    save_config(path, old)
+    backend = DJConnectBackend(path)
+    try:
+        old_request = Event()
+        return_error = Event()
+
+        def unauthenticated():
+            old_request.set()
+            assert return_error.wait(3)
+            raise AuthenticationError("rejected original fixture token")
+
+        future = backend._run("status", unauthenticated, interactive=False)
+        try:
+            assert old_request.wait(3)
+            replacement = replace(old, ha_url="https://external.fixture.invalid", device_token="new-fixture-token")
+            save_config(path, replacement)
+            if reload_before_rejection:
+                backend._sync_config_from_disk()
+        finally:
+            return_error.set()
+        future.result(timeout=3)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
+
+        assert backend.paired and backend.cfg.device_token == "new-fixture-token"
+        assert load_config(path).device_token == "new-fixture-token"
+        assert backend.cfg.ha_url == "https://external.fixture.invalid"
+        assert not backend.toastVisible
+    finally:
+        backend.shutdown()
 
 
 def test_save_current_track_worker_raises_specific_error_on_success_false(tmp_path: Path) -> None:
@@ -5369,8 +5406,10 @@ def test_backend_reset_pairing_exits_demo_and_clears_token(tmp_path: Path) -> No
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "token"
+    backend.playback = Playback(title="Old track", output_device="Old output")
 
     backend.resetPairing()
+    assert not backend.playback.title and not backend.playback.output_device
     backend.enterDemoMode()
     backend.resetPairing()
 
