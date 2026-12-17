@@ -142,6 +142,8 @@ try:
     assert (round(keyboard.width()), round(keyboard.height())) == shape
     key(keyboard, "Á")
     assert compose.property("text") == "qÁ", compose.property("text")
+    QTest.keyClick(window, Qt.Key_Home)
+    assert compose.property("cursorPosition") == 0
     panel = window.findChild(QObject, "sessionComposerPanel")
     assert QMetaObject.invokeMethod(panel, "close")
     QTest.qWait(100)
@@ -154,6 +156,7 @@ try:
     keyboard = window.findChild(QObject, "sessionComposerKeyboard")
     compose = find_item(window.contentItem(), "sessionComposerInput")
     assert compose.property("text") == "qÁ" and compose.property("activeFocus")
+    assert compose.property("cursorPosition") == 0
     assert all(keyboard.property(name) for name in ("shifted", "numbers", "accents"))
     panel = window.findChild(QObject, "sessionComposerPanel")
     assert QMetaObject.invokeMethod(panel, "close")

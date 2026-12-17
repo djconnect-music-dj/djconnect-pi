@@ -6336,6 +6336,7 @@ Item {
         property bool keyboardShifted: false
         property bool keyboardNumbers: false
         property bool keyboardAccents: false
+        property var draftCursor: null
         active: !screen.lowMemoryProfile || requested
         sourceComponent: SessionComposerPopup { parent: screen }
 
@@ -6369,9 +6370,16 @@ Item {
             keyboardVisible = true
             composeInput.text = screen.draft
             composeInput.forceActiveFocus()
+            const cursor = composerLoader.draftCursor
+            if (cursor && cursor.revision === screen.draftEditRevision)
+                composeInput.cursorPosition = cursor.position
         }
         onClosed: {
             closeExamples()
+            composerLoader.draftCursor = {
+                revision: screen.draftEditRevision,
+                position: composeInput.cursorPosition
+            }
             Qt.callLater(() => {
                 if (!composerLoader.panelVisible) composerLoader.requested = false
             })
