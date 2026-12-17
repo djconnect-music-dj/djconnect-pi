@@ -26,6 +26,7 @@ from djconnect_pi.app import (
     DJConnectBackend,
     SaveCurrentTrackError,
     _ask_dj_actions,
+    _ask_dj_catalogue_offer,
     _ask_dj_display_time,
     _current_track_insight_proof,
     _DiscoveryReadResult,
@@ -2603,6 +2604,38 @@ def test_ask_dj_inline_legacy_playback_needs_an_explicit_matching_action_in_the_
     assert messages[0]["items"][0]["playbackActionIndex"] == 0
     assert "playbackActionIndex" not in messages[1]["items"][0]
     assert "playbackActionIndex" not in messages[2]["items"][0]
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_ask_dj_recent_occurrences_link_only_to_a_current_qualified_offer(ambiguous):
+    action = {
+        "kind": "track", "title": "Result", "uri": "spotify:track:fixture",
+        "command": "ask_dj_play_recommendation", "result_set_id": "set", "action_id": "choice",
+    }
+    actions = [action, {**action, "action_id": "other-choice"}] if ambiguous else [action]
+    recent = {
+        "id": "reply", "client_message_id": "ask", "role": "assistant", "text": "Recent listening.",
+        "text_source": "qualified_catalog_result",
+        "intent": {"intent": "recently_played_history", "action": "recently_played", "item_type": "tracks"},
+        "items": [
+            {"kind": "track", "title": "Result", "uri": action["uri"], "played_at": "2026-07-01T00:00:00Z"},
+            {"kind": "track", "title": "Result", "uri": action["uri"], "played_at": "2026-07-01T00:04:00Z"},
+            {"kind": "track", "title": "Result", "uri": "spotify:track:another", "played_at": "2026-07-01T00:07:00Z"},
+        ],
+        "playback_actions": actions,
+    }
+    response = {
+        "success": True, "assistant_message": recent,
+        "result_set": {"schema_version": 1, "result_set_id": "set", "expires_in": 60, "items": actions},
+    }
+    deadline, live = _ask_dj_catalogue_offer(response, "ask", now=1000)
+    assert deadline == 1060
+    assert [row.get("playbackActionIndex") for row in live["items"]] == (
+        [None, None, None] if ambiguous else [0, 0, None]
+    )
+    assert json.loads(live["actions"][0]["payload"]) == action
+    [stored] = parse_ask_dj_messages({"messages": [recent]})
+    assert all("playbackActionIndex" not in item for item in stored["items"])
 
 
 def test_ask_dj_inline_uniqueness_checks_actions_beyond_the_display_limit():

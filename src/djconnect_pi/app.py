@@ -8317,7 +8317,7 @@ def _ask_dj_message_delete_session(row):
         return None
 
 
-def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
+def _ask_dj_message(item: dict[str, object], *, live_catalogue=False) -> dict[str, object] | None:
     if item.get("status") == "source_withdrawn":
         return None
     assistant_payload, text, user_text = _ask_dj_message_content(item)
@@ -8345,7 +8345,7 @@ def _ask_dj_message(item: dict[str, object]) -> dict[str, object] | None:
         )
     items = [] if queue_answer else _ask_dj_message_items(
         item, assistant_payload, track_insight_data, track_insight, recent_history,
-        actions if role == "assistant" else [],
+        actions if role == "assistant" else [], live_catalogue=live_catalogue,
     )
     text_source = item.get("text_source") or assistant_payload.get("text_source")
     display_text = _ask_dj_catalogue_text(text, items, text_source, intent) if role == "assistant" and not track_insight else text
@@ -8444,7 +8444,9 @@ def _ask_dj_catalogue_offer(response, message_id, *, now):
     identities = {(offer["result_id"], choice_id) for choice_id in offer["choices"]}
     actions = [item for item in wire_actions[:51]
                if isinstance(item, dict) and item in offered and _ask_dj_result_identity(item) in identities]
-    presentation = _ask_dj_message({**assistant, "playback_actions": actions, "confirmation_actions": []})
+    presentation = _ask_dj_message(
+        {**assistant, "playback_actions": actions, "confirmation_actions": []}, live_catalogue=True,
+    )
     if not presentation or not presentation["actions"]:
         return None
     return offer["deadline"], {**message, "actions": presentation["actions"], "items": presentation["items"],
@@ -8510,12 +8512,18 @@ def _ask_dj_message_items(
     track_insight: bool,
     recent_history: bool,
     actions: list[dict[str, object]],
+    *,
+    live_catalogue: bool,
 ) -> list[dict[str, object]]:
     if track_insight:
         return _track_insight_items(track_insight_data)
     items = _first_present(item, ("items",))
     if recent_history:
-        return _ask_dj_recently_played_items(items, assistant_payload.get("items"))
+        # Only the live result set can supply a playable choice for a past listen.
+        raw_actions = item.get("playback_actions") if live_catalogue else None
+        return _ask_dj_recently_played_items(
+            items, assistant_payload.get("items"), actions=actions, raw_actions=raw_actions,
+        )
     return _ask_dj_items(items, assistant_payload.get("items"), actions=actions, raw_actions=item.get("playback_actions"))
 
 
@@ -9095,8 +9103,10 @@ def _ask_dj_item_action_index(
     item: dict[str, object],
     kind: str,
     candidates: list[tuple[int, str, tuple[str, str] | None, object]],
+    *,
+    recent_offer=False,
 ) -> int | None:
-    if kind not in {"track", "album", "artist", "playlist"} or item.get("played_at"):
+    if kind not in {"track", "album", "artist", "playlist"} or (item.get("played_at") and not recent_offer):
         return None
     identity = _ask_dj_result_identity(item)
     uri = item.get("uri")
@@ -9106,12 +9116,14 @@ def _ask_dj_item_action_index(
         return None
     matches = [
         index for index, action_kind, action_identity, action_uri in candidates
-        if action_kind == kind and action_identity == identity and (uri is None or uri == action_uri)
+        if action_kind == kind and (uri is None or uri == action_uri)
+        and (action_identity == identity
+             or (recent_offer and not any(identity) and action_identity and all(action_identity)))
     ]
     return matches[0] if len(matches) == 1 else None
 
 
-def _ask_dj_items(*values: object, actions: list[dict[str, object]], raw_actions: object) -> list[dict[str, object]]:
+def _ask_dj_item_action_candidates(actions, raw_actions):
     candidates = []
     if actions and isinstance(raw_actions, list):
         for index, action in enumerate(action for action in raw_actions if isinstance(action, dict)):
@@ -9119,6 +9131,11 @@ def _ask_dj_items(*values: object, actions: list[dict[str, object]], raw_actions
                 continue
             candidates.append((index, str(action.get("kind") or "").lower(),
                                _ask_dj_result_identity(action), action.get("uri")))
+    return candidates
+
+
+def _ask_dj_items(*values: object, actions: list[dict[str, object]], raw_actions: object) -> list[dict[str, object]]:
+    candidates = _ask_dj_item_action_candidates(actions, raw_actions)
     items: list[dict[str, object]] = []
     for value in values:
         if not isinstance(value, list):
@@ -9152,7 +9169,10 @@ def _ask_dj_items(*values: object, actions: list[dict[str, object]], raw_actions
     return items[:20]
 
 
-def _ask_dj_recently_played_items(*values: object) -> list[dict[str, object]]:
+def _ask_dj_recently_played_items(
+    *values: object, actions: list[dict[str, object]], raw_actions: object,
+) -> list[dict[str, object]]:
+    candidates = _ask_dj_item_action_candidates(actions, raw_actions)
     items: list[dict[str, object]] = []
     for value in values:
         if not isinstance(value, list):
@@ -9165,19 +9185,23 @@ def _ask_dj_recently_played_items(*values: object) -> list[dict[str, object]]:
             if not title and not subtitle:
                 continue
             played_at_label = str(item.get("played_at_label") or "").strip()
+            kind = str(item.get("kind") or item.get("type") or "").strip()
+            action_index = _ask_dj_item_action_index(item, kind.lower(), candidates, recent_offer=True)
+            has_action = action_index is not None and action_index < len(actions) and actions[action_index].get("isMedia")
             items.append(
                 {
                     "title": title,
                     "subtitle": subtitle,
                     "value": str(item.get("value") or ""),
                     "time": played_at_label or str(item.get("played_at") or item.get("time") or item.get("timestamp") or "").strip(),
-                    "kind": str(item.get("kind") or item.get("type") or "").strip(),
+                    "kind": kind,
                     "source": str(item.get("source") or "").strip(),
                     "confidence": str(item.get("confidence") or ""),
                     "imageUrl": str(item.get("thumbnail_url") or item.get("thumbnailUrl")
                                     or item.get("image_url") or item.get("imageUrl") or ""),
                     "trackInsightMetric": False,
                     "musicDna": False,
+                    **({"playbackActionIndex": action_index} if has_action else {}),
                 }
             )
     return items[:20]
