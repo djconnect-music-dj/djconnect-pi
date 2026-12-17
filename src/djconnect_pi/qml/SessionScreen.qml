@@ -1428,7 +1428,7 @@ Item {
         }
     }
     readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeleteLoader.panelVisible || contentDeletePanel.visible
-        || moreChoices.visible || connectionInfoLoader.panelVisible || choices.visible
+        || moreChoices.panelVisible || connectionInfoLoader.panelVisible || choices.visible
     readonly property string timelineExtendScope: historyViewOpen && timelineExtend.visible && timelineExtend.enabled
         && backend.paired && !backend.demoMode && !historyNavigationBlocked && !state.error
         && !owner.refreshing && !historyReadPending
@@ -2240,7 +2240,7 @@ Item {
                     onVisibleChanged: if (!visible && moreChoices) moreChoices.close()
                     iconName: "more"; Accessible.name: screen.tr("more")
                     implicitWidth: 52; background: Item {}
-                    onClicked: moreChoices.open()
+                    onClicked: moreChoices.showMenu()
                 }
                 GlassButton {
                     id: toolbarSearch
@@ -7361,29 +7361,49 @@ Item {
             }
         }
     }
-    GlassPopup {
+    Loader {
         id: moreChoices
-        focus: true
-        x: 20; y: toolbar.y + toolbar.height + 8
-        width: Math.min(screen.width - 40, 420); padding: 16
-        modal: true; dim: false
-        background: GlassSurface { elevated: true }
-        contentItem: ColumnLayout {
-            spacing: 10
-            GlassButton {
-                objectName: "sessionMoreSearch"
-                visible: screen.searchAvailable
-                text: screen.tr("session_search"); iconName: "search"
-                Layout.fillWidth: true
-                onClicked: { moreChoices.close(); screen.showSearch() }
-            }
-            GlassButton {
-                objectName: "sessionMoreMusicCanvas"
-                visible: screen.musicCanvasAvailable
-                iconName: "image"
-                foregroundColor: screen.musicCanvas?.activeOnToolbar ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
-                text: screen.tr("canvas_open"); Layout.fillWidth: true
-                onClicked: { moreChoices.close(); musicCanvasPanel.showCanvas() }
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function showMenu() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: GlassPopup {
+            parent: screen
+            objectName: "sessionMoreChoices"
+            focus: true
+            x: 20; y: toolbar.y + toolbar.height + 8
+            width: Math.min(screen.width - 40, 420); padding: 16
+            modal: true; dim: false
+            background: GlassSurface { elevated: true }
+            onClosed: Qt.callLater(() => {
+                if (!moreChoices.panelVisible) moreChoices.requested = false
+            })
+            contentItem: ColumnLayout {
+                spacing: 10
+                GlassButton {
+                    objectName: "sessionMoreSearch"
+                    visible: screen.searchAvailable
+                    text: screen.tr("session_search"); iconName: "search"
+                    Layout.fillWidth: true
+                    onClicked: { moreChoices.close(); screen.showSearch() }
+                }
+                GlassButton {
+                    objectName: "sessionMoreMusicCanvas"
+                    visible: screen.musicCanvasAvailable
+                    iconName: "image"
+                    foregroundColor: screen.musicCanvas?.activeOnToolbar ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
+                    text: screen.tr("canvas_open"); Layout.fillWidth: true
+                    onClicked: { moreChoices.close(); musicCanvasPanel.showCanvas() }
+                }
             }
         }
     }

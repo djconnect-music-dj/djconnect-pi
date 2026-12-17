@@ -164,13 +164,19 @@ try:
 
     # Actual search popup from the toolbar (read mocks never execute).
     if width == 720:
+        if not baseline:
+            assert window.findChild(QObject, "sessionMoreChoices") is None
         click(find_item(window.contentItem(), "sessionToolbarMore"))
         QTest.qWait(70)
+        if not baseline:
+            assert window.findChild(QObject, "sessionMoreChoices") is not None
         click(find_item(window.contentItem(), "sessionMoreSearch"))
     else:
         search_entry = find_item(window.contentItem(), "sessionToolbarSearch")
         assert search_entry is not None and QMetaObject.invokeMethod(search_entry, "click")
     QTest.qWait(140)
+    if width == 720 and not baseline:
+        assert window.findChild(QObject, "sessionMoreChoices") is None
     search = find_item(window.contentItem(), "sessionSearchInput")
     assert search is not None
     if not search_keyboard.isVisible():
