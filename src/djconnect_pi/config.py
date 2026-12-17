@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .i18n import normalize_language
+from .language import normalize_language
 
 CLIENT_TYPE = "raspberry_pi"
 PROTOCOL_VERSION = "4.1.26"

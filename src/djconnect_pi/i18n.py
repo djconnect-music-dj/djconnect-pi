@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-SUPPORTED_LANGUAGES = ("en", "nl", "de", "fr", "es")
+from . import language
+
+SUPPORTED_LANGUAGES = language.SUPPORTED_LANGUAGES
+normalize_language = language.normalize_language
 
 LANGUAGES = {
     "en": "English",
@@ -1525,14 +1528,6 @@ TRANSLATIONS['es'].update({
     'session_for_you_preparing': 'Preparando una sugerencia…',
     'session_for_you_unavailable': 'No hay ninguna sugerencia disponible ahora.',
 })
-
-
-def normalize_language(language: str) -> str:
-    if not language:
-        return "en"
-    normalized = language.strip().lower().replace("_", "-")
-    primary = normalized.split("-", 1)[0]
-    return primary if primary in SUPPORTED_LANGUAGES else "en"
 
 
 def locale_for_language(language: str) -> str:
