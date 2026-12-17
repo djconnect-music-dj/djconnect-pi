@@ -1417,7 +1417,7 @@ Item {
         }
     }
     readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeletePanel.visible || contentDeletePanel.visible
-        || moreChoices.visible || connectionInfo.visible || choices.visible
+        || moreChoices.visible || connectionInfoLoader.panelVisible || choices.visible
     readonly property string timelineExtendScope: historyViewOpen && timelineExtend.visible && timelineExtend.enabled
         && backend.paired && !backend.demoMode && !historyNavigationBlocked && !state.error
         && !owner.refreshing && !historyReadPending
@@ -1745,7 +1745,7 @@ Item {
         if (choices) choices.close()
         if (sessionDjSettings) sessionDjSettings.close()
         if (moreChoices) moreChoices.close()
-        if (connectionInfo) connectionInfo.close()
+        if (connectionInfoLoader) connectionInfoLoader.close()
         if (endConfirmationLoader) endConfirmationLoader.close()
         if (archiveDeletePanel) archiveDeletePanel.close()
         if (contentDeletePanel) contentDeletePanel.close()
@@ -2357,7 +2357,7 @@ Item {
                     Accessible.name: screen.tr("ha_connection_status")
                     Accessible.description: screen.connectionStatusText
                     implicitWidth: 52; background: Item {}
-                    onClicked: connectionInfo.open()
+                    onClicked: connectionInfoLoader.open()
                 }
                 GlassButton {
                     id: toolbarRefresh
@@ -7327,7 +7327,24 @@ Item {
             })
         }
     }
-    ConnectionStatusPopup {
+    Loader {
+        id: connectionInfoLoader
+        objectName: "sessionConnectionInfoLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionConnectionInfo {}
+
+        function open() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionConnectionInfo: ConnectionStatusPopup {
         sourceControl: sessionConnectionButton
         id: connectionInfo
         objectName: "sessionConnectionInfo"
@@ -7341,6 +7358,9 @@ Item {
             stopDemoOnClose = false
             if (recover && screen.visible && screen.pairingRecoveryNeeded) screen.pairingRecoveryRequested()
             if (stopDemo && screen.visible && screen.backend.demoMode) screen.stopDemoRequested()
+            Qt.callLater(() => {
+                if (!connectionInfoLoader.panelVisible) connectionInfoLoader.requested = false
+            })
         }
         contentItem: ColumnLayout {
             ConnectionStatusPopup.Heading {

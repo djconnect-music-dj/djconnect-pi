@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -200,6 +200,9 @@ try:
     if playing:
         connection = find_item(window.contentItem(), "sessionToolbarConnection")
         assert connection is not None
+        connection_loader = window.findChild(QObject, "sessionConnectionInfoLoader")
+        assert connection_loader is not None
+        assert (connection_loader.property("item") is not None) == (not compact)
         click_at(center(connection))
         QTest.qWait(170)
         info = find_item(window.contentItem(), "sessionConnectionAbout")
@@ -216,6 +219,14 @@ try:
         click_at(center(find_item(window.contentItem(), "aboutClose")))
         QTest.qWait(170)
         assert not about.isVisible() and window.property("activeScreen") == "session"
+        assert not connection_loader.property("panelVisible")
+        assert (connection_loader.property("item") is not None) == (not compact)
+        click_at(center(connection))
+        QTest.qWait(170)
+        assert connection_loader.property("panelVisible")
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(170)
+        assert not connection_loader.property("panelVisible")
         backend._session_executor.submit.reset_mock()
         print(f"PASS width {width}: active Session connection opens Over from one trailing info action")
 
