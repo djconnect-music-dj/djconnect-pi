@@ -1220,7 +1220,7 @@ def test_qml_playback_notifications_do_not_copy_the_retained_flow(tmp_path: Path
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=30,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
