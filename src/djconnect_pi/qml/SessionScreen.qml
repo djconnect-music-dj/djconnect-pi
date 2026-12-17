@@ -7675,6 +7675,18 @@ Item {
             contentWidth: availableWidth
             contentHeight: vibeCastContent.implicitHeight
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            TapHandler {
+                onPressedChanged: if (pressed) screen.popupInputActivity()
+            }
+            Connections {
+                target: vibeCastFormScroll.contentItem
+                function onDraggingChanged() {
+                    if (target.dragging) screen.popupInputActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) screen.popupInputActivity()
+                }
+            }
             Loader {
                 id: vibeCastContent
                 width: vibeCastFormScroll.availableWidth
