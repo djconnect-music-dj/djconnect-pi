@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QPointF, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -55,6 +55,8 @@ def visible_item(parent, name):
 try:
     QTest.qWait(250)
     assert window.isActive() and not window.property("screenBlanked")
+    poll_timer = window.findChild(QObject, "askDjPollTimer")
+    assert poll_timer is not None and poll_timer.property("running")
     window.setProperty("askDjDraft", "Vraag in voorbereiding")
 
     backend._set_ask_dj_busy(True)
@@ -81,10 +83,12 @@ try:
     previous_request = backend._ask_dj_context_request
     window.setProperty("screenBlanked", True)
     QTest.qWait(100)
+    assert not poll_timer.property("running")
     assert backend._ask_dj_context_request is None
     assert not backend._ask_dj_history_loading
     window.setProperty("screenBlanked", False)
     QTest.qWait(100)
+    assert poll_timer.property("running")
     assert backend._ask_dj_history_loading and backend.askDjDestinationLoading
     assert backend._ask_dj_context_request is not previous_request
     backend._apply_ask_dj_context_rows(
@@ -167,6 +171,7 @@ try:
     QTest.qWait(100)
     backend._set_backend_available(True)
     QTest.qWait(100)
+    assert not poll_timer.property("running")
     assert not backend._ask_dj_history_loading
 finally:
     delete(window)

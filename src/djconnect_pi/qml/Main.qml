@@ -1830,9 +1830,10 @@ BrandWindow {
     }
 
     Timer {
-        id: askDjPollTimer
+        objectName: "askDjPollTimer"
         interval: 7000
-        running: root.activeScreen === "askdj" && djconnect.paired && !djconnect.demoMode
+        running: root.activeScreen === "askdj" && root.active && !root.screenBlanked
+            && djconnect.paired && !djconnect.demoMode
         repeat: true
         triggeredOnStart: true
         onTriggered: djconnect.pollAskDjHistory()
