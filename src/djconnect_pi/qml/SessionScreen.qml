@@ -70,7 +70,7 @@ Item {
     function openConversationDraft(prompt) {
         if (!conversationDraftEnabled || !prompt) return
         draft = prompt
-        composerPanel.open()
+        composerLoader.open()
     }
     readonly property bool inlineQuestionRecovery: pendingQuestionCard.visible && !!pendingQuestionCard.unresolvedText
     component QuestionRecoveryButton: GlassButton {
@@ -188,7 +188,7 @@ Item {
         && ((!!requestedMoments && requestedMoments.available) || (!!owner && owner.forYouAvailable === true))
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
-        && !(composerPanel.visible || sessionIntroduction.panelVisible
+        && !(composerLoader.panelVisible || sessionIntroduction.panelVisible
             || outputPanelLoader.panelVisible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
             || endConfirmationLoader.panelVisible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property var requestedMomentPresentation: requestedMoments ? requestedMoments.presentation : ({})
@@ -224,7 +224,7 @@ Item {
         if (!liveViewOpen) {
             if (sessionIntroduction) sessionIntroduction.close()
             stopSubmittedQuestionFollowing()
-            if (composerPanel) composerPanel.closeExamples()
+            if (composerLoader && composerLoader.item) composerLoader.item.closeExamples()
             if (outputPopup && outputPopup.speakerChoice) outputPopup.close()
         }
     }
@@ -584,7 +584,7 @@ Item {
                 return
             }
             if (canAsk && screen.owner.selectMoment(screen.state.session_id, modelData.moment_id))
-                composerPanel.open()
+                composerLoader.open()
         }
         function tellMore() {
             if (!canAsk) return
@@ -918,6 +918,7 @@ Item {
     }
     property string draft: ""
     property int draftEditRevision: 0
+    onDraftChanged: draftEditRevision += 1
     property bool followQuestionReply: false
     property string pendingReplyId: ""
     property bool submittingManualQuestion: false
@@ -1130,7 +1131,18 @@ Item {
             navigate("session")
         }
     }
-    function clearComposer() { stopSubmittedQuestionFollowing(); followQuestionReply = false; pendingReplyId = ""; draft = ""; if (composeInput) composeInput.clear(); if (composerPanel) composerPanel.close(); if (owner) owner.clearSelection() }
+    function clearComposerDraft() {
+        draft = ""
+        if (composerLoader && composerLoader.item) composerLoader.item.clearInput()
+    }
+    function clearComposer() {
+        stopSubmittedQuestionFollowing()
+        followQuestionReply = false
+        pendingReplyId = ""
+        clearComposerDraft()
+        if (composerLoader) composerLoader.close()
+        if (owner) owner.clearSelection()
+    }
     function discoverMusicOrigin(sessionId, contributionId, source) {
         followQuestionReply = true
         if (!owner.discoverMusicOrigin(sessionId, contributionId, source)) {
@@ -1144,16 +1156,15 @@ Item {
         // A local demo answer can arrive before sendQuestion returns.
         if (backend.demoMode) followQuestionReply = true
         submittingManualQuestion = !backend.demoMode
-        const sent = owner.sendQuestion(composeInput.text)
+        const sent = owner.sendQuestion(draft)
         submittingManualQuestion = false
         if (!sent) {
             if (backend.demoMode) followQuestionReply = false
             return
         }
         forecastMode = false
-        draft = ""
-        composeInput.clear()
-        composerPanel.close()
+        clearComposerDraft()
+        composerLoader.close()
     }
     property string proposedMood: "groove"
     readonly property string searchTarget: historical ? ((state.timeline.session || {}).session_id || "") : state.session_id
@@ -1691,7 +1702,7 @@ Item {
         enabled: (screen.liveViewOpen || screen.historyViewOpen) && screen.searchAvailable
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
-            && !(composerPanel.visible || outputPanelLoader.panelVisible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
+            && !(composerLoader.panelVisible || outputPanelLoader.panelVisible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
                 || momentsPopup.panelVisible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
@@ -4166,7 +4177,7 @@ Item {
                             flowSurface: screen
                             onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId,
                                 modelData.kind === "dj_moment")
-                            onAskAbout: (sessionId, entryId) => { if (screen.owner.selectFlowEntry(sessionId, entryId)) composerPanel.open() }
+                            onAskAbout: (sessionId, entryId) => { if (screen.owner.selectFlowEntry(sessionId, entryId)) composerLoader.open() }
                             onTellMore: (sessionId, entryId) => {
                                 screen.followQuestionReply = true
                                 if (!screen.owner.exploreFlowEntry(sessionId, entryId)) screen.followQuestionReply = false
@@ -4370,7 +4381,7 @@ Item {
                     onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId)
                     onAskAbout: (sessionId, entryId) => {
                         if (screen.state.standalone_saved_composer) screen.askAboutSavedInChat(sessionId, entryId)
-                        else if (screen.owner.selectEntry(sessionId, entryId)) { screen.navigate("session"); composerPanel.open() }
+                        else if (screen.owner.selectEntry(sessionId, entryId)) { screen.navigate("session"); composerLoader.open() }
                     }
                     onTellMore: (sessionId, entryId) => {
                         if (!screen.historyViewOpen) return
@@ -4535,7 +4546,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: screen.navigationBottomInset + 8
         readonly property real expandedWidth: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
-        readonly property bool fitsPlaceholder: !screen.draft.length && !composerPanel.visible
+        readonly property bool fitsPlaceholder: !screen.draft.length && !composerLoader.panelVisible
             && !composerLauncher.activeFocus && !screen.state.selection.kind && composerColumn.visibleChildren.length === 1
         width: fitsPlaceholder ? Math.min(expandedWidth, composerRow.implicitWidth + 2 * composerColumn.anchors.margins)
             : expandedWidth
@@ -4637,13 +4648,13 @@ Item {
                     objectName: "openSessionComposer"
                     Accessible.name: screen.tr("session_question_placeholder")
                     Layout.fillWidth: true; enabled: !screen.owner.busy
-                    onClicked: composerPanel.open()
+                    onClicked: composerLoader.open()
                     contentItem: Text { text: screen.draft || screen.tr("session_question_placeholder"); textFormat: Text.PlainText; elide: Text.ElideRight; color: BrandTheme.colors.muted; font.pixelSize: 21; verticalAlignment: Text.AlignVCenter }
                 }
                 GlassButton {
                     iconName: "send"; Accessible.name: screen.tr("session_send"); primary: true
                     enabled: !screen.owner.busy && !screen.owner.questionBusy && screen.draft.trim().length > 0
-                    onClicked: { composeInput.text = screen.draft; screen.submitQuestion() }
+                    onClicked: screen.submitQuestion()
                 }
             }
         }
@@ -6317,11 +6328,32 @@ Item {
             }
         }
     }
-    GlassPopup {
+    Loader {
+        id: composerLoader
+        objectName: "sessionComposerLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        property bool keyboardShifted: false
+        property bool keyboardNumbers: false
+        property bool keyboardAccents: false
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionComposerPopup { parent: screen }
+
+        function open() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionComposerPopup: GlassPopup {
         id: composerPanel
         objectName: "sessionComposerPanel"
         property bool keyboardVisible: true
         property bool examplesOpen: false
+        function clearInput() { composeInput.clear() }
         function closeExamples() {
             if (!examplesOpen) return
             examplesOpen = false
@@ -6338,7 +6370,12 @@ Item {
             composeInput.text = screen.draft
             composeInput.forceActiveFocus()
         }
-        onClosed: closeExamples()
+        onClosed: {
+            closeExamples()
+            Qt.callLater(() => {
+                if (!composerLoader.panelVisible) composerLoader.requested = false
+            })
+        }
         Connections {
             target: screen.backend
             function onAskDjHelpSelected(text, placeholder, revision) {
@@ -6432,10 +6469,7 @@ Item {
                 placeholderText: screen.tr("session_question_placeholder")
                 Accessible.name: screen.tr("session_question_placeholder")
                 maximumLength: 4000; selectByMouse: true; font.pixelSize: screen.compact ? 22 : 30
-                onTextChanged: {
-                    screen.draft = text
-                    screen.draftEditRevision += 1
-                }
+                onTextChanged: screen.draft = text
                 onAccepted: screen.submitQuestion()
                 TapHandler {
                     onTapped: {
@@ -6457,6 +6491,12 @@ Item {
                 id: composerKeyboard
                 objectName: "sessionComposerKeyboard"
                 lazyKeys: screen.lowMemoryProfile
+                shifted: composerLoader.keyboardShifted
+                numbers: composerLoader.keyboardNumbers
+                accents: composerLoader.keyboardAccents
+                onShiftedChanged: composerLoader.keyboardShifted = shifted
+                onNumbersChanged: composerLoader.keyboardNumbers = numbers
+                onAccentsChanged: composerLoader.keyboardAccents = accents
                 visible: composerPanel.keyboardVisible && !composerPanel.examplesOpen
                 docked: true
                 keyHeight: screen.compact ? 44 : Math.max(44, Math.min(88, Math.floor(screen.height / 10)))

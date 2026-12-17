@@ -88,14 +88,13 @@ try:
     owner._loaded = True
     owner.changed.emit()
     QTest.qWait(170)
-    names = ("sessionComposerKeyboard", "searchTouchKeyboard")
-    keyboards = [window.findChild(QObject, name) for name in names]
-    assert all(keyboards)
-    keyboard, search_keyboard = keyboards
+    keyboard = window.findChild(QObject, "sessionComposerKeyboard")
+    search_keyboard = window.findChild(QObject, "searchTouchKeyboard")
+    eager = baseline or width >= 900
+    assert search_keyboard is not None and (keyboard is not None) == eager
     def count(kbd):
         return 1 + len(kbd.findChildren(QObject))
-    idle = [count(kbd) for kbd in keyboards]
-    eager = baseline or width >= 900
+    idle = [count(keyboard) if keyboard is not None else 0, count(search_keyboard)]
     assert all(n > 350 for n in idle) if eager else all(n < 10 for n in idle)
     assert (window.findChild(QObject, "sessionReplyFeedbackPopup") is not None) == eager
 
@@ -107,6 +106,7 @@ try:
     else:
         assert QMetaObject.invokeMethod(launcher, "click")
     open_ms = 1000 * (perf_counter() - start)
+    keyboard = window.findChild(QObject, "sessionComposerKeyboard")
     assert keyboard.isVisible() and count(keyboard) > 350
     QTest.qWait(100)
     compose = find_item(window.contentItem(), "sessionComposerInput")
@@ -145,7 +145,19 @@ try:
     panel = window.findChild(QObject, "sessionComposerPanel")
     assert QMetaObject.invokeMethod(panel, "close")
     QTest.qWait(100)
-    assert not keyboard.isVisible() and (count(keyboard) > 350) == eager
+    if eager:
+        assert not keyboard.isVisible() and count(keyboard) > 350
+    else:
+        assert window.findChild(QObject, "sessionComposerKeyboard") is None
+    assert QMetaObject.invokeMethod(launcher, "click")
+    QTest.qWait(120)
+    keyboard = window.findChild(QObject, "sessionComposerKeyboard")
+    compose = find_item(window.contentItem(), "sessionComposerInput")
+    assert compose.property("text") == "qÁ" and compose.property("activeFocus")
+    assert all(keyboard.property(name) for name in ("shifted", "numbers", "accents"))
+    panel = window.findChild(QObject, "sessionComposerPanel")
+    assert QMetaObject.invokeMethod(panel, "close")
+    QTest.qWait(120)
 
     # Actual search popup from the toolbar (read mocks never execute).
     if width == 720:

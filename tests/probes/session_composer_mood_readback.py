@@ -61,7 +61,10 @@ try:
     idle_width = dock.width()
     expanded_width = dock.property("expandedWidth")
     assert 0 < idle_width < expanded_width
-    screen.setProperty("draft", "A draft that remains editable")
+    loader = window.findChild(QObject, "sessionComposerLoader")
+    assert loader is not None and (loader.property("item") is not None) == (width == 1200)
+    draft = "A draft that remains editable"
+    screen.setProperty("draft", draft)
     wait_for(lambda: dock.width() == expanded_width)
     assert field.property("contentItem").property("text") == screen.property("draft")
     assert QMetaObject.invokeMethod(field, "click")
@@ -70,16 +73,19 @@ try:
     wait_for(lambda: panel.property("opened") and editor.property("activeFocus"))
     assert editor.property("text") == screen.property("draft") and dock.width() == expanded_width
     assert QMetaObject.invokeMethod(panel, "close")
-    wait_for(lambda: not panel.property("visible"))
+    wait_for(lambda: not loader.property("panelVisible"))
+    wait_for(lambda: (loader.property("item") is not None) == (width == 1200))
     assert field.property("contentItem").property("text") == screen.property("draft")
     screen.forceActiveFocus()
-    screen.setProperty("draft", "")
+    send = next(control for control in field.parentItem().childItems() if control != field)
+    assert send.isEnabled() and QMetaObject.invokeMethod(send, "click")
+    wait_for(lambda: not screen.property("draft"))
+    assert any(entry["text"] == draft for entry in owner._demo_flow)
     wait_for(lambda: dock.width() == idle_width)
     assert window.findChild(QQuickItem, "openSessionComposer") == field
     QTest.qWait(120)  # Let the row resize after the dock returns to its idle width.
     assert not mark.isEnabled()
     original_field = (field.isEnabled(), field.width(), field.height())
-    send = next(control for control in field.parentItem().childItems() if control != field)
     original_send = (send.isEnabled(), send.width(), send.height())
     field_content = field.property("contentItem")
     original_hint = (field_content.property("text"), field_content.property("color"))
