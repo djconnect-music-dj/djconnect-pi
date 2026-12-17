@@ -10335,7 +10335,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "askDjClearConfirmLoader"
+        showing: root.askDjClearConfirmOpen
+        sourceComponent: AskDjClearConfirmation {}
+    }
+    component AskDjClearConfirmation: GlassSheet {
         id: askDjClearConfirmPanel
         visible: root.askDjClearConfirmOpen
         z: 86
@@ -10397,13 +10402,14 @@ BrandWindow {
                     font.pixelSize: 24
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
+                    objectName: "askDjClearCancel"
                     onClicked: root.askDjClearConfirmOpen = false
                 }
             }
         }
     }
 
-    SettingsConfirmationLoader {
+    CompactConfirmationLoader {
         objectName: "musicDnaClearConfirmLoader"
         showing: root.musicDnaClearConfirmOpen
         sourceComponent: MusicDnaClearConfirmation {}
@@ -10484,7 +10490,7 @@ BrandWindow {
         }
     }
 
-    SettingsConfirmationLoader {
+    CompactConfirmationLoader {
         objectName: "musicDnaDisableConfirmLoader"
         showing: root.musicDnaDisableConfirmOpen
         sourceComponent: MusicDnaDisableConfirmation {}
@@ -10551,7 +10557,7 @@ BrandWindow {
         }
     }
 
-    component SettingsConfirmationLoader: Loader {
+    component CompactConfirmationLoader: Loader {
         id: confirmation
         required property bool showing
         property bool requested: false
@@ -10567,7 +10573,7 @@ BrandWindow {
         }
     }
 
-    SettingsConfirmationLoader {
+    CompactConfirmationLoader {
         objectName: "resetPairingConfirmLoader"
         showing: root.resetPairingConfirmOpen
         sourceComponent: ResetPairingConfirmation {}
@@ -10637,7 +10643,7 @@ BrandWindow {
         }
     }
 
-    SettingsConfirmationLoader {
+    CompactConfirmationLoader {
         objectName: "settingsRebootConfirmLoader"
         showing: root.rebootConfirmOpen
         sourceComponent: RebootConfirmation {}
@@ -10703,7 +10709,7 @@ BrandWindow {
         }
     }
 
-    SettingsConfirmationLoader {
+    CompactConfirmationLoader {
         objectName: "settingsShutdownConfirmLoader"
         showing: root.shutdownConfirmOpen
         sourceComponent: ShutdownConfirmation {}

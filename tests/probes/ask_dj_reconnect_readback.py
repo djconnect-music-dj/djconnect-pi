@@ -131,6 +131,25 @@ try:
     timestamp = visible_item(content, "askDjItemPlayedAt")
     assert timestamp and timestamp.property("text") == played_at and not timestamp.property("truncated")
     assert visible_item(content, "askDjInlineMediaAction") is None
+    clear_loader = window.findChild(QObject, "askDjClearConfirmLoader")
+    assert clear_loader is not None
+    assert (clear_loader.property("item") is not None) == (width == 1200)
+    clear_button = visible_item(content, "askDjClearButton")
+    assert clear_button is not None and QMetaObject.invokeMethod(clear_button, "click")
+    QTest.qWait(120)
+    cancel_clear = visible_item(content, "askDjClearCancel")
+    assert cancel_clear is not None and QMetaObject.invokeMethod(cancel_clear, "click")
+    QTest.qWait(100)
+    assert not window.property("askDjClearConfirmOpen") and backend.askDjMessages
+    assert (clear_loader.property("item") is not None) == (width == 1200)
+    assert QMetaObject.invokeMethod(clear_button, "click")
+    QTest.qWait(120)
+    assert window.property("askDjClearConfirmOpen")
+    backend._music_dna_context_revision += 1
+    backend.musicDnaChanged.emit()
+    QTest.qWait(100)
+    assert not window.property("askDjClearConfirmOpen") and backend.askDjMessages
+    assert (clear_loader.property("item") is not None) == (width == 1200)
 
     assert visible_item(content, "askDjHelpAccuracyNotice") is None
     help_toggle = visible_item(content, "askDjHelpToggle")
