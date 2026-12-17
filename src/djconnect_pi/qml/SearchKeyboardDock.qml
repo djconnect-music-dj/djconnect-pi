@@ -14,6 +14,7 @@ GlassSurface {
     signal edited()
     signal submitted()
     signal dismissed()
+    signal activity()
     readonly property bool compact: width < 900
     implicitHeight: keys.implicitHeight + 2 * inset
     readonly property int inset: compact ? 8 : 16
@@ -33,5 +34,6 @@ GlassSurface {
         onEdited: dock.edited()
         onSubmitted: dock.submitted()
         onDismissed: dock.dismissed()
+        onActivity: dock.activity()
     }
 }

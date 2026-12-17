@@ -6533,7 +6533,12 @@ Item {
                     Accessible.name: screen.searchLabel
                     selectByMouse: true
                     onTextEdited: searchPanel.editSearch()
-                    TapHandler { onTapped: searchPanel.keyboardVisible = true }
+                    TapHandler {
+                        onTapped: {
+                            searchPanel.keyboardVisible = true
+                            if (!searchPanel.inlineOpen) screen.popupInputActivity()
+                        }
+                    }
                     onAccepted: searchPanel.acceptSearchInput()
                 }
                 GlassButton {
@@ -6770,6 +6775,7 @@ Item {
                 onEdited: searchPanel.editSearch()
                 onSubmitted: searchPanel.acceptSearchInput()
                 onDismissed: searchPanel.keyboardVisible = false
+                onActivity: if (!searchPanel.inlineOpen) screen.popupInputActivity()
             }
     }
     GlassPopup {
