@@ -5427,11 +5427,12 @@ BrandWindow {
             color: "#5c000000"
             visible: artwork.active && artwork.playbackPending
         }
-        LoadingSpinner {
-            objectName: "discoveryArtworkSpinner"
+        Loader {
             anchors.centerIn: parent
-            visible: artwork.active && (artwork.playbackPending || cover.status === Image.Loading)
-            running: visible
+            active: artwork.active && (artwork.playbackPending || cover.status === Image.Loading)
+            sourceComponent: LoadingSpinner {
+                objectName: "discoveryArtworkSpinner"
+            }
         }
     }
 
