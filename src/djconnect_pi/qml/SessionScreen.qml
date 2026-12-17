@@ -366,6 +366,15 @@ Item {
         let first = 0
         while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
         if (first === previous.length && first === rows.length) return
+        if (rowSlots === flowSlots && first < previous.length && screen.flowReaderVisible
+                && !screen.followingQuestion && !screen.flowReturn && historyScroll.contentItem
+                && !historyScroll.contentItem.atYBeginning && !historyScroll.contentItem.moving) {
+            screen.rememberArtworkReading()
+            if (screen.flowReturn) {
+                flowReturnRestore.resetIfMissing = false
+                flowReturnRestore.restart()
+            }
+        }
         let tail = 0
         while (tail < limit - first && sameFlowValue(previous[previous.length - tail - 1],
                                                      rows[rows.length - tail - 1], 0)) ++tail
