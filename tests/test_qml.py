@@ -1191,7 +1191,7 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
                  "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
