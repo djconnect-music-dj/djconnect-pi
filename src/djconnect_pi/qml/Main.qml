@@ -921,6 +921,8 @@ BrandWindow {
         // An explicitly hidden capture source is still presented through glass.
         readonly property bool presented: visible
             || (appCanvas === glassUnderlay && sharedGlassCapture.active && !root.usesPageBackdrop)
+        readonly property bool motionAllowed: root.wallProfile && !root.screenBlanked
+            && !sessionCanvas && presented && !djconnect.reduceMotion
         anchors.fill: parent
 
         Rectangle {
@@ -946,19 +948,19 @@ BrandWindow {
             scale: 0.94
 
             SequentialAnimation on scale {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: 1.08; duration: 7200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.94; duration: 7200; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftX {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: parent.width * 0.035; duration: 18000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 18000; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftY {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: parent.height * 0.018; duration: 21000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 21000; easing.type: Easing.InOutSine }
@@ -978,19 +980,19 @@ BrandWindow {
             scale: 1.05
 
             SequentialAnimation on scale {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.92; duration: 8200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 1.05; duration: 8200; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftX {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: -parent.width * 0.028; duration: 20000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 20000; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftY {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: -parent.height * 0.014; duration: 17000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 17000; easing.type: Easing.InOutSine }
@@ -1007,7 +1009,7 @@ BrandWindow {
                 GradientStop { position: 1.0; color: root.moodColor("overlayEnd") }
             }
             SequentialAnimation on opacity {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.62; duration: 5200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.42; duration: 5200; easing.type: Easing.InOutSine }
