@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event, Lock
 
 import pytest
 import requests
@@ -632,7 +634,7 @@ def test_portal_cannot_use_legacy_output_writer_after_shared_adoption(tmp_path):
 
 
     cfg = Config(paired=True, device_token="fixture-token", language="nl")
-    state = SimpleNamespace(cfg=cfg, reload_config=Mock())
+    state = SimpleNamespace(cfg=cfg, reload_config=Mock(), portal_settings_lock=Lock())
     handler = object.__new__(ClientAPIHandler)
     handler.server = SimpleNamespace(state=state)
     handler._apply_portal_settings = Mock()
@@ -641,6 +643,53 @@ def test_portal_cannot_use_legacy_output_writer_after_shared_adoption(tmp_path):
     assert result["message"]
     handler._apply_portal_settings.assert_not_called()
     assert cfg.paired and cfg.device_token == "fixture-token"
+
+
+def test_overlapping_portal_settings_keep_both_changes(tmp_path: Path, monkeypatch) -> None:
+    api, cfg, _ = start_api(tmp_path)
+    first_saving = Event()
+    second_arrived = Event()
+    second_saved = Event()
+    release_first = Event()
+    portal_command = ClientAPIHandler._portal_command
+
+    def observe_command(handler, command, payload):
+        if command == "settings" and "screen_brightness_percent" in payload:
+            second_arrived.set()
+        return portal_command(handler, command, payload)
+
+    def pause_first_save(path, updated):
+        if updated.language == "de" and not first_saving.is_set():
+            first_saving.set()
+            assert release_first.wait(5)
+        result = save_config(path, updated)
+        if updated.screen_brightness_percent == 68:
+            second_saved.set()
+        return result
+
+    def submit_settings(payload):
+        return requests.post(f"{cfg.local_url}/api/portal/command", json={"command": "settings", **payload}, timeout=6)
+
+    monkeypatch.setattr(ClientAPIHandler, "_portal_command", observe_command)
+    monkeypatch.setattr("djconnect_pi.client_api.save_config", pause_first_save)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(submit_settings, {"language": "de"})
+            try:
+                assert first_saving.wait(3)
+                second = pool.submit(submit_settings, {"screen_brightness_percent": 68})
+                assert second_arrived.wait(3)
+                assert not second_saved.wait(0.25)
+            finally:
+                release_first.set()
+            assert first.result().json()["success"] is True
+            assert second.result().json()["success"] is True
+    finally:
+        api.stop()
+
+    final = load_config(tmp_path / "config.json")
+    assert final.language == "de"
+    assert final.screen_brightness_percent == 68
 
 
 @pytest.mark.parametrize("selected", ["en", "nl", "de", "fr", "es", " DE ", "Fr", "ES"])
