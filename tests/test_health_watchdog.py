@@ -1,6 +1,30 @@
+from io import BytesIO
 from unittest.mock import Mock
+from urllib.error import HTTPError
+
+import pytest
 
 from djconnect_pi import health_watchdog
+
+
+@pytest.mark.parametrize(("status", "body", "healthy"), [
+    (200, b'{"success": true, "client_type": "raspberry_pi"}', True),
+    (200, b'{"success": true, "client_type": "apple"}', False),
+    (200, b'{"success": false, "client_type": "raspberry_pi"}', False),
+    (201, b'{"success": true, "client_type": "raspberry_pi"}', False),
+    (503, b'{"success": true, "client_type": "raspberry_pi"}', False),
+])
+def test_watchdog_api_probe_requires_a_healthy_pi_response(monkeypatch, status, body, healthy):
+    with BytesIO(body) as response:
+        response.status = status
+        urlopen = Mock(return_value=response)
+        if status >= 400:
+            urlopen.side_effect = HTTPError("http://localhost/api/device/info", status, "", {}, response)
+        monkeypatch.setattr(health_watchdog, "urlopen", urlopen)
+
+        assert health_watchdog.api_healthy("http://localhost/", 4) is healthy
+        urlopen.assert_called_once_with("http://localhost/api/device/info", timeout=4)
+        assert response.closed
 
 
 def test_healthy_watchdog_keeps_state_file_until_health_changes(tmp_path, monkeypatch):
