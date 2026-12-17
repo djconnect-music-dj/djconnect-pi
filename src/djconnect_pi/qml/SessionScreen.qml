@@ -191,8 +191,9 @@ Item {
         && !(composerPanel.visible || sessionIntroduction.panelVisible
             || outputsPanel.visible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
             || endConfirmationLoader.panelVisible || searchPanel.showing || replyFeedbackLoader.popupVisible)
-    readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
-    readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPanel.visible ? "requested" : "flow") : ""
+    readonly property var requestedMomentPresentation: requestedMoments ? requestedMoments.presentation : ({})
+    readonly property bool personaReactionSurface: liveContributionSurface && !momentsPopup.panelVisible
+    readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPopup.panelVisible ? "requested" : "flow") : ""
     function syncLiveContributionSurfaces() {
         if (!owner) return
         owner.setPersonaReactionSurface(personaReactionSurface)
@@ -211,11 +212,11 @@ Item {
         playfulLabel: screen.tr("session_reaction_playful")
         easterEggLabel: screen.tr("session_reaction_easter_egg")
         reactionHint: screen.tr("session_reaction_avatar_hint")
-        onMomentsRequested: momentsPanel.openFrom(currentAvatar)
+        onMomentsRequested: momentsPopup.openFrom(currentAvatar)
         onReactionRequested: (kind) => screen.owner.requestPersonaReaction(kind)
     }
-    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) Qt.callLater(function() {
-        if (!screen.momentsMenuAvailable) momentsPanel.close()
+    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPopup.panelVisible) Qt.callLater(function() {
+        if (!screen.momentsMenuAvailable) momentsPopup.close()
     })
     onLiveViewOpenChanged: {
         syncSessionVisibility()
@@ -567,14 +568,14 @@ Item {
             : (screen.flowImpressionPhoto || {}).moment_id === modelData.moment_id ? screen.flowImpressionPhoto : ({})
         function chooseImpressionPhoto(photoId) {
             if (requestedResult)
-                screen.requestedMoments.selectPhoto(modelData.moment_id, momentsPanel.detail.generation, photoId)
+                screen.requestedMoments.selectPhoto(modelData.moment_id, screen.requestedMomentPresentation.generation, photoId)
             else screen.owner.selectFlowImpressionPhoto(screen.state.session_id, modelData.moment_id, photoId)
         }
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
         readonly property bool dialogueAvailable: screen.state.composer_available && liveSources.ready
-            && (requestedResult ? screen.state.contribution_exploration && !!momentsPanel.detail.dialogue_available
+            && (requestedResult ? screen.state.contribution_exploration && !!screen.requestedMomentPresentation.dialogue_available
                 : typeof modelData.dialogue_deadline === "number")
         readonly property bool canAsk: dialogueAvailable && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
@@ -594,7 +595,7 @@ Item {
             if (!sent)
                 screen.followQuestionReply = false
             else if (requestedResult)
-                momentsPanel.close()
+                momentsPopup.close()
         }
         SessionFlowDelete {
             id: deleteAction
@@ -606,9 +607,9 @@ Item {
                 && !!screen.state.session_id && !!modelData.moment_id
                 && !screen.owner.busy && !screen.owner.questionBusy && !screen.showForecast
                 && !screen.vibeScapeActive && !screen.connectionOffline
-                && (!liveCard.requestedResult || momentsPanel.opened)
+                && (!liveCard.requestedResult || momentsPopup.panelOpened)
             scope: JSON.stringify([screen.composerContext, screen.state.session_id, modelData.moment_id,
-                liveCard.requestedResult ? momentsPanel.detail.generation : null])
+                liveCard.requestedResult ? screen.requestedMomentPresentation.generation : null])
             actionLabel: screen.tr("session_content_delete_action")
             contextText: momentBody.copyAllowed ? momentBody : null
             contextActions: (momentBody.copyAllowed ? [{name: "copy", label: screen.tr("copy_notice")}] : [])
@@ -748,7 +749,7 @@ Item {
                 RowLayout {
                     id: impressionPhotoChoices
                     objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotos" : "flowLiveImpressionPhotos"
-                    readonly property var selection: liveCard.requestedResult ? momentsPanel.detail : liveCard.impressionPhoto
+                    readonly property var selection: liveCard.requestedResult ? screen.requestedMomentPresentation : liveCard.impressionPhoto
                     readonly property var photoIds: liveSources.ready ? selection.photo_ids || [] : []
                     visible: photoIds.length > 1
                     Layout.fillWidth: true
@@ -811,10 +812,10 @@ Item {
                             onCardMenuRequested: position => deleteAction.openContext(momentBody, position)
                             copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
                                 && !screen.vibeScapeActive && liveCard.dialogueAvailable
-                                && (!liveCard.requestedResult || momentsPanel.opened)
+                                && (!liveCard.requestedResult || momentsPopup.panelOpened)
                                 && !liveCard.impression.lead && !liveCard.musicOrigin.relation_key
                             copyScope: JSON.stringify([screen.composerContext, modelData.moment_id,
-                                liveCard.requestedResult ? momentsPanel.detail.generation : null])
+                                liveCard.requestedResult ? screen.requestedMomentPresentation.generation : null])
                             text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
                             wrapMode: TextEdit.WordWrap
                             TapHandler {
@@ -1136,7 +1137,7 @@ Item {
             followQuestionReply = false
             return
         }
-        if (source === "requested") momentsPanel.close()
+        if (source === "requested") momentsPopup.close()
         if (historical) navigate("session")
     }
     function submitQuestion() {
@@ -1691,7 +1692,7 @@ Item {
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
             && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
-                || momentsPanel.visible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
+                || momentsPopup.panelVisible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
     property var archiveSearchHandoff: null
@@ -1737,7 +1738,7 @@ Item {
         clearComposer()
         closePlaybackPanels()
         if (musicCanvasPanel) musicCanvasPanel.close()
-        if (momentsPanel) momentsPanel.close()
+        if (momentsPopup) momentsPopup.close()
         if (sessionIntroduction) sessionIntroduction.close()
         if (searchPanel) searchPanel.closeSearch()
         if (searchInput) searchInput.clear()
@@ -5898,14 +5899,33 @@ Item {
             }
         }
     }
-    GlassPopup {
+    Loader {
+        id: momentsPopup
+        objectName: "sessionRequestedMomentsLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        readonly property bool panelOpened: !!item && item.opened
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: RequestedMomentsPopup { parent: screen }
+
+        function openFrom(avatar) {
+            if (!screen.momentsMenuAvailable) return
+            requested = true
+            if (!item || !item.openFrom(avatar)) requested = panelVisible
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component RequestedMomentsPopup: GlassPopup {
         id: momentsPanel
         objectName: "sessionRequestedMomentsPanel"
         property Item opener: null
         readonly property bool showingForYou: !!screen.owner && screen.owner.forYouDetailOpen === true
         readonly property bool forYouAvailable: !!screen.owner && screen.owner.forYouAvailable === true
         property string manuallyHeldScope: ""
-        readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
+        readonly property var detail: screen.requestedMomentPresentation
         readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
         readonly property string resultId: (detail.card || {}).moment_id || ""
         readonly property string readingScope: resultId ? detail.generation + ":" + resultId : ""
@@ -5962,12 +5982,11 @@ Item {
             }
         }
         function openFrom(avatar) {
-            if (!screen.momentsMenuAvailable) return
             const momentsOpened = screen.requestedMoments && screen.requestedMoments.open()
-            if (momentsOpened || forYouAvailable) {
-                opener = avatar
-                open()
-            }
+            if (!momentsOpened && !forYouAvailable) return false
+            opener = avatar
+            open()
+            return true
         }
         function returnFromForYou() {
             if (screen.owner) screen.owner.closeForYou()
@@ -5988,6 +6007,9 @@ Item {
             if (opener && opener.visible && screen.momentsMenuAvailable)
                 opener.forceActiveFocus(Qt.PopupFocusReason)
             opener = null
+            Qt.callLater(() => {
+                if (!momentsPopup.panelVisible) momentsPopup.requested = false
+            })
         }
         contentItem: ColumnLayout {
             spacing: 12

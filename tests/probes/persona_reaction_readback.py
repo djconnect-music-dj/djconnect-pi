@@ -231,15 +231,16 @@ try:
     badge_icon = avatar.findChild(QObject, "sessionAvatarActionBadgeIcon")
     assert badge is not None and badge.property("visible") and badge_icon.property("iconName") == "more"
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
-    moments = window.findChild(QObject, "sessionRequestedMomentsPanel")
+    moments = window.findChild(QObject, "sessionRequestedMomentsLoader")
     assert moments is not None
+    assert (moments.property("item") is not None) == (width == 1200)
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
     assert avatar.property("tapCount") == 1
     backend._shared_settings_state["text_reaction_context"]["revision"] = 8
     backend.sharedSettingsChanged.emit()
     QTest.qWait(avatar.property("reactionTapInterval") + 80)
     assert avatar.property("reactionAvailable") and avatar.property("tapCount") == 0
-    assert not calls and not moments.property("visible")
+    assert not calls and not moments.property("panelVisible")
 
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
     sequence = QTest.touchEvent(window, touch_device, False)
@@ -278,7 +279,7 @@ try:
     backend._session_executor.submit.reset_mock()
     assert find_item(window.contentItem(), "launchSplash") is None
     touch_tap(avatar)
-    assert moments.property("visible") and not calls, (
+    assert moments.property("panelVisible") and not calls, (
         avatar.mapToScene(QPointF()), avatar.property("momentsAvailable"), avatar.property("tapCount"),
         owner.requestedMoments.presentation, window.isActive(), calls,
     )
@@ -384,8 +385,10 @@ try:
     control.changed.emit()
     QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
     assert not keep_reading.property("checked")
-    QMetaObject.invokeMethod(moments, "close")
+    assert QMetaObject.invokeMethod(moments, "close")
     QTest.qWait(250)
+    assert not moments.property("panelVisible")
+    assert (moments.property("item") is not None) == (width == 1200)
     backend._question_executor.submit.reset_mock()
     owner.playMomentOnSpeaker("requested-album")
     backend._question_executor.submit.assert_not_called()
@@ -393,7 +396,7 @@ try:
     backend.sharedSettingsChanged.emit()
 
     tap(avatar, 2)
-    assert calls == ["playful"] and not moments.property("visible")
+    assert calls == ["playful"] and not moments.property("panelVisible")
     text = find_item(window.contentItem(), "sessionPersonaReactionText")
     assert text is not None and text.property("text") == "Laat die plaat maar draaien."
     assert text.mapToScene(QPointF()).y() < window.height()
@@ -404,7 +407,7 @@ try:
     backend._shared_settings_state["text_reaction_context"].update(announcement_output=output, revision=9)
     backend.sharedSettingsChanged.emit()
     tap(avatar, 3)
-    assert calls == ["playful", "easter_egg"] and not moments.property("visible")
+    assert calls == ["playful", "easter_egg"] and not moments.property("panelVisible")
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is not None
     backend._shared_settings_state["available"] = False
     backend.sharedSettingsChanged.emit()
@@ -427,24 +430,26 @@ try:
     QTest.qWait(200)
     avatar_point = avatar.mapToScene(QPointF(avatar.width() / 2, avatar.height() / 2)).toPoint()
     QTest.mouseClick(window, Qt.RightButton, Qt.NoModifier, avatar_point)
-    assert menu.property("visible") and not moments.property("visible")
+    assert menu.property("visible") and not moments.property("panelVisible")
     QMetaObject.invokeMethod(menu, "close")
     QTest.qWait(200)
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
     QTest.qWait(1100)
     QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, avatar_point)
-    assert menu.property("visible") and not moments.property("visible")
+    assert menu.property("visible") and not moments.property("panelVisible")
     QTest.qWait(150)
     tap(find_item(window.contentItem(), "sessionAvatarMoments"))
-    assert moments.property("visible") and not menu.property("visible")
+    assert moments.property("panelVisible") and not menu.property("visible")
     assert calls == ["playful", "easter_egg"]
 
     print(f"{width}: waiting avatar gestures, menu and DJ Moments confirmed")
 
     # Moments and persona are independent closed gates. A paused waiting
     # avatar used to disappear when only the persona lane was qualified.
-    QMetaObject.invokeMethod(moments, "close")
+    assert QMetaObject.invokeMethod(moments, "close")
     QTest.qWait(250)
+    assert not moments.property("panelVisible")
+    assert (moments.property("item") is not None) == (width == 1200)
     policy["commands"].append(PERSONA_REACTION_OBSERVE)
     owner._caps.pop("ask_dj_moments")
     owner._session["broadcast"] = {
