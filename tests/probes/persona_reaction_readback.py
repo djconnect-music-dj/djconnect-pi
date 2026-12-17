@@ -368,6 +368,22 @@ try:
     requested_card["speaker_replay"] = {**original_replay, "fingerprint": "replacement-text"}
     assert not current_source()
     requested_card["speaker_replay"] = original_replay
+    keep_reading = find_item(window.contentItem(), "keepReadingRequestedMoment")
+    assert keep_reading is not None and not keep_reading.property("checked")
+    tap(keep_reading)
+    assert keep_reading.property("checked")
+    control = owner.requestedMoments
+    control._generation += 1
+    control.changed.emit()
+    QTest.qWait(120)
+    assert not keep_reading.property("checked")
+    point = keep_reading.mapToScene(keep_reading.boundingRect().center()).toPoint()
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+    assert keep_reading.property("pressed")
+    control._generation += 1
+    control.changed.emit()
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+    assert not keep_reading.property("checked")
     QMetaObject.invokeMethod(moments, "close")
     QTest.qWait(250)
     backend._question_executor.submit.reset_mock()

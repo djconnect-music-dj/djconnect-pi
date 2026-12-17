@@ -5809,11 +5809,12 @@ Item {
         property Item opener: null
         readonly property bool showingForYou: !!screen.owner && screen.owner.forYouDetailOpen === true
         readonly property bool forYouAvailable: !!screen.owner && screen.owner.forYouAvailable === true
-        property string manuallyHeldResult: ""
+        property string manuallyHeldScope: ""
         readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
         readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
         readonly property string resultId: (detail.card || {}).moment_id || ""
-        readonly property bool manualReadingHeld: resultId.length > 0 && resultId === manuallyHeldResult
+        readonly property string readingScope: resultId ? detail.generation + ":" + resultId : ""
+        readonly property bool manualReadingHeld: !!readingScope && readingScope === manuallyHeldScope
         readonly property bool readingHeld: opened && !showingForYou && resultId.length > 0
             && (manualReadingHeld || contentDeletePanel.visible || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
                 || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
@@ -5833,7 +5834,7 @@ Item {
         readonly property var readingPresentation: resultId ? {
             moment: resultId, generation: detail.generation, visible: resultInViewport, held: readingHeld
         } : null
-        onResultIdChanged: manuallyHeldResult = ""
+        onReadingScopeChanged: manuallyHeldScope = ""
         onReadingPresentationChanged: {
             const current = readingPresentation
             if (current) Qt.callLater(function() {
@@ -5887,7 +5888,7 @@ Item {
         }
         onClosed: {
             if (showingForYou) returnFromForYou()
-            manuallyHeldResult = ""
+            manuallyHeldScope = ""
             if (screen.requestedMoments) screen.requestedMoments.close()
             if (opener && opener.visible && screen.momentsMenuAvailable)
                 opener.forceActiveFocus(Qt.PopupFocusReason)
@@ -6118,12 +6119,19 @@ Item {
             }
             GlassButton {
                 objectName: "keepReadingRequestedMoment"
+                property string pressedScope: ""
                 visible: !momentsPanel.showingForYou && momentsPanel.resultId.length > 0
                 checked: momentsPanel.manualReadingHeld
                 text: screen.tr(checked ? "ask_moments_release_reading" : "ask_moments_keep_reading")
                 wrapText: true
                 Layout.fillWidth: true
-                onClicked: momentsPanel.manuallyHeldResult = checked ? "" : momentsPanel.resultId
+                onPressed: pressedScope = momentsPanel.readingScope
+                onCanceled: pressedScope = ""
+                onClicked: {
+                    if (pressedScope && pressedScope === momentsPanel.readingScope)
+                        momentsPanel.manuallyHeldScope = checked ? "" : pressedScope
+                    pressedScope = ""
+                }
             }
             GlassButton {
                 objectName: "refreshRequestedMomentChoices"
