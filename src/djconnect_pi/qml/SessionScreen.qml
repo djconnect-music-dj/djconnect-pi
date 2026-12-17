@@ -1874,11 +1874,13 @@ Item {
         onTriggered: if (screen.liveViewOpen) screen.owner.poll()
     }
     Timer {
+        objectName: "sessionArchiveInitialReadTimer"
         interval: 3000
         running: screen.historyViewOpen && screen.backend.paired && !screen.historyReadPending && !screen.searchRefreshPending
+            && !screen.currentHistory && !screen.state.history_loaded
         repeat: true
         triggeredOnStart: true
-        onTriggered: if (screen.historyViewOpen && !screen.currentHistory && !screen.state.history_loaded) screen.owner.loadHistory()
+        onTriggered: screen.owner.loadHistory()
     }
     Timer { objectName: "sessionHistoryRevalidationTimer"; interval: 15000; running: screen.historyViewOpen && screen.backend.paired; repeat: true; onTriggered: { if (!screen.state.saved_open_retry) screen.refreshHistory() } }
     Timer {

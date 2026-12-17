@@ -43,7 +43,8 @@ QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width, config_path = int(sys.argv[1]), Path(sys.argv[2])
 save_config(config_path, Config(
-    language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+    paired=True, device_token="fixture", ha_url="https://fixture.invalid", language="nl",
+    release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
     log_file=str(config_path.with_suffix(".log")),
 ))
 with patch.object(QTimer, "singleShot"):
@@ -131,8 +132,11 @@ try:
     assert not any(t.startswith("Stemming:") for t in copy)
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
-    # Only the session being opened needs an animated control.
     screen = expect("djSessionScreen")
+    initial_read = screen.findChild(QObject, "sessionArchiveInitialReadTimer")
+    refresh = screen.findChild(QObject, "sessionHistoryRevalidationTimer")
+    assert not initial_read.property("running") and refresh.property("running")
+    # Only the session being opened needs an animated control.
     assert row.findChild(QObject, "sessionArchiveRowOpening") is None
     assert screen.setProperty("openingArchiveSessionId", row.property("modelData")["session_id"])
     owner._set_running(98, "refresh")
