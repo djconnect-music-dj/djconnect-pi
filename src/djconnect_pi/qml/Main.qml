@@ -50,18 +50,16 @@ BrandWindow {
     }
     Connections {
         target: djconnect
-        function onProfileChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptIn.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
-        function onPairedChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptIn.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
+        function onProfileChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptInLoader.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
+        function onPairedChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptInLoader.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
         function onDemoModeChanged() {
             root.closeVibeScape()
-            musicDnaOptIn.close()
+            musicDnaOptInLoader.close()
             root.closeMusicDnaConfirmation()
         }
         function onMusicDnaChanged() {
             if (root.musicDnaConfirmationRevision !== djconnect.musicDnaContextRevision)
                 root.closeMusicDnaConfirmation()
-            if (musicDnaOptIn.visible && !musicDnaOptIn.currentProfile)
-                musicDnaOptIn.close()
         }
     }
     function openVibeScape(pickerTop) {
@@ -370,7 +368,7 @@ BrandWindow {
     readonly property string edgeBackRoute: {
         if (!root.active || root.screenBlanked || root.splashVisible || Overlay.overlay.visible
                 || (!djconnect.paired && !djconnect.demoMode)
-                || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptIn.visible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
+                || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptInLoader.panelVisible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
                 || root.shutdownConfirmOpen || root.clearLogsConfirmOpen || root.askDjClearConfirmOpen
                 || root.musicDnaDisableConfirmOpen || root.musicDnaClearConfirmOpen || (musicDiscoveryLoader.item && musicDiscoveryLoader.item.detailVisible))
             return ""
@@ -397,15 +395,13 @@ BrandWindow {
     }
 
     function openMusicDnaPrompt(discoveryConsent) {
-        if (musicDnaOptIn.visible || djconnect.musicDnaBusy || djconnect.musicDiscoveryBusy) return
-        musicDnaOptIn.discoveryConsent = discoveryConsent
-        musicDnaOptIn.profileRevision = djconnect.musicDnaContextRevision
-        musicDnaOptIn.open()
+        if (musicDnaOptInLoader.panelVisible || djconnect.musicDnaBusy || djconnect.musicDiscoveryBusy) return
+        musicDnaOptInLoader.openPrompt(discoveryConsent)
     }
 
     function offerMusicDnaOptIn(screen) {
         if (screen !== activeScreen || !active || screenBlanked || splashVisible
-                || musicDnaOptIn.visible || djconnect.musicDiscoveryBusy
+                || musicDnaOptInLoader.panelVisible || djconnect.musicDiscoveryBusy
                 || (!djconnect.demoMode && djconnect.versionMismatchVisible)) return
         if (djconnect.offerMusicDnaOptIn(djconnect.musicDnaContextRevision))
             root.openMusicDnaPrompt(false)
@@ -593,7 +589,7 @@ BrandWindow {
         sharedSessionScreen.closeSearchForSleep()
         root.closeMusicDnaConfirmation()
         root.closeDiscoveryDetail()
-        musicDnaOptIn.close()
+        musicDnaOptInLoader.close()
     }
 
     function restoreSessionFromSleep() {
@@ -10143,7 +10139,32 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    Loader {
+        id: musicDnaOptInLoader
+        objectName: "musicDnaOptInLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !root.lowMemoryProfile || requested
+
+        function openPrompt(discoveryConsent) {
+            requested = true
+            if (!item) return
+            item.discoveryConsent = discoveryConsent
+            item.profileRevision = djconnect.musicDnaContextRevision
+            item.open()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: MusicDnaOptInSheet {
+            onClosed: Qt.callLater(() => {
+                if (!musicDnaOptInLoader.panelVisible) musicDnaOptInLoader.requested = false
+            })
+        }
+    }
+    component MusicDnaOptInSheet: GlassSheet {
         id: musicDnaOptIn
         objectName: "musicDnaOptInSheet"
         property bool discoveryConsent: false
@@ -10156,6 +10177,7 @@ BrandWindow {
         property string activationError: ""
         z: 86
         onRequestBusyChanged: finishActivation()
+        onCurrentProfileChanged: if (!currentProfile && visible) close()
         onClosed: {
             profileRevision = -1
             activationPending = false
