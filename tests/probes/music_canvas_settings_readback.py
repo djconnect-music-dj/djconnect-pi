@@ -346,10 +346,20 @@ click(choice, choice.width() / 2)
 assert window.property("writes") == 1 and window.property("composition") == "free"
 assert composition.property("text") == "canvas_composition_free"
 click(composition, composition.width() / 2)
+
+# The shared footer must discard a press started on the previous screen.
+requests = window.property("artworkRequests")
+point = new_artwork.mapToScene(new_artwork.boundingRect().center()).toPoint()
+QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+assert new_artwork.property("down")
 window.setProperty("screenId", "second")
 QTest.qWait(160)
+QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+assert window.property("artworkRequests") == requests
 assert not fields.property("active") and item_named("musicCanvasChoice-composition") is None
 assert item_named("musicCanvasNewArtwork").isVisible()
+click(new_artwork, new_artwork.width() / 2)
+assert window.property("artworkRequests") == requests + 1
 click(settings, settings.width() - 12)
 assert fields.property("active")
 assert item_named("musicCanvasOption-composition-free") is None

@@ -715,6 +715,11 @@ GlassSheet {
             iconName: "image"
             busy: !!panel.target.artwork_pending
             enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
+            readonly property string actionTarget: visible && enabled ? (panel.target.id || "") : ""
+            property string pressedTarget: ""
+            onActionTargetChanged: pressedTarget = ""
+            onPressed: pressedTarget = actionTarget
+            onCanceled: pressedTarget = ""
             opacity: enabled || busy ? 1 : 0.4
             implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
             Accessible.description: busy ? panel.tr("working") : ""
@@ -767,7 +772,11 @@ GlassSheet {
                     }
                 }
             }
-            onClicked: panel.controller.newArtwork()
+            onClicked: {
+                const target = pressedTarget
+                pressedTarget = ""
+                if (target && target === actionTarget) panel.controller.newArtwork()
+            }
         }
         GlassButton {
             objectName: "musicCanvasDone"
