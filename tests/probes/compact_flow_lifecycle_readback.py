@@ -199,6 +199,7 @@ def check_artwork_targets(view, sid, repeater, flick):
 
 try:
     QTest.qWait(250)
+    assert (screen.findChild(QObject, "liveImpressionPhotoViewer") is None) == compact
     scroll = screen.findChild(QObject, "sessionHistoryScroll")
     flick = scroll.property("contentItem")
     rows = screen.findChild(QObject, "sessionConversationRows")

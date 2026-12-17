@@ -234,7 +234,7 @@ Item {
         onEntryArtworkRequested: (sessionId, entryId) =>
             screen.owner.prepareRetainedEntryArtwork(sourceView, sessionId, entryId)
         onSavedPhotoRequested: (sessionId, entryId, photoId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId, photoId)
-        onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
+        onSavedPhotoDetailsRequested: frame => photoViewerLoader.openFrom(frame)
     }
     property Item revealedFlowAction: null
     readonly property bool trackArtworkAvailable: playbackMetadata.visible && playbackSources.ready
@@ -697,7 +697,7 @@ Item {
                     detailsLabel: screen.tr("live_impression_view_photo")
                     compact: screen.compact
                     lowMemory: screen.lowMemoryProfile
-                    onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
+                    onDetailsRequested: photoViewerLoader.openFrom(liveImpressionFrame)
                 }
                 BrandBusyIndicator {
                     objectName: "liveImpressionPhotoProgress"
@@ -5749,11 +5749,28 @@ Item {
             }
         }
     }
-    LiveImpressionPhotoViewer {
-        id: photoViewer
-        translate: screen.tr
-        lowMemory: screen.lowMemoryProfile
-        onInputActivity: screen.popupInputActivity()
+    Loader {
+        id: photoViewerLoader
+        property bool requested: false
+        readonly property bool holdsRequestedResult: !!item && item.holdsRequestedResult
+        active: !screen.lowMemoryProfile || requested
+
+        function openFrom(frame) {
+            if (!frame || !frame.visible || !frame.photo.source) return
+            requested = true
+            if (item) item.openFrom(frame)
+        }
+
+        sourceComponent: LiveImpressionPhotoViewer {
+            parent: screen
+            translate: screen.tr
+            lowMemory: screen.lowMemoryProfile
+            onInputActivity: screen.popupInputActivity()
+            onClosed: Qt.callLater(() => {
+                if (photoViewerLoader.item && !photoViewerLoader.item.visible)
+                    photoViewerLoader.requested = false
+            })
+        }
     }
     SessionIntroduction {
         id: sessionIntroduction
@@ -5853,7 +5870,7 @@ Item {
         readonly property bool manualReadingHeld: !!readingScope && readingScope === manuallyHeldScope
         readonly property bool readingHeld: opened && !showingForYou && resultId.length > 0
             && (manualReadingHeld || contentDeletePanel.visible || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
-                || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
+                || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewerLoader.holdsRequestedResult)
         readonly property bool resultInViewport: {
             const card = requestedCard.item
             const viewport = momentsScroll.contentItem
