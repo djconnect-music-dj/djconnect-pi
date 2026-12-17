@@ -4034,6 +4034,7 @@ BrandWindow {
                 PageToolbar { id: moreToolbar; title: root.tr("more") }
 
                 PageScrollView {
+                    id: moreMenuScroll
                     bottomOverlay: parent.anchors.bottomMargin
                     objectName: "moreMenuScroll"
                     Layout.fillWidth: true
@@ -4041,6 +4042,18 @@ BrandWindow {
                     contentWidth: availableWidth
                     clip: true
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
+                    Connections {
+                        target: moreMenuScroll.insetBounds.viewport
+                        function onDraggingChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                        function onContentYChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                    }
                     GridLayout {
                         width: parent.width
                         columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))
