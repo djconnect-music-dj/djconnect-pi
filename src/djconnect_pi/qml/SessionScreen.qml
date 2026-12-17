@@ -188,7 +188,7 @@ Item {
         && ((!!requestedMoments && requestedMoments.available) || (!!owner && owner.forYouAvailable === true))
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
-        && !(composerPanel.visible || sessionIntroduction.visible
+        && !(composerPanel.visible || sessionIntroduction.panelVisible
             || outputsPanel.visible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
             || endConfirmation.visible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
@@ -2167,10 +2167,8 @@ Item {
             if (!screen.owner.busy) searchPanel.scheduleTypedSearch()
         }
         function onSessionStarted(sessionId) {
-            if (screen.liveViewOpen && screen.backend.claimSessionIntroduction(sessionId)) {
-                sessionIntroduction.startedSessionId = sessionId
-                sessionIntroduction.open()
-            }
+            if (screen.liveViewOpen && screen.backend.claimSessionIntroduction(sessionId))
+                sessionIntroduction.begin(sessionId)
         }
         function onSearchUpdated() { searchPosition.restart() }
         function onContextCleared() { screen.cancelArchiveRead(); screen.clearFlowReturn(); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; readingRestore.stop(); screen.pendingReadingAnchor = ""; screen.readingOffset = 0; screen.closeTransient(); if (screen.historical) screen.navigate(screen.currentHistory ? "session" : "more"); screen.historyReadPending = false }
@@ -5792,12 +5790,33 @@ Item {
             })
         }
     }
-    SessionIntroduction {
+    Loader {
         id: sessionIntroduction
-        parent: Overlay.overlay
-        translate: screen.tr
-        activeSessionId: screen.state.session_id
-        targets: [toolbar, composerDock, artworkPlayback, screen.introductionNavigationTarget]
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function begin(sessionId) {
+            requested = true
+            if (item) {
+                item.startedSessionId = sessionId
+                item.open()
+            }
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: SessionIntroduction {
+            parent: Overlay.overlay
+            translate: screen.tr
+            activeSessionId: screen.state.session_id
+            targets: [toolbar, composerDock, artworkPlayback, screen.introductionNavigationTarget]
+            onClosed: Qt.callLater(() => {
+                if (!sessionIntroduction.panelVisible) sessionIntroduction.requested = false
+            })
+        }
     }
     component RequestedMomentChoice: GlassButton {
         id: row
