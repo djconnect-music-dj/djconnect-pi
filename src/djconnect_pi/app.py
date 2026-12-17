@@ -2732,6 +2732,7 @@ class DJConnectBackend(QObject):
         websocket_changed = latest.websocket_fast_path_enabled != self.cfg.websocket_fast_path_enabled
         if (
             latest.device_token == self.cfg.device_token
+            and latest.device_id == self.cfg.device_id
             and latest.paired == self.cfg.paired
             and latest.ha_url == self.cfg.ha_url
             and latest.device_name == self.cfg.device_name
@@ -2764,15 +2765,16 @@ class DJConnectBackend(QObject):
         language_changed = latest.language != self.cfg.language
         glass_changed = effective_glass_enabled(latest) != self.glassEnabled
         log_level_changed = latest.log_level != self.cfg.log_level
-        previous_profile = self._profile_cache_key()
+        previous_scope = self._profile_cache_key()
         self.cfg = latest
         self.client.cfg = self.cfg
-        if websocket_changed:
-            self.client.fast_path.update_config(self.cfg)
+        self.client.fast_path.update_config(self.cfg)
+        scope_changed = self._profile_cache_key() != previous_scope
+        if websocket_changed or scope_changed:
             self._invalidate_about_connection()
         if log_level_changed:
             self._apply_log_level()
-        if self._profile_cache_key() != previous_profile:
+        if scope_changed:
             self._clear_profile_scoped_caches()
         self._invalidate_shared_settings_if_context_changed()
         self.pairedChanged.emit()
@@ -7163,10 +7165,7 @@ class DJConnectBackend(QObject):
             self.settingsChanged.emit()
 
     def _private_read_context(self):
-        c = self.cfg
-        return (c.ha_url, c.device_id, c.device_token, c.paired, c.active_profile_id,
-                c.explicit_profile_id, c.private_session, c.active_profile_type,
-                c.active_profile_privacy_mode, c.language,
+        return (*self._profile_cache_key(), self.cfg.language,
                 getattr(getattr(self, "_session_controller", None), "_owner_epoch", 0))
 
     def _profile_read_result(self, data, context):
@@ -7188,8 +7187,10 @@ class DJConnectBackend(QObject):
         if timer is not None:
             timer.start()
 
-    def _profile_cache_key(self) -> tuple[str, str, str]:
-        return (self.cfg.active_profile_id, self.cfg.active_profile_type, self.cfg.active_profile_privacy_mode)
+    def _profile_cache_key(self):
+        c = self.cfg
+        return (c.ha_url, c.device_id, c.device_token, c.paired, c.active_profile_id,
+                c.explicit_profile_id, c.private_session, c.active_profile_type, c.active_profile_privacy_mode)
 
     def _clear_profile_scoped_caches(self, *, preserve_session=False) -> None:
         if self._media_list_load_failures:

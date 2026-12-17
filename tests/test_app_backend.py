@@ -6934,6 +6934,44 @@ def test_backend_sync_config_updates_device_name_when_it_is_the_only_change(tmp_
     settings_changed.assert_called_once()
 
 
+@pytest.mark.parametrize(("field", "replacement"), [
+    ("ha_url", "https://external.fixture.invalid"),
+    ("device_id", "djconnect-raspberry-pi-999999999999"),
+    ("device_token", "replacement-fixture-token"),
+    ("explicit_profile_id", "replacement-profile"),
+    ("private_session", True),
+])
+def test_config_reload_withdraws_media_from_the_previous_pairing_scope(tmp_path: Path, field, replacement) -> None:
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(paired=True, device_token="fixture-token", ha_url="http://ha.fixture.invalid",
+                             device_id="djconnect-raspberry-pi-111111111111", active_profile_id="fixture-profile"))
+    backend = DJConnectBackend(path)
+    backend._set_backend_available(True)
+    backend._queue_items = [{"title": "Old queue"}]
+    backend._playlist_items = [{"title": "Old playlist"}]
+    backend.djSession._session = {"session_id": "old-session", "runtime_state": "active"}
+    backend._music_dna_summary = "Old Music DNA"
+    previous_revision = backend.musicDnaContextRevision
+    previous_context = backend._private_read_context()
+    backend._apply_about_connection_origin(previous_context, "http://ha.fixture.invalid", elapsed_time())
+    assert backend.aboutConnectionOrigin
+    replacement_config = load_config(path)
+    setattr(replacement_config, field, replacement)
+    save_config(path, replacement_config)
+
+    backend._sync_config_from_disk()
+
+    assert getattr(backend.cfg, field) == replacement
+    assert backend.client.fast_path.cfg is backend.cfg
+    assert not backend.queueItems and not backend.playlistItems
+    assert not backend.djSession.runtimeHeader["session_id"]
+    assert not backend.aboutConnectionOrigin and not backend.musicDnaSummary
+    assert backend.musicDnaContextRevision != previous_revision
+    assert not backend._profile_result_current(backend._profile_read_result({}, previous_context))
+    backend.shutdown()
+
+
 def test_profile_reload_rejects_an_export_picker_from_the_previous_profile(tmp_path: Path) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
