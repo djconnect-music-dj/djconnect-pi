@@ -22,6 +22,7 @@ from html import escape
 from importlib.resources import files
 from itertools import islice
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 from urllib.parse import urlencode, urlparse, urlsplit
 from uuid import uuid4
@@ -8073,13 +8074,13 @@ def cached_image_url(url: str, ttl_seconds: int = 24 * 60 * 60, timeout_seconds:
             return target.as_uri()
         with requests.get(url, timeout=timeout_seconds, stream=True) as response:
             response.raise_for_status()
-            cached = QSaveFile(str(target))
-            if not cached.open(QIODevice.OpenModeFlag.WriteOnly):
-                return url
-            for chunk in response.iter_content(chunk_size=64 * 1024):
-                if cached.write(chunk) != len(chunk):
-                    return url
-            return target.as_uri() if cached.commit() else url
+            with TemporaryDirectory(dir=cache_dir) as staging:
+                download = Path(staging) / target.name
+                with download.open("wb") as cached:
+                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                        cached.write(chunk)
+                download.replace(target)
+        return target.as_uri()
     except Exception as exc:  # noqa: BLE001 - remote artwork is an optional cache enhancement
         _LOGGER.debug("Album art cache fallback for %s: %s", url, exc)
         return url
