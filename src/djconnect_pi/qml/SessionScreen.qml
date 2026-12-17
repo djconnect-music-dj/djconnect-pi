@@ -7151,6 +7151,18 @@ Item {
             id: djSettingsScroll
             clip: true; contentWidth: availableWidth; contentHeight: djSettingsEditor.implicitHeight
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            TapHandler {
+                onPressedChanged: if (pressed) screen.popupInputActivity()
+            }
+            Connections {
+                target: djSettingsScroll.contentItem
+                function onDraggingChanged() {
+                    if (target.dragging) screen.popupInputActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) screen.popupInputActivity()
+                }
+            }
             Loader {
                 id: djSettingsEditor
                 active: sessionDjSettings.visible
