@@ -162,7 +162,7 @@ try:
         "success": True, "contract_version": 1, "session_id": sid,
         "types": [{"type_id": "session", "moment_type": "session", "order": 0, "available": True,
                    "label": {lang: "Over de sessie" for lang in ("nl", "de", "en", "es", "fr")},
-                   "subject": {"subject_ref": "fixture-session", "title": "Sessie"}}],
+                   "subject": {"subject_ref": "fixture-session", "title": "Over de sessie", "subtitle": "Huidige luistersessie"}}],
     })
     compact = width == 720
     owner.transport.moments_action = Mock(side_effect=AssertionError("A catalogue read must not submit a Moment"))
@@ -271,6 +271,8 @@ try:
     QTest.qWait(170)
     offered = find_item(window.contentItem(), "sessionRequestedMoment-session")
     assert offered is not None and offered.isEnabled()
+    details = QQmlExpression(QQmlEngine.contextForObject(offered), offered, "JSON.stringify(subjectDetails)")
+    assert details.evaluate() == ('["Huidige luistersessie"]', False)
     if playing:
         for_you = find_item(window.contentItem(), "sessionRequestedMomentForYou")
         assert for_you is not None and for_you.isEnabled()

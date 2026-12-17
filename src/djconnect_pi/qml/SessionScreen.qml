@@ -6066,7 +6066,7 @@ Item {
                                     const context = momentsPanel.detail.subject_context || {}
                                     const header = [context.artist, context.album, context.track_title]
                                     return [modelData.subject_title, modelData.subject_subtitle]
-                                        .filter((line, index, lines) => !!line && !header.includes(line)
+                                        .filter((line, index, lines) => !!line && line !== modelData.title && !header.includes(line)
                                             && lines.indexOf(line) === index)
                                 }
                                 objectName: "sessionRequestedMoment-" + modelData.type_id
