@@ -190,8 +190,6 @@ BrandWindow {
     property int motionAmbient: wallProfile ? 4200 : 0
     property bool splashVisible: true
     property string activeScreen: "session"
-    readonly property bool moreRouteOpen: ["more", "askdj", "history", "playlists", "games", "settings",
-        "musicdna", "legal", "privacy", "feedback"].includes(activeScreen)
     property bool settingsOpen: activeScreen === "settings"
     property bool gamesOpen: activeScreen === "games"
     property bool gamesUnlocked: false
@@ -4031,15 +4029,15 @@ BrandWindow {
         visible: !root.aboutOpen && (root.activeScreen === "more" || root.activeScreen === "feedback")
         z: 16
         property bool hasOpened: false
-        property real scrollOffset: 0
         onVisibleChanged: if (visible) hasOpened = true
 
         ModalBlocker {}
 
         Loader {
             anchors.fill: parent
-            // Keep native focus when returning from a More subpage.
-            active: !root.lowMemoryProfile || morePanel.visible || (root.moreRouteOpen && morePanel.hasOpened)
+            // Defer compact startup allocation, then retain the live menu so
+            // native scroll and keyboard focus survive secondary routes.
+            active: !root.lowMemoryProfile || morePanel.hasOpened || morePanel.visible
             sourceComponent: ColumnLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 24
@@ -4059,27 +4057,6 @@ BrandWindow {
                     contentWidth: availableWidth
                     clip: true
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    property bool restoringOffset: root.lowMemoryProfile && morePanel.scrollOffset > 0
-                    function scheduleRestore() {
-                        if (restoringOffset) restoreMorePosition.restart()
-                    }
-                    Component.onCompleted: scheduleRestore()
-                    Connections {
-                        target: moreMenuScroll.insetBounds
-                        function onEndChanged() { moreMenuScroll.scheduleRestore() }
-                        function onAppliedViewportChanged() { moreMenuScroll.scheduleRestore() }
-                    }
-                    Timer {
-                        id: restoreMorePosition
-                        interval: 0
-                        onTriggered: {
-                            const bounds = moreMenuScroll.insetBounds
-                            if (!bounds.viewport || bounds.appliedViewport !== bounds.viewport || bounds.end <= bounds.start)
-                                return
-                            bounds.viewport.contentY = bounds.clamp(bounds.start + morePanel.scrollOffset)
-                            moreMenuScroll.restoringOffset = false
-                        }
-                    }
                     TapHandler {
                         onPressedChanged: if (pressed) root.recordActivity()
                     }
@@ -4090,10 +4067,6 @@ BrandWindow {
                         }
                         function onContentYChanged() {
                             if (target.dragging) root.recordActivity()
-                            if (root.lowMemoryProfile && morePanel.visible && !moreMenuScroll.restoringOffset) {
-                                const bounds = moreMenuScroll.insetBounds
-                                morePanel.scrollOffset = bounds.clamp(target.contentY) - bounds.start
-                            }
                         }
                     }
                     GridLayout {
@@ -9595,9 +9568,7 @@ BrandWindow {
                     text: root.tr(modelData.key)
                     objectName: "appTab-" + modelData.screen
                     iconName: modelData.icon
-                    currentTab: root.aboutOpen ? modelData.screen === "more" : root.activeScreen === modelData.screen
-                        || (modelData.screen === "session" && root.activeScreen === "session-history")
-                        || (modelData.screen === "more" && root.moreRouteOpen)
+                    currentTab: root.aboutOpen ? modelData.screen === "more" : root.activeScreen === modelData.screen || (modelData.screen === "session" && root.activeScreen === "session-history") || (modelData.screen === "more" && ["askdj", "history", "playlists", "games", "settings", "musicdna", "legal", "privacy", "feedback"].indexOf(root.activeScreen) >= 0)
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     onClicked: {

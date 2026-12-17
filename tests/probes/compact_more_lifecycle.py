@@ -150,24 +150,13 @@ try:
     assert legal.property("activeFocus")
 
     if width < 900:
-        if not baseline:
-            assert layer.property("scrollOffset") == offset - flick.property("originY") + flick.property("topMargin")
         click(named("appTab-session"))
         assert window.property("activeScreen") == "session"
         assert named("moreMenuScroll") is None
-        if not baseline:
-            QTest.qWait(90)
-            assert window.findChild(QObject, "moreMenuScroll") is None
-            assert 1 + len(layer.findChildren(QObject)) == closed_count
-            assert layer.property("scrollOffset") > 0
         click(named("appTab-more"))
         assert window.property("activeScreen") == "more"
-        scroll = named("moreMenuScroll")
-        assert scroll is not None
-        QTest.qWait(90)
-        restored_offset = scroll.property("contentItem").property("contentY")
-        assert restored_offset == offset, (restored_offset, offset, layer.property("scrollOffset"))
-        tab_to(named("openLegal"))
+        assert named("moreMenuScroll") == scroll
+        assert flick.property("contentY") == offset
     counts = tuple(pool.submit.call_count for pool in (
         backend._executor, backend._session_executor, backend._question_executor))
     # The initial Session read can finish scheduling after a wide fixture has
