@@ -437,6 +437,12 @@ Item {
         onOpened: {
             selectionText.forceActiveFocus()
             selectionText.selectAll()
+            Qt.callLater(() => {
+                if (lineSelection.opened) {
+                    const viewport = selectionScroll.contentItem
+                    viewport.contentY = viewport.originY
+                }
+            })
         }
         onAboutToHide: view.selectedLine = null
         contentItem: ColumnLayout {
@@ -448,13 +454,30 @@ Item {
                 color: BrandTheme.colors.text
             }
             ScrollView {
+                id: selectionScroll
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(64, Math.min(selectionText.implicitHeight, view.height / 2))
                 contentWidth: availableWidth
                 clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: ScrollBar {
+                    objectName: "logsLineSelectionScrollBar"
+                    policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                    orientation: Qt.Vertical
+                    interactive: true
+                    width: 36
+                    height: selectionScroll.availableHeight
+                    minimumSize: Math.min(1, 32 / height)
+                    leftPadding: 13
+                    rightPadding: 13
+                    onPressedChanged: if (pressed) view.inputActivity()
+                    onPositionChanged: if (pressed) view.inputActivity()
+                }
                 TextArea {
                     id: selectionText
                     objectName: "logsLineSelectionText"
+                    width: selectionScroll.availableWidth
+                    rightPadding: Math.max(leftPadding, selectionScroll.effectiveScrollBarWidth)
                     text: view.selectedLine ? view.selectedLine.text : ""
                     textFormat: TextEdit.PlainText
                     readOnly: true
