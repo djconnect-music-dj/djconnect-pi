@@ -95,6 +95,9 @@ QTest.qWait(500)
 
 try:
     content = window.contentItem()
+    pin_loader = window.findChild(QObject, "gamesPinLoader")
+    assert pin_loader is not None
+    assert (pin_loader.property("item") is not None) == (width >= 900)
     assert (find(content, "gamesPanel") is not None) == (width >= 900)
     wait_for(lambda: find(content, "openGamesMenuItem") is not None, "Missing Games menu item")
     wait_for_frame(window)
@@ -121,6 +124,7 @@ try:
     assert window.property("activeScreen") == "more"
     QTest.qWait(120)
     assert (find(content, "gamesPanel") is not None) == (width >= 900)
+    assert (pin_loader.property("item") is not None) == (width >= 900)
     window.setProperty("activeScreen", "games")
     QTest.qWait(220)
     game = find(content, "gamesPanel")
@@ -138,6 +142,8 @@ try:
     click(window, center(find(content, "gamePinSubmit")))
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")
+    wait_for(lambda: (pin_loader.property("item") is not None) == (width >= 900),
+             "Compact Games PIN prompt was retained after unlocking")
     start = find(game, "gameStart")
     pad = find(game, "gameDirectionPad")
     card = find(game, "gameContentCard")

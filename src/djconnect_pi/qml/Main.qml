@@ -9485,13 +9485,25 @@ BrandWindow {
         }
     }
 
-    GamePinPopup {
-        translate: key => root.tr(key)
-        visible: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
+    Loader {
+        id: gamesPinLoader
+        objectName: "gamesPinLoader"
+        readonly property bool needsPin: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
             && !root.splashVisible && !djconnect.versionMismatchVisible && !djconnect.logsVisible
-        onUnlocked: root.gamesUnlocked = true
-        onCancelled: root.activeScreen = "more"
-        onActivity: root.recordActivity()
+        property bool requested: false
+        active: !root.lowMemoryProfile || requested
+        onNeedsPinChanged: if (needsPin) requested = true
+        sourceComponent: GamePinPopup {
+            parent: root.contentItem
+            translate: root.tr
+            visible: gamesPinLoader.needsPin
+            onUnlocked: root.gamesUnlocked = true
+            onCancelled: root.activeScreen = "more"
+            onActivity: root.recordActivity()
+            onClosed: Qt.callLater(() => {
+                if (!gamesPinLoader.needsPin) gamesPinLoader.requested = false
+            })
+        }
     }
 
     Loader {
