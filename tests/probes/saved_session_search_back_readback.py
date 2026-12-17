@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
@@ -19,6 +19,12 @@ def visible_item(parent, name):
     if parent.isVisible() and parent.objectName() == name:
         return parent
     return next((match for child in parent.childItems() if (match := visible_item(child, name))), None)
+
+
+def visible_key(parent, label):
+    if parent.isVisible() and parent.property("text") == label and parent.property("down") is not None:
+        return parent
+    return next((match for child in parent.childItems() if (match := visible_key(child, label))), None)
 
 
 def click(window, name):
@@ -180,6 +186,13 @@ try:
     click(window, "sessionToolbarSearch")
     field = expect("sessionSearchInput")
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
+    keyboard = expect("searchTouchKeyboard")
+    letter = visible_key(keyboard, "q")
+    assert letter is not None
+    popup_activity = QSignalSpy(screen.popupInputActivity)
+    point = letter.mapToScene(letter.boundingRect().center()).toPoint()
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+    assert popup_activity.count() == 1 and field.property("text") == "q"
     field.setProperty("text", "Zilverviool")
     QTest.qWait(120)
     click(window, "sessionSearchSubmit")
