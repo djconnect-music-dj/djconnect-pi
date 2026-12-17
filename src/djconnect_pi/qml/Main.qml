@@ -10675,6 +10675,18 @@ BrandWindow {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 contentWidth: availableWidth
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: aboutScroll.insetBounds.viewport
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
 
                 ColumnLayout {
                     width: Math.max(0, aboutScroll.availableWidth)
