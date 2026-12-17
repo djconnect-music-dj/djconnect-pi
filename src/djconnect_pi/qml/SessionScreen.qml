@@ -6952,6 +6952,18 @@ Item {
                 Layout.preferredHeight: Math.min(momentInsightContent.implicitHeight, screen.height * 0.58)
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                Connections {
+                    target: momentInsightScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                }
                 Binding {
                     target: momentInsightScroll.contentItem
                     property: "flickableDirection"
