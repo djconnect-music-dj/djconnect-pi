@@ -7172,7 +7172,7 @@ BrandWindow {
         readonly property var feedbackAnswer: feedbackMessageId && !historyOffline ? djconnect.askDjMessages.find(message =>
             message.id === feedbackMessageId && message.role === "assistant" && message.text) : null
         onFeedbackAnswerChanged: if (!feedbackAnswer) Qt.callLater(function() {
-            if (!askDjPanel.feedbackAnswer && askDjFeedbackPopup.opened) askDjFeedbackPopup.close()
+            if (!askDjPanel.feedbackAnswer && feedbackLoader.popupVisible) feedbackLoader.item.close()
         })
         readonly property int profileContextRevision: djconnect.musicDnaContextRevision
         onProfileContextRevisionChanged: {
@@ -7213,20 +7213,32 @@ BrandWindow {
             }
         }
 
-        AskDjFeedbackPopup {
-            id: askDjFeedbackPopup
-            objectName: "askDjFeedbackPopup"
-            width: Math.min(askDjPanel.width - 40, 620)
-            backend: djconnect
-            translate: root.tr
-            answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
-            onClosed: askDjPanel.feedbackMessageId = ""
-            onActivity: root.recordActivity()
-            onCopyRequested: (note, editedAnswer) =>
-                djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
-            onIssueRequested: {
-                if (!djconnect.openFeedbackIssue("ask_dj"))
-                    djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
+        Loader {
+            id: feedbackLoader
+            objectName: "askDjFeedbackLoader"
+            property bool requested: false
+            readonly property bool popupVisible: !!item && item.visible
+            active: !root.lowMemoryProfile || requested
+            sourceComponent: AskDjFeedbackPopup {
+                parent: askDjPanel
+                objectName: "askDjFeedbackPopup"
+                width: Math.min(askDjPanel.width - 40, 620)
+                backend: djconnect
+                translate: root.tr
+                answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
+                onClosed: {
+                    askDjPanel.feedbackMessageId = ""
+                    Qt.callLater(() => {
+                        if (!feedbackLoader.popupVisible) feedbackLoader.requested = false
+                    })
+                }
+                onActivity: root.recordActivity()
+                onCopyRequested: (note, editedAnswer) =>
+                    djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
+                onIssueRequested: {
+                    if (!djconnect.openFeedbackIssue("ask_dj"))
+                        djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
+                }
             }
         }
 
@@ -7245,7 +7257,9 @@ BrandWindow {
             if (!visible || !historyForeground || historyOffline || djconnect.askDjHistoryDenied) return
             chatKeyboardOpen = false
             feedbackMessageId = messageId
-            if (feedbackAnswer) askDjFeedbackPopup.open()
+            if (!feedbackAnswer) return
+            feedbackLoader.requested = true
+            if (feedbackLoader.item) feedbackLoader.item.open()
         }
 
         function clearChatDraft() {
