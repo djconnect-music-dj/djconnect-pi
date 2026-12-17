@@ -154,6 +154,9 @@ try:
     backend.refreshLogs()
     QTest.qWait(140)
 
+    clear_loader = window.findChild(QObject, "clearLogsConfirmLoader")
+    assert clear_loader is not None
+    assert (clear_loader.property("item") is not None) == (width >= 900)
     click(named("logsClear"))
     QTest.qWait(100)
     assert window.property("clearLogsConfirmOpen")
@@ -164,6 +167,7 @@ try:
     QTest.qWait(90)
     assert not window.property("clearLogsConfirmOpen")
     assert log.read_text() == data
+    assert (clear_loader.property("item") is not None) == (width >= 900)
 
     back = find(view, lambda item: item.isVisible() and item.property("iconName") == "back")
     click(back)

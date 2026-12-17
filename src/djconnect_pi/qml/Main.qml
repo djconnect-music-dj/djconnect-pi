@@ -10274,7 +10274,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "clearLogsConfirmLoader"
+        showing: root.clearLogsConfirmOpen
+        sourceComponent: ClearLogsConfirmation {}
+    }
+    component ClearLogsConfirmation: GlassSheet {
         id: clearLogsConfirmPanel
         objectName: "clearLogsConfirmSheet"
         visible: root.clearLogsConfirmOpen
