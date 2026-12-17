@@ -203,6 +203,14 @@ try:
         QTest.qWait(70)
         notice = find_item(content, "askDjHelpAccuracyNotice")
         assert notice is not None and notice.property("text") == backend.tr_key("ask_dj_accuracy_notice")
+        assert QMetaObject.invokeMethod(toggle, "click")
+        QTest.qWait(70)
+        assert find_item(content, "sessionAskDjHelpPanel") is None
+        assert QMetaObject.invokeMethod(toggle, "click")
+        QTest.qWait(70)
+        assert find_item(content, "sessionAskDjHelpPanel") is not None
+        assert find_item(content, "askDjHelpAccuracyNotice") is None
+        assert find_item(content, "askDjHelpMoreExamples") is not None
 finally:
     window.close()
     delete(engine)
