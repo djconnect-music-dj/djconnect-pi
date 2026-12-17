@@ -130,10 +130,14 @@ try:
     owner._playback_control.executor = SimpleNamespace(submit=jobs.append, shutdown=lambda **_kw: None)
 
     def begin_poll():
+        submit = backend._session_executor.submit
+        submissions = submit.call_count
         owner.poll()
         assert owner.refreshing and owner._passive_runtime_poll
+        assert submit.call_count == submissions + 1
+        serial, worker = owner._running, submit.call_args.args[0]
         QTest.qWait(120)
-        return owner._running
+        return serial, worker
 
     def complete_job():
         assert len(jobs) == 1
@@ -141,7 +145,7 @@ try:
         QTest.qWait(120)
 
     transport = popup("sessionTransportPanel")
-    poll_serial = begin_poll()
+    poll_serial, _ = begin_poll()
     click(item("sessionPlaybackProgress"))
     assert transport.property("opened") and item("sessionPlaybackToggle").isEnabled()
     click(item("sessionPlaybackToggle"))
@@ -438,8 +442,8 @@ try:
         assert view.property("count") == 25 and not item("sessionOutputReadSpinner")
         for _ in range(3):
             owner._session["broadcast"]["playback"]["position_ms"] += 1_000
-            begin_poll()
-            backend._session_executor.submit.call_args.args[0]()
+            _, apply_poll = begin_poll()
+            apply_poll()
             QTest.qWait(120)
             assert not owner.refreshing and view.property("contentY") == held_position
             assert view is item("sessionOutputChoices") and view.property("count") == 25
@@ -452,8 +456,8 @@ try:
     assert volume_view.isEnabled() and volume_view.property("value") == 31
     for _ in range(3):
         owner._session["broadcast"]["playback"]["position_ms"] += 1_000
-        begin_poll()
-        backend._session_executor.submit.call_args.args[0]()
+        _, apply_poll = begin_poll()
+        apply_poll()
         QTest.qWait(120)
         assert not owner.refreshing and volume_view is item("sessionVolumeSlider")
         assert volume_view.isEnabled() and volume_view.property("value") == 31
