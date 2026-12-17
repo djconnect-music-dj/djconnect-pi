@@ -892,7 +892,9 @@ def test_qml_has_pi5_ambient_background_drift_contract() -> None:
 
     assert background.count("property real driftX: 0") == 2
     assert background.count("property real driftY: 0") == 2
-    assert "running: root.wallProfile && !root.screenBlanked" in background
+    assert "motionAllowed: root.wallProfile && !root.screenBlanked" in background
+    assert "&& !sessionCanvas && presented && !djconnect.reduceMotion" in background
+    assert background.count("running: appCanvas.motionAllowed") == 7
     assert "duration: 18000" in background
     assert "duration: 21000" in background
     assert "duration: 20000" in background
@@ -924,7 +926,6 @@ def test_qml_has_a_dedicated_pi5_wall_canvas_and_premium_banner_scale() -> None:
     banner = qml_root.joinpath("AppBanner.qml").read_text(encoding="utf-8")
     assert "property bool compact: width < 900" in banner
     assert "readonly property int logoSize: dense ? 64 : compact ? 84 : 120" in banner
-    assert "running: root.wallProfile && !root.screenBlanked" in main_qml
     assert "property int motionStandard: wallProfile ? 360 : 240" in main_qml
     assert "scale: djconnect.toastVisible ? 1 : 0.94" in main_qml
     assert "readonly property bool liquidGlassEnabled: djconnect.glassEnabled" in main_qml
