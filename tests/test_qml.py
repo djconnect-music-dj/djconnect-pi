@@ -1178,7 +1178,7 @@ def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: P
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("outcome", ["uncertain", "speaker"])
+@pytest.mark.parametrize("outcome", ["uncertain", "speaker", "direct"])
 def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome: str) -> None:
     directory = Path(__file__).parent
     probe = directory / "probes/session_reply_playback_readback.py"
