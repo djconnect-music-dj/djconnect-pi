@@ -111,7 +111,20 @@ try:
     compose = find_item(window.contentItem(), "sessionComposerInput")
     assert compose is not None and compose.property("activeFocus")
     shape = (round(keyboard.width()), round(keyboard.height()))
+    timeout = backend.cfg.screen_timeout_seconds
+    backend.cfg.screen_timeout_seconds = 1
+    backend.screenTimeoutChanged.emit()
+    assert QMetaObject.invokeMethod(window, "restartIdleTimer")
+    QTest.qWait(450)
     key(keyboard, "q")
+    QTest.qWait(330)
+    key(keyboard, "w")
+    QTest.qWait(330)
+    assert not window.property("screenBlanked")
+    assert compose.property("text") == "qw"
+    key(keyboard, "⌫")
+    backend.cfg.screen_timeout_seconds = timeout
+    backend.screenTimeoutChanged.emit()
     assert compose.property("text") == "q" and compose.property("activeFocus")
     key(keyboard, "⇧")
     key(keyboard, "123")

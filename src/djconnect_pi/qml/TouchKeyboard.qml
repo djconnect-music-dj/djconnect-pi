@@ -19,6 +19,7 @@ ColumnLayout {
     property bool shifted: false
     property bool numbers: false
     property bool accents: false
+    signal activity()
     signal edited()
     signal submitted()
     signal dismissed()
@@ -63,6 +64,7 @@ ColumnLayout {
     }
     component KeyButton: GlassButton {
         cornerRadius: keyboard.docked ? 12 : height / 2
+        onPressed: keyboard.activity()
     }
     Loader {
         Layout.fillWidth: true

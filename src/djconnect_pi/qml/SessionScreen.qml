@@ -6240,7 +6240,12 @@ Item {
                     screen.draftEditRevision += 1
                 }
                 onAccepted: screen.submitQuestion()
-                TapHandler { onTapped: composerPanel.keyboardVisible = true }
+                TapHandler {
+                    onTapped: {
+                        screen.popupInputActivity()
+                        composerPanel.keyboardVisible = true
+                    }
+                }
                 Keys.onPressed: function(event) {
                     if (inputMethodComposing || (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
                     const modifiers = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier | Qt.ShiftModifier)
@@ -6262,6 +6267,7 @@ Item {
                 keyGap: screen.compact ? 4 : 8
                 Layout.fillWidth: true; target: composeInput; backend: screen.backend
                 submitIcon: "send"; submitLabel: screen.tr("session_send")
+                onActivity: screen.popupInputActivity()
                 onSubmitted: screen.submitQuestion()
                 onDismissed: composerPanel.keyboardVisible = false
             }
