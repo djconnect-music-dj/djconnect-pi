@@ -11,7 +11,7 @@ from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -376,8 +376,12 @@ try:
     QTest.qWait(120)
     assert slider.isEnabled()
     point = position(slider, 0.75)
+    popup_activity = QSignalSpy(item("djSessionScreen").popupInputActivity)
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
     assert item("sessionVolumePointer").property("intentLease") >= 0
+    assert popup_activity.count() == 1
+    QTest.mouseMove(window, position(slider, 0.80))
+    assert popup_activity.count() == 2 and not jobs
     backend.playback.output_device_id = "replacement-output"
     owner._session["broadcast"]["playback"]["target_name"] = "New speaker"
     backend.outputDeviceChanged.emit()

@@ -5307,12 +5307,16 @@ Item {
                             }
 
                             onPressed: function(mouse) {
+                                screen.popupInputActivity()
                                 sessionVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
                                 draft = valueAt(mouse.x)
                                 intentLease = sessionVolumeSlider.observationLease
                             }
                             onPositionChanged: function(mouse) {
-                                if (pressed && intentLease >= 0) draft = valueAt(mouse.x)
+                                if (pressed && intentLease >= 0) {
+                                    screen.popupInputActivity()
+                                    draft = valueAt(mouse.x)
+                                }
                             }
                             onReleased: function(mouse) {
                                 var lease = intentLease
