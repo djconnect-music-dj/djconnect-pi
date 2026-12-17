@@ -6923,7 +6923,12 @@ Item {
                 onActivity: if (!searchPanel.inlineOpen) screen.popupInputActivity()
             }
     }
-    GlassPopup {
+    Loader {
+        visible: screen.liveViewOpen && !!screen.owner.momentTrackInsight.status
+        active: !screen.lowMemoryProfile || visible
+        sourceComponent: MomentInsightPopup { parent: screen }
+    }
+    component MomentInsightPopup: GlassPopup {
         id: momentInsight
         objectName: "sessionMomentInsight"
         readonly property var detail: screen.owner.momentTrackInsight
