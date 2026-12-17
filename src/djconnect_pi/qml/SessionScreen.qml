@@ -6690,6 +6690,18 @@ Item {
                 Layout.leftMargin: searchPanel.bodyMargin; Layout.rightMargin: searchPanel.bodyMargin
                 contentWidth: availableWidth; clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                Connections {
+                    target: searchScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                }
                 background: Item {
                     objectName: "sessionSearchEmpty"
                     visible: searchPanel.noMatches
