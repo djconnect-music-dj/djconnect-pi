@@ -3144,7 +3144,10 @@ BrandWindow {
         objectName: "settingsPanel"
         property bool logDisableFailed: false
         color: "transparent"
-        readonly property bool canChangeMusicDna: djconnect.musicDnaLoaded && !djconnect.musicDnaBusy
+        readonly property bool musicDnaConsentAvailable: djconnect.musicDnaLoaded && djconnect.musicDnaConsentKnown
+        readonly property bool canReadMusicDna: djconnect.paired && djconnect.backendAvailable
+            && !djconnect.demoMode && !djconnect.versionMismatchVisible
+        readonly property bool canChangeMusicDna: musicDnaConsentAvailable && !djconnect.musicDnaBusy
             && (djconnect.paired || djconnect.demoMode)
         readonly property bool canTransferMusicDna: root.canTransferProfileData && canChangeMusicDna && djconnect.musicDnaEnabled
         readonly property bool canExportAskDj: root.canTransferProfileData && !djconnect.askDjBusy
@@ -3473,7 +3476,7 @@ BrandWindow {
         }
 
         ProfileReadOnOpen {
-            surfaceVisible: settingsPanel.visible
+            surfaceVisible: settingsPanel.visible && settingsPanel.canReadMusicDna
             busy: djconnect.musicDnaBusy
             loaded: djconnect.musicDnaLoaded
             onRequested: djconnect.loadMusicDna()
@@ -3691,7 +3694,7 @@ BrandWindow {
                     Text {
                         objectName: "musicDnaSettingsStatusText"
                         text: {
-                            if (!djconnect.musicDnaLoaded) {
+                            if (!settingsPanel.musicDnaConsentAvailable) {
                                 return djconnect.musicDnaBusy ? root.tr("music_dna_loading_profile")
                                     : djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
                             }
@@ -3707,6 +3710,7 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsToggle"
+                        visible: settingsPanel.musicDnaConsentAvailable
                         fieldLabel: root.tr("music_dna")
                         iconName: "heart"
                         text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
@@ -3721,11 +3725,21 @@ BrandWindow {
                         }
                     }
                     SettingsActionRow {
+                        objectName: "musicDnaSettingsRetry"
+                        fieldLabel: root.tr("music_dna")
+                        iconName: "refresh"
+                        text: root.tr("retry")
+                        visible: !settingsPanel.musicDnaConsentAvailable && settingsPanel.canReadMusicDna
+                            && !djconnect.musicDnaBusy && djconnect.musicDnaError.length > 0
+                        enabled: visible && root.active && !root.screenBlanked
+                        onClicked: djconnect.refreshMusicDna()
+                    }
+                    SettingsActionRow {
                         objectName: "musicDnaSettingsClear"
                         fieldLabel: root.tr("settings_listening_profile")
                         iconName: "trash"
                         text: root.tr("settings_clear")
-                        visible: djconnect.musicDnaEnabled
+                        visible: settingsPanel.musicDnaConsentAvailable && djconnect.musicDnaEnabled
                         enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
                         destructive: true
                         onClicked: {
