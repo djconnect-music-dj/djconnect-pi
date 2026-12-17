@@ -189,7 +189,7 @@ Item {
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
         && !(composerLoader.panelVisible || sessionIntroduction.panelVisible
-            || outputPanelLoader.panelVisible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
+            || outputPanelLoader.panelVisible || musicCanvasPanel.panelVisible || sessionDjSettingsLoader.panelVisible
             || endConfirmationLoader.panelVisible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property var requestedMomentPresentation: requestedMoments ? requestedMoments.presentation : ({})
     readonly property bool personaReactionSurface: liveContributionSurface && !momentsPopup.panelVisible
@@ -1702,7 +1702,7 @@ Item {
         enabled: (screen.liveViewOpen || screen.historyViewOpen) && screen.searchAvailable
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
-            && !(composerLoader.panelVisible || outputPanelLoader.panelVisible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
+            && !(composerLoader.panelVisible || outputPanelLoader.panelVisible || sessionDjSettingsLoader.panelVisible || musicCanvasPanel.panelVisible
                 || momentsPopup.panelVisible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
@@ -1754,7 +1754,7 @@ Item {
         if (searchPanel) searchPanel.closeSearch()
         if (searchInput) searchInput.clear()
         if (choices) choices.close()
-        if (sessionDjSettings) sessionDjSettings.close()
+        if (sessionDjSettingsLoader) sessionDjSettingsLoader.close()
         if (moreChoices) moreChoices.close()
         if (connectionInfoLoader) connectionInfoLoader.close()
         if (endConfirmationLoader) endConfirmationLoader.close()
@@ -2302,8 +2302,8 @@ Item {
                         && !screen.backend.demoMode && !!screen.backend.sharedSettings.active
                     iconName: "settings"; Accessible.name: screen.tr("shared_title")
                     implicitWidth: 52; background: Item {}
-                    onVisibleChanged: if (!visible && sessionDjSettings) sessionDjSettings.close()
-                    onClicked: sessionDjSettings.open()
+                    onVisibleChanged: if (!visible && sessionDjSettingsLoader) sessionDjSettingsLoader.close()
+                    onClicked: sessionDjSettingsLoader.showSettings()
                 }
                 GlassButton {
                     objectName: "sessionToolbarVibeCast"
@@ -7325,38 +7325,58 @@ Item {
             }
         }
     }
-    GlassPopup {
-        id: sessionDjSettings
-        objectName: "sessionDjSettings"
-        focus: true
-        anchors.centerIn: parent
-        width: Math.min(screen.width - 32, 560)
-        height: Math.min(screen.height - 32, djSettingsEditor.implicitHeight + topPadding + bottomPadding)
-        padding: 20; modal: true; dim: false
-        background: GlassSurface { elevated: true }
-        contentItem: ScrollView {
-            id: djSettingsScroll
-            clip: true; contentWidth: availableWidth; contentHeight: djSettingsEditor.implicitHeight
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            TapHandler {
-                onPressedChanged: if (pressed) screen.popupInputActivity()
-            }
-            Connections {
-                target: djSettingsScroll.contentItem
-                function onDraggingChanged() {
-                    if (target.dragging) screen.popupInputActivity()
+    Loader {
+        id: sessionDjSettingsLoader
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function showSettings() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: GlassPopup {
+            id: sessionDjSettings
+            objectName: "sessionDjSettings"
+            parent: screen
+            focus: true
+            anchors.centerIn: parent
+            width: Math.min(screen.width - 32, 560)
+            height: Math.min(screen.height - 32, djSettingsEditor.implicitHeight + topPadding + bottomPadding)
+            padding: 20; modal: true; dim: false
+            background: GlassSurface { elevated: true }
+            onClosed: Qt.callLater(() => {
+                if (!sessionDjSettingsLoader.panelVisible) sessionDjSettingsLoader.requested = false
+            })
+            contentItem: ScrollView {
+                id: djSettingsScroll
+                clip: true; contentWidth: availableWidth; contentHeight: djSettingsEditor.implicitHeight
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
                 }
-                function onContentYChanged() {
-                    if (target.dragging) screen.popupInputActivity()
+                Connections {
+                    target: djSettingsScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
                 }
-            }
-            Loader {
-                id: djSettingsEditor
-                active: sessionDjSettings.visible
-                width: djSettingsScroll.availableWidth
-                sourceComponent: SharedSettingsPanel {
-                    backend: screen.backend
-                    fields: ["gender", "announcement_output"]
+                Loader {
+                    id: djSettingsEditor
+                    active: sessionDjSettings.visible
+                    width: djSettingsScroll.availableWidth
+                    sourceComponent: SharedSettingsPanel {
+                        backend: screen.backend
+                        fields: ["gender", "announcement_output"]
+                    }
                 }
             }
         }
