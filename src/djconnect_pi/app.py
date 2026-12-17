@@ -400,7 +400,7 @@ class DJConnectBackend(QObject):
     _pairingReady = Signal(bool, str)
     _pairingRejected = Signal(object)
     _busyReady = Signal(bool)
-    _versionMismatchReady = Signal(str, str)
+    _versionMismatchReady = Signal(object, str, str, str)
     _compatibleStatusReady = Signal(object)
     _mediaListReady = Signal(str, object, object)
     _mediaArtworkReady = Signal(str, object, object)
@@ -694,7 +694,7 @@ class DJConnectBackend(QObject):
         self._pairingRejected.connect(self._apply_pairing_rejection)
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
-        self._versionMismatchReady.connect(self._apply_version_mismatch)
+        self._versionMismatchReady.connect(self._apply_pairing_version_mismatch)
         self._compatibleStatusReady.connect(self._apply_compatible_status)
         self._mediaListReady.connect(self._apply_media_list)
         self._mediaArtworkReady.connect(self._apply_cached_media_list)
@@ -6811,10 +6811,8 @@ class DJConnectBackend(QObject):
             try:
                 worker()
             except ProtocolVersionMismatch as exc:
-                self._backendAvailableReady.emit(False)
                 _LOGGER.warning("%s blocked by version mismatch: %s", label, exc)
-                self._versionMismatchReady.emit(exc.client_version, exc.ha_version)
-                self._statusReady.emit(str(exc))
+                self._versionMismatchReady.emit(pairing, exc.client_version, exc.ha_version, str(exc))
             except AuthenticationError as exc:
                 _LOGGER.warning("%s authentication failed: %s", label, exc)
                 self._pairingRejected.emit(pairing)
@@ -7731,12 +7729,15 @@ class DJConnectBackend(QObject):
             self.pairingSuccessChanged.emit()
         self._set_status_text(message)
 
+    def _is_current_pairing(self, pairing) -> bool:
+        if self._shutting_down or pairing != self._pairing_cache_key():
+            return False
+        self._sync_config_from_disk()
+        return pairing == self._pairing_cache_key()
+
     @Slot(object)
     def _apply_pairing_rejection(self, pairing) -> None:
-        if self._shutting_down or pairing != self._pairing_cache_key():
-            return
-        self._sync_config_from_disk()
-        if pairing != self._pairing_cache_key():
+        if not self._is_current_pairing(pairing):
             return
         if not self.paired:
             self._set_backend_available(False)
@@ -7781,6 +7782,12 @@ class DJConnectBackend(QObject):
             return
         self._busy = value
         self.busyChanged.emit()
+
+    @Slot(object, str, str, str)
+    def _apply_pairing_version_mismatch(self, pairing, client_version: str, ha_version: str, message: str) -> None:
+        if self._is_current_pairing(pairing):
+            self._apply_version_mismatch(client_version, ha_version)
+            self._set_status_text(message)
 
     @Slot(str, str)
     def _apply_version_mismatch(self, client_version: str, ha_version: str) -> None:
