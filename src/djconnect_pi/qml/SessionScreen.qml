@@ -190,7 +190,7 @@ Item {
         && !trackArtworkOverlayOpen
         && !(composerPanel.visible || sessionIntroduction.panelVisible
             || outputsPanel.visible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
-            || endConfirmation.visible || searchPanel.showing || replyFeedbackLoader.popupVisible)
+            || endConfirmationLoader.panelVisible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
     readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPanel.visible ? "requested" : "flow") : ""
     function syncLiveContributionSurfaces() {
@@ -1099,8 +1099,8 @@ Item {
     onStateChanged: {
         if (submittedQuestion && ["", "uncertain", "failed", "busy", "reference_unavailable"].includes(state.question_status))
             stopSubmittedQuestionFollowing()
-        if (endConfirmation && endConfirmation.visible && !endConfirmation.currentSession)
-            endConfirmation.close()
+        if (endConfirmationLoader && endConfirmationLoader.panelVisible && !endConfirmationLoader.item.currentSession)
+            endConfirmationLoader.close()
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
                 && (!state.content_delete.status
                     || (!state.content_delete.available && !state.content_delete.status_available)))
@@ -1691,7 +1691,7 @@ Item {
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
             && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
-                || momentsPanel.visible || endConfirmation.visible || replyFeedbackLoader.popupVisible)
+                || momentsPanel.visible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
     property var archiveSearchHandoff: null
@@ -1745,7 +1745,7 @@ Item {
         if (sessionDjSettings) sessionDjSettings.close()
         if (moreChoices) moreChoices.close()
         if (connectionInfo) connectionInfo.close()
-        if (endConfirmation) endConfirmation.close()
+        if (endConfirmationLoader) endConfirmationLoader.close()
         if (archiveDeletePanel) archiveDeletePanel.close()
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
@@ -2320,7 +2320,7 @@ Item {
                     iconName: "end"; Accessible.name: screen.tr("session_end")
                     enabled: !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
                     implicitWidth: 52; background: Item {}
-                    onClicked: endConfirmation.openForCurrentSession()
+                    onClicked: endConfirmationLoader.openForCurrentSession()
                 }
             }
         }
@@ -3847,7 +3847,7 @@ Item {
                         objectName: "sessionExpandedEnd"
                         iconName: "end"; Accessible.name: screen.tr("session_end")
                         enabled: !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
-                        onClicked: endConfirmation.openForCurrentSession()
+                        onClicked: endConfirmationLoader.openForCurrentSession()
                     }
                 }
             }
@@ -8200,7 +8200,25 @@ Item {
             GlassButton { objectName: "sessionDeleteCancel"; text: screen.tr((screen.state.archive_delete.status === "reading" && !screen.state.archive_delete.attempted) || screen.state.archive_delete.status === "confirm" ? "cancel" : "close"); Layout.fillWidth: true; onClicked: archiveDeletePanel.close() }
         }
     }
-    GlassPopup {
+    Loader {
+        id: endConfirmationLoader
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function openForCurrentSession() {
+            if (!screen.state.session_id) return
+            requested = true
+            if (item) item.openForCurrentSession()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: SessionEndDialog { parent: screen }
+    }
+    component SessionEndDialog: GlassPopup {
         id: endConfirmation
         objectName: "sessionEndConfirmation"
         property string expectedSessionId: ""
@@ -8219,6 +8237,9 @@ Item {
         onClosed: {
             expectedSessionId = ""
             confirmedMood = ""
+            Qt.callLater(() => {
+                if (!endConfirmationLoader.panelVisible) endConfirmationLoader.requested = false
+            })
         }
         contentItem: ColumnLayout {
             spacing: screen.compact ? 14 : 18
