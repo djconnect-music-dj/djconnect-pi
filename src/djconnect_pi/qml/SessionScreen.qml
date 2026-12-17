@@ -2480,6 +2480,18 @@ Item {
         clip: true; contentWidth: availableWidth
         contentHeight: forecastColumn.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        TapHandler {
+            onPressedChanged: if (pressed) screen.popupInputActivity()
+        }
+        Connections {
+            target: forecastScroll.insetBounds.viewport
+            function onDraggingChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+            function onContentYChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+        }
         PullToRefresh {
             objectName: "sessionForecastPullToRefresh"
             flickable: forecastScroll.contentItem
