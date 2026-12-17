@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QTimer
+from PySide6.QtCore import QMetaObject, QPointF, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -141,6 +141,18 @@ try:
     assert notice is not None and notice.property("text") == backend.tr_key("ask_dj_accuracy_notice")
     instructions = visible_item(content, "askDjHelpExampleInstructions")
     assert instructions is not None and instructions.property("text") == backend.tr_key("ask_dj_example_instructions")
+    prompt = ("Wat kun je vertellen over de achtergrond van dit nummer en over de verschillende uitvoeringen? " * 3).strip()
+    request = backend._ask_dj_help_request
+    assert request is not None
+    backend._apply_ask_dj_help(request, ([{"title": "Voorbeelden", "examples": [{
+        "id": "long-example", "text": prompt, "available": False, "placeholder": False,
+    }]}], []), None)
+    QTest.qWait(170)
+    example = visible_item(content, "askDjHelpExample")
+    assert example is not None and not example.isEnabled()
+    label = next(child for child in example.property("contentItem").childItems() if child.property("text") == example.property("text"))
+    label_top = label.mapToItem(example, QPointF()).y()
+    assert 0 <= label_top and label_top + label.property("contentHeight") <= example.height() + 1
 
     backend._set_backend_available(False)
     window.setProperty("activeScreen", "session")

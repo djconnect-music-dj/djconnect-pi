@@ -144,6 +144,7 @@ GlassSurface {
                         font.pixelSize: 16
                         cornerRadius: 14
                         Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(implicitHeight, contentItem.implicitHeight + topPadding + bottomPadding)
                         enabled: panel.canUseCurrentExamples && panel.canChoose
                         onClicked: panel.suggestionChosen(modelData.id)
                     }
@@ -175,6 +176,7 @@ GlassSurface {
                                 font.pixelSize: 16
                                 cornerRadius: 14
                                 Layout.fillWidth: true
+                                Layout.preferredHeight: Math.max(implicitHeight, contentItem.implicitHeight + topPadding + bottomPadding)
                                 enabled: !!modelData.available && panel.canUseCurrentExamples && panel.canChoose
                                 onClicked: panel.exampleChosen(modelData.id)
                             }
