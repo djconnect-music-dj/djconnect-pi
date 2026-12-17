@@ -123,7 +123,7 @@ BrandWindow {
     }
     readonly property bool liquidGlassEnabled: djconnect.glassEnabled
     readonly property string appearanceMood: {
-        if (root.activeScreen === "games") return gamesPanel.gameMood
+        if (root.activeScreen === "games") return gamesLoader.item ? gamesLoader.item.gameMood : "chill"
         if (root.activeScreen === "trackinsight" && !root.trackInsightHasLiveSession)
             return root.trackInsightVisualMood
         var session = root.sessionHeader
@@ -9494,15 +9494,31 @@ BrandWindow {
         onActivity: root.recordActivity()
     }
 
-    GamesPanel {
-        id: gamesPanel
+    Loader {
+        id: gamesLoader
+        objectName: "gamesLoader"
         anchors.fill: parent
-        routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
-        foreground: root.active && !root.screenBlanked && !root.splashVisible
-            && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
-        onCloseRequested: root.activeScreen = "more"
-        onActivity: root.recordActivity()
+        readonly property bool visiting: root.gamesOpen
+        property bool mounted: false
+        property int selectedGame: 0
+        active: !root.lowMemoryProfile || mounted
+        onVisitingChanged: {
+            if (visiting) mounted = true
+            // Let the game stop its round and audio before releasing its scene.
+            else Qt.callLater(() => {
+                if (!visiting) mounted = false
+            })
+        }
+        sourceComponent: GamesPanel {
+            gameIndex: gamesLoader.selectedGame
+            onGameIndexChanged: gamesLoader.selectedGame = gameIndex
+            routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
+            foreground: root.active && !root.screenBlanked && !root.splashVisible
+                && !djconnect.versionMismatchVisible && !djconnect.logsVisible
+            onCloseRequested: root.activeScreen = "more"
+            onActivity: root.recordActivity()
+        }
     }
 
     GlassSurface {

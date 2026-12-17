@@ -95,7 +95,7 @@ QTest.qWait(500)
 
 try:
     content = window.contentItem()
-    game = find(content, "gamesPanel")
+    assert (find(content, "gamesPanel") is not None) == (width >= 900)
     wait_for(lambda: find(content, "openGamesMenuItem") is not None, "Missing Games menu item")
     wait_for_frame(window)
     games_menu = find(content, "openGamesMenuItem")
@@ -107,6 +107,7 @@ try:
     wait_for_frame(window)
     click(window, center(games_menu))
     wait_for(lambda: window.property("activeScreen") == "games", "Games menu touch did not open the route")
+    game = find(content, "gamesPanel")
     assert not game.isVisible() and not game.property("gameplayActive")
     wait_for(lambda: (pin_input := find(content, "gamePinInput")) is not None
              and pin_input.isVisible() and pin_input.hasActiveFocus(), "Games PIN did not receive focus")
@@ -118,8 +119,11 @@ try:
     assert find(content, "gamePinError").isVisible() and not game.isVisible()
     click(window, center(find(content, "gamePinCancel")))
     assert window.property("activeScreen") == "more"
+    QTest.qWait(120)
+    assert (find(content, "gamesPanel") is not None) == (width >= 900)
     window.setProperty("activeScreen", "games")
     QTest.qWait(220)
+    game = find(content, "gamesPanel")
     assert not game.isVisible()
     assert not find(content, "gamePinSubmit").isEnabled()
     backend.cfg.screen_timeout_seconds = 2
@@ -550,16 +554,21 @@ try:
         click(window, QPointF(width / 2, 80).toPoint())
     assert not window.property("screenBlanked")
     assert window.property("activeScreen") == "session"
+    QTest.qWait(120)
+    assert (find(content, "gamesPanel") is not None) == (width >= 900)
 
     backend.setScreenTimeoutSeconds(30)
     window.setProperty("activeScreen", "games")
     QTest.qWait(220)
+    game = find(content, "gamesPanel")
+    start = find(game, "gameStart")
     assert not game.isVisible() and find(content, "gamePinInput").hasActiveFocus()
     for _ in range(4):
         QTest.keyClick(window, Qt.Key.Key_1)
     QTest.keyClick(window, Qt.Key.Key_Return)
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")
+    assert game.property("gameId") == "pacman" and game.property("score") == 0
     click(window, center(find(game, "gameSelect-pong")))
     click(window, center(start))
     assert game.property("playing")
