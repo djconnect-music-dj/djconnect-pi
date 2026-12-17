@@ -9269,12 +9269,26 @@ BrandWindow {
                         clip: true
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ScrollBar.vertical: ScrollBar {
+                            objectName: "askDjDraftScrollBar"
+                            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                            orientation: Qt.Vertical
+                            interactive: true
+                            width: 36
+                            height: askDjComposeScroll.availableHeight
+                            minimumSize: Math.min(1, 32 / height)
+                            leftPadding: 13
+                            rightPadding: 13
+                            onPressedChanged: if (pressed) root.recordActivity()
+                            onPositionChanged: if (pressed) root.recordActivity()
+                        }
                         TextArea {
                             id: askDjChatInput
                             objectName: "askDjChatInput"
                             readonly property int maximumLength: 4000
                             property bool draftReady: false
                             width: askDjComposeScroll.availableWidth
+                            rightPadding: Math.max(leftPadding, askDjComposeScroll.effectiveScrollBarWidth)
                             text: root.askDjDraft
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
