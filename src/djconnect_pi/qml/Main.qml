@@ -4674,6 +4674,18 @@ BrandWindow {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 contentWidth: availableWidth
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: trackInsightScroll.insetBounds.viewport
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
                 PullToRefresh {
                     objectName: "trackInsightPullToRefresh"
                     flickable: trackInsightScroll.contentItem
