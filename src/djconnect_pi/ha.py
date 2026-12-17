@@ -355,7 +355,7 @@ class HAClient:
             raise DJConnectError("profile_changed")
         response = requests.post(
             self._djconnect_url("profile/export"), headers=self._headers(),
-            json=self._ask_dj_payload(profile_id=owner), timeout=self.timeout, allow_redirects=False,
+            json=self._ask_dj_payload(profile_id=owner, archive_version=1), timeout=self.timeout, allow_redirects=False,
         )
         self._require_command_scope(None, scope_current)
         if response.status_code != 200:

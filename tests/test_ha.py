@@ -1772,6 +1772,7 @@ def test_profile_archive_http_only():
         assert client.profile_archive(scope_current=lambda: True) == reply.content
         assert post.call_args.args == ("http://ha.local:8123/api/djconnect/v1/profile/export",)
         assert not post.call_args.kwargs["allow_redirects"]
+        assert post.call_args.kwargs["json"]["archive_version"] == 1
         assert post.call_args.kwargs["json"]["profile_id"] == cfg.active_profile_id
         assert post.call_args.kwargs["json"]["device_id"] == cfg.device_id
         reply.content = b"{}"
