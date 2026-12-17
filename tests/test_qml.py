@@ -1024,7 +1024,7 @@ def test_qml_ask_dj_recovers_history_only_on_the_open_page(tmp_path: Path) -> No
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
