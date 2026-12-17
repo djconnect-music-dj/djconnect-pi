@@ -10,6 +10,7 @@ Item {
     property bool confirmationOpen: false
     property bool findShortcutEnabled: true
     signal clearRequested()
+    signal inputActivity()
 
     readonly property bool compact: width < 900
     readonly property int inset: compact ? 14 : 26
@@ -312,6 +313,11 @@ Item {
                 spacing: 3
                 activeFocusOnTab: true
                 keyNavigationEnabled: true
+                onDraggingChanged: if (dragging) view.inputActivity()
+                onContentYChanged: if (dragging) view.inputActivity()
+                TapHandler {
+                    onPressedChanged: if (pressed) view.inputActivity()
+                }
                 onActiveFocusChanged: {
                     if (!activeFocus) return
                     const item = currentItem
