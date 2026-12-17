@@ -110,6 +110,8 @@ try:
     assert item("sessionCurrentVolume").property("text") == "–"  # Broadcast has no volume.
     volume_loader = popup("sessionVolumeLoader")
     assert (volume_loader.property("item") is not None) == (width == 1200)
+    output_loader = popup("sessionOutputLoader")
+    assert (output_loader.property("item") is not None) == (width == 1200)
     device = {"name": "Fixture speaker", "id": "test-out", "active": True, "cached": False,
               "is_restricted": False, "supports_volume": True, "volume_percent": 31}
     status = {"success": True, "backend_available": True, "music_backend_available": True,
@@ -167,6 +169,7 @@ try:
     complete_job()
     assert owner.screenState["playback_control"]["outputs"]["origin"] == "test-out"
     close_popup()
+    assert (output_loader.property("item") is not None) == (width == 1200)
 
     begin_poll()
     click(item("sessionCurrentVolume"))

@@ -189,7 +189,7 @@ Item {
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
         && !(composerPanel.visible || sessionIntroduction.panelVisible
-            || outputsPanel.visible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
+            || outputPanelLoader.panelVisible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
             || endConfirmationLoader.panelVisible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property var requestedMomentPresentation: requestedMoments ? requestedMoments.presentation : ({})
     readonly property bool personaReactionSurface: liveContributionSurface && !momentsPopup.panelVisible
@@ -225,7 +225,7 @@ Item {
             if (sessionIntroduction) sessionIntroduction.close()
             stopSubmittedQuestionFollowing()
             if (composerPanel) composerPanel.closeExamples()
-            if (outputsPanel && outputsPanel.speakerChoice) outputsPanel.close()
+            if (outputPopup && outputPopup.speakerChoice) outputPopup.close()
         }
     }
     // Keep an unchanged empty value on cards unrelated to a media update.
@@ -302,7 +302,7 @@ Item {
     onConnectionOfflineChanged: {
         if (!connectionOffline) return
         if (volumePanelLoader) volumePanelLoader.scheduleReload()
-        if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
+        if (outputPopup && outputPopup.opened) outputPopup.reloadPending = true
     }
     readonly property bool connectionRetrying: connectionOffline && owner.connectionReadInFlight
     readonly property bool pairingRecoveryNeeded: !backend.demoMode && backend.paired && !backend.haUrl.trim().length
@@ -965,21 +965,21 @@ Item {
         backend ? backend.outputDeviceId : "", state.playback.target_name || ""
     ])
     onPlaybackOutputScopeChanged: {
-        const requestedOutput = outputsPanel && outputsPanel.pendingOutput ? outputsPanel.pendingOutput.id : ""
+        const requestedOutput = outputPopup && outputPopup.pendingOutput ? outputPopup.pendingOutput.id : ""
         closePlaybackPanels(!!requestedOutput && backend.outputDeviceId === requestedOutput)
     }
     onPlaybackMenuScopeChanged: {
         if (transportPanel) transportPanel.close()
         if (volumePanelLoader) volumePanelLoader.scheduleReload()
-        if (outputsPanel && outputsPanel.opened) {
-            if (outputsPanel.speakerChoice) outputsPanel.close()
-            else outputsPanel.reloadPending = true
+        if (outputPopup && outputPopup.opened) {
+            if (outputPopup.speakerChoice) outputPopup.close()
+            else outputPopup.reloadPending = true
         }
     }
     function closePlaybackPanels(keepOutputs) {
         if (transportPanel) transportPanel.close()
         if (volumePanelLoader) volumePanelLoader.close()
-        if (outputsPanel && !keepOutputs) outputsPanel.close()
+        if (outputPopup && !keepOutputs) outputPopup.close()
     }
     property bool forecastMode: false
     property var flowBeforeForecast: null
@@ -1111,9 +1111,9 @@ Item {
         var control = state.playback_control
         if (!control) return
         if (volumePanelLoader && (!control.available || !control.volume_supported)) volumePanelLoader.close()
-        if (outputsPanel && (!control.available || !control.outputs_supported
-                || (outputsPanel.speakerChoice && !control.speaker_choice_available
-                    && !outputsPanel.switchingOutput))) outputsPanel.close()
+        if (outputPopup && (!control.available || !control.outputs_supported
+                || (outputPopup.speakerChoice && !control.speaker_choice_available
+                    && !outputPopup.switchingOutput))) outputPopup.close()
     }
     onComposerContextChanged: {
         if (searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false)
@@ -1691,7 +1691,7 @@ Item {
         enabled: (screen.liveViewOpen || screen.historyViewOpen) && screen.searchAvailable
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
-            && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
+            && !(composerPanel.visible || outputPanelLoader.panelVisible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
                 || momentsPopup.panelVisible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
@@ -3272,7 +3272,7 @@ Item {
                                 const output = screen.backend.outputDeviceId
                                 const observedItem = screen.backend.trackInsightPlaybackItemId
                                 if (!screen.liveViewOpen || screen.showForecast || screen.trackArtworkOverlayOpen
-                                        || outputsPanel.visible
+                                        || outputPanelLoader.panelVisible
                                         || !visible || !control.enabled || !control.transport_epoch
                                         || !item || (needsSpeaker ? observedItem && item !== observedItem
                                             : !output || item !== observedItem))
@@ -3293,7 +3293,7 @@ Item {
                                 cancelTaps()
                                 if (needsSpeaker) {
                                     if (command === "play" || command === "pause")
-                                        outputsPanel.openSpeakerChoice(artworkPlayback)
+                                        outputPanelLoader.openFrom(artworkPlayback, true)
                                     return
                                 }
                                 screen.owner.playbackArtworkCommand(screen.state.session_id,
@@ -3558,7 +3558,7 @@ Item {
                             checked: playbackProgressRow.favorite === true
                             iconName: checked ? "heart_filled" : "heart"
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
-                            helpText: transportPanel.visible || volumePanelLoader.panelVisible || outputsPanel.visible
+                            helpText: transportPanel.visible || volumePanelLoader.panelVisible || outputPanelLoader.panelVisible
                                 ? "" : screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
                         }
@@ -3712,7 +3712,7 @@ Item {
                             padding: 4
                             implicitHeight: Math.max(44, contentItem.implicitHeight + topPadding + bottomPadding)
                             background: Item {}
-                            onCurrentTrackClicked: outputsPanel.openForCurrentItem(outputShortcut)
+                            onCurrentTrackClicked: outputPanelLoader.openFrom(outputShortcut, false)
                         }
                         SessionPlaybackShortcut {
                             id: volumeShortcut
@@ -5272,6 +5272,20 @@ Item {
             }
         }
     }
+    readonly property var outputPopup: outputPanelLoader.item
+    Loader {
+        id: outputPanelLoader
+        objectName: "sessionOutputLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionOutputPopup { parent: screen }
+
+        function openFrom(source, forSpeakerChoice) {
+            requested = true
+            if (!item || !item.openForCurrentItem(source, forSpeakerChoice)) requested = panelVisible
+        }
+    }
     AnchoredPlaybackPopup {
         id: transportPanel
         objectName: "sessionTransportPanel"
@@ -5492,7 +5506,7 @@ Item {
             }
         }
     }
-    AnchoredPlaybackPopup {
+    component SessionOutputPopup: AnchoredPlaybackPopup {
         id: outputsPanel
         objectName: "sessionOutputPanel"
         wideWidth: 360
@@ -5516,11 +5530,10 @@ Item {
         readonly property string pendingOutputName: pendingOutput ? screen.outputDisplayName(pendingOutput.name, true) : ""
         readonly property bool switchingOutput: !!pendingOutput && screen.state.playback_control.status === "sending"
             && screen.state.playback_control.pending_command === "set_output"
-        function openForCurrentItem(source) {
-            openFromControl(source, () => screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id))
-        }
-        function openSpeakerChoice(source) {
-            openFromControl(source, () => {
+        function openForCurrentItem(source, forSpeakerChoice) {
+            return openFromControl(source, () => {
+                if (!forSpeakerChoice) return screen.owner.readPlaybackOutputs(
+                    screen.state.session_id, screen.state.playback.item_id)
                 if (!screen.owner.requestSessionSpeakerChoice(screen.state.session_id,
                         screen.state.playback.item_id, screen.state.playback_control.transport_epoch))
                     return false
@@ -5583,6 +5596,9 @@ Item {
                 screen.owner.cancelPlaybackIntent()
             }
         }
+        onClosed: Qt.callLater(() => {
+            if (!outputPanelLoader.panelVisible) outputPanelLoader.requested = false
+        })
         contentItem: ColumnLayout {
             id: outputLayout
             spacing: 16
