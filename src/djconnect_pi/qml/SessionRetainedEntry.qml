@@ -602,11 +602,21 @@ GlassCard {
         visible: active
         sourceComponent: GlassButton {
             objectName: "sessionRetainedEntryArtworkLoad"
+            readonly property string requestScope: JSON.stringify([historyCard.copyScope, entry.session_id, entry.entry_id])
+            property string pressedScope: ""
             enabled: !historyCard.entryArtwork.prepare_busy
             text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
             wrapText: true
             tertiary: true
-            onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+            onPressed: pressedScope = requestScope
+            onRequestScopeChanged: pressedScope = ""
+            onEnabledChanged: if (!enabled) pressedScope = ""
+            onCanceled: pressedScope = ""
+            onClicked: {
+                if (pressedScope && pressedScope === requestScope)
+                    historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+                pressedScope = ""
+            }
         }
     }
     Text {
