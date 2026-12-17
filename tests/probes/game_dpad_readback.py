@@ -3,6 +3,7 @@ import math
 import os
 import sys
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import (
@@ -75,7 +76,10 @@ save_config(config_path, Config(
     screen_timeout_seconds=30, log_file=str(config_path.with_suffix(".log")),
 ))
 backend = DJConnectBackend(config_path)
-backend._audio_devices = None
+audio_module = ModuleType("PySide6.QtMultimedia")
+audio_module.QMediaDevices = Mock(return_value=Mock(audioInputs=Mock(return_value=[]), audioOutputs=Mock(return_value=[])))
+audio_module_patch = patch.dict(sys.modules, {audio_module.__name__: audio_module})
+audio_module_patch.start()
 for timer in backend.findChildren(QTimer):
     timer.stop()
 for pool in (backend._executor, backend._session_executor, backend._question_executor):
@@ -95,6 +99,7 @@ QTest.qWait(500)
 
 try:
     content = window.contentItem()
+    audio_module.QMediaDevices.assert_not_called()
     pin_loader = window.findChild(QObject, "gamesPinLoader")
     assert pin_loader is not None
     assert (pin_loader.property("item") is not None) == (width >= 900)
@@ -129,6 +134,7 @@ try:
     QTest.qWait(220)
     game = find(content, "gamesPanel")
     assert not game.isVisible()
+    audio_module.QMediaDevices.assert_not_called()
     assert not find(content, "gamePinSubmit").isEnabled()
     backend.cfg.screen_timeout_seconds = 2
     backend.screenTimeoutChanged.emit()
@@ -142,6 +148,7 @@ try:
     click(window, center(find(content, "gamePinSubmit")))
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")
+    audio_module.QMediaDevices.assert_called_once_with(backend)
     wait_for(lambda: (pin_loader.property("item") is not None) == (width >= 900),
              "Compact Games PIN prompt was retained after unlocking")
     start = find(game, "gameStart")
@@ -605,3 +612,4 @@ finally:
     delete(engine)
     backend.shutdown()
     delete(backend)
+    audio_module_patch.stop()

@@ -9497,7 +9497,12 @@ BrandWindow {
             parent: root.contentItem
             translate: root.tr
             visible: gamesPinLoader.needsPin
-            onUnlocked: root.gamesUnlocked = true
+            onUnlocked: {
+                root.gamesUnlocked = true
+                Qt.callLater(() => {
+                    if (root.gamesOpen && root.gamesUnlocked) djconnect.observeLocalAudioDevices()
+                })
+            }
             onCancelled: root.activeScreen = "more"
             onActivity: root.recordActivity()
             onClosed: Qt.callLater(() => {

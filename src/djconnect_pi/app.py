@@ -446,6 +446,7 @@ class DJConnectBackend(QObject):
         self._shutting_down = False
         self._refresh_pending = False
         self._audio_devices = None
+        self._audio_devices_observed = False
         self._edge_back_gesture = EdgeBackGesture(self)
         self.cfg: Config = load_config(config_path)
         self.client = HAClient(self.cfg)
@@ -2177,8 +2178,12 @@ class DJConnectBackend(QObject):
     def musicBackendError(self) -> str:
         return self.cfg.music_backend_error
 
+    @Slot()
     def observeLocalAudioDevices(self) -> None:
         """Enumerate OS devices without opening an input or output stream."""
+        if self._shutting_down or self._audio_devices_observed:
+            return
+        self._audio_devices_observed = True
         try:
             from PySide6.QtMultimedia import QMediaDevices
 
@@ -5405,7 +5410,11 @@ class DJConnectBackend(QObject):
     @Slot(str)
     @Slot(str, str)
     def playGameSound(self, kind: str, game: str = "pong") -> None:
-        if self._shutting_down or not self.localAudioOutputAvailable:
+        if self._shutting_down:
+            return
+        if self._audio_devices is None:
+            self.observeLocalAudioDevices()
+        if not self.localAudioOutputAvailable:
             return
         try:
             from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
@@ -7950,7 +7959,6 @@ def main() -> None:
     QPixmapCache.setCacheLimit(QT_PIXMAP_CACHE_LIMIT_KB)
     engine = QQmlApplicationEngine()
     backend = DJConnectBackend(args.config)
-    backend.observeLocalAudioDevices()
     backend.setApplicationForeground(app.applicationState() == Qt.ApplicationState.ApplicationActive)
     app.applicationStateChanged.connect(lambda state: backend.setApplicationForeground(state == Qt.ApplicationState.ApplicationActive))
     engine.rootContext().setContextProperty("djconnect", backend)

@@ -175,6 +175,7 @@ def test_audio_device_observer_reports_input_and_output_independently(tmp_path):
     multimedia.QMediaDevices = Mock(return_value=devices)
     with patch.dict(sys.modules, {multimedia.__name__: multimedia}):
         backend.observeLocalAudioDevices()
+        backend.observeLocalAudioDevices()
     multimedia.QMediaDevices.assert_called_once_with(backend)
     assert not backend.localMicrophoneAvailable and backend.localAudioOutputAvailable
     devices.audioInputs.return_value = [object()]
@@ -192,6 +193,7 @@ def test_audio_device_observer_handles_missing_multimedia(tmp_path):
 
     with patch.dict(sys.modules, {"PySide6.QtMultimedia": None}):
         backend.observeLocalAudioDevices()
+        backend.playGameSound("start")
 
     assert not backend.localMicrophoneAvailable
     assert not backend.localAudioOutputAvailable
