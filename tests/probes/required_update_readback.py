@@ -72,7 +72,8 @@ try:
     search = playlists.findChild(QQuickItem, "mediaSearchInput")
     panel = window.findChild(QQuickItem, "versionMismatchPanel")
     assert search is not None and not search.isVisible()
-    assert panel is not None and not panel.isVisible()
+    assert (panel is None) == (width == 720)
+    assert panel is None or not panel.isVisible()
 
     press(Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
     assert search.isVisible()
@@ -80,7 +81,8 @@ try:
     assert search.property("text") == "c"
     with patch.object(backend, "_trigger_update_service"):
         backend._apply_version_mismatch("4.1.12", "8.0.0")
-    assert panel.isVisible()
+    panel = window.findChild(QQuickItem, "versionMismatchPanel")
+    assert panel is not None and panel.isVisible()
     for modifier in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
         press(Qt.Key.Key_Tab, modifier)
         assert focus_is_inside(panel, window.activeFocusItem())
@@ -92,7 +94,10 @@ try:
     backend.hideLogs()
     assert panel.isVisible() and focus_is_inside(panel, window.activeFocusItem())
     backend._apply_compatible_status(backend._version_recovery_context())
-    assert not panel.isVisible()
+    QTest.qWait(120)
+    panel = window.findChild(QQuickItem, "versionMismatchPanel")
+    assert (panel is None) == (width == 720)
+    assert panel is None or not panel.isVisible()
     press(Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
     assert search.isVisible() and search.hasActiveFocus()
     press(Qt.Key.Key_Escape)
@@ -101,7 +106,8 @@ try:
     with patch.object(backend, "_trigger_update_service"):
         backend._apply_version_mismatch("4.1.12", "8.0.0")
     press(Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
-    assert panel.isVisible() and not search.isVisible()
+    panel = window.findChild(QQuickItem, "versionMismatchPanel")
+    assert panel is not None and panel.isVisible() and not search.isVisible()
 finally:
     delete(window)
     delete(engine)

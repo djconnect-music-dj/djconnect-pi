@@ -10026,13 +10026,20 @@ BrandWindow {
         }
     }
 
-    Rectangle {
+    Loader {
+        anchors.fill: parent
+        readonly property bool updateRequired: !root.splashVisible && djconnect.versionMismatchVisible
+        active: !root.lowMemoryProfile || updateRequired
+        visible: updateRequired && !djconnect.logsVisible
+        z: 60
+        sourceComponent: VersionMismatchPage {}
+        onLoaded: if (visible) item.focusUpdateControls()
+    }
+
+    component VersionMismatchPage: Rectangle {
         id: versionMismatchPanel
         objectName: "versionMismatchPanel"
-        anchors.fill: parent
         color: BrandTheme.alpha(BrandTheme.colors.background, "f2")
-        visible: !root.splashVisible && djconnect.versionMismatchVisible && !djconnect.logsVisible
-        z: 60
         onVisibleChanged: if (visible) focusUpdateControls()
 
         Shortcut {
