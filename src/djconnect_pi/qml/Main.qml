@@ -9145,6 +9145,7 @@ BrandWindow {
                 Layout.preferredHeight: Math.min(340, askDjPanel.height * 0.36)
                 backend: djconnect
                 canChoose: askDjChatInput.enabled && askDjPanel.questionActionsReady && askDjChatInput.text === ""
+                onActivity: root.recordActivity()
                 onRefreshRequested: djconnect.openAskDjHelp()
                 onCloseRequested: askDjPanel.closeHelp()
                 onExampleChosen: entryId => djconnect.selectAskDjHelp(entryId, askDjPanel.draftEditRevision)

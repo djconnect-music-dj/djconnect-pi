@@ -6240,6 +6240,7 @@ Item {
                 backend: screen.backend
                 canChoose: !screen.owner.busy && !screen.owner.questionBusy
                     && !screen.state.selection.kind && composeInput.text === ""
+                onActivity: screen.popupInputActivity()
                 onRefreshRequested: screen.backend.openSessionAskDjHelp()
                 onCloseRequested: composerPanel.closeExamples()
                 onExampleChosen: entryId => screen.backend.selectAskDjHelp(entryId, screen.draftEditRevision)
