@@ -1106,8 +1106,8 @@ Item {
                 && (!state.content_delete.status
                     || (!state.content_delete.available && !state.content_delete.status_available)))
             contentDeletePanel.close()
-        if (archiveDeletePanel && archiveDeletePanel.opened && state.archive_delete
-                && !state.archive_delete.status && !state.archive_delete.running) archiveDeletePanel.close()
+        if (archiveDeleteLoader && archiveDeleteLoader.panelOpened && state.archive_delete
+                && !state.archive_delete.status && !state.archive_delete.running) archiveDeleteLoader.close()
         var control = state.playback_control
         if (!control) return
         if (volumePanel && (!control.available || !control.volume_supported)) volumePanel.close()
@@ -1416,7 +1416,7 @@ Item {
             }
         }
     }
-    readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeletePanel.visible || contentDeletePanel.visible
+    readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeleteLoader.panelVisible || contentDeletePanel.visible
         || moreChoices.visible || connectionInfoLoader.panelVisible || choices.visible
     readonly property string timelineExtendScope: historyViewOpen && timelineExtend.visible && timelineExtend.enabled
         && backend.paired && !backend.demoMode && !historyNavigationBlocked && !state.error
@@ -1747,7 +1747,7 @@ Item {
         if (moreChoices) moreChoices.close()
         if (connectionInfoLoader) connectionInfoLoader.close()
         if (endConfirmationLoader) endConfirmationLoader.close()
-        if (archiveDeletePanel) archiveDeletePanel.close()
+        if (archiveDeleteLoader) archiveDeleteLoader.close()
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
     }
@@ -2251,7 +2251,7 @@ Item {
                     ToolTip.visible: hovered
                     hoverEnabled: true
                     implicitWidth: 52; background: Item {}
-                    onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeletePanel.open() }
+                    onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeleteLoader.open() }
                 }
                 GlassButton {
                     id: moodButton
@@ -2344,7 +2344,7 @@ Item {
                     ToolTip.visible: hovered
                     hoverEnabled: true
                     implicitWidth: 52; background: Item {}
-                    onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeletePanel.open() }
+                    onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeleteLoader.open() }
                 }
                 GlassButton {
                     id: sessionConnectionButton
@@ -4314,7 +4314,7 @@ Item {
                 objectName: "sessionDeleteStatus"
                 visible: screen.historical && !!screen.state.archive_delete && screen.state.archive_delete.status_available
                 text: screen.tr("session_delete_status_action"); enabled: !screen.owner.busy; Layout.fillWidth: true
-                onClicked: { if (screen.owner.checkHistoryDeleteStatus()) archiveDeletePanel.open() }
+                onClicked: { if (screen.owner.checkHistoryDeleteStatus()) archiveDeleteLoader.open() }
             }
             GlassButton {
                 objectName: "sessionDeleteRecovery"
@@ -8198,7 +8198,25 @@ Item {
         deletion: screen.contentDeletion
         compact: screen.compact
     }
-    GlassPopup {
+    Loader {
+        id: archiveDeleteLoader
+        objectName: "sessionArchiveDeleteLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        readonly property bool panelOpened: !!item && item.opened
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionArchiveDeletePopup { parent: screen }
+
+        function open() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionArchiveDeletePopup: GlassPopup {
         id: archiveDeletePanel
         objectName: "sessionDeletePanel"
         readonly property bool bulk: screen.state.archive_delete.kind === "bulk"
@@ -8207,6 +8225,9 @@ Item {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onAboutToHide: screen.owner.cancelHistoryDelete()
+        onClosed: Qt.callLater(() => {
+            if (!archiveDeleteLoader.panelVisible) archiveDeleteLoader.requested = false
+        })
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: screen.compact ? 14 : 18
