@@ -6299,6 +6299,7 @@ Item {
                 preview: screen.state.selection_preview || ({})
                 previewObjectName: "sessionSelectedContributionPreview"
                 translate: screen.tr
+                onInputActivity: screen.popupInputActivity()
                 onCleared: screen.owner.clearSelection()
             }
             TextField {

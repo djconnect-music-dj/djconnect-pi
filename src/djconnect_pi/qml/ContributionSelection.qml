@@ -9,6 +9,7 @@ RowLayout {
     property var preview: ({})
     property string previewObjectName: ""
     signal cleared()
+    signal inputActivity()
 
     ColumnLayout {
         Layout.fillWidth: true
@@ -33,13 +34,29 @@ RowLayout {
             Layout.fillWidth: true
         }
         ScrollView {
+            id: attributionScroll
             visible: !!selection.preview.text && (sources.requiresSpotify || sources.sources.length > 0)
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(72, sources.implicitHeight)
             contentWidth: availableWidth
+            contentHeight: sources.implicitHeight
             clip: true
+            TapHandler {
+                onPressedChanged: if (pressed) selection.inputActivity()
+            }
+            Connections {
+                target: attributionScroll.contentItem
+                function onDraggingChanged() {
+                    if (target.dragging) selection.inputActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) selection.inputActivity()
+                }
+            }
             SessionAttribution {
                 id: sources
+                width: attributionScroll.availableWidth
+                height: implicitHeight
                 sources: selection.preview.sources || []
                 requiresSpotify: selection.preview.requires_spotify_attribution || false
                 spotifyURL: selection.preview.spotify_source_url || ""

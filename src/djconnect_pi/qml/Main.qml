@@ -9079,6 +9079,7 @@ BrandWindow {
                     property int expiryRevision: 0
                     previewObjectName: "askDjSelectedContributionPreview"
                     translate: root.tr
+                    onInputActivity: root.recordActivity()
                     preview: {
                         void askDjPanel.answerContextRevision
                         void expiryRevision
