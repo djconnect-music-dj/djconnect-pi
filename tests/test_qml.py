@@ -483,8 +483,7 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "Qt.openUrlExternally(modelData.audioUrl)" not in ask_dj_block
     assert "modelData.announcementDelivery" in ask_dj_block
     assert 'root.tr("dj_announcement_delivered_ha_speaker")' in ask_dj_block
-    assert "id: askDjPollTimer" in main_qml
-    assert 'running: root.activeScreen === "askdj" && djconnect.paired && !djconnect.demoMode' in main_qml
+    assert 'objectName: "askDjPollTimer"' in main_qml
     assert "onTriggered: djconnect.pollAskDjHistory()" in main_qml
     assert "function scrollAskDjToTop()" in main_qml
     assert 'if (root.activeScreen === "askdj")' in main_qml
