@@ -5398,7 +5398,8 @@ def test_backend_displays_local_dj_response_event_file(tmp_path: Path) -> None:
     assert not event_file.exists()
 
 
-def test_backend_executes_local_command_event_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("event_format", ("envelope", "list", "single", "invalid"))
+def test_backend_executes_local_command_event_file(tmp_path: Path, event_format: str) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
     backend = DJConnectBackend(config_path)
@@ -5408,14 +5409,13 @@ def test_backend_executes_local_command_event_file(tmp_path: Path) -> None:
     backend.cfg.device_token = "token"
     calls: list[tuple[str, dict[str, object]]] = []
     backend.command = lambda command, **payload: calls.append((command, payload))  # type: ignore[method-assign]
-    event_file.write_text(
-        json.dumps({"events": [{"command": "next", "payload": {"command": "next", "client_type": "raspberry_pi"}}]}),
-        encoding="utf-8",
-    )
+    event = {"command": "next", "payload": {"command": "next", "client_type": "raspberry_pi"}}
+    data = {"envelope": {"events": [event]}, "list": [event], "single": event, "invalid": None}[event_format]
+    event_file.write_text(json.dumps(data), encoding="utf-8")
 
     backend._poll_local_events()
 
-    assert calls == [("next", {})]
+    assert calls == ([] if event_format == "invalid" else [("next", {})])
     assert not event_file.exists()
 
 

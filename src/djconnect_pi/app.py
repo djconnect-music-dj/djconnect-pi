@@ -7842,7 +7842,13 @@ class DJConnectBackend(QObject):
         except (OSError, json.JSONDecodeError) as exc:
             _LOGGER.warning("Failed to read local command event file: %s", exc)
             return
-        raw_events = data.get("events") if isinstance(data.get("events"), list) else [data]
+        if isinstance(data, dict):
+            events = data.get("events")
+            raw_events = events if isinstance(events, list) else [data]
+        elif isinstance(data, list):
+            raw_events = data
+        else:
+            return
         self._sync_config_from_disk()
         for event in raw_events:
             if not isinstance(event, dict):
