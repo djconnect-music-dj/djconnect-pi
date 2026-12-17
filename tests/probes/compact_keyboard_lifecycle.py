@@ -192,6 +192,25 @@ try:
     search_popup = window.findChild(QObject, "sessionSearchPanel")
     assert QMetaObject.invokeMethod(search_popup, "close")
     QTest.qWait(90)
+
+    # Open Music Canvas through the Session toolbar on each layout.
+    if width == 720:
+        click(find_item(window.contentItem(), "sessionToolbarMore"))
+        QTest.qWait(70)
+        canvas_entry = find_item(window.contentItem(), "sessionMoreMusicCanvas")
+    else:
+        canvas_entry = find_item(window.contentItem(), "sessionToolbarMusicCanvas")
+    click(canvas_entry)
+    QTest.qWait(140)
+    assert find_item(window.contentItem(), "musicCanvasTitle") is not None
+    assert owner.musicCanvas.scope is not None
+    if width == 720 and not baseline:
+        assert window.findChild(QObject, "sessionMoreChoices") is None
+    click(find_item(window.contentItem(), "musicCanvasDone"))
+    QTest.qWait(140)
+    assert find_item(window.contentItem(), "musicCanvasTitle") is None
+    assert owner.musicCanvas.scope is None
+
     # The stock wide offscreen window does not route this secondary popup hit.
     if width == 720:
         entry = page["entries"][1]
