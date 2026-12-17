@@ -319,7 +319,14 @@ try:
         remaining = image.pixelColor(image.width() * 9 // 10, row)
         assert filled == QColor("#642c80"), (width, mood, filled.getRgb())
         assert remaining.getRgb() == (255, 255, 255, 46), (width, mood, remaining.getRgb())
-    click(seek, 0.75)
+    seek_activity = QSignalSpy(item("djSessionScreen").popupInputActivity)
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, position(seek, 0.70))
+    assert seek_activity.count() == 1
+    target = position(seek, 0.75)
+    QTest.mouseMove(window, target)
+    assert seek_activity.count() == 2 and not jobs
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, target)
+    QTest.qWait(120)
     complete_job()
     owner.transport.playback_seek_offset.assert_called_once()
     assert owner.refreshing and not owner._passive_runtime_poll

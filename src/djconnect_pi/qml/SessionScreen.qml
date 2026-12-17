@@ -4965,12 +4965,18 @@ Item {
                         return Math.round(slider.from + position * (slider.to - slider.from))
                     }
                     onPressed: function(mouse) {
+                        screen.popupInputActivity()
                         playbackPositionSlider.forceActiveFocus(Qt.MouseFocusReason)
                         epoch = playbackPositionSlider.transportEpoch
                         outputAtPress = playbackPositionSlider.outputId
                         draft = targetAt(mouse.x)
                     }
-                    onPositionChanged: function(mouse) { if (epoch > 0) draft = targetAt(mouse.x) }
+                    onPositionChanged: function(mouse) {
+                        if (epoch > 0) {
+                            screen.popupInputActivity()
+                            draft = targetAt(mouse.x)
+                        }
+                    }
                     onReleased: function(mouse) {
                         const captured = epoch
                         epoch = 0
