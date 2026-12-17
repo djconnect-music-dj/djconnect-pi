@@ -52,19 +52,12 @@ Rectangle {
     color: tertiary ? "transparent" : effectiveFill
     border.width: focused ? 3 : (tertiary ? 0 : 1)
     border.color: focused ? "#F2FFFFFF" : standardPrimary ? BrandTheme.colors.primaryActionBorder : currentMoment ? GlassStyle.moodAccent : hasArtworkTint && !interactive ? artworkTint : selected ? Qt.rgba(tint.r, tint.g, tint.b, 0.55) : destructive ? "#1FFFFFFF" : interactive ? "#1FFFFFFF" : "#52FFFFFF"
-    gradient: standardPrimary ? primaryGradient : hero ? heroGradient : materialGradient
+    gradient: standardPrimary ? GlassStyle.primaryActionGradient : hero ? heroGradient : materialGradient
     Gradient {
         id: materialGradient
         orientation: Gradient.Horizontal
         GradientStop { position: 0; color: glass.tertiary ? "transparent" : glass.effectiveFill }
         GradientStop { position: 1; color: glass.tertiary ? "transparent" : glass.effectiveFill }
-    }
-    Gradient {
-        id: primaryGradient
-        GradientStop { position: 0; color: BrandTheme.colors.primaryActionEdge }
-        GradientStop { position: 0.20; color: BrandTheme.colors.primaryActionFill }
-        GradientStop { position: 0.80; color: BrandTheme.colors.primaryActionFill }
-        GradientStop { position: 1; color: BrandTheme.colors.primaryActionEdge }
     }
     Gradient {
         id: heroGradient
