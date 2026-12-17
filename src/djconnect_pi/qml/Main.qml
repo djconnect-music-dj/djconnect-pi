@@ -2748,6 +2748,19 @@ BrandWindow {
                         && !djconnect.controlOutputsRefreshing
                     onEnabledChanged: if (!enabled && popup && popup.visible) popup.close()
                     visible: djconnect.outputDeviceChoices.length > 0
+                    TapHandler {
+                        parent: controlOutputDeviceCombo.popup ? controlOutputDeviceCombo.popup.contentItem : null
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
+                    Connections {
+                        target: controlOutputDeviceCombo.popup ? controlOutputDeviceCombo.popup.contentItem : null
+                        function onDraggingChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                        function onContentYChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                    }
                     function restoreConfirmedIndex() {
                         currentIndex = confirmedOutputIndex
                     }
