@@ -447,6 +447,26 @@ try:
             QTest.qWait(120)
             assert not owner.refreshing and view.property("contentY") == held_position
             assert view is item("sessionOutputChoices") and view.property("count") == 25
+
+        # A long touch scroll through the speaker list must keep the display awake.
+        blanked = QSignalSpy(window.screenBlankedChanged)
+        previous_timeout = backend.cfg.screen_timeout_seconds
+        backend.cfg.screen_timeout_seconds = 1
+        backend.screenTimeoutChanged.emit()
+        assert QMetaObject.invokeMethod(window, "restartIdleTimer")
+        QTest.qWait(430)
+        touch = QTest.touchEvent(window, QTest.createTouchDevice(), False)
+        start = view.mapToScene(QPointF(view.width() / 2, view.height() - 12)).toPoint()
+        step = min(40, int((view.height() - 24) / 4))
+        touch.press(0, start, window).commit()
+        for offset in range(1, 5):
+            QTest.qWait(230)
+            point = start - type(start)(0, offset * step)
+            touch.move(0, point, window).commit()
+        touch.release(0, point, window).commit()
+        assert blanked.count() == 0 and view.property("contentY") > held_position + 24
+        backend.cfg.screen_timeout_seconds = previous_timeout
+        backend.screenTimeoutChanged.emit()
         owner.transport.playback_output.assert_not_called()
         close_popup()
 

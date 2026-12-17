@@ -5563,6 +5563,11 @@ Item {
                 keyNavigationEnabled: false
                 // A late inventory read may not rewind newer user scrolling.
                 onMovementStarted: outputsPanel.refreshAnchor = null
+                onDraggingChanged: if (dragging) screen.popupInputActivity()
+                onContentYChanged: if (dragging) screen.popupInputActivity()
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
                 function rememberPosition() {
                     if (moving) return null
                     for (let index = 0; index < count; index++) {
