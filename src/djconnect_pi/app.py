@@ -3829,11 +3829,12 @@ class DJConnectBackend(QObject):
             self._dj_response_visible = False
             self._dj_response_text = ""
             self.djResponseChanged.emit()
+        # Switching the session owner clears the previous profile's cached media.
+        self.demoModeChanged.emit()
         self._queue_items = demo_queue_items()
         self._playlist_items = demo_playlist_items()
         self.playback.output_device = ""
         self.playback.output_devices = ("Keuken", "Woonkamer")
-        self.demoModeChanged.emit()
         self.mediaListsChanged.emit()
         self.outputDeviceChanged.emit()
         self._apply_demo_track(self._queue_items[0])

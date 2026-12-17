@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -359,6 +359,20 @@ try:
         assert find_item(window.contentItem(), "sessionWaitingAvatar") is None
     assert find_item(window.contentItem(), "sessionRequestedMoment-session") is None
     print(f"PASS width {width}: idle avatar opens the offered Moments and withdraws with admission")
+    if playing:
+        assert backend.enterDemoMode()
+        assert backend.title == "Midnight City" and backend.queueItems and backend.playlistItems
+        QTest.qWait(170)
+        demo_connection = find_item(window.contentItem(), "sessionToolbarConnection")
+        assert demo_connection is not None and QMetaObject.invokeMethod(demo_connection, "click")
+        QTest.qWait(170)
+        stop_demo = find_item(window.contentItem(), "sessionConnectionStopDemo")
+        assert stop_demo is not None
+        click_at(center(stop_demo))
+        QTest.qWait(250)
+        assert not backend.demoMode and backend.paired and window.property("activeScreen") == "session"
+        assert not connection_loader.property("panelVisible")
+        assert (connection_loader.property("item") is not None) == (not compact)
 finally:
     delete(window)
     delete(engine)
