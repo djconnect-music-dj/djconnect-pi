@@ -490,6 +490,56 @@ try:
         assert popup("sessionVolumePanel").property("opened")
     close_popup()
 
+    # Artwork without an active speaker opens the same picker with a scoped Ask DJ offer.
+    backend.playback.output_device_active = False
+    owner._session["broadcast"]["playback"]["state"] = "paused"
+    owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
+    owner._bootstrap_owner = "owner"
+    owner._bootstrap_private = True
+    owner._caps = {
+        "capabilities": {"session_conversation_history": True, "ask_dj_contextual_dialogue": True},
+        "contract_versions": {"session_history_entries": 2, "ask_dj_contextual_dialogue": 1},
+    }
+
+    def speaker_offer(binding, request):
+        return {
+            "success": True,
+            "owner_profile_id": binding.resolved_profile_id,
+            "client_message_id": request["client_message_id"],
+            "conversation": {"schema_version": 1, "input_type": "text", "turn_id": "speaker-turn",
+                             "context": {"session_id": sid}, "entry_ids": []},
+            "intent": {"intent": "list_outputs"},
+            "playback_actions": [{"kind": "output", "command": "set_output", "value": "kitchen",
+                                  "device_id": "kitchen", "device_name": "Kitchen",
+                                  "backend": "spotify_direct", "active": False}],
+        }
+
+    owner.transport.question = Mock(side_effect=speaker_offer)
+    owner.transport.timeline = Mock(side_effect=SessionError("unavailable"))
+    backend._question_executor.submit.reset_mock()
+    owner.changed.emit()
+    QTest.qWait(120)
+    artwork = item("sessionArtworkPlayback")
+    assert artwork is not None and artwork.property("needsSpeaker")
+    artwork.forceActiveFocus(Qt.TabFocusReason)
+    QTest.keyClick(window, Qt.Key_Space)
+    QTest.qWait(120)
+    assert popup("sessionOutputPanel").property("speakerChoice")
+    backend._question_executor.submit.assert_called_once()
+    backend._question_executor.submit.call_args.args[0]()
+    QTest.qWait(120)
+    choices = item("sessionOutputChoices")
+    assert choices is not None and choices.property("count") == 1
+    choice = next(row for row in choices.property("contentItem").childItems()
+                  if row.objectName() == "sessionOutputChoice-kitchen")
+    assert choice.isVisible() and choice.isEnabled() and choice.property("text") == "Kitchen"
+    close_popup()
+    assert not owner.screenState["playback_control"]["outputs"]
+    assert (output_loader.property("item") is not None) == (width == 1200)
+    backend.playback.output_device_active = True
+    owner._session = deepcopy(original_runtime)
+    owner.changed.emit()
+
     # Explicit/manual refresh and non-owner display remain disabled.
     click(item("sessionRefresh"))
     assert owner.refreshing and not owner._passive_runtime_poll
