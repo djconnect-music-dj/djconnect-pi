@@ -29,6 +29,7 @@ from .ha import (
     playlist_command_target,
 )
 from .i18n import translate
+from .local_command_lock import command_event_lock
 from .logging_config import setup_logging
 from .queue_projection import (
     compact_adjacent_tracks,
@@ -320,18 +321,18 @@ class ClientAPIDaemon:
 
     def _write_command_event(self, payload: dict[str, object]) -> None:
         path = Path(self.cfg.command_event_file)
-        events: list[object] = []
-        if path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with command_event_lock(path, blocking=True):
             try:
                 existing = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(existing, dict) and isinstance(existing.get("events"), list):
-                    events = existing["events"]
-                else:
-                    events = existing if isinstance(existing, list) else [existing]
             except (OSError, json.JSONDecodeError):
-                events = []
-        events.append(payload)
-        self._write_event_file(path, {"events": events[-20:]})
+                existing = []
+            if isinstance(existing, dict) and isinstance(existing.get("events"), list):
+                events = existing["events"]
+            else:
+                events = existing if isinstance(existing, list) else [existing]
+            events.append(payload)
+            self._write_event_file(path, {"events": events[-20:]})
 
     @staticmethod
     def _write_event_file(path: Path, payload: dict[str, object]) -> None:

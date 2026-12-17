@@ -69,6 +69,7 @@ from djconnect_pi.ha import (
     StatusObservation,
     UnsupportedBackendCapability,
 )
+from djconnect_pi.local_command_lock import command_event_lock
 from djconnect_pi.paired_websocket import PairedDenied, PairedReply
 from djconnect_pi.session_transport import SessionError
 
@@ -5413,6 +5414,10 @@ def test_backend_executes_local_command_event_file(tmp_path: Path, event_format:
     data = {"envelope": {"events": [event]}, "list": [event], "single": event, "invalid": None}[event_format]
     event_file.write_text(json.dumps(data), encoding="utf-8")
 
+    with command_event_lock(event_file, blocking=True):
+        backend._poll_local_events()
+        assert calls == []
+        assert event_file.is_file()
     backend._poll_local_events()
 
     assert calls == ([] if event_format == "invalid" else [("next", {})])

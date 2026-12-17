@@ -93,6 +93,7 @@ from .ha import (
     playlist_command_target,
 )
 from .i18n import LANGUAGES, normalize_language, translate
+from .local_command_lock import command_event_lock
 from .logging_config import (
     clear_active_log,
     clear_log_files,
@@ -7837,8 +7838,13 @@ class DJConnectBackend(QObject):
         if not path.exists():
             return
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            path.unlink(missing_ok=True)
+            with command_event_lock(path, blocking=False) as acquired:
+                if not acquired:
+                    return
+                data = json.loads(path.read_text(encoding="utf-8"))
+                path.unlink()
+        except FileNotFoundError:
+            return
         except (OSError, json.JSONDecodeError) as exc:
             _LOGGER.warning("Failed to read local command event file: %s", exc)
             return

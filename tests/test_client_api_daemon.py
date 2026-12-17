@@ -11,6 +11,7 @@ from djconnect_pi import client_api_daemon
 from djconnect_pi.client_api_daemon import ClientAPIDaemon, _systemd_unit_status
 from djconnect_pi.config import Config, save_config
 from djconnect_pi.ha import HAClient, StatusObservation
+from djconnect_pi.local_command_lock import command_event_lock
 
 
 def test_client_api_daemon_compacts_playable_repeats_and_keeps_original_positions() -> None:
@@ -130,11 +131,19 @@ def test_client_api_daemon_writes_dj_response_event(tmp_path: Path) -> None:
     assert json.loads(event_file.read_text(encoding="utf-8")) == {"text": "Hallo"}
 
 
-def test_client_api_daemon_queues_command_events(tmp_path: Path) -> None:
+def test_client_api_daemon_queues_command_events(tmp_path: Path, monkeypatch) -> None:
     config_path = tmp_path / "config.json"
     event_file = tmp_path / "command-event.json"
     save_config(config_path, Config(command_event_file=str(event_file)))
     daemon = ClientAPIDaemon(config_path)
+    write_event = daemon._write_event_file
+
+    def write_under_lock(path, payload):
+        with command_event_lock(path, blocking=False) as acquired:
+            assert not acquired
+        write_event(path, payload)
+
+    monkeypatch.setattr(daemon, "_write_event_file", write_under_lock)
 
     first = daemon._command("next", {"command": "next"})
     second = daemon._command("previous", {"command": "previous"})
@@ -143,6 +152,21 @@ def test_client_api_daemon_queues_command_events(tmp_path: Path) -> None:
     assert first["success"] is True
     assert second["success"] is True
     assert [event["command"] for event in events] == ["next", "previous"]
+
+
+def test_client_api_daemon_keeps_overlapping_command_events(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.json"
+    event_file = tmp_path / "command-event.json"
+    save_config(config_path, Config(command_event_file=str(event_file)))
+    daemon = ClientAPIDaemon(config_path)
+    numbers = range(16)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        responses = list(pool.map(lambda number: daemon._command("next", {"index": number}), numbers))
+
+    events = json.loads(event_file.read_text(encoding="utf-8"))["events"]
+    assert all(response["queued"] for response in responses)
+    assert sorted(event["payload"]["index"] for event in events) == list(numbers)
 
 
 def test_client_api_daemon_requests_debug_screenshot(tmp_path: Path, monkeypatch) -> None:
