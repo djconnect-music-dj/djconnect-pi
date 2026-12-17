@@ -163,6 +163,9 @@ try:
         ("settingsRebootDevice", "rebootConfirmOpen", "settingsRebootCancel", "settingsRebootConfirmLoader"),
         ("settingsShutdownDevice", "shutdownConfirmOpen", "settingsShutdownCancel",
          "settingsShutdownConfirmLoader"),
+        ("musicDnaSettingsClear", "musicDnaClearConfirmOpen", "musicDnaClearCancel", "musicDnaClearConfirmLoader"),
+        ("musicDnaSettingsToggle", "musicDnaDisableConfirmOpen", "musicDnaDisableCancel",
+         "musicDnaDisableConfirmLoader"),
     ):
         loader = item(loader_name)
         assert (loader.property("item") is not None) == (width == 1200)

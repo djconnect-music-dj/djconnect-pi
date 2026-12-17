@@ -10403,7 +10403,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    SettingsConfirmationLoader {
+        objectName: "musicDnaClearConfirmLoader"
+        showing: root.musicDnaClearConfirmOpen
+        sourceComponent: MusicDnaClearConfirmation {}
+    }
+    component MusicDnaClearConfirmation: GlassSheet {
         id: musicDnaClearConfirmPanel
         objectName: "musicDnaClearConfirmPanel"
         visible: root.musicDnaClearConfirmOpen
@@ -10472,13 +10477,19 @@ BrandWindow {
                     font.pixelSize: 24
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
+                    objectName: "musicDnaClearCancel"
                     onClicked: root.musicDnaClearConfirmOpen = false
                 }
             }
         }
     }
 
-    GlassSheet {
+    SettingsConfirmationLoader {
+        objectName: "musicDnaDisableConfirmLoader"
+        showing: root.musicDnaDisableConfirmOpen
+        sourceComponent: MusicDnaDisableConfirmation {}
+    }
+    component MusicDnaDisableConfirmation: GlassSheet {
         id: musicDnaDisableConfirmPanel
         visible: root.musicDnaDisableConfirmOpen
         z: 86
@@ -10533,6 +10544,7 @@ BrandWindow {
                     font.pixelSize: 24
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
+                    objectName: "musicDnaDisableCancel"
                     onClicked: root.musicDnaDisableConfirmOpen = false
                 }
             }
