@@ -7433,6 +7433,7 @@ Item {
                 Layout.fillWidth: true
             }
             Flow {
+                id: voiceChoices
                 visible: !choices.iconPicker
                 Layout.fillWidth: true
                 spacing: 10
@@ -7441,6 +7442,9 @@ Item {
                     GlassButton {
                         required property var modelData
                         text: modelData.label_key ? screen.tr(modelData.label_key) : modelData.label || ""
+                        width: Math.min(implicitWidth, voiceChoices.width)
+                        implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
+                        wrapText: true
                         checked: choices.isSelected(modelData)
                         enabled: choices.canSubmit && choices.voiceOptionAllowed(modelData)
                         objectName: "sessionToolbarOption"
