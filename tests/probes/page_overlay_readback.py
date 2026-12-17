@@ -249,6 +249,22 @@ try:
         idle = item("sessionHistoryScroll")
         overlay(idle, item("sessionWorkbar"), nav, scrolls_under_title=False)
         assert y(welcome) >= y(idle) + 15
+        window.setProperty("activeScreen", "control")
+        favorite = item("playbackControlFavorite")
+        wait_for(lambda: favorite.isEnabled() and favorite.width() >= 44 and favorite.height() >= 44)
+        original_uri = backend.playback.uri
+        point = favorite.mapToScene(favorite.boundingRect().center()).toPoint()
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+        assert favorite.property("pressed")
+        backend._move_demo_track(1)
+        assert backend.playback.uri != original_uri and not backend.currentTrackFavorite
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+        assert not backend.currentTrackFavorite
+        tap(favorite)
+        assert backend.currentTrackFavorite
+        favorite.forceActiveFocus(Qt.TabFocusReason)
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        assert not backend.currentTrackFavorite
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets

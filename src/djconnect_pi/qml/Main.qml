@@ -2907,7 +2907,9 @@ BrandWindow {
                 }
 
                 IconButton {
+                    id: controlFavorite
                     objectName: "playbackControlFavorite"
+                    property bool favoritePressCurrent: false
                     iconName: djconnect.currentTrackFavorite ? "heartFilled" : "heart"
                     active: djconnect.currentTrackFavorite
                     Accessible.name: root.tr(djconnect.currentTrackFavorite ? "session_favorite_remove" : "session_favorite_add")
@@ -2915,9 +2917,18 @@ BrandWindow {
                         && (!djconnect.currentTrackFavorite || djconnect.favoriteRemovalAvailable)
                     waiting: djconnect.favoriteAvailable && djconnect.favoriteBusy
                     opacity: djconnect.favoriteAvailable ? 1.0 : 0.0
+                    onPressed: favoritePressCurrent = enabled
+                    onCanceled: favoritePressCurrent = false
+                    onEnabledChanged: if (!enabled) favoritePressCurrent = false
                     onClicked: {
+                        if (!favoritePressCurrent) return
+                        favoritePressCurrent = false
                         if (djconnect.currentTrackFavorite) djconnect.removeCurrentTrackFavorite()
                         else djconnect.saveCurrentTrack()
+                    }
+                    Connections {
+                        target: djconnect
+                        function onFavoriteChanged() { controlFavorite.favoritePressCurrent = false }
                     }
                 }
 
