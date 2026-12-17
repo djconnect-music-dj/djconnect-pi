@@ -6244,6 +6244,18 @@ BrandWindow {
                 clip: true
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: detailScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
 
                 ColumnLayout {
                     id: detailContent
