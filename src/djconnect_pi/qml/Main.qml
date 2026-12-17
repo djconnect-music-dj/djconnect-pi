@@ -2925,8 +2925,7 @@ BrandWindow {
 
         }
 
-    property string askDjExportStatus: ""
-    property string musicDnaExportStatus: ""
+    property string profileExportStatus: ""
     readonly property int exportProfileRevision: djconnect.musicDnaContextRevision
     readonly property bool canTransferProfileData: djconnect.paired && djconnect.personalProfileExportAllowed
         && djconnect.backendAvailable && !djconnect.demoMode && !djconnect.versionMismatchVisible
@@ -2934,15 +2933,13 @@ BrandWindow {
     onCanTransferProfileDataChanged: if (!canTransferProfileData) clearExportStatus()
 
     function clearExportStatus() {
-        askDjExportStatus = ""
-        musicDnaExportStatus = ""
+        profileExportStatus = ""
     }
     Connections {
         target: djconnect
-        function onProfileExportProgress(revision, musicDna, status) {
+        function onProfileExportProgress(revision, status) {
             if (revision !== root.exportProfileRevision || !root.canTransferProfileData) return
-            if (musicDna) root.musicDnaExportStatus = status
-            else root.askDjExportStatus = status
+            root.profileExportStatus = status
         }
     }
 
@@ -3095,8 +3092,7 @@ BrandWindow {
         color: "transparent"
         readonly property bool canChangeMusicDna: djconnect.musicDnaLoaded && !djconnect.musicDnaBusy
             && (djconnect.paired || djconnect.demoMode)
-        readonly property bool canTransferMusicDna: root.canTransferProfileData && canChangeMusicDna && djconnect.musicDnaEnabled
-        readonly property bool canExportAskDj: root.canTransferProfileData && !djconnect.askDjBusy
+        readonly property bool canExportProfile: root.canTransferProfileData && !djconnect.askDjBusy
 
         GlassPopup {
             id: disableLoggingPopup
@@ -3152,23 +3148,21 @@ BrandWindow {
             padding: 24
             modal: true
             property int profileRevision: 0
-            property bool musicDna: false
             property url proposedDestination: ""
             readonly property bool isCurrent: settingsPanel.visible && profileRevision === djconnect.musicDnaContextRevision
-                && root.canTransferProfileData && (!musicDna || djconnect.musicDnaEnabled)
+                && root.canTransferProfileData
             onIsCurrentChanged: if (!isCurrent) close()
             onClosed: proposedDestination = ""
-            function review(exportMusicDna) {
-                musicDna = exportMusicDna
+            function review() {
                 profileRevision = djconnect.musicDnaContextRevision
                 if (!isCurrent) return
-                proposedDestination = djconnect.profileExportDestination(profileExportDialog.currentFolder, musicDna)
+                proposedDestination = djconnect.profileExportDestination(profileExportDialog.currentFolder)
                 open()
             }
             contentItem: ColumnLayout {
                 spacing: 16
                 Text {
-                    text: root.tr(profileExportPreview.musicDna ? "music_dna_export" : "ask_dj_export")
+                    text: root.tr("profile_export")
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.text
                     font.bold: true
@@ -3178,7 +3172,7 @@ BrandWindow {
                 }
                 Text {
                     objectName: "profileExportDescription"
-                    text: root.tr(profileExportPreview.musicDna ? "music_dna_export_review" : "ask_dj_export_review")
+                    text: root.tr("profile_export_review")
                     textFormat: Text.PlainText
                     color: BrandTheme.colors.muted
                     font.pixelSize: 18
@@ -3205,11 +3199,9 @@ BrandWindow {
                     text: root.tr("profile_export_choose_file")
                     Layout.fillWidth: true
                     primary: true
-                    enabled: profileExportPreview.isCurrent && (profileExportPreview.musicDna
-                        ? settingsPanel.canTransferMusicDna : settingsPanel.canExportAskDj)
+                    enabled: profileExportPreview.isCurrent && settingsPanel.canExportProfile
                     onClicked: {
                         if (!enabled) return
-                        profileExportDialog.musicDna = profileExportPreview.musicDna
                         profileExportDialog.profileRevision = profileExportPreview.profileRevision
                         profileExportDialog.selectedFile = profileExportPreview.proposedDestination
                         profileExportPreview.close()
@@ -3229,195 +3221,17 @@ BrandWindow {
             id: profileExportDialog
             objectName: "profileExportDialog"
             property int profileRevision: 0
-            property bool musicDna: false
             readonly property bool isCurrent: settingsPanel.visible && profileRevision === root.exportProfileRevision
-                && root.canTransferProfileData && (!musicDna || djconnect.musicDnaEnabled)
+                && root.canTransferProfileData
             onIsCurrentChanged: if (!isCurrent && visible) close()
-            title: root.tr(musicDna ? "music_dna_export" : "ask_dj_export")
+            title: root.tr("profile_export")
             fileMode: FileDialog.SaveFile
             options: FileDialog.DontUseNativeDialog
-            defaultSuffix: "json"
-            nameFilters: ["JSON (*.json)"]
+            defaultSuffix: "zip"
+            nameFilters: ["ZIP (*.zip)"]
             onAccepted: {
                 if (!isCurrent) return
-                if (musicDna) djconnect.exportMusicDna(selectedFile, profileRevision)
-                else djconnect.exportAskDjHistory(selectedFile, profileRevision)
-            }
-        }
-
-        FileDialog {
-            id: musicDnaImportDialog
-            objectName: "musicDnaImportDialog"
-            property int profileRevision: 0
-            readonly property bool isCurrent: settingsPanel.visible && profileRevision === root.exportProfileRevision
-                && root.canTransferProfileData && djconnect.musicDnaLoaded && djconnect.musicDnaEnabled
-            onIsCurrentChanged: if (!isCurrent && visible) close()
-            title: root.tr("music_dna_import")
-            options: FileDialog.DontUseNativeDialog
-            nameFilters: ["JSON (*.json)"]
-            onAccepted: if (isCurrent) djconnect.prepareMusicDnaImport(selectedFile, profileRevision)
-        }
-
-        GlassPopup {
-            id: musicDnaImportPreview
-            objectName: "musicDnaImportPreview"
-            readonly property bool finished: djconnect.musicDnaImportSaved || djconnect.musicDnaImportFailureKey.length > 0
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 40, 560)
-            padding: 24
-            modal: true
-            closePolicy: Popup.NoAutoClose
-            visible: settingsPanel.visible && !!djconnect.musicDnaImportPreview.filename
-            contentItem: ColumnLayout {
-                spacing: 16
-                Text {
-                    text: djconnect.musicDnaImportPreview.filename || ""
-                    textFormat: Text.PlainText
-                    color: BrandTheme.colors.text
-                    font.pixelSize: 24
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
-                }
-                Text {
-                    objectName: "musicDnaImportUpdatedAt"
-                    readonly property string updatedTime: {
-                        root.trVersion
-                        return djconnect.djSession.formatTimestamp(djconnect.musicDnaImportPreview.updatedAt || "", true)
-                    }
-                    visible: updatedTime.length > 0
-                    text: root.tr("music_dna_updated_at").replace("%1", updatedTime)
-                    textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 18
-                    Layout.fillWidth: true
-                }
-                Text {
-                    objectName: "musicDnaImportExportedAt"
-                    readonly property string exportedTime: {
-                        root.trVersion
-                        return djconnect.djSession.formatTimestamp(djconnect.musicDnaImportPreview.exportedAt || "", true)
-                    }
-                    visible: exportedTime.length > 0
-                    text: root.tr("music_dna_exported_at").replace("%1", exportedTime)
-                    textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 18
-                    Layout.fillWidth: true
-                }
-                Text {
-                    objectName: "musicDnaImportExportOrigin"
-                    readonly property string clientLabel: djconnect.musicDnaImportPreview.exportClientLabel || ""
-                    visible: clientLabel.length > 0
-                    text: visible ? root.tr("music_dna_export_origin").replace("%1", root.tr(clientLabel)) : ""
-                    textFormat: Text.PlainText
-                    color: BrandTheme.colors.muted
-                    font.pixelSize: 18
-                    Layout.fillWidth: true
-                }
-                GridLayout {
-                    id: importCounts
-                    objectName: "musicDnaImportCounts"
-                    readonly property var counts: djconnect.musicDnaImportPreview.counts || []
-                    columns: 2
-                    rowSpacing: 8
-                    columnSpacing: 10
-                    Layout.fillWidth: true
-
-                    Repeater {
-                        model: ["music_dna_card_tracks", "music_dna_card_artists",
-                            "music_dna_card_genres", "music_dna_import_generation"]
-                        delegate: Rectangle {
-                            objectName: "musicDnaImportStat"
-                            required property string modelData
-                            readonly property var value: {
-                                if (modelData === "music_dna_import_generation")
-                                    return djconnect.musicDnaImportPreview.generation
-                                return importCounts.counts.find(count => count.label === modelData)?.value
-                            }
-                            radius: 7
-                            color: BrandTheme.alpha(BrandTheme.colors.text, "14")
-                            implicitHeight: importStatLabels.implicitHeight + 12
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: 1
-                            ColumnLayout {
-                                id: importStatLabels
-                                anchors.fill: parent
-                                anchors.margins: 6
-                                spacing: 2
-                                Text {
-                                    objectName: "musicDnaImportCountLabel"
-                                    text: root.tr(modelData)
-                                    textFormat: Text.PlainText
-                                    color: BrandTheme.colors.muted
-                                    font.pixelSize: 16
-                                    wrapMode: Text.WordWrap
-                                    Layout.fillWidth: true
-                                }
-                                Text {
-                                    objectName: "musicDnaImportCountValue"
-                                    text: typeof value === "number" ? value.toLocaleString(Qt.locale(djconnect.language), "f", 0) : "–"
-                                    textFormat: Text.PlainText
-                                    color: BrandTheme.colors.text
-                                    font.bold: true
-                                    font.pixelSize: 22
-                                    wrapMode: Text.WrapAnywhere
-                                    Layout.fillWidth: true
-                                }
-                            }
-                        }
-                    }
-                }
-                Text {
-                    objectName: "musicDnaImportMessage"
-                    readonly property string failureKey: djconnect.musicDnaImportFailureKey
-                    text: {
-                        if (failureKey) return root.tr(failureKey)
-                        if (djconnect.musicDnaImportSaved) return root.tr("music_dna_import_saved")
-                        if (djconnect.musicDnaImportUploading) return root.tr("music_dna_import_uploading")
-                        if (!djconnect.backendAvailable) return root.tr("music_dna_import_requires_connection")
-                        return root.tr("music_dna_import_confirm")
-                    }
-                    color: failureKey ? BrandTheme.colors.danger
-                                      : (djconnect.musicDnaImportSaved ? BrandTheme.colors.success : BrandTheme.colors.muted)
-                    textFormat: Text.PlainText
-                    font.pixelSize: 20
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-                GlassButton {
-                    id: importConfirm
-                    objectName: "musicDnaImportConfirm"
-                    readonly property bool uploading: djconnect.musicDnaImportUploading
-                    text: root.tr("music_dna_import_upload")
-                    wrapText: true
-                    leftPadding: uploading ? 50 : padding
-                    primary: true
-                    visible: !musicDnaImportPreview.finished
-                    enabled: visible && settingsPanel.canTransferMusicDna
-                    opacity: enabled || uploading ? 1 : 0.5
-                    Layout.fillWidth: true
-                    onClicked: djconnect.confirmMusicDnaImport()
-                    BrandBusyIndicator {
-                        objectName: "musicDnaImportSpinner"
-                        anchors.left: parent.left
-                        anchors.leftMargin: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 26
-                        height: width
-                        visible: importConfirm.uploading
-                        running: visible
-                    }
-                }
-                GlassButton {
-                    objectName: "musicDnaImportClose"
-                    text: root.tr(djconnect.musicDnaImportSaved ? "done"
-                        : (musicDnaImportPreview.finished ? "close" : "cancel"))
-                    primary: musicDnaImportPreview.finished
-                    enabled: musicDnaImportPreview.finished || !djconnect.musicDnaBusy
-                    Layout.fillWidth: true
-                    onClicked: djconnect.cancelMusicDnaImport()
-                }
+                djconnect.exportProfile(selectedFile, profileRevision)
             }
         }
 
@@ -3431,7 +3245,7 @@ BrandWindow {
         onVisibleChanged: {
             if (visible && settingsScroll.contentItem) {
                 settingsScroll.insetBounds.rewind()
-            } else if (!visible) djconnect.cancelMusicDnaImport()
+            }
         }
 
         function languageIndex() {
@@ -3607,17 +3421,17 @@ BrandWindow {
                     iconName: "persona"
 
                     SettingsActionRow {
-                        objectName: "askDjExportButton"
-                        fieldLabel: root.tr("settings_chat_history")
-                        iconName: "chat"
+                        objectName: "profileExportButton"
+                        fieldLabel: root.tr("profile_export")
+                        iconName: "share"
                         text: root.tr("settings_export")
-                        enabled: settingsPanel.canExportAskDj
-                        onClicked: profileExportPreview.review(false)
+                        enabled: settingsPanel.canExportProfile
+                        onClicked: profileExportPreview.review()
                     }
                     ProfileExportStatusLabel {
-                        objectName: "askDjExportStatus"
-                        status: root.askDjExportStatus
-                        keyPrefix: "ask_dj_export"
+                        objectName: "profileExportStatus"
+                        status: root.profileExportStatus
+                        keyPrefix: "profile_export"
                     }
                 }
 
@@ -3669,43 +3483,6 @@ BrandWindow {
                             root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
                             root.musicDnaClearConfirmOpen = true
                         }
-                    }
-                    SettingsActionRow {
-                        objectName: "musicDnaExportButton"
-                        fieldLabel: root.tr("settings_listening_profile")
-                        iconName: "share"
-                        text: root.tr("settings_export")
-                        enabled: settingsPanel.canTransferMusicDna
-                        onClicked: profileExportPreview.review(true)
-                    }
-                    ProfileExportStatusLabel {
-                        objectName: "musicDnaExportStatus"
-                        status: root.musicDnaExportStatus
-                        keyPrefix: "music_dna_export"
-                    }
-                    SettingsActionRow {
-                        objectName: "musicDnaImportButton"
-                        fieldLabel: root.tr("settings_listening_profile")
-                        iconName: "document"
-                        text: root.tr("settings_import")
-                        enabled: settingsPanel.canTransferMusicDna
-                        onClicked: {
-                            if (!enabled) return
-                            musicDnaImportDialog.profileRevision = djconnect.musicDnaContextRevision
-                            musicDnaImportDialog.open()
-                        }
-                    }
-                    Text {
-                        objectName: "musicDnaImportFileError"
-                        visible: !!djconnect.musicDnaImportFailureKey && !djconnect.musicDnaImportPreview.filename
-                        text: visible ? root.tr(djconnect.musicDnaImportFailureKey) : ""
-                        textFormat: Text.PlainText
-                        color: BrandTheme.colors.danger
-                        font.pixelSize: 17
-                        wrapMode: Text.Wrap
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Accessible.role: Accessible.AlertMessage
                     }
                 }
 
