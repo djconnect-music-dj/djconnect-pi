@@ -1966,7 +1966,10 @@ Item {
             const displacement = flick.contentY + flick.verticalOvershoot - flowScrollStart
             if (Math.abs(displacement) >= 3) readerDirection = displacement > 0 ? 1 : -1
         }
-        function onContentYChanged() { observeReaderMovement() }
+        function onContentYChanged() {
+            if (target.dragging) screen.popupInputActivity()
+            observeReaderMovement()
+        }
         function onVerticalOvershootChanged() { observeReaderMovement() }
         property string automaticLoadContext: ""
         property string archiveDragScope: ""
@@ -1985,6 +1988,7 @@ Item {
         function onDraggingChanged() {
             var flick = historyScroll.contentItem
             if (!flick.dragging) return
+            screen.popupInputActivity()
             archiveDragScope = historyScroll.archiveAutoPageAllowed ? screen.historyPullScope : ""
             timelineDragScope = screen.timelineExtendScope
             dragStart = flick.contentY
@@ -2921,6 +2925,9 @@ Item {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         onContentHeightChanged: retainedCoverVisibility.start()
         onHeightChanged: retainedCoverVisibility.start()
+        TapHandler {
+            onPressedChanged: if (pressed) screen.popupInputActivity()
+        }
         Connections {
             target: historyScroll.contentItem
             function onContentYChanged() { retainedCoverVisibility.start() }
