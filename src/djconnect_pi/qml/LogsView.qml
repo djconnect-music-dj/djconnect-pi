@@ -452,6 +452,7 @@ Item {
                     text: view.selectedLine ? view.selectedLine.text : ""
                     textFormat: TextEdit.PlainText
                     readOnly: true
+                    persistentSelection: true
                     selectByMouse: true
                     selectByKeyboard: true
                     wrapMode: TextEdit.Wrap

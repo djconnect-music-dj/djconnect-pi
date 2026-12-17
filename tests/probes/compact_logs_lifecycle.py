@@ -57,10 +57,10 @@ def named(name):
     return find(window.contentItem(), lambda item: item.isVisible() and item.objectName() == name)
 
 
-def click(item):
+def click(item, button=Qt.MouseButton.LeftButton):
     assert item is not None, "control absent"
     center = QPointF(item.width() / 2, item.height() / 2)
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+    QTest.mouseClick(window, button, Qt.KeyboardModifier.NoModifier,
                      item.mapToScene(center).toPoint())
 
 
@@ -119,6 +119,13 @@ try:
     click(named("logsSearchClose"))
     QTest.qWait(80)
     assert not view.property("searching")
+
+    click(named("logLine-0"), Qt.MouseButton.RightButton)
+    QTest.qWait(240)
+    selection = named("logsLineSelectionText")
+    assert selection.property("selectedText") == "Latest fixture track."
+    click(named("logsLineSelectionCopy"))
+    assert app.clipboard().text() == "Latest fixture track."
 
     click(named("logsClear"))
     QTest.qWait(100)
