@@ -7871,8 +7871,14 @@ Item {
                     Accessible.name: screen.tr("vibescape_dynamics")
                     Component.onCompleted: value = confirmedValue
                     onConfirmedValueChanged: if (!pressed) value = confirmedValue
-                    onPressedChanged: if (!pressed) submit()
-                    onMoved: if (!pressed) submit()
+                    onPressedChanged: {
+                        if (pressed) screen.popupInputActivity()
+                        else submit()
+                    }
+                    onMoved: {
+                        screen.popupInputActivity()
+                        if (!pressed) submit()
+                    }
                     function submit() {
                         const desired = value
                         value = confirmedValue
