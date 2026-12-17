@@ -2071,11 +2071,17 @@ BrandWindow {
                     else djconnect.commitPlaybackSeekMilliseconds(ticket, target)
                 }
                 onPressed: function(mouse) {
+                    root.recordActivity()
                     positionSlider.forceActiveFocus(Qt.MouseFocusReason)
                     lease = djconnect.beginPlaybackSeek()
                     draftMs = targetAt(mouse.x)
                 }
-                onPositionChanged: function(mouse) { if (lease) draftMs = targetAt(mouse.x) }
+                onPositionChanged: function(mouse) {
+                    if (lease) {
+                        root.recordActivity()
+                        draftMs = targetAt(mouse.x)
+                    }
+                }
                 onReleased: function(mouse) {
                     const ticket = lease
                     lease = 0
@@ -2577,12 +2583,16 @@ BrandWindow {
                         }
 
                         onPressed: function(mouse) {
+                            root.recordActivity()
                             controlVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
                             lease = djconnect.beginControlVolume()
                             draft = valueAt(mouse.x)
                         }
                         onPositionChanged: function(mouse) {
-                            if (pressed && lease > 0) draft = valueAt(mouse.x)
+                            if (pressed && lease > 0) {
+                                root.recordActivity()
+                                draft = valueAt(mouse.x)
+                            }
                         }
                         onReleased: function(mouse) {
                             var captured = lease
