@@ -3518,6 +3518,18 @@ BrandWindow {
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             contentWidth: availableWidth
             contentHeight: settingsGroups.height
+            TapHandler {
+                onPressedChanged: if (pressed) root.recordActivity()
+            }
+            Connections {
+                target: settingsScroll.insetBounds.viewport
+                function onDraggingChanged() {
+                    if (target.dragging) root.recordActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) root.recordActivity()
+                }
+            }
 
             function revealKeyboardFocus() {
                 const item = root.activeFocusItem
