@@ -20,7 +20,7 @@ Item {
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
     property Item trackInsightMoodSurface: null
     property Item introductionNavigationTarget: null
-    onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
+    onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && toolbarChoice.item?.fromTrackInsight) toolbarChoice.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
     readonly property var visibleTimelineEntries: visible && historical
@@ -319,8 +319,11 @@ Item {
     readonly property bool archiveHasOtherWindows: state.archive_older_window
         || state.has_more_sessions || state.has_older_sessions
     readonly property bool sessionVoiceAvailable: backend.sessionVoiceAvailable
-    onSessionVoiceAvailableChanged: if (!sessionVoiceAvailable && choices && choices.field === "voice"
-        && !choices.settingsAction && !choices.errorKey) choices.close()
+    onSessionVoiceAvailableChanged: {
+        const choice = toolbarChoice.item
+        if (!sessionVoiceAvailable && choice?.field === "voice" && !choice.settingsAction && !choice.errorKey)
+            toolbarChoice.close()
+    }
     // Keep the canonical rows in the controller, but do not marshal or retain
     // their presentation copy when the low-memory profile is showing Horizon.
     readonly property bool flowProjectionVisible: routeOpen && !historical
@@ -1428,7 +1431,7 @@ Item {
         }
     }
     readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeleteLoader.panelVisible || contentDeletePanel.visible
-        || moreChoices.panelVisible || connectionInfoLoader.panelVisible || choices.visible
+        || moreChoices.panelVisible || connectionInfoLoader.panelVisible || toolbarChoice.panelVisible
     readonly property string timelineExtendScope: historyViewOpen && timelineExtend.visible && timelineExtend.enabled
         && backend.paired && !backend.demoMode && !historyNavigationBlocked && !state.error
         && !owner.refreshing && !historyReadPending
@@ -1753,7 +1756,7 @@ Item {
         if (sessionIntroduction) sessionIntroduction.close()
         if (searchPanel) searchPanel.closeSearch()
         if (searchInput) searchInput.clear()
-        if (choices) choices.close()
+        toolbarChoice.close()
         if (sessionDjSettingsLoader) sessionDjSettingsLoader.close()
         if (moreChoices) moreChoices.close()
         if (connectionInfoLoader) connectionInfoLoader.close()
@@ -1853,6 +1856,9 @@ Item {
     function openChoice(field, button, surface) {
         if (!sessionControlsVisible || (field === "voice" && !sessionVoiceAvailable)
                 || (surface && (field !== "mood" || surface !== trackInsightMoodSurface))) return
+        toolbarChoice.requested = true
+        const choices = toolbarChoice.item
+        if (!choices) return
         choices.fromTrackInsight = !!surface
         choices.sessionId = state.session_id
         choices.profileId = scopeProfileId
@@ -2204,7 +2210,7 @@ Item {
     Connections {
         target: screen.backend
         function onProfileChanged() { screen.cancelArchiveRead(); screen.clearFlowReturn(); if (screen.historyReadPending) screen.navigate(screen.historyReadKind === "current" ? "session" : "more"); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; screen.historyReadPending = false; screen.closeTransient(); screen.proposedMood = "groove" }
-        function onSharedSettingsChanged() { choices.sharedSettingsChanged() }
+        function onSharedSettingsChanged() { if (toolbarChoice.item) toolbarChoice.item.sharedSettingsChanged() }
     }
     component HistoryBackButton: GlassButton {
         objectName: "sessionHistoryBack"
@@ -7566,7 +7572,24 @@ Item {
             }
         }
     }
-    GlassPopup {
+    Loader {
+        id: toolbarChoice
+        objectName: "sessionToolbarChoiceLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: SessionToolbarChoice {
+            onClosed: Qt.callLater(() => {
+                if (!toolbarChoice.panelVisible) toolbarChoice.requested = false
+            })
+        }
+    }
+    component SessionToolbarChoice: GlassPopup {
         id: choices
         objectName: "sessionToolbarChoice"
         property bool fromTrackInsight: false
