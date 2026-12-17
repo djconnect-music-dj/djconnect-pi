@@ -398,9 +398,8 @@ class DJConnectBackend(QObject):
     _playbackModeFinished = Signal(object, object)
     _statusReady = Signal(str)
     _pairingReady = Signal(bool, str)
-    _pairingRejected = Signal(object)
+    _haFailureReady = Signal(object, object)
     _busyReady = Signal(bool)
-    _versionMismatchReady = Signal(object, str, str, str)
     _compatibleStatusReady = Signal(object)
     _mediaListReady = Signal(str, object, object)
     _mediaArtworkReady = Signal(str, object, object)
@@ -691,10 +690,9 @@ class DJConnectBackend(QObject):
         self.versionMismatchChanged.connect(self._invalidate_output_choice)
         self.versionMismatchChanged.connect(self._invalidate_playback_mode)
         self._statusReady.connect(self._set_status_text)
-        self._pairingRejected.connect(self._apply_pairing_rejection)
+        self._haFailureReady.connect(self._apply_ha_failure)
         self._pairingReady.connect(self._apply_pairing)
         self._busyReady.connect(self._set_busy)
-        self._versionMismatchReady.connect(self._apply_pairing_version_mismatch)
         self._compatibleStatusReady.connect(self._apply_compatible_status)
         self._mediaListReady.connect(self._apply_media_list)
         self._mediaArtworkReady.connect(self._apply_cached_media_list)
@@ -6810,22 +6808,10 @@ class DJConnectBackend(QObject):
         def execute() -> None:
             try:
                 worker()
-            except ProtocolVersionMismatch as exc:
-                _LOGGER.warning("%s blocked by version mismatch: %s", label, exc)
-                self._versionMismatchReady.emit(pairing, exc.client_version, exc.ha_version, str(exc))
-            except AuthenticationError as exc:
-                _LOGGER.warning("%s authentication failed: %s", label, exc)
-                self._pairingRejected.emit(pairing)
-            except BackendUnavailable as exc:
-                self._backendAvailableReady.emit(False)
-                _LOGGER.warning("%s backend unavailable: %s", label, exc)
-                message = self.tr_key("backend_unavailable")
-                if not self.paired:
-                    _LOGGER.info("Suppressing backend-unavailable toast while DJConnect is waiting for pairing")
-                    self._statusReady.emit(self.tr_key("ready_to_pair"))
-                    return
-                self._statusReady.emit(message)
-                self._toastReady.emit(message, 5000, "connectivity")
+            except (ProtocolVersionMismatch, AuthenticationError, BackendUnavailable,
+                    requests.ConnectionError, requests.Timeout) as exc:
+                _LOGGER.warning("%s Home Assistant request failed: %s", label, exc)
+                self._haFailureReady.emit(pairing, exc)
             except UnsupportedBackendCapability as exc:
                 self._backendAvailableReady.emit(True)
                 message = str(exc)
@@ -7735,17 +7721,29 @@ class DJConnectBackend(QObject):
         self._sync_config_from_disk()
         return pairing == self._pairing_cache_key()
 
-    @Slot(object)
-    def _apply_pairing_rejection(self, pairing) -> None:
+    @Slot(object, object)
+    def _apply_ha_failure(self, pairing, error) -> None:
         if not self._is_current_pairing(pairing):
             return
-        if not self.paired:
-            self._set_backend_available(False)
-            self._set_status_text(self.tr_key("ready_to_pair"))
+        if isinstance(error, ProtocolVersionMismatch):
+            self._apply_version_mismatch(error.client_version, error.ha_version)
+            self._set_status_text(str(error))
             return
-        _LOGGER.info("Clearing local pairing after Home Assistant rejected the device token")
-        self._forget_pairing()
-        self._show_toast(self.tr_key("ready_to_pair"), 5000, "connectivity")
+        self._set_backend_available(False)
+        if isinstance(error, AuthenticationError):
+            if self.paired:
+                _LOGGER.info("Clearing local pairing after Home Assistant rejected the device token")
+                self._forget_pairing()
+                self._show_toast(self.tr_key("ready_to_pair"), 5000, "connectivity")
+            else:
+                self._set_status_text(self.tr_key("ready_to_pair"))
+        elif isinstance(error, BackendUnavailable):
+            message = self.tr_key("backend_unavailable" if self.paired else "ready_to_pair")
+            self._set_status_text(message)
+            if self.paired:
+                self._show_toast(message, 5000, "connectivity")
+        else:
+            self._set_status_text(self.tr_key("offline", error=error))
 
     @Slot(str)
     def _set_status_text(self, value: str) -> None:
@@ -7782,12 +7780,6 @@ class DJConnectBackend(QObject):
             return
         self._busy = value
         self.busyChanged.emit()
-
-    @Slot(object, str, str, str)
-    def _apply_pairing_version_mismatch(self, pairing, client_version: str, ha_version: str, message: str) -> None:
-        if self._is_current_pairing(pairing):
-            self._apply_version_mismatch(client_version, ha_version)
-            self._set_status_text(message)
 
     @Slot(str, str)
     def _apply_version_mismatch(self, client_version: str, ha_version: str) -> None:

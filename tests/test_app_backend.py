@@ -4205,8 +4205,12 @@ def test_authentication_error_clears_pairing_and_ask_dj_cache(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("reload_before_rejection", (False, True))
-@pytest.mark.parametrize("error", [AuthenticationError("rejected original fixture token"),
-                                   ProtocolVersionMismatch("4.1.26", "4.0.0")])
+@pytest.mark.parametrize("error", [
+    pytest.param(AuthenticationError("rejected original fixture token"), id="authentication"),
+    pytest.param(ProtocolVersionMismatch("4.1.26", "4.0.0"), id="version"),
+    pytest.param(BackendUnavailable("old fixture backend unavailable"), id="backend-unavailable"),
+    pytest.param(requests.ConnectionError("old fixture connection lost"), id="connection"),
+])
 def test_error_from_the_old_ha_preserves_a_replacement_pairing(tmp_path, reload_before_rejection, error):
     ensure_app()
     path = tmp_path / "config.json"
@@ -4230,6 +4234,7 @@ def test_error_from_the_old_ha_preserves_a_replacement_pairing(tmp_path, reload_
             save_config(path, replacement)
             if reload_before_rejection:
                 backend._sync_config_from_disk()
+                backend._set_backend_available(True)
         finally:
             return_error.set()
         future.result(timeout=3)
@@ -4239,6 +4244,7 @@ def test_error_from_the_old_ha_preserves_a_replacement_pairing(tmp_path, reload_
         assert load_config(path).device_token == "new-fixture-token"
         assert backend.cfg.ha_url == "https://external.fixture.invalid"
         assert not backend.toastVisible and not backend.versionMismatchVisible
+        assert backend.backendAvailable is reload_before_rejection
         backend._trigger_update_service.assert_not_called()
     finally:
         backend.shutdown()
