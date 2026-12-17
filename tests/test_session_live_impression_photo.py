@@ -24,7 +24,8 @@ def prepared_photo():
     revision = "a" * 64
     source = "https://example.org/original"
     photo = {"photo_id": "photo-a", "revision": revision, "source_url": source,
-             "license_url": "https://example.org/license", "alt_text": {"nl": "Een podium"}, "credit": "Maker"}
+             "license_url": "https://example.org/license", "alt_text": {"nl": "Een podium"}, "credit": "Maker",
+             "width": 1024, "height": 768}
     media = {"schema_version": 3, "session_id": "session-a", "moment_id": "moment-a", "photo_id": "photo-a",
              "artwork": {"state": "ready", "role": "live_impression", "resolution_basis": "original_bound",
                          "edition_basis": "not_applicable", "source_url": source,
@@ -87,9 +88,16 @@ def test_requested_impression_can_show_a_later_photo_with_its_own_display_grant(
     ("historical_display_allowed", True),
     ("expires_at", "2026-11-30T10:05:01Z"),
     ("width", 4096),
+    ("width", 900),
+    ("height", 700),
 ])
 def test_only_the_exact_managed_owner_asset_is_admitted(prepared_photo, field, value):
     prepared_photo["session_media"][0]["artwork"][field] = value
+    assert lease(prepared_photo) is None
+
+
+def test_original_photo_requires_declared_dimensions(prepared_photo):
+    prepared_photo["moment"]["live_impression"]["photos"][0].pop("width")
     assert lease(prepared_photo) is None
 
 

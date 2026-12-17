@@ -77,7 +77,7 @@ def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audienc
              "historical_view_only": True, "current_display_allowed": False,
              "live_impression": {"photos": [{"photo_id": "photo-a", "revision": "a" * 64,
                  "license_url": "https://fixture.invalid/license", "source_url": "https://fixture.invalid/source",
-                 "credit": "Photo credit", "alt_text": {"nl": "Foto"}}]}}
+                 "credit": "Photo credit", "alt_text": {"nl": "Foto"}, "width": 1024, "height": 768}]}}
     owner._view_active = True
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
     owner._timeline = {"session": {"session_id": "session-a", "read_only": False}, "entries": [entry]}
