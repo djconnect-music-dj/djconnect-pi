@@ -1,6 +1,5 @@
 pragma Singleton
 import QtQuick
-import "BrandTheme.js" as BrandTheme
 
 QtObject {
     // Window-local singleton; these are central tuning points for the material.
@@ -42,11 +41,5 @@ QtObject {
     property real materialChannelCeiling: 0.24
     property real refractionPixels: 14
     property real edgeLight: 0.55
-    readonly property Gradient primaryActionGradient: Gradient {
-        GradientStop { position: 0; color: BrandTheme.colors.primaryActionEdge }
-        GradientStop { position: 0.20; color: BrandTheme.colors.primaryActionFill }
-        GradientStop { position: 0.80; color: BrandTheme.colors.primaryActionFill }
-        GradientStop { position: 1; color: BrandTheme.colors.primaryActionEdge }
-    }
     readonly property bool active: enabled && hardware && awake && backdrop !== null && texture !== null
 }
