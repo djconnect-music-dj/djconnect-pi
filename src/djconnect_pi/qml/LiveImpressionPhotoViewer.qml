@@ -8,6 +8,7 @@ GlassPopup {
     objectName: "liveImpressionPhotoViewer"
     required property var translate
     property bool lowMemory: false
+    signal inputActivity()
     property Item opener: null
     property string openedIdentity: ""
     readonly property var photo: opener && opener.visible ? opener.photo : ({})
@@ -101,6 +102,21 @@ GlassPopup {
             Layout.fillHeight: true
             contentWidth: Math.max(availableWidth, viewer.imageWidth)
             clip: true
+            TapHandler {
+                onPressedChanged: if (pressed) viewer.inputActivity()
+            }
+            Connections {
+                target: photoScroll.contentItem
+                function onDraggingChanged() {
+                    if (target.dragging) viewer.inputActivity()
+                }
+                function onContentXChanged() {
+                    if (target.dragging) viewer.inputActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) viewer.inputActivity()
+                }
+            }
             ColumnLayout {
                 width: photoScroll.contentWidth
                 spacing: 10

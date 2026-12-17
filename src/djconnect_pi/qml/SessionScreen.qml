@@ -5753,6 +5753,7 @@ Item {
         id: photoViewer
         translate: screen.tr
         lowMemory: screen.lowMemoryProfile
+        onInputActivity: screen.popupInputActivity()
     }
     SessionIntroduction {
         id: sessionIntroduction
