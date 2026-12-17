@@ -301,7 +301,7 @@ Item {
     readonly property bool connectionOffline: !backend.demoMode && (state.connection_offline || state.error === "offline")
     onConnectionOfflineChanged: {
         if (!connectionOffline) return
-        if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
+        if (volumePanelLoader) volumePanelLoader.scheduleReload()
         if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
     }
     readonly property bool connectionRetrying: connectionOffline && owner.connectionReadInFlight
@@ -970,7 +970,7 @@ Item {
     }
     onPlaybackMenuScopeChanged: {
         if (transportPanel) transportPanel.close()
-        if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
+        if (volumePanelLoader) volumePanelLoader.scheduleReload()
         if (outputsPanel && outputsPanel.opened) {
             if (outputsPanel.speakerChoice) outputsPanel.close()
             else outputsPanel.reloadPending = true
@@ -978,7 +978,7 @@ Item {
     }
     function closePlaybackPanels(keepOutputs) {
         if (transportPanel) transportPanel.close()
-        if (volumePanel) volumePanel.close()
+        if (volumePanelLoader) volumePanelLoader.close()
         if (outputsPanel && !keepOutputs) outputsPanel.close()
     }
     property bool forecastMode: false
@@ -1110,7 +1110,7 @@ Item {
                 && !state.archive_delete.status && !state.archive_delete.running) archiveDeleteLoader.close()
         var control = state.playback_control
         if (!control) return
-        if (volumePanel && (!control.available || !control.volume_supported)) volumePanel.close()
+        if (volumePanelLoader && (!control.available || !control.volume_supported)) volumePanelLoader.close()
         if (outputsPanel && (!control.available || !control.outputs_supported
                 || (outputsPanel.speakerChoice && !control.speaker_choice_available
                     && !outputsPanel.switchingOutput))) outputsPanel.close()
@@ -3558,7 +3558,7 @@ Item {
                             checked: playbackProgressRow.favorite === true
                             iconName: checked ? "heart_filled" : "heart"
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
-                            helpText: transportPanel.visible || volumePanel.visible || outputsPanel.visible
+                            helpText: transportPanel.visible || volumePanelLoader.panelVisible || outputsPanel.visible
                                 ? "" : screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
                         }
@@ -3734,7 +3734,7 @@ Item {
                             padding: 4
                             implicitHeight: 44
                             background: Item {}
-                            onCurrentTrackClicked: volumePanel.openForCurrentItem(volumeShortcut)
+                            onCurrentTrackClicked: volumePanelLoader.openFrom(volumeShortcut)
                             TextMetrics { id: volumeLabelWidth; font: volumeShortcut.font; text: "100%" }
                         }
                         // Required linked source stays with its playback data, not a separate Flow row.
@@ -5231,10 +5231,11 @@ Item {
             var top = source.mapToItem(screen, 0, 0)
             var bottom = source.mapToItem(screen, source.width, source.height)
             sourceRect = Qt.rect(top.x, top.y, bottom.x - top.x, bottom.y - top.y)
-            if (prepare && !prepare()) return
+            if (prepare && !prepare()) return false
             openingControl = source
             openingScope = screen.playbackMenuScope
             open()
+            return true
         }
         onClosed: {
             reloadPending = false
@@ -5291,15 +5292,37 @@ Item {
             }
         }
     }
-    AnchoredPlaybackPopup {
+    Loader {
+        id: volumePanelLoader
+        objectName: "sessionVolumeLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionVolumePopup { parent: screen }
+
+        function openFrom(source) {
+            requested = true
+            if (!item || !item.openFromControl(source, () => screen.owner.readPlaybackVolume(
+                    screen.state.session_id, screen.state.playback.item_id))) requested = panelVisible
+        }
+
+        function scheduleReload() {
+            if (item && item.opened) item.reloadPending = true
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionVolumePopup: AnchoredPlaybackPopup {
         id: volumePanel
         objectName: "sessionVolumePanel"
         wideWidth: 320
         onReloadPlayback: screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id)
-        function openForCurrentItem(source) {
-            openFromControl(source, () => screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id))
-        }
         onAboutToHide: if (screen.owner) screen.owner.dismissPlaybackVolume()
+        onClosed: Qt.callLater(() => {
+            if (!volumePanelLoader.panelVisible) volumePanelLoader.requested = false
+        })
         contentItem: ColumnLayout {
             spacing: 12
             Text {

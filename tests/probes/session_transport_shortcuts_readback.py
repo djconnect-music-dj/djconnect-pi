@@ -108,6 +108,8 @@ try:
     assert ancestor == metadata, "Attribution must be within the Now Playing card"
     assert abs(source.mapToScene(QPointF()).y() - item("sessionCurrentVolume").mapToScene(QPointF()).y()) <= 2
     assert item("sessionCurrentVolume").property("text") == "–"  # Broadcast has no volume.
+    volume_loader = popup("sessionVolumeLoader")
+    assert (volume_loader.property("item") is not None) == (width == 1200)
     device = {"name": "Fixture speaker", "id": "test-out", "active": True, "cached": False,
               "is_restricted": False, "supports_volume": True, "volume_percent": 31}
     status = {"success": True, "backend_available": True, "music_backend_available": True,
@@ -181,6 +183,7 @@ try:
     assert max(p.y() for p in points) - min(p.y() for p in points) <= 1, points
     assert points[0].x() < points[1].x() < points[2].x(), points
     close_popup()
+    assert (volume_loader.property("item") is not None) == (width == 1200)
 
     # Ambiguous ordinary owner readback must not grant a volume lease.
     status["playback"]["volume_percent"] = 32
