@@ -4758,6 +4758,7 @@ BrandWindow {
                     }
 
                     IntroductionCard {
+                        id: trackInsightEmptyHero
                         objectName: "trackInsightEmptyHero"
                         compact: root.width < 900
                         iconName: "trackInsight"
@@ -4772,7 +4773,9 @@ BrandWindow {
                             iconName: "sparkles"
                             busy: djconnect.trackInsightLoading
                             primary: true
-                            Layout.fillWidth: true
+                            wrapText: true
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.maximumWidth: trackInsightEmptyHero.availableWidth
                             enabled: trackInsightPanel.canRequestAnalysis
                             onClicked: djconnect.refreshTrackInsight()
                         }
