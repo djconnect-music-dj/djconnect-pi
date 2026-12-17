@@ -5174,9 +5174,13 @@ class DJConnectBackend(QObject):
         if command not in {"play_context_at", "start_playlist"}:
             _LOGGER.warning("Ignoring unsupported media item command from touch UI: %s", command)
             return
-        if from_list and not self._resolve_media_list_selection(command, payload):
-            self.showToastForContext(self.tr_key("media_choice_changed"), "media_start")
-            return
+        allow_moved_queue_item = False
+        if from_list:
+            # A surviving duplicate cannot stand in for the selected occurrence.
+            payload, allow_moved_queue_item = self._resolve_media_list_selection(command, payload)
+            if not payload:
+                self.showToastForContext(self.tr_key("media_choice_changed"), "media_start")
+                return
         starting_key = "media_playlist_starting" if command == "start_playlist" else "media_track_starting"
         self.showToastForContext(self.tr_key(starting_key), "media_start")
         if self._demo_mode:
@@ -5193,7 +5197,11 @@ class DJConnectBackend(QObject):
             nonlocal acknowledged
             if not self._media_playback_current(scope):
                 return
-            current_payload = self._resolve_media_list_selection(command, payload) if from_list else payload
+            current_payload = payload
+            if from_list:
+                current_payload, _ = self._resolve_media_list_selection(
+                    command, payload, allow_moved=allow_moved_queue_item,
+                )
             if not current_payload:
                 self._toastReady.emit(self.tr_key("media_choice_changed"), 3500, "media_start")
                 return
@@ -5207,9 +5215,10 @@ class DJConnectBackend(QObject):
 
         self._run(command, start, done=finish_start)
 
-    def _resolve_media_list_selection(self, command, payload):
+    def _resolve_media_list_selection(self, command, payload, *, allow_moved=True):
         if command == "start_playlist":
-            return payload if any(row.get("uri") == payload["uri"] for row in self._playlist_items) else {}
+            available = any(row.get("uri") == payload["uri"] for row in self._playlist_items)
+            return (payload if available else {}), False
         target = payload["value"]
         position = target.get("index")
         matches = []
@@ -5217,10 +5226,15 @@ class DJConnectBackend(QObject):
             command_payload = media_item_payload(command, row)
             candidate = command_payload.get("value", {})
             if candidate.get("uri") == target["uri"] and candidate.get("context_uri") == target.get("context_uri"):
-                if position is not None and candidate.get("index") == position:
-                    return command_payload
                 matches.append(command_payload)
-        return matches[0] if len(matches) == 1 else {}
+        unique = len(matches) == 1
+        if position is not None:
+            for match in matches:
+                if match["value"].get("index") == position:
+                    return match, unique
+        if allow_moved and unique:
+            return matches[0], True
+        return {}, False
 
     def _media_playback_scope(self) -> _MediaPlaybackScope:
         return _MediaPlaybackScope(

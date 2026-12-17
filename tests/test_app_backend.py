@@ -8401,22 +8401,29 @@ def test_queued_media_start_cannot_switch_to_a_replacement_session(tmp_path, com
     backend.shutdown()
 
 
-@pytest.mark.parametrize("new_positions", [[5], [5, 6], [4, 5]])
-def test_queued_playback_follows_a_moved_track_only_when_its_position_is_known(tmp_path, new_positions):
+@pytest.mark.parametrize(("initial_positions", "new_positions", "expected_position"), [
+    ([4], [5], 5),
+    ([4], [5, 6], None),
+    ([4], [4, 5], 4),
+    ([4, 9], [9], None),
+    ([4, 9], [4], 4),
+])
+def test_queued_playback_follows_a_moved_track_only_when_its_position_is_known(
+        tmp_path, initial_positions, new_positions, expected_position):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend._executor.submit = Mock()
     backend._play_media_item_worker = Mock(return_value=False)
     row = {"uri": "spotify:track:chosen", "contextUri": "spotify:playlist:source", "index": 4}
-    backend._apply_media_list("queue", [row])
+    backend._apply_media_list("queue", [{**row, "index": position} for position in initial_positions])
     backend.playMediaItem("play_context_at", json.dumps(row), True)
     backend._apply_media_list("queue", [{**row, "index": position} for position in new_positions])
     backend._executor.submit.call_args.args[0]()
-    if new_positions == [5, 6]:
+    if expected_position is None:
         backend._play_media_item_worker.assert_not_called()
     else:
         backend._play_media_item_worker.assert_called_once()
-        assert backend._play_media_item_worker.call_args.args[1]["value"]["index"] == new_positions[0]
+        assert backend._play_media_item_worker.call_args.args[1]["value"]["index"] == expected_position
     backend.shutdown()
 
 
