@@ -366,7 +366,15 @@ try:
     assert not window.property("trackArtworkControlsOpen")
     assert overlay()
     reveal_controls()
-    observe_control_timeout()
+    QTest.qWait(3100)
+    with patch.object(owner, "playbackCommand", return_value=True) as command:
+        click(window, item("sessionPlaybackNext"))
+        command.assert_called_once()
+        assert command.call_args.args[2] == "next"
+        QTest.qWait(2350)
+        assert controls()
+        wait_until(lambda: not controls(), 4000)
+        assert overlay()
     reveal_controls()
     observe_control_timeout()
     reveal_controls()

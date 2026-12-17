@@ -9313,6 +9313,7 @@ BrandWindow {
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
+            onArtworkTransportActivated: if (root.trackArtworkControlsOpen) trackArtworkControlsTimer.restart()
             onPopupInputActivity: root.recordActivity()
             onOpenVibeScape: function(pickerTop) { root.openVibeScape(pickerTop) }
             onPairingRecoveryRequested: root.resetPairingConfirmOpen = true

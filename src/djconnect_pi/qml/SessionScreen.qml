@@ -241,6 +241,7 @@ Item {
     readonly property url trackArtworkSource: coverTile.visible && trackArtworkFrame.admittedCover
         ? (owner.playbackArtwork.source || "") : ""
     signal expandTrackArtwork(Item source)
+    signal artworkTransportActivated()
     signal popupInputActivity()
     // Observe taps from the ancestor without an overlay above the trash button.
     TapHandler {
@@ -5140,8 +5141,10 @@ Item {
         onClicked: {
             var epoch = pressedEpoch
             pressedEpoch = 0
-            if (epoch && enabled)
+            if (epoch && enabled) {
+                if (screen.trackArtworkOverlayOpen) screen.artworkTransportActivated()
                 screen.owner.playbackCommand(screen.state.session_id, screen.state.playback.item_id, commandName, epoch)
+            }
         }
     }
     component AnchoredPlaybackPopup: GlassPopup {
