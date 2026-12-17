@@ -6938,6 +6938,7 @@ def test_backend_sync_config_updates_device_name_when_it_is_the_only_change(tmp_
     ("ha_url", "https://external.fixture.invalid"),
     ("device_id", "djconnect-raspberry-pi-999999999999"),
     ("device_token", "replacement-fixture-token"),
+    ("paired", False),
     ("explicit_profile_id", "replacement-profile"),
     ("private_session", True),
 ])
@@ -6952,6 +6953,8 @@ def test_config_reload_withdraws_media_from_the_previous_pairing_scope(tmp_path:
     backend._playlist_items = [{"title": "Old playlist"}]
     backend.djSession._session = {"session_id": "old-session", "runtime_state": "active"}
     backend._music_dna_summary = "Old Music DNA"
+    backend.playback = Playback(title="Old track", output_device="Old output", output_device_id="old-output")
+    backend._pending_output_device = "Pending old output"
     previous_revision = backend.musicDnaContextRevision
     previous_context = backend._private_read_context()
     backend._apply_about_connection_origin(previous_context, "http://ha.fixture.invalid", elapsed_time())
@@ -6969,6 +6972,11 @@ def test_config_reload_withdraws_media_from_the_previous_pairing_scope(tmp_path:
     assert not backend.aboutConnectionOrigin and not backend.musicDnaSummary
     assert backend.musicDnaContextRevision != previous_revision
     assert not backend._profile_result_current(backend._profile_read_result({}, previous_context))
+    pairing_changed = field in {"ha_url", "device_id", "device_token", "paired"}
+    assert backend.playback.title == ("" if pairing_changed else "Old track")
+    assert backend.playback.output_device == ("" if pairing_changed else "Old output")
+    assert backend._pending_output_device == ("" if pairing_changed else "Pending old output")
+    assert backend._backend_available is not pairing_changed
     backend.shutdown()
 
 

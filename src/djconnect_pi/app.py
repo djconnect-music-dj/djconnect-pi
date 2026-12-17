@@ -2765,6 +2765,7 @@ class DJConnectBackend(QObject):
         language_changed = latest.language != self.cfg.language
         glass_changed = effective_glass_enabled(latest) != self.glassEnabled
         log_level_changed = latest.log_level != self.cfg.log_level
+        previous_pairing = self._pairing_cache_key()
         previous_scope = self._profile_cache_key()
         self.cfg = latest
         self.client.cfg = self.cfg
@@ -2776,6 +2777,12 @@ class DJConnectBackend(QObject):
             self._apply_log_level()
         if scope_changed:
             self._clear_profile_scoped_caches()
+        if self._pairing_cache_key() != previous_pairing and not self._demo_mode:
+            self._pending_output_device = ""
+            self._pending_output_until = 0
+            self._set_backend_available(False)
+            self._apply_playback(Playback(), confirmed=False)
+            self._set_status_text(self.tr_key("ha_connection_unconfirmed" if self.paired else "ready_to_pair"))
         self._invalidate_shared_settings_if_context_changed()
         self.pairedChanged.emit()
         self.settingsChanged.emit()
@@ -6890,10 +6897,11 @@ class DJConnectBackend(QObject):
             self.trackInsightPlaybackAvailableChanged.emit()
 
     @Slot(object)
-    def _apply_playback(self, playback: Playback) -> None:
+    def _apply_playback(self, playback: Playback, *, confirmed: bool = True) -> None:
         if self._demo_mode or self._version_mismatch_visible:
             return
-        self._set_backend_available(True)
+        if confirmed:
+            self._set_backend_available(True)
         old = self.playback
         if ((old.output_device_id, old.output_device_active, old.output_device)
                 != (playback.output_device_id, playback.output_device_active, playback.output_device)):
@@ -6976,7 +6984,8 @@ class DJConnectBackend(QObject):
             self.temporaryWakeRequested.emit(10, navigate_now)
         if self._playback_track_changed(old, playback):
             self.playbackTrackChanged.emit()
-        self._set_status_text(self.tr_key("connected" if self.paired else "ready_to_pair"))
+        if confirmed:
+            self._set_status_text(self.tr_key("connected" if self.paired else "ready_to_pair"))
 
     @Slot(str, object, object)
     def _apply_media_list(self, kind: str, items: object, ticket=None) -> None:
@@ -7187,9 +7196,13 @@ class DJConnectBackend(QObject):
         if timer is not None:
             timer.start()
 
+    def _pairing_cache_key(self):
+        c = self.cfg
+        return (c.ha_url, c.device_id, c.device_token, c.paired)
+
     def _profile_cache_key(self):
         c = self.cfg
-        return (c.ha_url, c.device_id, c.device_token, c.paired, c.active_profile_id,
+        return (*self._pairing_cache_key(), c.active_profile_id,
                 c.explicit_profile_id, c.private_session, c.active_profile_type, c.active_profile_privacy_mode)
 
     def _clear_profile_scoped_caches(self, *, preserve_session=False) -> None:
