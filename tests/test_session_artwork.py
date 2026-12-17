@@ -443,6 +443,18 @@ def test_declared_dimensions_bind_actual_pixels_and_late_cancel_drops_bytes():
         assert not fetch_artwork(b,artwork_lease(s,c,b,n),lambda:next(permitted))
 
 
+def test_impression_photo_bytes_must_match_the_original_digest(controller):
+    owner, _ = controller
+    session, caps, binding, now = frame()
+    lease = artwork_lease(session, caps, binding, now)
+    lease["revision"] = hashlib.sha256(PIXELS).hexdigest()
+    with patch("djconnect_pi.session_artwork.requests.Session", return_value=Client(Response())):
+        assert owner._flow_impression_images.fetch(binding, lease, lambda: True).startswith("data:image/png;base64,")
+    lease["revision"] = "0" * 64
+    with patch("djconnect_pi.session_artwork.requests.Session", return_value=Client(Response())):
+        assert not owner._flow_impression_images.fetch(binding, lease, lambda: True)
+
+
 def test_opaque_revision_is_equality_not_sort_order_and_rollback_cannot_revive():
     s,c,b,n=frame();p=s['broadcast']['session_media'][0];gate=ArtworkGate()
     p['revision']='f'*24;assert gate.admit(s,c,b,n)

@@ -174,7 +174,7 @@ class ImpressionImages(ForecastImages):
             self._set_lease(None, None)
 
     def fetch(self, binding, lease, allowed):
-        return fetch_artwork(binding, lease, allowed)
+        return fetch_artwork(binding, lease, allowed, expected_sha256=lease["revision"])
 
     def public_pixels(self, pixels):
         return public_photo(pixels, self.desired)
@@ -384,7 +384,8 @@ class SavedImpressionImages(ForecastImages):
                                      reference["retained_deadline"])
         if not asset:
             return None
-        pixels = fetch_artwork(binding, asset, lambda: allowed() and self.owner._clock.now() < asset["deadline"])
+        pixels = fetch_artwork(binding, asset, lambda: allowed() and self.owner._clock.now() < asset["deadline"],
+                               expected_sha256=photo["revision"])
         return (pixels, asset) if pixels else None
 
     def public_pixels(self, result):

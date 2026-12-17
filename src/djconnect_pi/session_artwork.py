@@ -106,7 +106,7 @@ class ArtworkGate:
         return lease
 
 
-def fetch_artwork(binding, lease, allowed):
+def fetch_artwork(binding, lease, allowed, *, expected_sha256=None):
     """Paired owner GET only; never forward its credentials to Forecast or CDN."""
     try:
         origin = urlsplit(binding.ha_url);port = origin.port
@@ -137,6 +137,8 @@ def fetch_artwork(binding, lease, allowed):
                     if not check() or len(body)+len(chunk) > MAX_BYTES:return ''
                     body.extend(chunk)
         if not check() or (length is not None and len(body) != int(length)):return ''
+        if expected_sha256 is not None and hashlib.sha256(body).hexdigest() != expected_sha256:
+            return ''
         return decode_pixels(body,mime,check,(lease['width'],lease['height']))
     except (requests.RequestException,KeyError,TypeError,ValueError,OverflowError):
         return ''
