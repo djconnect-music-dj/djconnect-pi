@@ -7467,6 +7467,11 @@ Item {
                             checked: choices.isSelected(modelData)
                             enabled: choices.canSubmit && choices.voiceOptionAllowed(modelData)
                             objectName: "sessionToolbarOption"
+                            onActiveFocusChanged: {
+                                if (activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason))
+                                    voiceCatalog.contentY = Math.max(y + height - voiceCatalog.height,
+                                                                    Math.min(y, voiceCatalog.contentY))
+                            }
                             onClicked: {
                                 if (!choices.canSubmit || !choices.voiceOptionAllowed(modelData)) return
                                 if (checked) choices.close()
