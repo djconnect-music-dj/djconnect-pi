@@ -4137,6 +4137,7 @@ BrandWindow {
                 navigationBottomInset: root.navigationBottomInset
                 backend: djconnect
                 onBack: root.activeScreen = "more"
+                onInputActivity: root.recordActivity()
             }
         }
     }
