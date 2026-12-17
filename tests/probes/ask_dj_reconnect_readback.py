@@ -116,6 +116,18 @@ try:
         assert (icon is not None) == expected, row
 
     content = window.contentItem()
+    played_at = "2026-12-17T05:21:00Z"
+    backend._ask_dj_messages = parse_ask_dj_messages({"messages": [{
+        "id": "recent", "role": "assistant", "text": "Recently played",
+        "intent": {"intent": "recently_played_history", "action": "recently_played", "item_type": "albums"},
+        "items": [{"kind": "album", "title": "Fixture Album", "subtitle": "Fixture Artist", "played_at": played_at}],
+    }]})
+    backend.askDjChanged.emit()
+    QTest.qWait(170)
+    timestamp = visible_item(content, "askDjItemPlayedAt")
+    assert timestamp and timestamp.property("text") == played_at and not timestamp.property("truncated")
+    assert visible_item(content, "askDjInlineMediaAction") is None
+
     assert visible_item(content, "askDjHelpAccuracyNotice") is None
     help_toggle = visible_item(content, "askDjHelpToggle")
     assert help_toggle is not None and QMetaObject.invokeMethod(help_toggle, "click")

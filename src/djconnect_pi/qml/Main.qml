@@ -8429,13 +8429,14 @@ BrandWindow {
                                                 && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
                                                     askDjMessage.modelData, actionIndex, action, index)
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 70
+                                            Layout.preferredHeight: Math.max(70, askDjItemContent.implicitHeight + 16)
                                             radius: 8
                                             clip: true
                                             focused: askDjItemPlay.activeFocus
                                             pressed: askDjItemPlay.down
 
                                             RowLayout {
+                                                id: askDjItemContent
                                                 anchors.fill: parent
                                                 anchors.margins: 8
                                                 spacing: 10
@@ -8498,18 +8499,19 @@ BrandWindow {
                                                         visible: text.length > 0
                                                         Layout.fillWidth: true
                                                     }
-                                                }
 
-                                                Text {
-                                                    text: modelData.time || ""
-                                                    color: BrandTheme.colors.muted
-                                                    font.pixelSize: 14
-                                                    font.bold: true
-                                                    horizontalAlignment: Text.AlignRight
-                                                    elide: Text.ElideRight
-                                                    maximumLineCount: 1
-                                                    Layout.preferredWidth: 112
-                                                    visible: text.length > 0
+                                                    Text {
+                                                        objectName: "askDjItemPlayedAt"
+                                                        text: modelData.time || ""
+                                                        textFormat: Text.PlainText
+                                                        color: BrandTheme.colors.muted
+                                                        font.pixelSize: 14
+                                                        font.bold: true
+                                                        elide: Text.ElideRight
+                                                        maximumLineCount: 1
+                                                        visible: text.length > 0
+                                                        Layout.fillWidth: true
+                                                    }
                                                 }
 
                                                 Item {
