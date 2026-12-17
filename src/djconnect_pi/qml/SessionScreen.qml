@@ -3541,9 +3541,16 @@ Item {
                                     id: playbackMeter
                                     objectName: "sessionPlaybackMeter"
                                     readonly property bool playing: screen.state.playback.state === "playing"
+                                    readonly property bool withinViewport: {
+                                        const flick = historyScroll.contentItem
+                                        if (!flick || !parent || flick.height <= 0) return false
+                                        const top = historyContent.y + playbackMetadata.y + playbackMetadata.contentItem.y
+                                            + playbackGrid.y + playbackProgressRow.y + insightShortcut.y + parent.y + y - flick.contentY
+                                        return top < flick.height && top + height > 0
+                                    }
                                     readonly property bool animating: visible && playing && GlassStyle.motionEnabled
                                         && screen.backend.releaseProfile !== "pi-zero-2w-arm64"
-                                        && Qt.application.state === Qt.ApplicationActive
+                                        && Qt.application.state === Qt.ApplicationActive && withinViewport
                                     property real phase: 0
                                     spacing: 2
                                     anchors.centerIn: parent

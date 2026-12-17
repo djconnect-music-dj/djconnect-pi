@@ -114,6 +114,17 @@ try:
     f = overlay(flow, workbar, nav)
     assert f.property("bottomMargin") >= height - y(dock)
     wait_for(lambda: f.property("atYBeginning"))
+    if width == 1200:
+        meter = item("sessionPlaybackMeter")
+        wait_for(lambda: meter.property("animating"))
+        start = f.property("contentY")
+        f.setProperty("contentY", start + 1000)
+        wait_for(lambda: y(meter) + meter.height() < y(flow))
+        phase = meter.property("phase")
+        QTest.qWait(250)
+        assert not meter.property("animating") and meter.property("phase") == phase
+        f.setProperty("contentY", start)
+        wait_for(lambda: meter.property("phase") != phase)
     tap(item("sessionForecastMode"))
     horizon = item("sessionForecastScroll")
     horizon_flick = overlay(horizon, workbar, nav)
