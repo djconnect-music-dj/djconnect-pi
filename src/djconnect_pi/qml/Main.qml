@@ -4437,6 +4437,18 @@ BrandWindow {
                     Layout.preferredHeight: Math.min(insightShareContent.implicitHeight, trackInsightPanel.height <= 760
                         ? (insightSharePopup.exportBusy ? 250 : 320) : 380)
                     contentWidth: availableWidth; clip: true
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
+                    Connections {
+                        target: insightShareScroll.contentItem
+                        function onDraggingChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                        function onContentYChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                    }
                     ColumnLayout {
                         id: insightShareContent
                         width: insightShareScroll.availableWidth
