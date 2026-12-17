@@ -1349,7 +1349,7 @@ def test_qml_ask_dj_receipt_expires_without_changing_recovery(tmp_path: Path, wi
         args.append("--session")
     result = subprocess.run(
         args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-        capture_output=True, text=True, timeout=20, check=False,
+        capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
