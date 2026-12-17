@@ -153,6 +153,14 @@ try:
     label = next(child for child in example.property("contentItem").childItems() if child.property("text") == example.property("text"))
     label_top = label.mapToItem(example, QPointF()).y()
     assert 0 <= label_top and label_top + label.property("contentHeight") <= example.height() + 1
+    assert QMetaObject.invokeMethod(help_toggle, "click")
+    QTest.qWait(80)
+    assert visible_item(content, "askDjHelpPanel") is None
+    assert backend._ask_dj_help_request is None
+    assert QMetaObject.invokeMethod(help_toggle, "click")
+    QTest.qWait(120)
+    assert visible_item(content, "askDjHelpMoreExamples") is not None
+    assert backend._ask_dj_help_request is not None
 
     backend._set_backend_available(False)
     window.setProperty("activeScreen", "session")

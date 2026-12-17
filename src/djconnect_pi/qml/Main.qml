@@ -9254,21 +9254,24 @@ BrandWindow {
                 }
             }
 
-            AskDjExamples {
-                objectName: "askDjHelpPanel"
+            Loader {
                 visible: askDjPanel.helpOpen
-                refreshContext: visible && askDjPanel.visible && askDjPanel.historyForeground && !askDjPanel.historyOffline
-                    && (djconnect.demoMode || djconnect.musicBackendAvailable)
-                    ? JSON.stringify([djconnect.language, djconnect.musicBackendId]) : ""
+                active: !root.lowMemoryProfile || askDjPanel.helpOpen
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(340, askDjPanel.height * 0.36)
-                backend: djconnect
-                canChoose: askDjChatInput.enabled && askDjPanel.questionActionsReady && askDjChatInput.text === ""
-                onActivity: root.recordActivity()
-                onRefreshRequested: djconnect.openAskDjHelp()
-                onCloseRequested: askDjPanel.closeHelp()
-                onExampleChosen: entryId => djconnect.selectAskDjHelp(entryId, askDjPanel.draftEditRevision)
-                onSuggestionChosen: entryId => djconnect.selectAskDjSuggestion(entryId, askDjPanel.draftEditRevision)
+                sourceComponent: AskDjExamples {
+                    objectName: "askDjHelpPanel"
+                    refreshContext: visible && askDjPanel.historyForeground && !askDjPanel.historyOffline
+                        && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                        ? JSON.stringify([djconnect.language, djconnect.musicBackendId]) : ""
+                    backend: djconnect
+                    canChoose: askDjChatInput.enabled && askDjPanel.questionActionsReady && askDjChatInput.text === ""
+                    onActivity: root.recordActivity()
+                    onRefreshRequested: djconnect.openAskDjHelp()
+                    onCloseRequested: askDjPanel.closeHelp()
+                    onExampleChosen: entryId => djconnect.selectAskDjHelp(entryId, askDjPanel.draftEditRevision)
+                    onSuggestionChosen: entryId => djconnect.selectAskDjSuggestion(entryId, askDjPanel.draftEditRevision)
+                }
             }
 
             GlassSurface {
