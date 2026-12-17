@@ -1613,6 +1613,11 @@ BrandWindow {
                     spacing: panel.compact ? 10 : 14
                     onMovementStarted: panel.pendingMediaReading = null
                     onMovementEnded: if (panel.modelUpdatePending) Qt.callLater(panel.updateMediaRows)
+                    onDraggingChanged: if (dragging) root.recordActivity()
+                    onContentYChanged: if (dragging) root.recordActivity()
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
                     ScrollBar.vertical: ScrollBar {}
 
                     PullToRefresh {
