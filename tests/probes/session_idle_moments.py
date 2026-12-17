@@ -312,6 +312,14 @@ try:
         label = find_item(option, "sessionForYouOptionLabel")
         label_top = label.mapToItem(option, QPointF()).y()
         assert 0 <= label_top and label_top + label.property("contentHeight") <= option.height() + 1
+        speaker_name = ("Woonkamer met de grote versterker en de luidsprekers naast de boekenkast. " * 3).strip()
+        card.setProperty("offer", {"visible": True, "outputs": [{"action_id": "speaker", "label": speaker_name}]})
+        QTest.qWait(170)
+        output = find_item(card, "sessionForYouOutput-speaker")
+        name = next(item for item in output.property("contentItem").childItems() if item.property("text") == speaker_name)
+        name_top = name.mapToItem(output, QPointF()).y()
+        assert not name.property("truncated")
+        assert 0 <= name_top and name_top + name.property("contentHeight") <= output.height() + 1
         click_at(center(find_item(window.contentItem(), "sessionForYouBack")))
         QTest.qWait(170)
         assert not owner.forYouDetailOpen and for_you.hasActiveFocus()

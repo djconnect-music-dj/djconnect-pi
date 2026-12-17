@@ -112,8 +112,11 @@ ColumnLayout {
             required property var modelData
             objectName: "sessionForYouOutput-" + modelData.action_id
             text: modelData.label
+            wrapText: true
+            topPadding: 10
+            bottomPadding: 10
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
+            Layout.preferredHeight: Math.max(48, contentItem.implicitHeight + topPadding + bottomPadding)
             onClicked: card.actionRequested("select", modelData.action_id)
         }
     }

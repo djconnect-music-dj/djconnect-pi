@@ -1131,7 +1131,7 @@ def test_qml_session_idle_avatar_offers_moments_with_retained_flow(tmp_path: Pat
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=30,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
