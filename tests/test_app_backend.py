@@ -6874,6 +6874,30 @@ def test_backend_sync_config_updates_device_name_when_it_is_the_only_change(tmp_
     settings_changed.assert_called_once()
 
 
+def test_profile_reload_rejects_an_export_picker_from_the_previous_profile(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    config = Config(paired=True, device_token="fixture-token", active_profile_id="original",
+                    active_profile_type="personal")
+    save_config(config_path, config)
+    backend = DJConnectBackend(config_path)
+    backend._set_backend_available(True)
+    backend._executor.submit = Mock()
+    revision = backend.musicDnaContextRevision
+    destination = tmp_path / "history.json"
+
+    config.active_profile_id = "replacement"
+    save_config(config_path, config)
+    backend._sync_config_from_disk()
+    backend.exportAskDjHistory(QUrl.fromLocalFile(str(destination)), revision)
+
+    assert backend.personalProfileExportAllowed
+    assert backend.musicDnaContextRevision != revision
+    backend._executor.submit.assert_not_called()
+    assert not destination.exists()
+    backend.shutdown()
+
+
 @pytest.mark.parametrize(("profile_changes", "empty"), [(False, False), (True, False), (False, True)])
 def test_export_ask_dj_history_only_saves_nonempty_history_for_the_original_profile(
     tmp_path: Path, profile_changes: bool, empty: bool,

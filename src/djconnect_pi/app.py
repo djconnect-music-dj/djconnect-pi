@@ -2745,6 +2745,7 @@ class DJConnectBackend(QObject):
         language_changed = latest.language != self.cfg.language
         glass_changed = effective_glass_enabled(latest) != self.glassEnabled
         log_level_changed = latest.log_level != self.cfg.log_level
+        previous_profile = self._profile_cache_key()
         self.cfg = latest
         self.client.cfg = self.cfg
         if websocket_changed:
@@ -2752,6 +2753,8 @@ class DJConnectBackend(QObject):
             self._invalidate_about_connection()
         if log_level_changed:
             self._apply_log_level()
+        if self._profile_cache_key() != previous_profile:
+            self._clear_profile_scoped_caches()
         self._invalidate_shared_settings_if_context_changed()
         self.pairedChanged.emit()
         self.settingsChanged.emit()
