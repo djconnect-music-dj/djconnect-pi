@@ -147,21 +147,41 @@ Item {
         }
     }
     onReplyFeedbackAnswerChanged: if (!replyFeedbackAnswer) Qt.callLater(function() {
-        if (!screen.replyFeedbackAnswer && replyFeedbackPopup.opened) replyFeedbackPopup.close()
+        if (!screen.replyFeedbackAnswer && replyFeedbackLoader.popupVisible)
+            replyFeedbackLoader.item.close()
     })
-    AskDjFeedbackPopup {
-        id: replyFeedbackPopup
-        objectName: "sessionReplyFeedbackPopup"
-        backend: screen.backend
-        translate: screen.tr
-        width: Math.min(screen.width - 40, 620)
-        answer: screen.replyFeedbackAnswer
-        onClosed: screen.owner.clearReplyFeedback()
-        onActivity: screen.popupInputActivity()
-        onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
-        onIssueRequested: {
-            if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
-                screen.backend.showToastForContext(screen.tr("feedback_unavailable"), "connectivity")
+    Loader {
+        id: replyFeedbackLoader
+        objectName: "sessionReplyFeedbackLoader"
+        property bool requested: false
+        readonly property bool popupVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function open() {
+            if (!screen.replyFeedbackAnswer) return
+            requested = true
+            if (item) item.open()
+        }
+
+        sourceComponent: AskDjFeedbackPopup {
+            parent: screen
+            objectName: "sessionReplyFeedbackPopup"
+            backend: screen.backend
+            translate: screen.tr
+            width: Math.min(screen.width - 40, 620)
+            answer: screen.replyFeedbackAnswer
+            onClosed: {
+                screen.owner.clearReplyFeedback()
+                Qt.callLater(() => {
+                    if (!replyFeedbackLoader.popupVisible) replyFeedbackLoader.requested = false
+                })
+            }
+            onActivity: screen.popupInputActivity()
+            onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
+            onIssueRequested: {
+                if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
+                    screen.backend.showToastForContext(screen.tr("feedback_unavailable"), "connectivity")
+            }
         }
     }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
@@ -170,7 +190,7 @@ Item {
         && !trackArtworkOverlayOpen
         && !(composerPanel.visible || sessionIntroduction.visible
             || outputsPanel.visible || musicCanvasPanel.visible || sessionDjSettings.visible
-            || endConfirmation.visible || searchPanel.showing || replyFeedbackPopup.visible)
+            || endConfirmation.visible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
     readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPanel.visible ? "requested" : "flow") : ""
     function syncLiveContributionSurfaces() {
@@ -1671,7 +1691,7 @@ Item {
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
             && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.visible
-                || momentsPanel.visible || endConfirmation.visible || replyFeedbackPopup.visible)
+                || momentsPanel.visible || endConfirmation.visible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
     property var archiveSearchHandoff: null
@@ -3986,7 +4006,7 @@ Item {
                             onClicked: {
                                 var reply = screen.state.current_reply
                                 if (screen.owner.beginCurrentReplyFeedback(reply.session_id, reply.reply_id) && screen.replyFeedbackAnswer)
-                                    replyFeedbackPopup.open()
+                                    replyFeedbackLoader.open()
                             }
                         }
                     }
@@ -4135,7 +4155,7 @@ Item {
                             }
                             onFeedbackRequested: (sessionId, entryId) => {
                                 if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
-                                    replyFeedbackPopup.open()
+                                    replyFeedbackLoader.open()
                             }
                             deletionAvailable: !modelData.inline_history_only && screen.liveViewOpen && screen.canDeleteUnrelatedContent
                                 && !screen.showForecast && !screen.vibeScapeActive && !screen.connectionOffline

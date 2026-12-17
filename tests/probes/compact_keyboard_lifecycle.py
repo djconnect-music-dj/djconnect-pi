@@ -84,19 +84,20 @@ try:
     owner._running_action = ""
     owner._background_refresh = False
     owner.transport.active = Mock()
-    setup_composer(owner)
+    page = setup_composer(owner)
     owner._loaded = True
     owner.changed.emit()
     QTest.qWait(170)
-    names = ("sessionComposerKeyboard", "searchTouchKeyboard", "askDjFeedbackNoteKeyboard")
+    names = ("sessionComposerKeyboard", "searchTouchKeyboard")
     keyboards = [window.findChild(QObject, name) for name in names]
     assert all(keyboards)
-    keyboard, search_keyboard, feedback_keyboard = keyboards
+    keyboard, search_keyboard = keyboards
     def count(kbd):
         return 1 + len(kbd.findChildren(QObject))
     idle = [count(kbd) for kbd in keyboards]
     eager = baseline or width >= 900
     assert all(n > 350 for n in idle) if eager else all(n < 10 for n in idle)
+    assert (window.findChild(QObject, "sessionReplyFeedbackPopup") is not None) == eager
 
     launcher = find_item(window.contentItem(), "openSessionComposer")
     assert launcher is not None
@@ -172,9 +173,17 @@ try:
     QTest.qWait(90)
     # The stock wide offscreen window does not route this secondary popup hit.
     if width == 720:
+        entry = page["entries"][1]
+        owner._retained_flow = page["entries"]
+        owner._flow_window = (*owner._active_conversation_scope(), 20)
+        feedback_loader = window.findChild(QObject, "sessionReplyFeedbackLoader")
+        assert QMetaObject.invokeMethod(feedback_loader, "open")
+        assert window.findChild(QObject, "sessionReplyFeedbackPopup") is None
+        assert owner.beginReplyFeedback(entry["session_id"], entry["entry_id"])
+        assert QMetaObject.invokeMethod(feedback_loader, "open")
         feedback = window.findChild(QObject, "sessionReplyFeedbackPopup")
-        assert feedback.setProperty("answer", "Local synthetic answer")
-        assert QMetaObject.invokeMethod(feedback, "open")
+        feedback_keyboard = window.findChild(QObject, "askDjFeedbackNoteKeyboard")
+        assert feedback is not None and feedback_keyboard is not None
         QTest.qWait(90)
         note = find_item(window.contentItem(), "askDjFeedbackNote")
         click(note)
@@ -192,7 +201,15 @@ try:
         assert note.property("text") == "q"
         assert QMetaObject.invokeMethod(feedback, "close")
         QTest.qWait(90)
-        assert not feedback_keyboard.isVisible()
+        assert window.findChild(QObject, "sessionReplyFeedbackPopup") is None
+        assert owner.beginReplyFeedback(entry["session_id"], entry["entry_id"])
+        assert QMetaObject.invokeMethod(feedback_loader, "open")
+        QTest.qWait(100)
+        assert window.findChild(QObject, "sessionReplyFeedbackPopup").property("opened")
+        owner._retained_flow = []
+        owner.changed.emit()
+        QTest.qWait(150)
+        assert window.findChild(QObject, "sessionReplyFeedbackPopup") is None
     print(f"{width}: idle {idle}; composer {shape}, first input {open_ms:.1f} ms; mode/focus/draft stable")
 finally:
     delete(window)
