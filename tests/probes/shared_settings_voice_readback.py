@@ -22,6 +22,7 @@ Window {{
     width: {width}; height: 900
     property var patch
     property int reloads: 0
+    property string serverEditToken: "snapshot"
     property bool writableVoice: true
     property bool speakerAvailable: false
     QtObject {{
@@ -29,7 +30,7 @@ Window {{
         property int translationVersion: 0
         property bool sharedSettingsBusy: false
         property var sharedSettings: ({{
-            available: true, selection_required: false, edit_token: "snapshot",
+            available: true, selection_required: false, edit_token: fixture.serverEditToken,
             writable: fixture.writableVoice ? ["gender", "voice", "announcement_output"] : ["gender", "announcement_output"],
             available_announcement_outputs: fixture.speakerAvailable ? ["client_device", "ha_speaker"] : ["client_device"],
             values: {{gender: "male", announcement_output: "client_device",
@@ -113,3 +114,18 @@ assert not apply.isEnabled()
 window.setProperty("speakerAvailable", True)
 assert QMetaObject.invokeMethod(apply, "click")
 assert window.property("patch").toVariant() == {"announcement_output": "ha_speaker", "_edit_token": "snapshot"}
+
+# Keep the stale choice visible, but require a new read before it can be applied.
+evaluate("loadConfirmed()")
+evaluate("activated(1)", output)
+assert apply.isEnabled()
+window.setProperty("serverEditToken", "new-snapshot")
+QTest.qWait(120)
+assert evaluate("draft.announcement_output") == "ha_speaker"
+assert not apply.isEnabled()
+assert QMetaObject.invokeMethod(reload, "click")
+window.setProperty("serverEditToken", "refreshed")
+evaluate("activated(1)", output)
+assert apply.isEnabled()
+assert QMetaObject.invokeMethod(apply, "click")
+assert window.property("patch").toVariant() == {"announcement_output": "ha_speaker", "_edit_token": "refreshed"}

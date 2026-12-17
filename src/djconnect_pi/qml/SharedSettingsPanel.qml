@@ -9,6 +9,7 @@ ColumnLayout {
     property var draft: ({})
     property string editToken: ""
     property bool dirty: false
+    readonly property bool draftOutdated: editToken !== (backend.sharedSettings.edit_token || "")
     property var changedFields: ({})
     property bool saving: false
     property bool refreshing: false
@@ -146,7 +147,7 @@ ColumnLayout {
         Accessible.role: Accessible.AlertMessage
     }
     Label {
-        visible: editor.dirty && editor.editToken !== (editor.backend.sharedSettings.edit_token || "")
+        visible: editor.dirty && editor.draftOutdated
         text: editor.tr("shared_error_conflict")
         color: "#ffdca8"
         font.pixelSize: 20
@@ -273,7 +274,7 @@ ColumnLayout {
             Layout.minimumHeight: 54
             font.pixelSize: 22
             enabled: !!editor.backend.sharedSettings.available && !editor.backend.sharedSettingsBusy &&
-                     !editor.outcomeUncertain && editor.editToken.length > 0 &&
+                     !editor.outcomeUncertain && !editor.draftOutdated && editor.editToken.length > 0 &&
                      (!(editor.changedFields.announcement_output || editor.backend.sharedSettings.selection_required)
                       || editor.canChoose("announcement_output", {value: editor.draft.announcement_output})) &&
                      (editor.dirty || editor.backend.sharedSettings.selection_required)
