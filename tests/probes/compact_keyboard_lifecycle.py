@@ -9,7 +9,7 @@ from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 from test_session_composer import setup_composer
 
@@ -180,7 +180,11 @@ try:
         click(note)
         QTest.qWait(80)
         assert feedback_keyboard.isVisible()
+        feedback_activity = QSignalSpy(feedback.activity)
+        key(feedback_keyboard, "⇧")
+        key(feedback_keyboard, "⇧")
         key(feedback_keyboard, "q")
+        assert feedback_activity.count() == 3
         assert note.property("text") == "q" and note.property("activeFocus")
         key(feedback_keyboard, "⌄")
         QTest.qWait(80)

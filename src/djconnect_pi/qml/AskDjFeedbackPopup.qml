@@ -116,7 +116,7 @@ GlassPopup {
             target: askDjFeedbackPopup.keyboardTarget
             lazyKeys: askDjFeedbackPopup.backend.releaseProfile === "pi-zero-2w-arm64"
             keyboardName: "askDjFeedbackNoteKeyboard"
-            onEdited: askDjFeedbackPopup.activity()
+            onActivity: askDjFeedbackPopup.activity()
             onSubmitted: askDjFeedbackPopup.keyboardTarget = null
             onDismissed: askDjFeedbackPopup.keyboardTarget = null
         }
