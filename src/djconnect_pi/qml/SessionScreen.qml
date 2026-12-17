@@ -189,7 +189,7 @@ Item {
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
         && !(composerPanel.visible || sessionIntroduction.visible
-            || outputsPanel.visible || musicCanvasPanel.visible || sessionDjSettings.visible
+            || outputsPanel.visible || musicCanvasPanel.panelVisible || sessionDjSettings.visible
             || endConfirmation.visible || searchPanel.showing || replyFeedbackLoader.popupVisible)
     readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
     readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPanel.visible ? "requested" : "flow") : ""
@@ -1690,7 +1690,7 @@ Item {
         enabled: (screen.liveViewOpen || screen.historyViewOpen) && screen.searchAvailable
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
-            && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.visible
+            && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.panelVisible
                 || momentsPanel.visible || endConfirmation.visible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
@@ -7248,11 +7248,32 @@ Item {
             }
         }
     }
-    MusicCanvasPanel {
+    Loader {
         id: musicCanvasPanel
-        controller: screen.musicCanvas
-        translate: screen.tr
-        onActivity: screen.popupInputActivity()
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function showCanvas() {
+            if (!screen.musicCanvasAvailable) return
+            requested = true
+            if (item) item.showCanvas()
+            if (!panelVisible) requested = false
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: MusicCanvasPanel {
+            parent: screen
+            controller: screen.musicCanvas
+            translate: screen.tr
+            onActivity: screen.popupInputActivity()
+            onClosed: Qt.callLater(() => {
+                if (!musicCanvasPanel.panelVisible) musicCanvasPanel.requested = false
+            })
+        }
     }
     ConnectionStatusPopup {
         sourceControl: sessionConnectionButton
