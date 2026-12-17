@@ -299,6 +299,19 @@ try:
         assert owner.forYouDetailOpen
         assert find_item(window.contentItem(), "sessionForYouBack").hasActiveFocus()
         backend._question_executor.submit.assert_called_once()
+        card = find_item(window.contentItem(), "sessionForYou")
+        card.setProperty("loading", False)
+        card.setProperty("offer", {"visible": True, "can_choose": True, "options": [
+            {"option_id": "long", "action_id": "fixture-long", "direction": "misty_valley", "mood": "groove",
+             "label": ("Een rustige muzikale selectie met verschillende opnames en uitvoeringen. " * 4).strip()},
+            {"option_id": "short", "action_id": "fixture-short", "direction": "layered_dunes", "mood": "chill",
+             "label": "Korte optie"},
+        ]})
+        QTest.qWait(170)
+        option = find_item(card, "sessionForYouOption-long")
+        label = find_item(option, "sessionForYouOptionLabel")
+        label_top = label.mapToItem(option, QPointF()).y()
+        assert 0 <= label_top and label_top + label.property("contentHeight") <= option.height() + 1
         click_at(center(find_item(window.contentItem(), "sessionForYouBack")))
         QTest.qWait(170)
         assert not owner.forYouDetailOpen and for_you.hasActiveFocus()
