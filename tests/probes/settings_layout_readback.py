@@ -158,11 +158,14 @@ try:
     backend.musicDnaChanged.emit()
 
     # Real focus and actual confirmation surfaces; never confirm any operation.
-    for target_name, panel_property, cancel_name in (
-        ("settingsPairAgain", "resetPairingConfirmOpen", "resetPairingCancel"),
-        ("settingsRebootDevice", "rebootConfirmOpen", "settingsRebootCancel"),
-        ("settingsShutdownDevice", "shutdownConfirmOpen", "settingsShutdownCancel"),
+    for target_name, panel_property, cancel_name, loader_name in (
+        ("settingsPairAgain", "resetPairingConfirmOpen", "resetPairingCancel", "resetPairingConfirmLoader"),
+        ("settingsRebootDevice", "rebootConfirmOpen", "settingsRebootCancel", "settingsRebootConfirmLoader"),
+        ("settingsShutdownDevice", "shutdownConfirmOpen", "settingsShutdownCancel",
+         "settingsShutdownConfirmLoader"),
     ):
+        loader = item(loader_name)
+        assert (loader.property("item") is not None) == (width == 1200)
         target = item(target_name)
         target.forceActiveFocus(Qt.TabFocusReason)
         wait_for(lambda target=target: target.property("visualFocus"))
@@ -180,6 +183,7 @@ try:
             screenshot("confirm")
         QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, cancel.mapToScene(cancel.boundingRect().center()).toPoint())
         wait_for(lambda panel_property=panel_property: not window.property(panel_property))
+        wait_for(lambda loader=loader: (loader.property("item") is not None) == (width == 1200))
     assert backend.paired and backend.musicDnaEnabled
     backend._music_dna_enabled = False
     backend.musicDnaChanged.emit()

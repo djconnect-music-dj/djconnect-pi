@@ -10539,7 +10539,28 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    component SettingsConfirmationLoader: Loader {
+        id: confirmation
+        required property bool showing
+        property bool requested: false
+        active: !root.lowMemoryProfile || requested
+        onShowingChanged: if (showing) requested = true
+        Connections {
+            target: confirmation.item
+            function onClosed() {
+                Qt.callLater(() => {
+                    if (!confirmation.showing) confirmation.requested = false
+                })
+            }
+        }
+    }
+
+    SettingsConfirmationLoader {
+        objectName: "resetPairingConfirmLoader"
+        showing: root.resetPairingConfirmOpen
+        sourceComponent: ResetPairingConfirmation {}
+    }
+    component ResetPairingConfirmation: GlassSheet {
         id: resetPairingConfirmPanel
         objectName: "resetPairingConfirmPanel"
         visible: root.resetPairingConfirmOpen
@@ -10604,7 +10625,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    SettingsConfirmationLoader {
+        objectName: "settingsRebootConfirmLoader"
+        showing: root.rebootConfirmOpen
+        sourceComponent: RebootConfirmation {}
+    }
+    component RebootConfirmation: GlassSheet {
         id: rebootConfirmPanel
         visible: root.rebootConfirmOpen
         z: 84
@@ -10665,7 +10691,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    SettingsConfirmationLoader {
+        objectName: "settingsShutdownConfirmLoader"
+        showing: root.shutdownConfirmOpen
+        sourceComponent: ShutdownConfirmation {}
+    }
+    component ShutdownConfirmation: GlassSheet {
         id: shutdownConfirmPanel
         visible: root.shutdownConfirmOpen
         z: 84
