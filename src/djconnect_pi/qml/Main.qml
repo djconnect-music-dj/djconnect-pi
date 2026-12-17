@@ -7733,10 +7733,15 @@ BrandWindow {
                     model: askDjPanel.displayedMessages
                     spacing: 10
                     cacheBuffer: root.lowMemoryProfile ? 160 : 320
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
                     onDragStarted: {
+                        root.recordActivity()
                         askDjPanel.chatKeyboardOpen = false
                         askDjPanel.searchKeyboardOpen = false
                     }
+                    onContentYChanged: if (dragging) root.recordActivity()
 
                     PullToRefresh {
                         objectName: "askDjPullToRefresh"
