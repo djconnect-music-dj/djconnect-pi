@@ -234,7 +234,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'root.tr("music_dna_settings_disabled_description")' in settings_block
     assert 'root.tr("music_dna_disable")' in settings_block
     assert 'root.tr("music_dna_enable")' in settings_block
-    assert 'root.tr("settings_clear")' in settings_block
+    assert 'root.tr("profile_clear_listening_action")' in settings_block
+    assert 'root.tr("profile_export_action")' in settings_block
     assert "root.musicDnaDisableConfirmOpen = true" in settings_block
     assert "root.openMusicDnaPrompt(false)" in settings_block
     assert "djconnect.setMusicDnaEnabled(false)" not in settings_block
