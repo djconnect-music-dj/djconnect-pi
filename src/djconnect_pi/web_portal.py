@@ -820,10 +820,20 @@ async function copyLogs() {{
     toast(t('copy_failed'));
   }}
 }}
-refreshAll();
+let portalRefreshTimer = null;
+function updatePortalRefresh() {{
+  if (portalRefreshTimer !== null) {{
+    clearInterval(portalRefreshTimer);
+    portalRefreshTimer = null;
+  }}
+  if (document.hidden) return;
+  refreshAll();
+  portalRefreshTimer = setInterval(refreshAll, 15000);
+}}
 gameReset();
 gameVisibility.observe(gameSurface);
-setInterval(refreshAll, 15000);
+document.addEventListener('visibilitychange', updatePortalRefresh);
+updatePortalRefresh();
 </script>
 </body>
 </html>
