@@ -331,6 +331,15 @@ try:
     backend.playback.is_playing = True
     backend.playingChanged.emit()
     wait_until(lambda: record.property("rotation") > 0, 1000)
+    rotation_updates = []
+
+    def sample_rotation():
+        rotation_updates.append(record.rotation())
+
+    record.rotationChanged.connect(sample_rotation)
+    QTest.qWait(640)
+    record.rotationChanged.disconnect(sample_rotation)
+    assert 0 < len(rotation_updates) <= 23, len(rotation_updates)
     backend.playback.is_playing = False
     backend.playingChanged.emit()
     paused_rotation = record.property("rotation")
