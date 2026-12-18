@@ -36,7 +36,7 @@ GlassCard {
         Accessible.ignored: true
         property real phase: 0
         Timer {
-            interval: 33
+            interval: intro.compact ? 64 : 33
             repeat: true
             running: glyph.glowing
             onTriggered: glyph.phase = (glyph.phase + interval / 12000) % 1
