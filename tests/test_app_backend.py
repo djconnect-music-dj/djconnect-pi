@@ -59,6 +59,7 @@ from djconnect_pi.client_api_daemon import ClientAPIDaemon
 from djconnect_pi.config import Config, load_config, save_config
 from djconnect_pi.expiry_clock import elapsed_time
 from djconnect_pi.ha import (
+    DJCONNECT_API_PREFIX,
     AuthenticationError,
     BackendUnavailable,
     DJConnectError,
@@ -2420,10 +2421,11 @@ def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
     assert messages[2]["text"] == "Ask DJ denkt na"
 
 
-def test_ask_dj_parser_keeps_public_proxy_artwork_in_rich_messages() -> None:
+def test_ask_dj_parser_keeps_public_proxy_artwork_in_rich_messages(tmp_path: Path) -> None:
     attachment = "/api/djconnect/v1/image_proxy/attachment"
     track = "/api/djconnect/v1/image_proxy/track"
-    action = "/api/djconnect/image_proxy/action"
+    old_prefix = DJCONNECT_API_PREFIX.removesuffix("/v1")
+    action = f"{old_prefix}/image_proxy/action"
     [message] = parse_ask_dj_messages({"messages": [{
         "role": "assistant", "text": "Results",
         "images": [{"url": attachment}, {"url": "/api/djconnect/v1/image_proxy/disc-private"}],
@@ -2434,6 +2436,13 @@ def test_ask_dj_parser_keeps_public_proxy_artwork_in_rich_messages() -> None:
     assert [image["url"] for image in message["images"]] == [attachment]
     assert message["items"][0]["imageUrl"] == track
     assert message["actions"][0]["imageUrl"] == action
+
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    origin = "https://home-assistant.example"
+    assert backend.askDjArtworkUrl(attachment, origin) == f"{origin}{attachment}"
+    assert backend.askDjArtworkUrl(track, origin) == f"{origin}{track}"
+    assert backend.askDjArtworkUrl(action, origin) == f"{origin}{DJCONNECT_API_PREFIX}/image_proxy/action"
 
 
 def test_ask_dj_output_actions_render_as_rows_without_duplicate_bullets() -> None:

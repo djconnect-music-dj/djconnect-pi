@@ -173,7 +173,7 @@ from .track_insight_clip import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_PUBLIC_IMAGE_PROXY_PATH = re.compile(r"/api/djconnect(?:/v1)?/image_proxy/(?!disc-)[A-Za-z0-9_-]{1,128}")
+_PUBLIC_IMAGE_PROXY_PATH = re.compile(r"/api/djconnect(?:/v1)?/image_proxy/((?!disc-)[A-Za-z0-9_-]{1,128})")
 LOCAL_TERMINAL_UNIT = Path("/etc/systemd/system/djconnect-local-terminal.service")
 LOG_LINE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}\s+(?P<time>\d{2}:\d{2}:\d{2})(?:[,.]\d+)?\s+(?P<level>[A-Z]+)\s+(?P<rest>.*)$"
@@ -981,13 +981,14 @@ class DJConnectBackend(QObject):
             return reference
         # Public artwork tokens are relative to the paired Home Assistant.
         # Scoped Discover artwork uses its own admission and expiry path.
-        if not _PUBLIC_IMAGE_PROXY_PATH.fullmatch(reference):
+        match = _PUBLIC_IMAGE_PROXY_PATH.fullmatch(reference)
+        if match is None:
             return ""
         try:
             origin = urlsplit(ha_url)
             if (origin.scheme in {"http", "https"} and origin.hostname and origin.username is None and origin.password is None
                     and origin.path in {"", "/"} and not origin.query and not origin.fragment):
-                return f"{origin.scheme}://{origin.netloc}{reference}"
+                return f"{origin.scheme}://{origin.netloc}{DJCONNECT_API_PREFIX}/image_proxy/{match[1]}"
         except ValueError:
             pass
         return ""
