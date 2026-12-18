@@ -1357,7 +1357,9 @@ def test_demo_session_never_uses_server_or_survives_demo_exit(controller):
     assert len(owner.archiveRows) == 1
     owner.searchArchive("something absent from the session")
     assert owner.archiveSearchState["sessions"] == []
-    owner.searchArchive("TIDAL LINES")
+    owner.searchArchive("\u0301")
+    assert owner.archiveSearchState["sessions"] == []
+    owner.searchArchive("TÍDAL LINES")
     assert owner.archiveSearchState["sessions"] == owner.archiveRows
     owner.searchArchive("LISTEN TO NEXT")
     found = owner.archiveSearchState["sessions"]
