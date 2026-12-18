@@ -5,10 +5,12 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from PySide6.QtTest import QTest
 
 from djconnect_pi.expiry_clock import ExpiryClock
 from djconnect_pi.session_artwork import ArtworkGate, artwork_lease, fetch_artwork
@@ -65,7 +67,6 @@ def setup_retained_preparation(owner, entry, view):
     queued = []
     collection.executor.shutdown()
     collection.executor = SimpleNamespace(submit=queued.append, shutdown=lambda **_kwargs: None)
-    collection.preparation.executor = collection.executor
     owner.observeRetainedEntryArtwork(view, sid, [eid])
     return sid, eid, response, host, queued
 
@@ -92,6 +93,27 @@ def test_saved_playback_prepares_the_original_historical_cover_without_reply_cap
     host.wall = timestamp(response["session_media"][0]["artwork"]["expires_at"])
     assert not owner.retainedEntryArtwork[eid].get("source")
     assert owner._timeline["entries"][0] == entry and not queued
+
+
+def test_explicit_artwork_preparation_waits_for_a_worker_and_stays_busy(controller):
+    owner, _ = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    collection = owner._retained_entry_artwork
+    collection.submit(lambda: None)
+    collection.submit(lambda: None)
+    assert owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    pending = owner.retainedEntryArtwork[eid]
+    assert pending["prepare_busy"] and pending["status"] == "loading"
+    assert not owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    assert len(queued) == 2
+    queued.pop(0)()
+    assert len(queued) == 2
+    queued.pop(0)()
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork", return_value="pixels"):
+        queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_called_once()
+    assert owner.retainedEntryArtwork[eid]["source"] == "pixels"
 
 
 def test_saved_playback_without_original_album_never_queues_preparation(controller):
@@ -315,6 +337,50 @@ def test_queued_retained_thumbnail_cannot_publish_after_owner_replaces_the_grant
     queued.pop()()
     checked.assert_called_once()
     assert owner.retainedEntryArtwork == {}
+
+
+def test_retained_thumbnails_only_submit_visible_targets_when_workers_free(controller, monkeypatch):
+    owner, _ = controller
+    collection = owner._retained_entry_artwork
+    template = thumbnail_entry("playback_cover")
+    sid = template["session_id"]
+    now = timestamp(template["session_media"]["artwork"]["expires_at"]) - 1
+    owner._clock = ExpiryClock(lambda: now, lambda: 0)
+    owner._caps = {"capabilities": {"session_artwork": True, "session_conversation_history": True},
+                   "contract_versions": {"session_artwork": 1, "session_history_entries": 2}}
+    owner._session = {"session_id": sid, "runtime_state": "active"}
+    owner._retained_flow = []
+    for index in range(32):
+        entry = deepcopy(template)
+        entry_id = f"entry-{index}"
+        entry["entry_id"] = entry["session_media"]["entry_id"] = entry_id
+        owner._retained_flow.append(entry)
+    queued = []
+    collection.executor.shutdown()
+    collection.executor = SimpleNamespace(submit=queued.append, shutdown=lambda **_kwargs: None)
+    fetch = Mock(side_effect=lambda _binding, _lease, allowed: "pixels" if allowed() else "")
+    monkeypatch.setattr("djconnect_pi.session_retained_artwork.fetch_artwork", fetch)
+
+    owner.observeRetainedEntryArtwork("flow", sid, ["entry-0", "entry-1"])
+    for index in range(2, 32):
+        owner.observeRetainedEntryArtwork("flow", sid, [f"entry-{index}"])
+    assert len(queued) == 2
+    first, second = queued[:]
+    queued.clear()
+
+    def finish_held_jobs():
+        first()
+        second()
+
+    worker = Thread(target=finish_held_jobs)
+    worker.start()
+    worker.join(timeout=2)
+    assert not worker.is_alive() and not queued
+    QTest.qWait(20)
+    assert len(queued) == 1
+    queued.pop()()
+    assert list(owner.retainedEntryArtwork) == ["entry-31"]
+    assert not queued
 
 
 def frame(language='nl', kind='artist_story'):

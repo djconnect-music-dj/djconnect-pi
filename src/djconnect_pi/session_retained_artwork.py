@@ -119,10 +119,19 @@ def _playback_thumbnail_matches(entry, art, subject_type, source_url, album, aud
             and art.get(audience + "_display_allowed") is True)
 
 
-class RetainedEntryImage(ForecastImages):
-    def __init__(self, collection, target):
-        super().__init__(collection.owner, executor=collection.executor)
+class RetainedImageReader(ForecastImages):
+    def __init__(self, collection):
+        super().__init__(collection.owner, executor=collection)
         self.collection = collection
+
+    def _start(self):
+        if self.collection.has_worker_slot:
+            super()._start()
+
+
+class RetainedEntryImage(RetainedImageReader):
+    def __init__(self, collection, target):
+        super().__init__(collection)
         self.target = target
         self.visible = True
 
@@ -141,10 +150,9 @@ class RetainedEntryImage(ForecastImages):
                 "view": self.target[0], "session_id": self.target[1], "revision": self.desired["revision"]}
 
 
-class RetainedArtworkPreparation(ForecastImages):
+class RetainedArtworkPreparation(RetainedImageReader):
     def __init__(self, collection):
-        super().__init__(collection.owner, executor=collection.executor)
-        self.collection = collection
+        super().__init__(collection)
         self.asset = None
         self.asset_deadline = None
         self.finished = False
@@ -200,8 +208,12 @@ class RetainedArtworkPreparation(ForecastImages):
         return retained_artwork_lease({**reference["entry"], "session_media": media}, reference["audience"],
                                       binding.language, self.owner._clock.now(), reference["retained_until"]) is None
 
+    @property
+    def busy(self):
+        return self.running or (self.desired is not None and not self.attempted)
+
     def start(self, target):
-        if (self.closed or self.running or not self.available(target)
+        if (self.closed or self.busy or not self.available(target)
                 or (self.desired and target == self.desired["target"] and self.snapshot())):
             return False
         binding, reference = self.reference(target)
@@ -281,6 +293,8 @@ class RetainedArtworkPreparation(ForecastImages):
 class RetainedEntryArtwork(QObject):
     changed = Signal()
     aboutToChange = Signal()
+    _worker_released = Signal()
+    _worker_count = 2
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -288,12 +302,43 @@ class RetainedEntryArtwork(QObject):
         self.targets = []
         self.images = {}
         self.preparable = set()
-        self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="djconnect-retained-artwork")
+        self.executor = ThreadPoolExecutor(max_workers=self._worker_count, thread_name_prefix="djconnect-retained-artwork")
+        self._running_workers = 0
+        self._worker_released.connect(self._release_worker)
         self.closed = False
         self.view = ""
         self.preparation = RetainedArtworkPreparation(self)
         self.preparation.changed.connect(self.changed.emit)
         self.preparation.aboutToChange.connect(self.aboutToChange.emit)
+
+    @property
+    def has_worker_slot(self):
+        return not self.closed and self._running_workers < self._worker_count
+
+    def submit(self, work):
+        self._running_workers += 1
+
+        def run():
+            try:
+                work()
+            finally:
+                try:
+                    self._worker_released.emit()
+                except RuntimeError:
+                    pass  # The collection was destroyed while the worker was running.
+
+        return self.executor.submit(run)
+
+    @Slot()
+    def _release_worker(self):
+        self._running_workers -= 1
+        self.preparation._start()
+        for target in self.targets:
+            if not self.has_worker_slot:
+                break
+            image = self.images.get(target)
+            if image is not None:
+                image._start()
 
     def set_view(self, view):
         if view != self.view:
@@ -383,9 +428,9 @@ class RetainedEntryArtwork(QObject):
                 images[entry_id] = prepared
             elif entry_id not in images and target in self.preparable:
                 selected = target == (self.preparation.desired or {}).get("target")
-                status = "loading" if selected and self.preparation.running else "unavailable" if selected and self.preparation.finished else ""
+                status = "loading" if selected and self.preparation.busy else "unavailable" if selected and self.preparation.finished else ""
                 images[entry_id] = {"view": view, "session_id": sid, "can_prepare": True, "status": status,
-                                    "prepare_busy": self.preparation.running}
+                                    "prepare_busy": self.preparation.busy}
         return images
 
     def shutdown(self):
