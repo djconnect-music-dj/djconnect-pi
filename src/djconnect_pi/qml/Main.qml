@@ -1313,7 +1313,7 @@ BrandWindow {
                 if (item.title && artist) values.push(item.title + " - " + artist)
                 values.push(queueSubtitle(item))
             }
-            return values.map(value => djconnect.localSearchIndex(String(value || "")))
+            return values.map(value => LocalSearch.createIndex(djconnect, String(value || "")))
         }
         function moveMatch(delta) {
             if (!matches.length || !query) return false
@@ -7199,7 +7199,8 @@ BrandWindow {
             for (let row = 0; row < displayedMessages.length; row++) {
                 const message = displayedMessages[row]
                 if (!message.privateCatalogue) {
-                    results.push({row: row, messageId: message.id || "", search: djconnect.localSearchIndex(plainMessageText(message))})
+                    results.push({row: row, messageId: message.id || "",
+                        search: LocalSearch.createIndex(djconnect, plainMessageText(message))})
                 }
             }
             return results

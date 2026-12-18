@@ -30,9 +30,7 @@ Item {
 
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function searchableLine(line) {
-        const ascii = /^[\x00-\x7f]*$/.test(line)
-        const search = ascii ? {key: line.toLowerCase(), splits: []} : backend.localSearchIndex(line)
-        return {original: line, ascii: ascii, search: search}
+        return {original: line, search: LocalSearch.createIndex(backend, line)}
     }
     function sourceOffsets(line) {
         // Qt uses UTF-16 offsets. Keep each whole source cluster when its key expands.
@@ -55,7 +53,7 @@ Item {
             const line = rows[row]
             let start = LocalSearch.find(line.search, needle, 0)
             if (start < 0) continue
-            const offsets = line.ascii ? null : sourceOffsets(line.original)
+            const offsets = line.search.ascii ? null : sourceOffsets(line.original)
             const hits = []
             while (start >= 0) {
                 const end = start + needle.length
