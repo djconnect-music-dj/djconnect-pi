@@ -92,6 +92,7 @@ def probe(width, config_path):
         raise AssertionError("Native hero did not reach expected state")
 
     def image_of(item):
+        wait_for(lambda: item.width() > 0 and item.height() > 0)
         grab = item.grabToImage()
         assert grab is not None
         return wait_for(lambda: i if not (i := grab.image()).isNull() else None)
