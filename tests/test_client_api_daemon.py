@@ -64,6 +64,40 @@ def test_portal_queue_read_preserves_source_position_after_compaction(tmp_path, 
     assert [(row["uri"], row["sourceIndex"]) for row in state["queue"]] == [("spotify:track:fixture", 1)]
 
 
+def test_portal_media_reads_only_the_requested_list(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="synthetic"))
+    track = {"title": "Track", "uri": "spotify:track:fixture"}
+    client = Mock(spec=HAClient)
+    client.command.return_value = {"success": True, "queue": [None, track]}
+    monkeypatch.setattr(client_api_daemon, "HAClient", Mock(return_value=client))
+
+    result = ClientAPIDaemon(path)._portal_media("queue")
+
+    assert result["success"] is True
+    assert [(row["uri"], row["sourceIndex"]) for row in result["items"]] == [("spotify:track:fixture", 1)]
+    client.command.assert_called_once()
+    assert client.command.call_args.args == ("queue",)
+    assert client.command.call_args.kwargs["scope_current"]()
+
+
+def test_portal_media_discards_results_when_pairing_changes(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="old"))
+    client = Mock(spec=HAClient)
+
+    def command(_kind, **kwargs):
+        assert kwargs["scope_current"]()
+        save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="new"))
+        assert not kwargs["scope_current"]()
+        return {"success": True, "playlists": [{"name": "Old", "uri": "spotify:playlist:fixture"}]}
+
+    client.command.side_effect = command
+    monkeypatch.setattr(client_api_daemon, "HAClient", Mock(return_value=client))
+
+    assert ClientAPIDaemon(path)._portal_media("playlists") == {"success": False, "error": "media_unavailable"}
+
+
 def test_client_api_daemon_queue_parser_accepts_nested_artist_contract() -> None:
     queue = client_api_daemon._parse_queue_items(
         {

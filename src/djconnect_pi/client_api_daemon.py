@@ -10,6 +10,8 @@ import threading
 import time
 from pathlib import Path
 
+import requests
+
 from .client_api import ClientAPI, ClientAPIState
 from .config import (
     DEFAULT_CONFIG_PATH,
@@ -72,6 +74,7 @@ class ClientAPIDaemon:
                 pair_handler=self._paired,
                 forget_handler=self._forgotten,
                 portal_state_provider=self._portal_state,
+                portal_media_provider=self._portal_media,
             )
         )
 
@@ -99,6 +102,26 @@ class ClientAPIDaemon:
                 repeat="off",
             )
         )
+
+    def _portal_media(self, kind: str) -> dict[str, object]:
+        cfg = load_config(self.config_path)
+        if not (cfg.paired and cfg.device_token and cfg.ha_url):
+            return {"success": False, "error": "media_unavailable"}
+
+        binding = (cfg.paired, cfg.ha_url, cfg.device_token, cfg.device_id)
+
+        def scope_current() -> bool:
+            current = load_config(self.config_path)
+            return binding == (current.paired, current.ha_url, current.device_token, current.device_id)
+
+        try:
+            data = HAClient(cfg).command(kind, limit=100, scope_current=scope_current)
+        except (DJConnectError, requests.RequestException):
+            return {"success": False, "error": "media_unavailable"}
+        if data.get("success") is False or not scope_current():
+            return {"success": False, "error": "media_unavailable"}
+        parse_items = _parse_queue_items if kind == "queue" else _parse_playlist_items
+        return {"success": True, "items": parse_items(data)}
 
     def _portal_state(self, include: set[str]) -> dict[str, object]:
         self.cfg = load_config(self.config_path)

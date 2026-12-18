@@ -44,6 +44,7 @@ class ClientAPIState:
         pair_handler: Callable[[], None],
         forget_handler: Callable[[], None],
         portal_state_provider: Callable[[set[str]], dict[str, Any]] | None = None,
+        portal_media_provider: Callable[[str], dict[str, Any]] | None = None,
         mdns_refresh_handler: Callable[[], None] | None = None,
     ) -> None:
         self.cfg = cfg
@@ -54,6 +55,7 @@ class ClientAPIState:
         self.pair_handler = pair_handler
         self.forget_handler = forget_handler
         self.portal_state_provider = portal_state_provider
+        self.portal_media_provider = portal_media_provider
         self.mdns_refresh_handler = mdns_refresh_handler
         self.portal_settings_lock = threading.Lock()
 
@@ -80,6 +82,15 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
                 if value.strip()
             }
             self._write_json(self._portal_state(include))
+            return
+        if parsed.path == "/api/portal/media":
+            kind = parse_qs(parsed.query).get("kind", [""])[0]
+            if kind not in {"queue", "playlists"}:
+                self._write_json({"success": False, "error": "invalid_media_kind"}, HTTPStatus.BAD_REQUEST)
+                return
+            provider = self.server.state.portal_media_provider
+            result = provider(kind) if provider else {"success": False, "error": "media_unavailable"}
+            self._write_json(result)
             return
         if parsed.path == "/api/device/info":
             self._write_json(self._info())

@@ -26,6 +26,8 @@ PORTAL_I18N_KEYS = (
     "refreshing",
     "queue",
     "playlists",
+    "queue_update_failed",
+    "playlists_update_failed",
     "settings",
     "language",
     "system_language",
@@ -299,6 +301,7 @@ let settingsTimer = 0;
 let toastTimer = 0;
 let nextStateRead = 0;
 let appliedStateRead = 0;
+const mediaReads = new Map();
 let translatedLanguage = '';
 const I18N = {portal_i18n_json};
 function currentLanguage() {{ return state.settings?.language || 'en'; }}
@@ -327,12 +330,28 @@ async function api(path, options={{}}) {{
 function postCommand(command, payload) {{
   return api('/api/portal/command', {{method:'POST', body:JSON.stringify({{command, ...payload}})}});
 }}
-async function readPortalState(include, preserveLists=false) {{
+async function readPortalState(include) {{
   const read = ++nextStateRead;
   const data = await api('/api/portal/state?include=' + include);
   if (read < appliedStateRead) return;
   appliedStateRead = read;
-  render(preserveLists ? {{...state, ...data, queue:state.queue, playlists:state.playlists, logs:state.logs}} : data);
+  const connected = data.paired && data.backend_available;
+  if (!connected) mediaReads.clear();
+  render({{...data, queue:connected ? state.queue : [], playlists:connected ? state.playlists : [],
+    logs:include === 'logs' ? data.logs : state.logs}});
+}}
+function refreshMedia(kind) {{
+  if (mediaReads.has(kind)) return mediaReads.get(kind);
+  const request = api('/api/portal/media?kind=' + kind).then(data => {{
+    if (mediaReads.get(kind) !== request || !state.paired || !state.backend_available) return;
+    state[kind] = data.items;
+    if (kind === 'queue') renderMediaList(kind, state[kind], 'play_context_at', 'empty_queue');
+    else renderMediaList(kind, state[kind], 'start_playlist', 'empty_playlists');
+  }}).finally(() => {{
+    if (mediaReads.get(kind) === request) mediaReads.delete(kind);
+  }});
+  mediaReads.set(kind, request);
+  return request;
 }}
 function playCommand() {{ return state.playback && state.playback.is_playing ? 'pause' : 'play'; }}
 function toggleShuffle() {{
@@ -348,6 +367,7 @@ async function cmd(command, payload={{}}, pendingControl=null) {{
   if (pendingControl) pendingControl.disabled = true;
   try {{
     await postCommand(command, payload);
+    if (command === 'play_context_at' || command === 'start_playlist') mediaReads.delete('queue');
     toast(t('command_sent'));
     if (pendingControl) {{
       await new Promise(resolve => setTimeout(resolve, 450));
@@ -367,7 +387,7 @@ async function selectOutput(value) {{
     await postCommand('set_output', {{value}});
     for (const delay of [450, 350, 700]) {{
       await new Promise(resolve => setTimeout(resolve, delay));
-      await readPortalState('settings', true);
+      await readPortalState('settings');
       if (state.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
         toast(t('command_sent'));
         return;
@@ -780,10 +800,15 @@ function renderOutputs(playback) {{
 async function refreshAll(showBusy=false) {{
   if (showBusy) setBusy('refreshButton', true, t('refreshing'));
   try {{
-    const include = state.settings?.log_level === 'OFF' ? 'queue,playlists' : 'queue,playlists,logs';
-    await readPortalState(include);
+    await readPortalState(state.settings?.log_level === 'OFF' ? '' : 'logs');
     if (!document.getElementById('logSection').hidden) scrollLogsToBottom();
-    if (showBusy) toast(t('refreshed'));
+    if (state.paired && state.backend_available) {{
+      const results = await Promise.allSettled([refreshMedia('queue'), refreshMedia('playlists')]);
+      if (showBusy) {{
+        const failures = ['queue_update_failed', 'playlists_update_failed'].filter((_, index) => results[index].status === 'rejected');
+        toast(failures.length ? failures.map(t).join(' · ') : t('refreshed'));
+      }}
+    }} else if (showBusy) toast(t('refreshed'));
   }}
   catch (err) {{ toast(`${{t('status_failed')}}: ${{err.message}}`); }}
   finally {{ if (showBusy) setBusy('refreshButton', false); }}

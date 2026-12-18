@@ -101,6 +101,24 @@ def test_client_api_log_message_formats_http_server_args(caplog) -> None:
     assert "GET /api/device/pairing-info" in caplog.text
 
 
+def test_portal_media_dispatch_accepts_only_known_lists(tmp_path: Path) -> None:
+    api, cfg, _events = start_api(tmp_path)
+    calls = []
+
+    def provide(kind):
+        calls.append(kind)
+        return {"success": True, "items": []}
+
+    api.state.portal_media_provider = provide
+    try:
+        target = f"{cfg.local_url}/api/portal/media"
+        assert requests.get(target, params={"kind": "queue"}, timeout=3).json() == {"success": True, "items": []}
+        assert requests.get(target, params={"kind": "status"}, timeout=3).status_code == 400
+        assert calls == ["queue"]
+    finally:
+        api.stop()
+
+
 def test_postman_collection_documents_local_api_endpoints() -> None:
     path = Path("docs/postman/DJConnect Pi Local Client API.postman_collection.json")
     collection = json.loads(path.read_text(encoding="utf-8"))
