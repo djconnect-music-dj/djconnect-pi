@@ -41,6 +41,7 @@ from .queue_projection import (
     queue_items_and_context,
     queue_track_uri,
 )
+from .session_transport import SessionBinding, SessionError
 from .system_info import log_raspberry_pi_system_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -108,11 +109,17 @@ class ClientAPIDaemon:
         if not (cfg.paired and cfg.device_token and cfg.ha_url):
             return {"success": False, "error": "media_unavailable"}
 
-        binding = (cfg.paired, cfg.ha_url, cfg.device_token, cfg.device_id)
+        def media_scope(config: Config) -> tuple[SessionBinding, str, int, str]:
+            return (SessionBinding.capture(config), config.music_backend, config.music_backend_revision,
+                    config.music_target_player.get("id", ""))
+
+        binding = media_scope(cfg)
 
         def scope_current() -> bool:
-            current = load_config(self.config_path)
-            return binding == (current.paired, current.ha_url, current.device_token, current.device_id)
+            try:
+                return binding == media_scope(load_config(self.config_path))
+            except SessionError:
+                return False
 
         try:
             data = HAClient(cfg).command(kind, limit=100, scope_current=scope_current)

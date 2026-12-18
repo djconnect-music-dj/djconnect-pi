@@ -7,6 +7,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
 
+import pytest
+
 from djconnect_pi import client_api_daemon
 from djconnect_pi.client_api_daemon import ClientAPIDaemon, _systemd_unit_status
 from djconnect_pi.config import Config, save_config
@@ -81,14 +83,24 @@ def test_portal_media_reads_only_the_requested_list(tmp_path, monkeypatch):
     assert client.command.call_args.kwargs["scope_current"]()
 
 
-def test_portal_media_discards_results_when_pairing_changes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("updated", [
+    {"device_token": "new"},
+    {"active_profile_id": "different", "explicit_profile_id": "different"},
+    {"paired": False},
+    {"music_backend": "music_assistant", "music_backend_revision": 2},
+    {"music_target_player": {"id": "different"}},
+])
+def test_portal_media_discards_results_when_read_scope_changes(tmp_path, monkeypatch, updated):
     path = tmp_path / "config.json"
-    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="old"))
+    settings = dict(ha_url="https://fixture.invalid", paired=True, device_token="old",
+                    active_profile_id="owner", explicit_profile_id="owner",
+                    music_backend="spotify_direct", music_backend_revision=1)
+    save_config(path, Config(**settings))
     client = Mock(spec=HAClient)
 
     def command(_kind, **kwargs):
         assert kwargs["scope_current"]()
-        save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="new"))
+        save_config(path, Config(**(settings | updated)))
         assert not kwargs["scope_current"]()
         return {"success": True, "playlists": [{"name": "Old", "uri": "spotify:playlist:fixture"}]}
 
