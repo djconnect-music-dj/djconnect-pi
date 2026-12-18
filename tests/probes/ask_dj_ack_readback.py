@@ -163,6 +163,15 @@ try:
     window.requestActivate()
     QTest.qWait(150)
     assert window.isActive() and "Het antwoord." in current_names() and not status()
+    if backend.askDjDestinationLoading:
+        # A platform activation can schedule a fresh history and destination
+        # read. Complete both mocked callbacks before starting the next turn.
+        assert not backend.sendAskDjQuestion("Een nieuwe vraag")
+        current_request = backend._ask_dj_context_request
+        assert current_request is not None and current_request is not request
+        backend._apply_ask_dj_context_rows(ticket, current_request, ("", [], ""))
+        backend._ask_dj_history_loading = False
+        backend._set_ask_dj_busy(False)
     backend._apply_ask_dj_delivery(ticket, ACK, "older-receipt")
     assert backend.sendAskDjQuestion("Een nieuwe vraag")
     window.setProperty("askDjPendingQuestion", "Een nieuwe vraag")
