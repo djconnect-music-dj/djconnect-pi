@@ -5,12 +5,12 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from PySide6.QtGui import QColor, QImage
+from qt_mood_theme import read_mood_theme as _theme
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.artwork_palette import displayed_artwork_tint
@@ -67,16 +67,6 @@ def test_sampling_does_not_mutate_or_retain_cross_call_pixels():
     assert displayed_artwork_tint(image) == "#0000ff"
 
 
-def _theme(expression):
-    brand = files("djconnect_pi.qml").joinpath("BrandTheme.js").read_text()
-    mood = files("djconnect_pi.qml").joinpath("MoodTheme.js").read_text()
-    program = "\n".join(line for line in brand.splitlines() if not line.startswith("."))
-    program += "\nvar BrandTheme = {colors:colors};\n"
-    program += "\n".join(line for line in mood.splitlines() if not line.startswith("."))
-    program += "\nconsole.log(JSON.stringify(" + expression + "));"
-    return json.loads(subprocess.run(["node", "-e", program], check=True, capture_output=True, text=True).stdout)
-
-
 def test_mood_hues_match_pinned_apple_ui():
     assert _theme("['default','chill','groove','energy','party'].map(v => ['gradientStart','gradientMid','gradientEnd'].map(k => moodColor(v,k)))") == [
         ["#3285FF", "#843DF5", "#CB27F5"], ["#4DA3FF", "#7B61FF", "#D184FF"],
@@ -99,12 +89,13 @@ def test_unknown_mood_and_artwork_have_fresh_neutral_fallback():
 
 
 def test_bright_and_dark_artwork_keep_text_contrast_on_material():
-    rows = _theme("['chill','groove','energy','party'].map(m => ['#ffffff','#000000','#ff0000','#00ff00','#0000ff','#ffff00','#ff00ff','#00ffff'].map(a => material(m,a))).flat()")
+    rows = _theme("['chill','groove','energy','party'].map(m => "
+                  "['#ffffff','#000000','#ff0000','#00ff00','#0000ff','#ffff00','#ff00ff','#00ffff'].map(a => material(m,a)))")
     def light(color):
         c = [int(color[i:i+2], 16) / 255 for i in (1, 3, 5)]
         c = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
         return sum(v * w for v, w in zip(c, (0.2126, 0.7152, 0.0722)))
-    for surface in rows:
+    for surface in (surface for row in rows for surface in row):
         for foreground in (colors()["text"], colors()["muted"]):
             high, low = sorted((light(surface), light(foreground)), reverse=True)
             assert (high + 0.05) / (low + 0.05) >= 4.5, (surface, foreground)
