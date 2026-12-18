@@ -123,6 +123,19 @@ def test_portal_media_dispatch_accepts_only_known_lists(tmp_path: Path) -> None:
         api.stop()
 
 
+def test_portal_logs_route_does_not_dispatch_status(tmp_path: Path) -> None:
+    api, cfg, _events = start_api(tmp_path)
+    api.state.portal_logs_provider = Mock(return_value={"success": True, "enabled": True, "logs": "fixture"})
+    api.state.portal_state_provider = Mock()
+    try:
+        response = requests.get(f"{cfg.local_url}/api/portal/logs", timeout=3)
+        assert response.json() == {"success": True, "enabled": True, "logs": "fixture"}
+        api.state.portal_logs_provider.assert_called_once_with()
+        api.state.portal_state_provider.assert_not_called()
+    finally:
+        api.stop()
+
+
 def test_postman_collection_documents_local_api_endpoints() -> None:
     path = Path("docs/postman/DJConnect Pi Local Client API.postman_collection.json")
     collection = json.loads(path.read_text(encoding="utf-8"))

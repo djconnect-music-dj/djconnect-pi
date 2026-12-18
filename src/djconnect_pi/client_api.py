@@ -45,6 +45,7 @@ class ClientAPIState:
         forget_handler: Callable[[], None],
         portal_state_provider: Callable[[set[str]], dict[str, Any]] | None = None,
         portal_media_provider: Callable[[str], dict[str, Any]] | None = None,
+        portal_logs_provider: Callable[[], dict[str, Any]] | None = None,
         mdns_refresh_handler: Callable[[], None] | None = None,
     ) -> None:
         self.cfg = cfg
@@ -56,6 +57,7 @@ class ClientAPIState:
         self.forget_handler = forget_handler
         self.portal_state_provider = portal_state_provider
         self.portal_media_provider = portal_media_provider
+        self.portal_logs_provider = portal_logs_provider
         self.mdns_refresh_handler = mdns_refresh_handler
         self.portal_settings_lock = threading.Lock()
 
@@ -90,6 +92,11 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
                 return
             provider = self.server.state.portal_media_provider
             result = provider(kind) if provider else {"success": False, "error": "media_unavailable"}
+            self._write_json(result)
+            return
+        if parsed.path == "/api/portal/logs":
+            provider = self.server.state.portal_logs_provider
+            result = provider() if provider else {"success": True, "enabled": False, "logs": ""}
             self._write_json(result)
             return
         if parsed.path == "/api/device/info":

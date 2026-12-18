@@ -284,6 +284,22 @@ def test_portal_logs_do_not_read_disk_when_logging_is_off(tmp_path: Path, monkey
     read.assert_called_once_with(log_file, 48_000)
 
 
+def test_portal_logs_are_local_even_when_paired(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    log = tmp_path / "client.log"
+    log.write_text("fixture diagnostic line\n", encoding="utf-8")
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="synthetic",
+                             log_file=str(log), log_level="INFO"))
+    client = Mock(side_effect=AssertionError("local logs should not construct an HA client"))
+    monkeypatch.setattr(client_api_daemon, "HAClient", client)
+
+    daemon = ClientAPIDaemon(path)
+    assert daemon._portal_logs() == {"success": True, "enabled": True, "logs": "fixture diagnostic line\n"}
+    save_config(path, Config(log_file=str(log), log_level="OFF"))
+    assert daemon._portal_logs() == {"success": True, "enabled": False, "logs": ""}
+    client.assert_not_called()
+
+
 def test_client_api_daemon_portal_state_includes_diagnostics(tmp_path: Path, monkeypatch) -> None:
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(local_url="http://127.0.0.1:18080", ha_url="http://ha:8123", paired=False, device_token="", mood=65))

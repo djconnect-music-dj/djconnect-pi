@@ -76,6 +76,7 @@ class ClientAPIDaemon:
                 forget_handler=self._forgotten,
                 portal_state_provider=self._portal_state,
                 portal_media_provider=self._portal_media,
+                portal_logs_provider=self._portal_logs,
             )
         )
 
@@ -129,6 +130,12 @@ class ClientAPIDaemon:
             return {"success": False, "error": "media_unavailable"}
         parse_items = _parse_queue_items if kind == "queue" else _parse_playlist_items
         return {"success": True, "items": parse_items(data)}
+
+    def _portal_logs(self) -> dict[str, object]:
+        cfg = load_config(self.config_path)
+        enabled = cfg.log_level != DEFAULT_LOG_LEVEL
+        logs = _read_tail_text(Path(cfg.log_file), 48_000) if enabled else ""
+        return {"success": True, "enabled": enabled, "logs": logs}
 
     def _portal_state(self, include: set[str]) -> dict[str, object]:
         self.cfg = load_config(self.config_path)
@@ -191,8 +198,8 @@ class ClientAPIDaemon:
             finally:
                 if not fast_path_diagnostics:
                     fast_path_diagnostics = client.diagnostics()
-        if "logs" in include and self.cfg.log_level != DEFAULT_LOG_LEVEL:
-            logs = _read_tail_text(Path(self.cfg.log_file), 48_000)
+        if "logs" in include:
+            logs = self._portal_logs()["logs"]
         return {
             "success": True,
             "paired": self.cfg.paired,

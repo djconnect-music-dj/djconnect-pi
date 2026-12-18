@@ -820,8 +820,8 @@ async function refreshLogs(showBusy=false) {{
   if (state.settings?.log_level === 'OFF') return;
   if (showBusy) setBusy('logsRefreshButton', true, t('refreshing'));
   try {{
-    const data = await api('/api/portal/state?include=logs');
-    if (state.settings?.log_level === 'OFF' || data.settings?.log_level === 'OFF') return;
+    const data = await api('/api/portal/logs');
+    if (state.settings?.log_level === 'OFF' || !data.enabled) return;
     document.getElementById('logs').textContent = data.logs || '';
     scrollLogsToBottom();
     if (showBusy) toast(t('logs_refreshed'));
