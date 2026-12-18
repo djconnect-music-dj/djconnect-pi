@@ -23,6 +23,8 @@ from djconnect_pi.session_transport import SessionError
 
 
 @pytest.mark.parametrize(("body", "query", "highlighted"), [
+    ("Fixture. And fixture?", "fixture.", "<b><u>Fixture.</u></b> And fixture?"),
+    ("STRASSE", "Straße", "<b><u>STRASSE</u></b>"),
     ("Café", "CAFE\u0301", "<b><u>Café</u></b>"),
     ("Cafe\u0301", "CAFÉ", "<b><u>Cafe\u0301</u></b>"),
     ("😀 Straße & STRASSE", "strasse", "😀 <b><u>Straße</u></b> &amp; <b><u>STRASSE</u></b>"),

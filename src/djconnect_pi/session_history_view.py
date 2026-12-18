@@ -360,6 +360,8 @@ def _canonical_casefold(value):
 
 
 def _demo_search_spans(body, needle):
+    if body.isascii():
+        return [match.span() for match in re.finditer(re.escape(needle), body.lower())]
     folded = _canonical_casefold(body)
     start = folded.find(needle)
     if start < 0:
@@ -372,7 +374,8 @@ def _demo_search_spans(body, needle):
     for source_end in range(1, len(body) + 1):
         if source_end < len(body) and combining(body[source_end]):
             continue
-        folded_end += len(_canonical_casefold(body[source_start:source_end]))
+        cluster = body[source_start:source_end]
+        folded_end += 1 if cluster.isascii() else len(_canonical_casefold(cluster))
         boundaries[folded_end] = source_end
         source_start = source_end
 
