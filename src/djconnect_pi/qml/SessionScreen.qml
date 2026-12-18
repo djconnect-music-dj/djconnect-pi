@@ -15,6 +15,7 @@ Item {
     property bool pollingAllowed: true
     readonly property alias connectionControl: sessionConnectionButton
     property bool vibeScapeActive: false
+    onVibeScapeActiveChanged: if (!vibeScapeActive && flowBeforeVibeScape) Qt.callLater(restoreFlowAfterVibeScape)
     property bool vibeScapeAvailable: false
     property bool trackArtworkOverlayOpen: false
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
@@ -67,6 +68,14 @@ Item {
     readonly property bool savedReplyActionsBusy: replyActionsBusy || (historical && backend.askDjBusy)
     readonly property bool conversationDraftEnabled: liveViewOpen && !showForecast && !vibeScapeActive
         && state.composer_available && !draft.length && !state.selection.kind && !owner.busy && !owner.questionBusy
+    function askAboutHistoryEntry(sessionId, entryId) {
+        if (state.standalone_saved_composer) {
+            askAboutSavedInChat(sessionId, entryId)
+        } else if (owner.selectEntry(sessionId, entryId)) {
+            navigate("session")
+            composerLoader.open()
+        }
+    }
     function openConversationDraft(prompt) {
         if (!conversationDraftEnabled || !prompt) return
         draft = prompt
@@ -332,6 +341,7 @@ Item {
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
+    property bool paceFlowOpening: false
     readonly property alias displayedFlow: flowSlots.displayed
     onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)
     onArchiveSessionsChanged: syncRowSlots(archiveSlots, archiveSessions)
@@ -369,7 +379,19 @@ Item {
     }
     // Replace only the changed interval. Keep the original QVariant payloads
     // outside the roles (ListModel would convert nested arrays to models).
-    ListModel { id: flowSlots; property var displayed: [] }
+    ListModel {
+        id: flowSlots
+        property var displayed: []
+        property int admittedCards: 0
+    }
+    // Let compact hardware paint the session header before building the rest
+    // of the Flow cards. A hidden reader does not keep its card delegates.
+    Timer {
+        interval: 16
+        repeat: true
+        running: screen.lowMemoryProfile && screen.flowProjectionVisible && flowSlots.admittedCards < flowSlots.count
+        onTriggered: flowSlots.admittedCards = Math.min(flowSlots.count, flowSlots.admittedCards + 3)
+    }
     ListModel { id: archiveSlots; property var displayed: [] }
     ListModel { id: timelineSlots; property var displayed: [] }
     // A bounded window can lose one end as it gains rows at the other.
@@ -386,6 +408,14 @@ Item {
     function syncRowSlots(rowSlots, rows) {
         if (!rowSlots || !rows) return
         const previous = rowSlots.displayed
+        if (rowSlots === flowSlots && screen.lowMemoryProfile && rows.length) {
+            if (!previous.length) {
+                flowSlots.admittedCards = screen.paceFlowOpening ? Math.min(2, rows.length) : rows.length
+                screen.paceFlowOpening = false
+            } else if (flowSlots.admittedCards >= previous.length) {
+                flowSlots.admittedCards = rows.length
+            }
+        }
         const limit = Math.min(previous.length, rows.length)
         let first = 0
         while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
@@ -987,6 +1017,7 @@ Item {
     }
     property bool forecastMode: false
     property var flowBeforeForecast: null
+    property var flowBeforeVibeScape: null
     // One return only: retain IDs and fingerprints, never hidden cards or their prose.
     property var flowImpressionsBeforeForecast: null
     function flowImpressionRevision(row) {
@@ -1123,6 +1154,7 @@ Item {
         if (searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false)
         clearFlowReturn()
         flowBeforeForecast = null
+        flowBeforeVibeScape = null
         flowImpressionsBeforeForecast = null
         if (forecastScroll && forecastScroll.contentItem)
             forecastScroll.insetBounds.rewind()
@@ -1223,9 +1255,32 @@ Item {
         flowReturnRestore.fallbackOffset = null
         flowReturn = null
     }
+    function captureFlowPosition() {
+        const flick = historyScroll.contentItem
+        flick.cancelFlick()
+        if (!flick.atYBeginning) rememberFlow()
+        const saved = {context: composerContext,
+            anchor: flick.atYBeginning ? null : flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
+        clearFlowReturn()
+        return saved
+    }
+    function keepFlowPositionForVibeScape() {
+        if (lowMemoryProfile && !showForecast) flowBeforeVibeScape = captureFlowPosition()
+    }
+    function restoreFlowAfterVibeScape() {
+        if (vibeScapeActive) return
+        const saved = flowBeforeVibeScape
+        flowBeforeVibeScape = null
+        if (!liveViewOpen || !saved || saved.context !== composerContext) return
+        if (showForecast) flowBeforeForecast = saved
+        else restoreFlowPosition(saved)
+    }
     function restoreFlowAfterForecast() {
         const saved = flowBeforeForecast
         flowBeforeForecast = null
+        restoreFlowPosition(saved)
+    }
+    function restoreFlowPosition(saved) {
         if (!saved || !liveViewOpen || saved.context !== composerContext) return
         clearFlowReturn()
         flowReturn = saved.anchor
@@ -1768,10 +1823,12 @@ Item {
     onVisibleChanged: syncMediaVisibility()
     onRouteOpenChanged: {
         if (routeOpen) return
+        paceFlowOpening = true
         returnToAskDj = false
         cancelArchiveRead()
         if (owner) owner.clearArchive()
         flowBeforeForecast = null
+        flowBeforeVibeScape = null
         flowImpressionsBeforeForecast = null
         clearFlowReturn()
         historyRead.stop()
@@ -2421,12 +2478,7 @@ Item {
         onFlowRequested: screen.forecastMode = false
         onForecastRequested: {
             if (screen.showForecast) return
-            const flick = historyScroll.contentItem
-            flick.cancelFlick()
-            if (!flick.atYBeginning) screen.rememberFlow()
-            screen.flowBeforeForecast = {context: screen.composerContext,
-                anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
-            screen.clearFlowReturn()
+            screen.flowBeforeForecast = screen.captureFlowPosition()
             screen.rememberFlowImpressionExpansion()
             screen.forecastMode = true
         }
@@ -2994,6 +3046,20 @@ Item {
         Timer {
             id: retainedCoverVisibility
             interval: 60
+            function firstArtworkRow(rows, top) {
+                const first = rows.itemAt(0)
+                if (!first || first.y + first.height > top) return 0
+                let low = 1
+                let high = rows.count
+                while (low < high) {
+                    const middle = Math.floor((low + high) / 2)
+                    const row = rows.itemAt(middle)
+                    if (!row) return 0
+                    if (row.y + row.height <= top) low = middle + 1
+                    else high = middle
+                }
+                return low
+            }
             onTriggered: {
                 if (!screen.owner) return
                 const timeline = screen.historyViewOpen
@@ -3007,9 +3073,13 @@ Item {
                 // their QVariant metadata or mapping individual card positions.
                 const top = flick && rows.count ? historyContent.mapFromItem(flick, 0, 0).y : 0
                 const bottom = top + (flick ? flick.height : 0)
-                for (let i = 0; flick && i < rows.count; ++i) {
+                const first = flick && rows.count ? firstArtworkRow(rows, top) : 0
+                for (let i = first; flick && i < rows.count; ++i) {
                     const delegate = rows.itemAt(i)
-                    if (!delegate || delegate.y >= bottom || delegate.y + delegate.height <= top) continue
+                    if (!delegate) continue
+                    // This ColumnLayout places each successive row below the last.
+                    if (delegate.y >= bottom) break
+                    if (delegate.y + delegate.height <= top) continue
                     const card = timeline ? delegate : delegate.item
                     const entry = card ? card.entry : null
                     if (!entry || entry.session_id !== sid) continue
@@ -3621,7 +3691,7 @@ Item {
                                 if (!screen.backend.canOpenSessionTrackInsight(screen.state.session_id, screen.state.playback.item_id))
                                     return
                                 screen.navigate("trackinsight")
-                                if (!screen.backend.playing) screen.backend.refreshTrackInsight()
+                                if (!screen.backend.playing) screen.backend.openTrackInsight(true)
                             }
                             contentItem: Item {
                                 Row {
@@ -4150,6 +4220,7 @@ Item {
                 Loader {
                     id: flowRow
                     required property int index
+                    active: !screen.lowMemoryProfile || index < flowSlots.admittedCards
                     // Snapshot once. Index shifts must not rebind a surviving card.
                     property var modelData
                     Component.onCompleted: modelData = screen.displayedFlow[index]
@@ -4405,10 +4476,7 @@ Item {
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)
                     deletionAvailable: screen.canDeleteUnrelatedContent
                     onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId)
-                    onAskAbout: (sessionId, entryId) => {
-                        if (screen.state.standalone_saved_composer) screen.askAboutSavedInChat(sessionId, entryId)
-                        else if (screen.owner.selectEntry(sessionId, entryId)) { screen.navigate("session"); composerLoader.open() }
-                    }
+                    onAskAbout: (sessionId, entryId) => screen.askAboutHistoryEntry(sessionId, entryId)
                     onTellMore: (sessionId, entryId) => {
                         if (!screen.historyViewOpen) return
                         if (screen.state.standalone_exploration) {
@@ -8367,6 +8435,7 @@ Item {
         translate: screen.tr
         deletion: screen.contentDeletion
         compact: screen.compact
+        deferContent: screen.lowMemoryProfile
     }
     Loader {
         id: archiveDeleteLoader

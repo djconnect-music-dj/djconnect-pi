@@ -3,9 +3,12 @@ from __future__ import annotations
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
+
+import pytest
 
 from djconnect_pi import client_api_daemon
 from djconnect_pi.client_api_daemon import ClientAPIDaemon, _systemd_unit_status
@@ -62,6 +65,56 @@ def test_portal_queue_read_preserves_source_position_after_compaction(tmp_path, 
     monkeypatch.setattr(client_api_daemon, "_systemd_unit_status", lambda *_: {})
     state = ClientAPIDaemon(path)._portal_state({"queue"})
     assert [(row["uri"], row["sourceIndex"]) for row in state["queue"]] == [("spotify:track:fixture", 1)]
+
+
+def test_portal_media_reads_only_the_requested_list(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="synthetic"))
+    track = {"title": "Track", "uri": "spotify:track:fixture"}
+    client = Mock(spec=HAClient)
+    client.command.return_value = {"success": True, "queue": [None, track]}
+    monkeypatch.setattr(client_api_daemon, "HAClient", Mock(return_value=client))
+
+    result = ClientAPIDaemon(path)._portal_media("queue")
+
+    assert result["success"] is True
+    assert [(row["uri"], row["sourceIndex"]) for row in result["items"]] == [("spotify:track:fixture", 1)]
+    client.command.assert_called_once()
+    assert client.command.call_args.args == ("queue",)
+    assert client.command.call_args.kwargs["scope_current"]()
+
+
+@pytest.mark.parametrize("updated", [
+    {"device_token": "new"},
+    {"active_profile_id": "different", "explicit_profile_id": "different"},
+    {"paired": False},
+    {"music_backend": "music_assistant", "music_backend_revision": 2},
+    {"music_target_player": {"id": "different"}},
+])
+def test_portal_media_discards_results_when_read_scope_changes(tmp_path, monkeypatch, updated):
+    path = tmp_path / "config.json"
+    settings = {
+        "ha_url": "https://fixture.invalid",
+        "paired": True,
+        "device_token": "old",
+        "active_profile_id": "owner",
+        "explicit_profile_id": "owner",
+        "music_backend": "spotify_direct",
+        "music_backend_revision": 1,
+    }
+    save_config(path, Config(**settings))
+    client = Mock(spec=HAClient)
+
+    def command(_kind, **kwargs):
+        assert kwargs["scope_current"]()
+        save_config(path, Config(**(settings | updated)))
+        assert not kwargs["scope_current"]()
+        return {"success": True, "playlists": [{"name": "Old", "uri": "spotify:playlist:fixture"}]}
+
+    client.command.side_effect = command
+    monkeypatch.setattr(client_api_daemon, "HAClient", Mock(return_value=client))
+
+    assert ClientAPIDaemon(path)._portal_media("playlists") == {"success": False, "error": "media_unavailable"}
 
 
 def test_client_api_daemon_queue_parser_accepts_nested_artist_contract() -> None:
@@ -236,6 +289,46 @@ def test_portal_logs_do_not_read_disk_when_logging_is_off(tmp_path: Path, monkey
     save_config(config_path, cfg)
     assert daemon._portal_state({"logs"})["logs"] == "fixture diagnostics"
     read.assert_called_once_with(log_file, 48_000)
+
+
+def test_portal_logs_are_local_even_when_paired(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    log = tmp_path / "client.log"
+    log.write_text("fixture diagnostic line\n", encoding="utf-8")
+    save_config(path, Config(ha_url="https://fixture.invalid", paired=True, device_token="synthetic",
+                             log_file=str(log), log_level="INFO"))
+    client = Mock(side_effect=AssertionError("local logs should not construct an HA client"))
+    monkeypatch.setattr(client_api_daemon, "HAClient", client)
+
+    daemon = ClientAPIDaemon(path)
+    assert daemon._portal_logs() == {"success": True, "enabled": True, "logs": "fixture diagnostic line\n"}
+    save_config(path, Config(log_file=str(log), log_level="OFF"))
+    assert daemon._portal_logs() == {"success": True, "enabled": False, "logs": ""}
+    client.assert_not_called()
+
+
+def test_portal_log_tail_keeps_its_size_when_records_are_appended(tmp_path, monkeypatch):
+    log = tmp_path / "client.log"
+    original = b"old line\nlast line\n"
+    log.write_bytes(original)
+
+    class GrowingLog(BytesIO):
+        def read(self, size=-1):
+            position = self.tell()
+            self.seek(0, 2)
+            self.write(b"more records\n")
+            self.seek(position)
+            return super().read(size)
+
+    monkeypatch.setattr(Path, "open", lambda *_args, **_kwargs: GrowingLog(original))
+    assert client_api_daemon._read_tail_text(log, len(b"last line\n")) == "last line\n"
+
+
+def test_portal_log_tail_handles_rotation_before_open(tmp_path, monkeypatch):
+    log = tmp_path / "client.log"
+    log.write_text("before rotation", encoding="utf-8")
+    monkeypatch.setattr(Path, "open", Mock(side_effect=FileNotFoundError))
+    assert client_api_daemon._read_tail_text(log, 16) == ""
 
 
 def test_client_api_daemon_portal_state_includes_diagnostics(tmp_path: Path, monkeypatch) -> None:

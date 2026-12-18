@@ -331,21 +331,48 @@ def _render_highlighted_spans(body, spans):
     return "".join(fragments).replace("\n", "<br>")
 
 
-def local_highlighted_text(body, query):
-    def fold(value):
-        return re.sub("[\u0300-\u036f]", "", normalize("NFD", value)).lower()
+def _unaccented_search_text(value: str) -> str:
+    return value if value.isascii() else re.sub(r"[\u0300-\u036f]", "", normalize("NFD", value))
 
-    needle = fold(query.strip())
-    folded = fold(body)
+
+def local_search_key(value: str) -> str:
+    return _unaccented_search_text(value).casefold()
+
+
+def local_search_index(value: str) -> dict:
+    unaccented = _unaccented_search_text(value)
+    key = unaccented.casefold()
+    splits = []
+    if len(key) != len(unaccented):
+        offset = 0
+        for character in unaccented:
+            part = character.casefold()
+            length = len(part) + sum(ord(point) > 0xFFFF for point in part)
+            if len(part) > 1:
+                splits.extend(range(offset + 1, offset + length))
+            offset += length
+    return {"key": key, "splits": splits}
+
+
+def local_highlighted_text(body, query):
+    needle = local_search_key(query.strip())
+    folded = local_search_key(body)
     if not needle or needle not in folded:
         return ""
     offsets = []
     for cluster in re.finditer(r".[\u0300-\u036f]*", body, re.DOTALL):
-        offsets.extend([cluster.span()] * len(fold(cluster[0])))
-    return _render_highlighted_spans(
-        body, [(offsets[match.start()][0], offsets[match.end() - 1][1])
-               for match in re.finditer(re.escape(needle), folded)]
-    )
+        offsets.extend([cluster.span()] * len(local_search_key(cluster[0])))
+    spans = []
+    start = folded.find(needle)
+    while start >= 0:
+        end = start + len(needle)
+        if ((start == 0 or offsets[start - 1] != offsets[start])
+                and (end == len(offsets) or offsets[end - 1] != offsets[end])):
+            spans.append((offsets[start][0], offsets[end - 1][1]))
+            start = folded.find(needle, end)
+        else:
+            start = folded.find(needle, start + 1)
+    return _render_highlighted_spans(body, spans) if spans else ""
 
 
 def demo_search_body(row):
@@ -360,6 +387,8 @@ def _canonical_casefold(value):
 
 
 def _demo_search_spans(body, needle):
+    if body.isascii():
+        return [match.span() for match in re.finditer(re.escape(needle), body.lower())]
     folded = _canonical_casefold(body)
     start = folded.find(needle)
     if start < 0:
@@ -372,7 +401,8 @@ def _demo_search_spans(body, needle):
     for source_end in range(1, len(body) + 1):
         if source_end < len(body) and combining(body[source_end]):
             continue
-        folded_end += len(_canonical_casefold(body[source_start:source_end]))
+        cluster = body[source_start:source_end]
+        folded_end += 1 if cluster.isascii() else len(_canonical_casefold(cluster))
         boundaries[folded_end] = source_end
         source_start = source_end
 

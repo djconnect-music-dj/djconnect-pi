@@ -5,6 +5,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event, Lock
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -40,6 +41,9 @@ def start_api(tmp_path: Path, *, device_token: str = "") -> tuple[ClientAPI, Con
             forget_handler=lambda: events.append("forgotten"),
         )
     )
+    # Loopback HTTP tests must not publish the fixture's shared device name.
+    # The discovery-specific tests supply their own mDNS doubles.
+    api._start_mdns = Mock()
     try:
         api.start()
     except PermissionError as exc:
@@ -101,6 +105,37 @@ def test_client_api_log_message_formats_http_server_args(caplog) -> None:
     assert "GET /api/device/pairing-info" in caplog.text
 
 
+def test_portal_media_dispatch_accepts_only_known_lists(tmp_path: Path) -> None:
+    api, cfg, _events = start_api(tmp_path)
+    calls = []
+
+    def provide(kind):
+        calls.append(kind)
+        return {"success": True, "items": []}
+
+    api.state.portal_media_provider = provide
+    try:
+        target = f"{cfg.local_url}/api/portal/media"
+        assert requests.get(target, params={"kind": "queue"}, timeout=3).json() == {"success": True, "items": []}
+        assert requests.get(target, params={"kind": "status"}, timeout=3).status_code == 400
+        assert calls == ["queue"]
+    finally:
+        api.stop()
+
+
+def test_portal_logs_route_does_not_dispatch_status(tmp_path: Path) -> None:
+    api, cfg, _events = start_api(tmp_path)
+    api.state.portal_logs_provider = Mock(return_value={"success": True, "enabled": True, "logs": "fixture"})
+    api.state.portal_state_provider = Mock()
+    try:
+        response = requests.get(f"{cfg.local_url}/api/portal/logs", timeout=3)
+        assert response.json() == {"success": True, "enabled": True, "logs": "fixture"}
+        api.state.portal_logs_provider.assert_called_once_with()
+        api.state.portal_state_provider.assert_not_called()
+    finally:
+        api.stop()
+
+
 def test_postman_collection_documents_local_api_endpoints() -> None:
     path = Path("docs/postman/DJConnect Pi Local Client API.postman_collection.json")
     collection = json.loads(path.read_text(encoding="utf-8"))
@@ -138,11 +173,11 @@ def test_web_portal_renders_diagnostics_block() -> None:
 def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     html = index_html("3.1.64").decode("utf-8")
 
-    assert """encodeURIComponent(JSON.stringify(item)).replaceAll("'",'%27')""" in html
+    assert """encodeURIComponent(JSON.stringify(payload)).replaceAll("'",'%27')""" in html
     assert "escapeHtml(item.title || '-')" in html
     assert "escapeHtml(item.subtitle || '')" in html
     assert "decodeURIComponent" in html
-    assert "playMedia(command,encodedItem)" in html
+    assert "playMedia(command,encodedPayload)" in html
     assert "function mediaPayload(command,item)" in html
     assert "value.context_uri=context" in html
     assert "value.offset_uri=uri" in html
@@ -156,7 +191,7 @@ def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     assert "none.textContent=t('none')" in html
     assert "setBusy('refreshButton',true,t('refreshing'))" in html
     assert "refreshAll(true)" in html
-    assert "scrollLogsToBottom()" in html
+    assert "renderLogs(data.logs || '',true)" in html
     assert "setBusy('logsRefreshButton',true,t('refreshing'))" in html
 
 
@@ -194,6 +229,12 @@ def test_web_portal_has_local_games_with_sound_hooks() -> None:
     assert '"game_help_asteroids":"Move left and right. Fire to hit meteors."' in html
     assert "power:[0,7,24,31]" in html
     assert "setInterval(gameTick,33)" in html
+    assert "gameVisibility.observe(gameSurface)" in html
+    assert "document.addEventListener('visibilitychange',updateGameTimer)" in html
+    assert "clearInterval(gameTimer)" in html
+    assert "gameReset(false)" in html
+    assert 'id="gameStart" onclick="startGame()" data-i18n="tap_to_play"' in html
+    assert "game.playing && gameInView && !document.hidden" in html
     assert "const I18N" in html
     assert 'data-i18n="settings"' in html
     assert '<option value="de">Deutsch</option>' in html
@@ -630,8 +671,6 @@ def test_client_api_rejects_oversized_request_body(tmp_path: Path) -> None:
 
 def test_portal_cannot_use_legacy_output_writer_after_shared_adoption(tmp_path):
     from types import SimpleNamespace
-    from unittest.mock import Mock
-
 
     cfg = Config(paired=True, device_token="fixture-token", language="nl")
     state = SimpleNamespace(cfg=cfg, reload_config=Mock(), portal_settings_lock=Lock())

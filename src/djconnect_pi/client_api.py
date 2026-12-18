@@ -44,6 +44,8 @@ class ClientAPIState:
         pair_handler: Callable[[], None],
         forget_handler: Callable[[], None],
         portal_state_provider: Callable[[set[str]], dict[str, Any]] | None = None,
+        portal_media_provider: Callable[[str], dict[str, Any]] | None = None,
+        portal_logs_provider: Callable[[], dict[str, Any]] | None = None,
         mdns_refresh_handler: Callable[[], None] | None = None,
     ) -> None:
         self.cfg = cfg
@@ -54,6 +56,8 @@ class ClientAPIState:
         self.pair_handler = pair_handler
         self.forget_handler = forget_handler
         self.portal_state_provider = portal_state_provider
+        self.portal_media_provider = portal_media_provider
+        self.portal_logs_provider = portal_logs_provider
         self.mdns_refresh_handler = mdns_refresh_handler
         self.portal_settings_lock = threading.Lock()
 
@@ -80,6 +84,20 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
                 if value.strip()
             }
             self._write_json(self._portal_state(include))
+            return
+        if parsed.path == "/api/portal/media":
+            kind = parse_qs(parsed.query).get("kind", [""])[0]
+            if kind not in {"queue", "playlists"}:
+                self._write_json({"success": False, "error": "invalid_media_kind"}, HTTPStatus.BAD_REQUEST)
+                return
+            provider = self.server.state.portal_media_provider
+            result = provider(kind) if provider else {"success": False, "error": "media_unavailable"}
+            self._write_json(result)
+            return
+        if parsed.path == "/api/portal/logs":
+            provider = self.server.state.portal_logs_provider
+            result = provider() if provider else {"success": True, "enabled": False, "logs": ""}
+            self._write_json(result)
             return
         if parsed.path == "/api/device/info":
             self._write_json(self._info())
@@ -300,12 +318,25 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
             if self.server.state.mdns_refresh_handler is not None:
                 self.server.state.mdns_refresh_handler()
             return {"success": True, "command": command}
+        if command == "set_volume":
+            percent = payload.get("value")
+            output_key = payload.get("output_key")
+            output_kind, _, output_value = output_key.partition(":") if isinstance(output_key, str) else ("", "", "")
+            valid_output = "output_key" not in payload or (output_kind in {"id", "name"} and 1 <= len(output_value) <= 512)
+            if type(percent) is not int or not 0 <= percent <= 60 or not valid_output:
+                return {
+                    "success": False, "error": "invalid_volume",
+                    "message": translate(self.server.state.cfg.language, "session_volume_unavailable"),
+                }
+            intent = {"volume_percent": percent}
+            if output_key is not None:
+                intent["volume_output_key"] = output_key
+            return self.server.state.command_handler(command, intent)
         allowed = {
             "play",
             "pause",
             "next",
             "previous",
-            "set_volume",
             "set_shuffle",
             "set_repeat",
             "set_output",

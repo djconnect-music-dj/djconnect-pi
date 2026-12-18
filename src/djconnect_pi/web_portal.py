@@ -26,6 +26,8 @@ PORTAL_I18N_KEYS = (
     "refreshing",
     "queue",
     "playlists",
+    "queue_update_failed",
+    "playlists_update_failed",
     "settings",
     "language",
     "system_language",
@@ -73,6 +75,7 @@ PORTAL_I18N_KEYS = (
     "game_asteroids",
     "game_fly",
     "game_pacman",
+    "tap_to_play",
     "up",
     "down",
     "left",
@@ -176,7 +179,9 @@ def index_html(version: str) -> bytes:
     .game-wrap {{ display:grid; gap:10px; }}
     .game-tabs {{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }}
     .game-tabs button.active {{ border-color:var(--brand-focus); background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
-    #gameCanvas {{ width:100%; aspect-ratio:320/170; border:1px solid var(--line); border-radius:8px; background:#05080a; touch-action:none; image-rendering:pixelated; }}
+    .game-board {{ position:relative; }}
+    #gameCanvas {{ display:block; width:100%; aspect-ratio:320/170; border:1px solid var(--line); border-radius:8px; background:#05080a; touch-action:none; image-rendering:pixelated; }}
+    #gameStart {{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); }}
     .game-hud {{ display:flex; justify-content:space-between; gap:10px; color:var(--muted); font-weight:800; }}
     .game-controls {{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }}
     .game-controls button {{ min-height:54px; padding:6px; }}
@@ -247,7 +252,10 @@ def index_html(version: str) -> bytes:
       <div class="game-wrap">
         <div id="gameTabs" class="game-tabs"></div>
         <div class="game-hud"><span id="gameName">Paddle Rally</span><span><span data-i18n="score">Score</span> <span id="gameScore">0</span> · <span data-i18n="high">Beste</span> <span id="gameHigh">0</span></span></div>
-        <canvas id="gameCanvas" width="320" height="170" tabindex="0"></canvas>
+        <div class="game-board">
+          <canvas id="gameCanvas" width="320" height="170" tabindex="0"></canvas>
+          <button type="button" id="gameStart" onclick="startGame()" data-i18n="tap_to_play">Tap to play</button>
+        </div>
         <div id="gameControls" class="game-controls"></div>
         <div id="gameHelp" class="sub"></div>
       </div>
@@ -293,11 +301,16 @@ let settingsTimer = 0;
 let toastTimer = 0;
 let nextStateRead = 0;
 let appliedStateRead = 0;
+const mediaReads = new Map();
+let translatedLanguage = '';
 const I18N = {portal_i18n_json};
 function currentLanguage() {{ return state.settings?.language || 'en'; }}
 function t(key) {{ const lang = currentLanguage(); return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }}
 function translateStatic() {{
-  document.documentElement.lang = currentLanguage();
+  const language = currentLanguage();
+  if (language === translatedLanguage) return;
+  translatedLanguage = language;
+  document.documentElement.lang = language;
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   renderGameShell();
 }}
@@ -317,12 +330,30 @@ async function api(path, options={{}}) {{
 function postCommand(command, payload) {{
   return api('/api/portal/command', {{method:'POST', body:JSON.stringify({{command, ...payload}})}});
 }}
-async function readPortalState(include, preserveLists=false) {{
+async function readPortalState(include) {{
   const read = ++nextStateRead;
   const data = await api('/api/portal/state?include=' + include);
   if (read < appliedStateRead) return;
   appliedStateRead = read;
-  render(preserveLists ? {{...state, ...data, queue:state.queue, playlists:state.playlists, logs:state.logs}} : data);
+  const connected = data.paired && data.backend_available;
+  const sameOutput = volumeOutputKey(data.playback) === volumeOutputKey(state.playback);
+  if (!connected) mediaReads.clear();
+  else if (!sameOutput) mediaReads.delete('queue');
+  render({{...data, queue:connected && sameOutput ? state.queue : [], playlists:connected ? state.playlists : [],
+    logs:include === 'logs' ? data.logs : state.logs}});
+}}
+function refreshMedia(kind) {{
+  if (mediaReads.has(kind)) return mediaReads.get(kind);
+  const request = api('/api/portal/media?kind=' + kind).then(data => {{
+    if (mediaReads.get(kind) !== request || !state.paired || !state.backend_available) return;
+    state[kind] = data.items;
+    if (kind === 'queue') renderMediaList(kind, state[kind], 'play_context_at', 'empty_queue');
+    else renderMediaList(kind, state[kind], 'start_playlist', 'empty_playlists');
+  }}).finally(() => {{
+    if (mediaReads.get(kind) === request) mediaReads.delete(kind);
+  }});
+  mediaReads.set(kind, request);
+  return request;
 }}
 function playCommand() {{ return state.playback && state.playback.is_playing ? 'pause' : 'play'; }}
 function toggleShuffle() {{
@@ -338,10 +369,11 @@ async function cmd(command, payload={{}}, pendingControl=null) {{
   if (pendingControl) pendingControl.disabled = true;
   try {{
     await postCommand(command, payload);
+    if (command === 'play_context_at' || command === 'start_playlist') mediaReads.delete('queue');
     toast(t('command_sent'));
     if (pendingControl) {{
       await new Promise(resolve => setTimeout(resolve, 450));
-      await refreshAll();
+      await readPortalState('').catch(err => toast(`${{t('status_failed')}}: ${{err.message}}`));
     }} else setTimeout(refreshAll, 450);
   }} catch (err) {{
     toast(`${{t('command_failed')}}: ${{err.message}}`);
@@ -357,8 +389,9 @@ async function selectOutput(value) {{
     await postCommand('set_output', {{value}});
     for (const delay of [450, 350, 700]) {{
       await new Promise(resolve => setTimeout(resolve, delay));
-      await readPortalState('settings', true);
+      await readPortalState('settings');
       if (state.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
+        refreshMedia('queue').catch(() => toast(t('queue_update_failed')));
         toast(t('command_sent'));
         return;
       }}
@@ -386,9 +419,17 @@ function setBusy(id, busy, label) {{
     el.disabled = false;
   }}
 }}
-function scrollLogsToBottom() {{
+function renderLogs(text, reset=false) {{
   const logs = document.getElementById('logs');
-  logs.scrollTop = logs.scrollHeight;
+  if (logs.textContent === text) {{
+    if (reset) logs.scrollTop = logs.scrollHeight;
+    return;
+  }}
+  const selection = window.getSelection();
+  if (!reset && selection && !selection.isCollapsed && selection.containsNode(logs, true)) return;
+  const followTail = reset || logs.scrollHeight - logs.clientHeight - logs.scrollTop <= 2;
+  logs.textContent = text;
+  if (followTail) logs.scrollTop = logs.scrollHeight;
 }}
 function settingsPayload() {{
   return {{
@@ -426,8 +467,9 @@ function itemHtml(item, command) {{
   const art = item.imageUrl ? `<img class="thumb" src="${{escapeHtml(item.imageUrl)}}" alt="">` : `<span class="thumb" aria-hidden="true">♪</span>`;
   const title = escapeHtml(item.title || '-');
   const sub = escapeHtml(item.subtitle || '');
-  const usable = !!item.uri;
-  const encoded = encodeURIComponent(JSON.stringify(item)).replaceAll("'", '%27');
+  const payload = item.uri ? mediaPayload(command, item) : null;
+  const usable = payload !== null;
+  const encoded = usable ? encodeURIComponent(JSON.stringify(payload)).replaceAll("'", '%27') : '';
   const action = usable ? `onclick="playMedia('${{command}}','${{encoded}}')"` : 'disabled';
   const play = usable ? '<span class="play" aria-hidden="true">▶</span>' : '';
   return `<button type="button" class="item" ${{action}}>${{art}}<span><span class="item-title">${{title}}</span><span class="item-sub">${{sub}}</span></span>${{play}}</button>`;
@@ -457,16 +499,27 @@ function mediaPayload(command, item) {{
   }}
   return {{value:value, play:true}};
 }}
-function playMedia(command, encodedItem) {{
-  const item = JSON.parse(decodeURIComponent(encodedItem));
-  const payload = mediaPayload(command, item);
-  if (!payload) return;
-  cmd(command, payload);
+function playMedia(command, encodedPayload) {{
+  cmd(command, JSON.parse(decodeURIComponent(encodedPayload)));
 }}
 const gameDefs = [
   {{id:'pong', key:'game_pong'}}, {{id:'asteroids', key:'game_asteroids'}}, {{id:'fly', key:'game_fly'}}, {{id:'pacman', key:'game_pacman'}}
 ];
-let game = {{id:'pong', score:0, high:JSON.parse(localStorage.getItem('djconnect-pi-game-high')||'{{}}'), playing:true, t:0, pause:0, flash:0, ex:[]}};
+const gameHighScoreKey = 'djconnect-pi-game-high';
+function loadGameHighScores() {{
+  try {{
+    const saved = JSON.parse(localStorage.getItem(gameHighScoreKey) || '{{}}');
+    const high = {{}};
+    for (const {{id}} of gameDefs) {{
+      const score = saved?.[id];
+      if (Number.isSafeInteger(score) && score >= 0) high[id] = score;
+    }}
+    return high;
+  }} catch (_) {{
+    return {{}};
+  }}
+}}
+let game = {{id:'pong', score:0, high:loadGameHighScores(), playing:false, t:0, pause:0, flash:0, ex:[]}};
 function sfx(kind) {{
   try {{
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -485,26 +538,42 @@ function gameSetScore(v) {{
   game.score = v;
   if ((game.high[game.id] || 0) < v) {{
     game.high[game.id] = v;
-    localStorage.setItem('djconnect-pi-game-high', JSON.stringify(game.high));
+    try {{
+      localStorage.setItem(gameHighScoreKey, JSON.stringify(game.high));
+    }} catch (_) {{
+      /* Keep the current round available when browser storage is disabled. */
+    }}
   }}
 }}
-function gameReset() {{
-  Object.assign(game, {{score:0, playing:true, t:0, pause:0, flash:0, ex:[], stars:Array.from({{length:34}},()=>({{x:Math.random()*320,y:25+Math.random()*135,s:.4+Math.random()*2,p:Math.random()*6}})),
+function gameReset(playing = game.playing) {{
+  Object.assign(game, {{score:0, playing, t:0, pause:0, flash:0, ex:[], stars:Array.from({{length:34}},()=>({{x:Math.random()*320,y:25+Math.random()*135,s:.4+Math.random()*2,p:Math.random()*6}})),
     paddleY:85, ballX:160, ballY:85, ballVX:3, ballVY:2, shipX:160, bullet:false, bulletY:120, planeY:85, shot:false, shotX:58,
     pacX:46, pacY:86, pacDX:1, pacDY:0, ghostX:250, ghostY:86, vuln:0, death:0, pellets:Array.from({{length:32}},(_,i)=>i), power:[0,7,24,31] }});
-  resetMeteor(); resetObstacle(); renderGameShell(); sfx('start');
+  resetMeteor(); resetObstacle(); renderGameShell();
+  gameStartButton.hidden = playing;
+  updateGameTimer();
+  if (playing) sfx('start');
 }}
 function resetMeteor() {{ game.metX=40+Math.random()*240; game.metY=30; game.metSize=6+Math.random()*7; game.metSpeed=.9+Math.random()*1.3+Math.min(game.score/35,1.4); game.metShape=Math.floor(Math.random()*3); }}
 function resetObstacle() {{ game.obsX=310; game.obsY=48+Math.random()*92; game.obsShape=Math.floor(Math.random()*4); game.obsColor=['#9a6b3f','#e879f9','#38bdf8','#facc15'][game.obsShape]; }}
-function selectGame(id) {{ game.id=id; gameReset(); }}
+function selectGame(id) {{ game.id=id; gameReset(false); }}
+function startGame() {{
+  if (game.playing) return;
+  game.playing = true;
+  if (document.activeElement === gameStartButton) gameSurface.focus({{preventScroll:true}});
+  gameStartButton.hidden = true;
+  updateGameTimer();
+  sfx('start');
+}}
 function gameMove(dx,dy) {{
+  startGame();
   sfx('move');
   if (game.id==='pong') game.paddleY=Math.max(42,Math.min(126,game.paddleY+dy*13));
   else if (game.id==='asteroids') game.shipX=Math.max(24,Math.min(296,game.shipX+dx*15));
   else if (game.id==='fly') game.planeY=Math.max(52,Math.min(138,game.planeY+dy*13));
   else {{ if (dx) {{game.pacDX=dx; game.pacDY=0;}} if (dy) {{game.pacDY=dy; game.pacDX=0;}} }}
 }}
-function gameFire() {{ if (game.id==='asteroids'&&!game.bullet){{game.bullet=true;game.bulletY=120;sfx('fire');}} if(game.id==='fly'&&!game.shot){{game.shot=true;game.shotX=58;sfx('fire');}} }}
+function gameFire() {{ startGame(); if (game.id==='asteroids'&&!game.bullet){{game.bullet=true;game.bulletY=120;sfx('fire');}} if(game.id==='fly'&&!game.shot){{game.shot=true;game.shotX=58;sfx('fire');}} }}
 function gameBoom(x,y,c) {{ game.ex.push({{x,y,c,a:0}}); }}
 function gameOver(kind) {{ game.flash=12; gameSetScore(0); sfx(kind||'gameover'); }}
 function gameTick() {{
@@ -556,6 +625,22 @@ function renderGameShell() {{
   drawGame();
 }}
 const gameSurface = document.getElementById('gameCanvas');
+const gameStartButton = document.getElementById('gameStart');
+let gameTimer = null;
+let gameInView = false;
+function updateGameTimer() {{
+  if (game.playing && gameInView && !document.hidden) {{
+    if (gameTimer === null) gameTimer = setInterval(gameTick, 33);
+  }} else if (gameTimer !== null) {{
+    clearInterval(gameTimer);
+    gameTimer = null;
+  }}
+}}
+const gameVisibility = new IntersectionObserver(([entry]) => {{
+  gameInView = entry.isIntersecting;
+  updateGameTimer();
+}});
+document.addEventListener('visibilitychange', updateGameTimer);
 gameSurface.addEventListener('keydown', event => {{
   if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
   const key = event.key;
@@ -572,6 +657,7 @@ gameSurface.addEventListener('keydown', event => {{
 }});
 gameSurface.addEventListener('pointerdown', event => {{
   gameSurface.focus({{preventScroll: true}});
+  startGame();
   const rect = gameSurface.getBoundingClientRect();
   const x = (event.clientX - rect.left) / rect.width * 320;
   const y = (event.clientY - rect.top) / rect.height * 170;
@@ -595,7 +681,7 @@ function reportedVolume() {{
   return state.paired && Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
 }}
 function syncVolume(volume = reportedVolume()) {{
-  const available = volume !== null && !outputSelector.disabled;
+  const available = volume !== null && !outputSelector.disabled && !!volumeOutputKey(state.playback);
   const aboveLimit = available && volume > 60;
   volumeSlider.hidden = volumeDecrease.hidden = volumeIncrease.hidden = aboveLimit;
   volumeSlider.disabled = !available || aboveLimit;
@@ -609,7 +695,10 @@ function syncVolume(volume = reportedVolume()) {{
 }}
 function volumeOutputKey(playback) {{
   if (playback?.output_device_id) return `id:${{playback.output_device_id}}`;
-  return `name:${{playback?.output_device || ''}}`;
+  return playback?.output_device ? `name:${{playback.output_device}}` : '';
+}}
+function sendVolume(value, outputKey = volumeOutputKey(state.playback)) {{
+  if (outputKey) cmd('set_volume', {{value, output_key:outputKey}});
 }}
 volumeSlider.addEventListener('pointerdown', event => {{
   if (!event.isPrimary || event.button !== 0) return;
@@ -634,7 +723,7 @@ volumeSlider.addEventListener('input', () => {{
 }});
 volumeSlider.addEventListener('change', () => {{
   if (volumeSlider.disabled || volumeDrag?.cancelled) syncVolume();
-  else cmd('set_volume', {{value:Number(volumeSlider.value)}});
+  else sendVolume(Number(volumeSlider.value), volumeDrag?.output);
 }});
 function adjustVolume(delta) {{
   const current = Number(volumeSlider.value);
@@ -649,7 +738,7 @@ function reduceVolume() {{
 function setVolume(value) {{
   volumeSlider.value = value;
   showVolume(value);
-  cmd('set_volume', {{value}});
+  sendVolume(value);
 }}
 function diagnosticsHtml(item) {{
   const status = escapeHtml(item.status || 'unknown');
@@ -690,7 +779,7 @@ function render(data) {{
   document.getElementById('diagnostics').innerHTML = (data.diagnostics || []).length ? data.diagnostics.map(diagnosticsHtml).join('') : `<div class="sub">${{t('no_diagnostics')}}</div>`;
   const logsOff = document.getElementById('logLevel').value === 'OFF';
   document.getElementById('logSection').hidden = logsOff;
-  document.getElementById('logs').textContent = logsOff ? '' : (data.logs || '');
+  renderLogs(logsOff ? '' : (data.logs || ''), logsOff);
 }}
 function renderOutputs(playback) {{
   const outputs = outputSelector;
@@ -722,10 +811,14 @@ function renderOutputs(playback) {{
 async function refreshAll(showBusy=false) {{
   if (showBusy) setBusy('refreshButton', true, t('refreshing'));
   try {{
-    const include = state.settings?.log_level === 'OFF' ? 'queue,playlists' : 'queue,playlists,logs';
-    await readPortalState(include);
-    if (!document.getElementById('logSection').hidden) scrollLogsToBottom();
-    if (showBusy) toast(t('refreshed'));
+    await readPortalState(state.settings?.log_level === 'OFF' ? '' : 'logs');
+    if (state.paired && state.backend_available) {{
+      const results = await Promise.allSettled([refreshMedia('queue'), refreshMedia('playlists')]);
+      if (showBusy) {{
+        const failures = ['queue_update_failed', 'playlists_update_failed'].filter((_, index) => results[index].status === 'rejected');
+        toast(failures.length ? failures.map(t).join(' · ') : t('refreshed'));
+      }}
+    }} else if (showBusy) toast(t('refreshed'));
   }}
   catch (err) {{ toast(`${{t('status_failed')}}: ${{err.message}}`); }}
   finally {{ if (showBusy) setBusy('refreshButton', false); }}
@@ -734,10 +827,9 @@ async function refreshLogs(showBusy=false) {{
   if (state.settings?.log_level === 'OFF') return;
   if (showBusy) setBusy('logsRefreshButton', true, t('refreshing'));
   try {{
-    const data = await api('/api/portal/state?include=logs');
-    if (state.settings?.log_level === 'OFF' || data.settings?.log_level === 'OFF') return;
-    document.getElementById('logs').textContent = data.logs || '';
-    scrollLogsToBottom();
+    const data = await api('/api/portal/logs');
+    if (state.settings?.log_level === 'OFF' || !data.enabled) return;
+    renderLogs(data.logs || '', true);
     if (showBusy) toast(t('logs_refreshed'));
   }}
   catch (err) {{ toast(`${{t('logs_failed')}}: ${{err.message}}`); }}
@@ -747,26 +839,45 @@ async function copyLogs() {{
   if (state.settings?.log_level === 'OFF') return;
   const logs = document.getElementById('logs');
   const text = logs.textContent || '';
-  const range = document.createRange();
-  range.selectNodeContents(logs);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
   try {{
     if (navigator.clipboard && window.isSecureContext) {{
       await navigator.clipboard.writeText(text);
     }} else {{
-      document.execCommand('copy');
+      const selection = window.getSelection();
+      const anchor = selection.anchorNode;
+      const anchorOffset = selection.anchorOffset;
+      const focus = selection.focusNode;
+      const focusOffset = selection.focusOffset;
+      const range = document.createRange();
+      range.selectNodeContents(logs);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try {{
+        if (!document.execCommand('copy')) throw new Error(t('copy_failed'));
+      }} finally {{
+        selection.removeAllRanges();
+        if (anchor && focus) selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
+      }}
     }}
     toast(t('copied'));
   }} catch (err) {{
     toast(t('copy_failed'));
   }}
 }}
-refreshAll();
+let portalRefreshTimer = null;
+function updatePortalRefresh() {{
+  if (portalRefreshTimer !== null) {{
+    clearInterval(portalRefreshTimer);
+    portalRefreshTimer = null;
+  }}
+  if (document.hidden) return;
+  refreshAll();
+  portalRefreshTimer = setInterval(refreshAll, 15000);
+}}
 gameReset();
-setInterval(gameTick, 33);
-setInterval(refreshAll, 15000);
+gameVisibility.observe(gameSurface);
+document.addEventListener('visibilitychange', updatePortalRefresh);
+updatePortalRefresh();
 </script>
 </body>
 </html>

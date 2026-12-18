@@ -240,7 +240,22 @@ try:
     assert counts == {"session": (0, 0), "more": (0, 0)} and first_retained
     assert copying == {"session": (0, 0), "more": (0, 0)}
 
+    if width == 720:
+        window.setProperty("activeScreen", "session")
+        restored_slots = flow_rows.property("count")
+        assert restored_slots == len(wrappers_and_cards)
+        assert moment_at(flow_rows, 0).property("item") is not None
+        assert moment_at(flow_rows, restored_slots - 1).property("item") is None
+        window.setProperty("activeScreen", "more")
+        assert flow_rows.property("count") == 0
+
     click_tab("session")
+    deadline = QDeadlineTimer(3000)
+    while not deadline.hasExpired() and any(
+        moment_at(flow_rows, index).property("item") is None for index in range(flow_rows.property("count"))
+    ):
+        QTest.qWait(20)
+    assert all(moment_at(flow_rows, index).property("item") is not None for index in range(flow_rows.property("count")))
     assert isValid(screen) and screen.isVisible()
     assert window.findChild(QObject, "djSessionScreen") is screen
     assert flow_rows.property("count") == len(wrappers_and_cards)

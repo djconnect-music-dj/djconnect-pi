@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -92,8 +92,10 @@ Window {{
         }}
         ContentDeletePanel {{
             id: confirmation
+            objectName: "contributionConfirmation"
             owner: screen
             translate: screen.tr
+            deferContent: screen.width < 900
             deletion: ({{status: screen.phase, lease: screen.phase === "confirm" ? 7 : 0,
                         unit: "contribution", expires: Date.now() + 10000}})
         }}
@@ -134,6 +136,9 @@ def drag(dx, dy, start):
 target = "active-session|exact-contribution"
 try:
     QTest.qWait(130)
+    dialog = window.findChild(QObject, "contributionConfirmation")
+    contents = dialog.property("contentItem")
+    assert (contents.property("item") is None) == (width < 900)
     start = center(visible("sessionRetainedBody"))
     stroke = QTest.touchEvent(window, touch, False)
     stroke.press(0, start, window).commit()
@@ -167,6 +172,7 @@ try:
     assert paint_button(confirm) == paint_button(cancel)
     click("sessionContentDeleteClose")
     assert not window.property("prepared") and not window.property("confirmed")
+    assert (contents.property("item") is None) == (width < 900)
     for dx, dy in ((0, 100), (-85, 100), (95, 10)):
         drag(dx, dy, start)
         assert not visible("sessionDeleteRetainedEntry")

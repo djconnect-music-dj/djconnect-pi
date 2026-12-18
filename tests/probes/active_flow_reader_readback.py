@@ -261,6 +261,10 @@ try:
     tap(item("appTab-session"))
     wait_for(lambda: window.property("activeScreen") == "session" and cards.property("count") == 30)
     assert owner._flow_reader is None and all_orders() == list(range(391,421))
+    # Compact Flow admits cards in batches after reopening. The repeater count
+    # includes inactive loaders, which do not yet contribute to the scroll range.
+    wait_for(lambda: sum(card.objectName() == "sessionConversationCard" and card.isVisible() and card.height() > 0
+                         for card in walk(window.contentItem())) == len(all_orders()))
     fixture_now = [datetime(2026, 12, 10, tzinfo=UTC).timestamp()]
     owner._clock = ExpiryClock(lambda: fixture_now[0], lambda: 0)
     def one_expiry(*args, **kwargs):

@@ -137,6 +137,7 @@ def test_toolbar_observes_canvas_only_for_the_visible_session(canvas):
     ("waiting_screen", "waiting_screen", "switchbot"),
     ("canvas_upload_unknown", "canvas_upload_unknown", "samsung"),
     ("canvas_switchbot_setup_required", "canvas_switchbot_setup_required", "switchbot"),
+    ("canvas_context_changed", "canvas_context_changed", "switchbot"),
     ("unexpected_provider_detail", "unavailable", "samsung"),
 ])
 def test_canvas_displays_only_known_screen_states_without_triggering_effects(canvas, observed, presented, adapter):

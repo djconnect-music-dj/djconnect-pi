@@ -34,7 +34,7 @@ KNOWN_STATES = frozenset({
     "needs_setup", "discovered", "ready", "busy", "image_provider_required",
     "canvas_image_provider_billing", "canvas_image_provider_failed", "canvas_image_invalid",
     "canvas_alternative_unchanged", "canvas_manual_takeover", "canvas_public_asset_required",
-    "canvas_upload_unknown", "canvas_switchbot_setup_required",
+    "canvas_upload_unknown", "canvas_switchbot_setup_required", "canvas_context_changed",
 })
 FEATURES = {
     "composition": "per_screen_composition_and_cadence",

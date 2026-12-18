@@ -234,7 +234,8 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert 'root.tr("music_dna_settings_disabled_description")' in settings_block
     assert 'root.tr("music_dna_disable")' in settings_block
     assert 'root.tr("music_dna_enable")' in settings_block
-    assert 'root.tr("settings_clear")' in settings_block
+    assert 'root.tr("profile_clear_listening_action")' in settings_block
+    assert 'root.tr("profile_export_action")' in settings_block
     assert "root.musicDnaDisableConfirmOpen = true" in settings_block
     assert "root.openMusicDnaPrompt(false)" in settings_block
     assert "djconnect.setMusicDnaEnabled(false)" not in settings_block
@@ -1096,6 +1097,16 @@ def test_qml_saved_session_search_returns_to_results_in_one_tap(tmp_path: Path, 
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_saved_entry_opens_session_composer_with_context(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/archive_ask_question_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("width", (720, 1200))

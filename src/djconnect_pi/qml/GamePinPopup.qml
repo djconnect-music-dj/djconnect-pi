@@ -22,7 +22,7 @@ GlassPopup {
 
     function submit() {
         if (pin.length !== 4) return
-        if (pin.text === "1111") {
+        if (pin.text === "1234") {
             unlocked()
             return
         }

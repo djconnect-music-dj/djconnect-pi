@@ -10,6 +10,8 @@ import threading
 import time
 from pathlib import Path
 
+import requests
+
 from .client_api import ClientAPI, ClientAPIState
 from .config import (
     DEFAULT_CONFIG_PATH,
@@ -39,6 +41,7 @@ from .queue_projection import (
     queue_items_and_context,
     queue_track_uri,
 )
+from .session_transport import SessionBinding, SessionError
 from .system_info import log_raspberry_pi_system_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,6 +75,8 @@ class ClientAPIDaemon:
                 pair_handler=self._paired,
                 forget_handler=self._forgotten,
                 portal_state_provider=self._portal_state,
+                portal_media_provider=self._portal_media,
+                portal_logs_provider=self._portal_logs,
             )
         )
 
@@ -99,6 +104,38 @@ class ClientAPIDaemon:
                 repeat="off",
             )
         )
+
+    def _portal_media(self, kind: str) -> dict[str, object]:
+        cfg = load_config(self.config_path)
+        if not (cfg.paired and cfg.device_token and cfg.ha_url):
+            return {"success": False, "error": "media_unavailable"}
+
+        def media_scope(config: Config) -> tuple[SessionBinding, str, int, str]:
+            return (SessionBinding.capture(config), config.music_backend, config.music_backend_revision,
+                    config.music_target_player.get("id", ""))
+
+        binding = media_scope(cfg)
+
+        def scope_current() -> bool:
+            try:
+                return binding == media_scope(load_config(self.config_path))
+            except SessionError:
+                return False
+
+        try:
+            data = HAClient(cfg).command(kind, limit=100, scope_current=scope_current)
+        except (DJConnectError, requests.RequestException):
+            return {"success": False, "error": "media_unavailable"}
+        if data.get("success") is False or not scope_current():
+            return {"success": False, "error": "media_unavailable"}
+        parse_items = _parse_queue_items if kind == "queue" else _parse_playlist_items
+        return {"success": True, "items": parse_items(data)}
+
+    def _portal_logs(self) -> dict[str, object]:
+        cfg = load_config(self.config_path)
+        enabled = cfg.log_level != DEFAULT_LOG_LEVEL
+        logs = _read_tail_text(Path(cfg.log_file), 48_000) if enabled else ""
+        return {"success": True, "enabled": enabled, "logs": logs}
 
     def _portal_state(self, include: set[str]) -> dict[str, object]:
         self.cfg = load_config(self.config_path)
@@ -161,8 +198,8 @@ class ClientAPIDaemon:
             finally:
                 if not fast_path_diagnostics:
                     fast_path_diagnostics = client.diagnostics()
-        if "logs" in include and self.cfg.log_level != DEFAULT_LOG_LEVEL:
-            logs = _read_tail_text(Path(self.cfg.log_file), 48_000)
+        if "logs" in include:
+            logs = self._portal_logs()["logs"]
         return {
             "success": True,
             "paired": self.cfg.paired,
@@ -486,13 +523,14 @@ def _first_present(data: dict[str, object], keys: tuple[str, ...]) -> object:
 
 
 def _read_tail_text(path: Path, max_bytes: int) -> str:
-    if not path.exists():
+    try:
+        with path.open("rb") as handle:
+            end = handle.seek(0, 2)
+            start = max(0, end - max_bytes)
+            handle.seek(start)
+            data = handle.read(end - start)
+    except FileNotFoundError:
         return ""
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        if size > max_bytes:
-            handle.seek(-max_bytes, 2)
-        data = handle.read()
     return data.decode("utf-8", errors="replace")
 
 

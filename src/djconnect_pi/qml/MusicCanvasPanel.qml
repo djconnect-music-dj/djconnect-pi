@@ -11,7 +11,7 @@ GlassSheet {
     readonly property var state: controller ? controller.state : ({})
     readonly property var target: state.target || ({})
     readonly property bool hasTargetStatusHelp: [
-        "waiting_screen", "canvas_upload_unknown", "canvas_switchbot_setup_required"
+        "waiting_screen", "canvas_upload_unknown", "canvas_switchbot_setup_required", "canvas_context_changed"
     ].includes(target.status)
     readonly property var style: target.style || ({})
     readonly property var geometry: target.screen || ({})

@@ -122,7 +122,7 @@ try:
     prompt = find(content, "gamePinPrompt")
     assert prompt.isVisible() and prompt.property("text") == backend.t("games_pin_prompt")
     for _ in range(4):
-        QTest.keyClick(window, Qt.Key.Key_0)
+        QTest.keyClick(window, Qt.Key.Key_1)
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert find(content, "gamePinError").isVisible() and not game.isVisible()
     click(window, center(find(content, "gamePinCancel")))
@@ -139,8 +139,8 @@ try:
     backend.cfg.screen_timeout_seconds = 2
     backend.screenTimeoutChanged.emit()
     assert QMetaObject.invokeMethod(window, "restartIdleTimer")
-    for _ in range(4):
-        click(window, center(find(content, "gamePinDigit-1")))
+    for digit in "1234":
+        click(window, center(find(content, f"gamePinDigit-{digit}")))
         QTest.qWait(640)
         assert not window.property("screenBlanked")
     backend.cfg.screen_timeout_seconds = 30
@@ -547,11 +547,14 @@ try:
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 0 and game.property("deathTicks") > 0
 
+    # Measure idle handling in active play, with no pending death animation
+    # that could reset the buffered turn between input and its assertion.
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
     backend.setScreenTimeoutSeconds(1)
     for index in range(6):
         direction = -1 if index % 2 == 0 else 1
-        key = Qt.Key_Left if direction < 0 else Qt.Key_Right
-        QTest.keyClick(window, key)
+        key = Qt.Key.Key_Left if direction < 0 else Qt.Key.Key_Right
+        send_key(window, key)
         assert game.property("pacmanTurnDX") == direction
         QTest.qWait(240)
         assert game.property("playing") and not start.isVisible()
@@ -576,8 +579,8 @@ try:
     game = find(content, "gamesPanel")
     start = find(game, "gameStart")
     assert not game.isVisible() and find(content, "gamePinInput").hasActiveFocus()
-    for _ in range(4):
-        QTest.keyClick(window, Qt.Key.Key_1)
+    for key in (Qt.Key.Key_1, Qt.Key.Key_2, Qt.Key.Key_3, Qt.Key.Key_4):
+        QTest.keyClick(window, key)
     QTest.keyClick(window, Qt.Key.Key_Return)
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")

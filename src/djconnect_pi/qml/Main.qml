@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
+import "LocalSearch.js" as LocalSearch
 import "MoodTheme.js" as MoodTheme
 
 BrandWindow {
@@ -64,6 +65,7 @@ BrandWindow {
     }
     function openVibeScape(pickerTop) {
         if (!vibeScapeAllowed) return
+        sharedSessionScreen.keepFlowPositionForVibeScape()
         vibeScapeOwner = vibeScapeCurrentOwner
         vibeScapeVisitEpoch = vibeScapeCurrentEpoch
         vibeScapeSession = root.sessionHeader.session_id
@@ -1261,8 +1263,8 @@ BrandWindow {
             ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
         readonly property var matches: {
             if (!query) return visibleItems
-            const term = searchText(query)
-            return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
+            const term = djconnect.localSearchKey(query)
+            return term ? searchableItems.filter(row => row.fields.some(field => LocalSearch.find(field, term, 0) >= 0)).map(row => row.item)
                 : []
         }
         signal refreshRequested()
@@ -1312,10 +1314,7 @@ BrandWindow {
                 if (item.title && artist) values.push(item.title + " - " + artist)
                 values.push(queueSubtitle(item))
             }
-            return values.map(value => searchText(value || ""))
-        }
-        function searchText(value) {
-            return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+            return values.map(value => LocalSearch.createIndex(djconnect, String(value || "")))
         }
         function moveMatch(delta) {
             if (!matches.length || !query) return false
@@ -3483,36 +3482,11 @@ BrandWindow {
                     objectName: "settingsProfileHeading"
                     title: root.tr("settings_profile")
                     iconName: "persona"
-
-                    SettingsActionRow {
-                        objectName: "profileExportButton"
-                        fieldLabel: root.tr("profile_export")
-                        iconName: "share"
-                        text: root.tr("settings_export")
-                        enabled: settingsPanel.canExportProfile
-                        onClicked: profileExportPreview.review()
-                    }
-                    ProfileExportStatusLabel {
-                        objectName: "profileExportStatus"
-                        status: root.profileExportStatus
-                        keyPrefix: "profile_export"
-                    }
-                }
-
-                SettingsGroup {
-                    objectName: "settingsMusicDnaGroup"
-                    title: root.tr("music_dna")
-                    iconName: "musicdna"
                     Text {
                         objectName: "musicDnaSettingsStatusText"
-                        text: {
-                            if (!settingsPanel.musicDnaConsentAvailable) {
-                                return djconnect.musicDnaBusy ? root.tr("music_dna_loading_profile")
-                                    : djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
-                            }
-                            return djconnect.musicDnaEnabled ? root.tr("music_dna_settings_enabled_description")
-                                : root.tr("music_dna_settings_disabled_description")
-                        }
+                        visible: !settingsPanel.musicDnaConsentAvailable
+                        text: djconnect.musicDnaBusy ? root.tr("music_dna_loading_profile")
+                            : djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
                         color: BrandTheme.colors.muted
                         font.pixelSize: 17
                         textFormat: Text.PlainText
@@ -3524,6 +3498,8 @@ BrandWindow {
                         objectName: "musicDnaSettingsToggle"
                         visible: settingsPanel.musicDnaConsentAvailable
                         fieldLabel: root.tr("music_dna")
+                        fieldDescription: djconnect.musicDnaEnabled ? root.tr("music_dna_settings_enabled_description")
+                            : root.tr("music_dna_settings_disabled_description")
                         iconName: "heart"
                         text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
                         enabled: settingsPanel.canChangeMusicDna
@@ -3548,9 +3524,8 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsClear"
-                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "trash"
-                        text: root.tr("settings_clear")
+                        text: root.tr("profile_clear_listening_action")
                         visible: settingsPanel.musicDnaConsentAvailable && djconnect.musicDnaEnabled
                         enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
                         destructive: true
@@ -3558,6 +3533,18 @@ BrandWindow {
                             root.musicDnaConfirmationRevision = djconnect.musicDnaContextRevision
                             root.musicDnaClearConfirmOpen = true
                         }
+                    }
+                    SettingsActionRow {
+                        objectName: "profileExportButton"
+                        iconName: "share"
+                        text: root.tr("profile_export_action")
+                        enabled: settingsPanel.canExportProfile
+                        onClicked: profileExportPreview.review()
+                    }
+                    ProfileExportStatusLabel {
+                        objectName: "profileExportStatus"
+                        status: root.profileExportStatus
+                        keyPrefix: "profile_export"
                     }
                 }
 
@@ -6943,6 +6930,7 @@ BrandWindow {
             translate: root.tr
             deletion: askDjPanel.contentDeletion
             compact: root.width < 900
+            deferContent: root.lowMemoryProfile
         }
         readonly property var feedbackAnswer: feedbackMessageId && !historyOffline ? djconnect.askDjMessages.find(message =>
             message.id === feedbackMessageId && message.role === "assistant" && message.text) : null
@@ -7213,14 +7201,15 @@ BrandWindow {
             for (let row = 0; row < displayedMessages.length; row++) {
                 const message = displayedMessages[row]
                 if (!message.privateCatalogue) {
-                    results.push({row: row, messageId: message.id || "", text: searchText(plainMessageText(message))})
+                    results.push({row: row, messageId: message.id || "",
+                        search: LocalSearch.createIndex(djconnect, plainMessageText(message))})
                 }
             }
             return results
         }
         readonly property var matches: {
-            const query = searchText(searchQuery)
-            return query ? searchableMessages.filter(message => message.text.includes(query)) : []
+            const query = djconnect.localSearchKey(searchQuery)
+            return query ? searchableMessages.filter(message => LocalSearch.find(message.search, query, 0) >= 0) : []
         }
         readonly property int selectedRow: matches[selectedMatch] ? matches[selectedMatch].row : -1
 
@@ -7338,10 +7327,6 @@ BrandWindow {
             const row = view.itemAtIndex(index)
             if (row) view.contentY = row.y + anchor.offset
             view.returnToBounds()
-        }
-
-        function searchText(value) {
-            return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
         }
 
         function openSearch(showKeyboard) {

@@ -6,6 +6,7 @@ import "BrandTheme.js" as BrandTheme
 Button {
     id: action
     property string fieldLabel: ""
+    property string fieldDescription: ""
     required property string iconName
     property bool destructive: false
     property bool caution: false
@@ -19,7 +20,7 @@ Button {
     padding: 10
     topPadding: fieldLabel ? 3 : 10
     bottomPadding: topPadding
-    implicitHeight: Math.max(50, label.implicitHeight + topPadding + bottomPadding)
+    implicitHeight: Math.max(50, contentItem.implicitHeight + topPadding + bottomPadding)
     Accessible.name: fieldLabel ? fieldLabel + ", " + text : text
     background: Item {
         GlassSurface {
@@ -39,17 +40,32 @@ Button {
     }
     contentItem: RowLayout {
         spacing: 10
-        Text {
+        ColumnLayout {
             visible: action.fieldLabel.length > 0
-            text: action.fieldLabel
-            textFormat: Text.PlainText
-            color: BrandTheme.colors.text
-            font.pixelSize: 19
-            font.weight: Font.DemiBold
+            spacing: 4
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            wrapMode: Text.Wrap
-            Accessible.ignored: true
+            Text {
+                text: action.fieldLabel
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.text
+                font.pixelSize: 19
+                font.weight: Font.DemiBold
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.Wrap
+                Accessible.ignored: true
+            }
+            Text {
+                visible: text.length > 0
+                text: action.fieldDescription
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: 17
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                wrapMode: Text.Wrap
+            }
         }
         FeatureIcon {
             visible: !action.fieldLabel

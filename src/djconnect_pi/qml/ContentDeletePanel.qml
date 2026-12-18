@@ -9,6 +9,7 @@ GlassPopup {
     required property var translate
     required property var deletion
     property bool compact: true
+    property bool deferContent: false
     property bool contributionConfirmation: false
     readonly property bool contributionPreview: contributionConfirmation && deletion.status === "confirm"
     anchors.centerIn: parent
@@ -31,7 +32,11 @@ GlassPopup {
             default: return translate("session_error")
         }
     }
-    contentItem: ColumnLayout {
+    contentItem: Loader {
+        active: !panel.deferContent || panel.visible
+        sourceComponent: DeleteContents {}
+    }
+    component DeleteContents: ColumnLayout {
         spacing: 14
         Text {
             objectName: "sessionContentDeletePrompt"
