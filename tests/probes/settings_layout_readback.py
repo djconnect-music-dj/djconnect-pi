@@ -86,7 +86,7 @@ try:
     QTest.qWait(160)
     assert abs(groups.width() - scroll.property("availableWidth")) <= 1
     cards = [item(name) for name in (
-        "settingsAppGroup", "settingsProfileHeading", "settingsMusicDnaGroup",
+        "settingsAppGroup", "settingsProfileHeading",
         "settingsDisplayGroup", "settingsConnectionGroup", "settingsMaintenanceGroup", "settingsDeviceGroup",
     )]
     positions = [scene_position(card) for card in cards]
@@ -94,17 +94,15 @@ try:
     assert all(abs(card.width() - good.width()) <= 1 for card in cards)
     assert all(scene_position(left).y() + left.height() <= scene_position(right).y()
                for left, right in itertools.pairwise(cards))
-    for control_name, label_key in (("settingsPairAgain", "settings_pairing"),
-                                    ("profileExportButton", "profile_export")):
-        action = item(control_name)
-        field = next(part for part in descendants(action) if part.property("text") == backend.t(label_key))
-        value = next(part for part in descendants(action) if part != action and part.property("text") == action.property("text"))
-        assert scene_position(field).x() + field.width() <= scene_position(value).x()
-        surface = next(child for child in descendants(action) if child.objectName() == "settingsActionSurface")
-        assert surface.isVisible() and surface.height() >= 44 and surface.width() >= 44
-        assert scene_position(field).x() + field.width() <= scene_position(surface).x()
-        right = value.mapToScene(QPointF(value.width(), 0)).x()
-        assert abs(surface.mapToScene(QPointF(surface.width(), 0)).x() - right) <= 1, control_name
+    action = item("settingsPairAgain")
+    field = next(part for part in descendants(action) if part.property("text") == backend.t("settings_pairing"))
+    value = next(part for part in descendants(action) if part != action and part.property("text") == action.property("text"))
+    assert scene_position(field).x() + field.width() <= scene_position(value).x()
+    surface = next(child for child in descendants(action) if child.objectName() == "settingsActionSurface")
+    assert surface.isVisible() and surface.height() >= 44 and surface.width() >= 44
+    assert scene_position(field).x() + field.width() <= scene_position(surface).x()
+    right = value.mapToScene(QPointF(value.width(), 0)).x()
+    assert abs(surface.mapToScene(QPointF(surface.width(), 0)).x() - right) <= 1
     assert not any(child.objectName() in {"askDjExportButton"}
                    for child in descendants(window.contentItem()))
     assert scroll.property("contentHeight") > cards[-1].height()
@@ -139,6 +137,16 @@ try:
         backend.musicDnaLoaded, backend.musicDnaEnabled, backend.musicDnaBusy,
         item("settingsPanel").property("canExportProfile"),
     )
+    profile = item("settingsProfileHeading")
+    dna, clear_dna, export_profile = (
+        item("musicDnaSettingsToggle"), item("musicDnaSettingsClear"), item("profileExportButton")
+    )
+    profile_children = list(descendants(profile))
+    assert all(control in profile_children for control in (dna, clear_dna, export_profile))
+    assert scene_position(dna).y() < scene_position(clear_dna).y() < scene_position(export_profile).y()
+    assert dna.property("fieldDescription") == backend.t("music_dna_settings_enabled_description")
+    assert clear_dna.property("text") == backend.t("profile_clear_listening_action")
+    assert export_profile.property("text") == backend.t("profile_export_action")
     assert item("musicDnaSettingsClear").property("destructive")
     assert item("settingsRebootDevice").property("caution")
     assert all(item(name).property("destructive") for name in ("settingsPairAgain", "settingsShutdownDevice"))
