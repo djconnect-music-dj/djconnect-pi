@@ -20,7 +20,8 @@ QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width = int(sys.argv[1])
 config_path = Path(sys.argv[2])
-requires_output = sys.argv[3] == "speaker"
+outcome = sys.argv[3]
+requires_output = outcome == "speaker"
 save_config(config_path, Config(
     paired=True, device_token="fixture", ha_url="https://fixture.invalid",
     device_id="djconnect-raspberry-pi-ABCDEF123456", active_profile_id="owner",
@@ -84,16 +85,20 @@ def assert_row_layout(row, *, title, artist="", icon="play", truncated=False):
 
 
 def play_response(binding, session_id, message_id, _result_id, action_id):
-    output = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
-              "device_id": "speaker-a", "title": "Speaker A", "result_set_id": "set-2", "action_id": "output-1"}
-    return {
+    choose_output = requires_output and action_id == "track-1"
+    response = {
         "success": True, "owner_profile_id": binding.resolved_profile_id, "client_message_id": message_id,
-        "action": "select_output" if action_id == "track-1" else "play",
-        "selected_action_id": action_id, "playback_actions": [output],
-        "result_set": {"schema_version": 1, "result_set_id": "set-2", "expires_in": 60, "items": [output]},
+        "action": "select_output" if choose_output else "play", "selected_action_id": action_id,
         "conversation": {"schema_version": 1, "turn_id": "output-turn", "input_type": "text",
                          "context": {"session_id": session_id}, "entry_ids": []},
     }
+    if choose_output:
+        output = {"kind": "output", "command": "ask_dj_play_recommendation_on_output",
+                  "device_id": "speaker-a", "title": "Speaker A", "result_set_id": "set-2", "action_id": "output-1"}
+        response.update(playback_actions=[output], result_set={
+            "schema_version": 1, "result_set_id": "set-2", "expires_in": 60, "items": [output],
+        })
+    return response
 
 
 def choice_position(choice, scroll):
@@ -127,6 +132,7 @@ try:
     backend.jobs = []
     backend._question_executor.submit = backend.jobs.append
     translate = backend.tr_key
+    show_toast = backend.showToastForContext
     long_title = "An exceptionally long track title from the offered catalogue " * 4
     long_artist = "An exceptionally long artist list from the offered catalogue " * 4
     entry = offer_reply_playback(owner, backend, catalogue=True, extra_choices=({
@@ -134,8 +140,9 @@ try:
         "title": long_title, "artist": long_artist,
     },))
     backend.tr_key = translate
+    backend.showToastForContext = show_toast
     assert owner.screenState["reply_playback"]["entry_id"] == entry["entry_id"]
-    owner.transport.play_reply_choice.side_effect = play_response if requires_output else SessionError("uncertain")
+    owner.transport.play_reply_choice.side_effect = SessionError("uncertain") if outcome == "uncertain" else play_response
     backend._session_executor.submit.reset_mock()
     QTest.qWait(170)
     choice, second = visible_items(window.contentItem(), "sessionReplyPlayChoice")
@@ -188,7 +195,11 @@ try:
         assert owner.transport.play_reply_choice.call_count == 2
         assert owner.transport.play_reply_choice.call_args.args[-2:] == ("set-2", "output-1")
     assert not owner.screenState["reply_playback"]
-    if not requires_output:
+    if outcome == "direct":
+        assert backend.toastText == backend.tr_key("session_playback_sent")
+        assert find_item(window.contentItem(), "sessionReplyPlayChoice") is None
+        owner.transport.play_reply_choice.assert_called_once()
+    if outcome == "uncertain":
         content = window.contentItem()
         assert find_item(content, "askDjHelpAccuracyNotice") is None
         composer = find_item(content, "openSessionComposer")
@@ -203,6 +214,14 @@ try:
         QTest.qWait(70)
         notice = find_item(content, "askDjHelpAccuracyNotice")
         assert notice is not None and notice.property("text") == backend.tr_key("ask_dj_accuracy_notice")
+        assert QMetaObject.invokeMethod(toggle, "click")
+        QTest.qWait(70)
+        assert find_item(content, "sessionAskDjHelpPanel") is None
+        assert QMetaObject.invokeMethod(toggle, "click")
+        QTest.qWait(70)
+        assert find_item(content, "sessionAskDjHelpPanel") is not None
+        assert find_item(content, "askDjHelpAccuracyNotice") is None
+        assert find_item(content, "askDjHelpMoreExamples") is not None
 finally:
     window.close()
     delete(engine)

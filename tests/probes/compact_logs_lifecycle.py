@@ -57,10 +57,10 @@ def named(name):
     return find(window.contentItem(), lambda item: item.isVisible() and item.objectName() == name)
 
 
-def click(item):
+def click(item, button=Qt.MouseButton.LeftButton):
     assert item is not None, "control absent"
     center = QPointF(item.width() / 2, item.height() / 2)
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+    QTest.mouseClick(window, button, Qt.KeyboardModifier.NoModifier,
                      item.mapToScene(center).toPoint())
 
 
@@ -120,6 +120,43 @@ try:
     QTest.qWait(80)
     assert not view.property("searching")
 
+    click(named("logLine-0"), Qt.MouseButton.RightButton)
+    QTest.qWait(240)
+    selection = named("logsLineSelectionText")
+    assert selection.property("selectedText") == "Latest fixture track."
+    assert named("logsLineSelectionScrollBar") is None
+    click(named("logsLineSelectionCopy"))
+    assert app.clipboard().text() == "Latest fixture track."
+
+    long_line = "Fixture diagnostics with several wrapped lines. " * 150
+    log.write_text(f"{data}{long_line}\n")
+    backend.refreshLogs()
+    QTest.qWait(120)
+    long_row = named("logLine-0")
+    visible_point = long_row.mapToScene(QPointF(long_row.width() / 2, 24)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, visible_point)
+    QTest.qWait(240)
+    selection = named("logsLineSelectionText")
+    original = selection.property("selectedText")
+    assert original.startswith("Fixture diagnostics") and len(original) > 4000
+    scroll_bar = named("logsLineSelectionScrollBar")
+    assert scroll_bar is not None and abs(scroll_bar.property("position")) <= 0.01
+    start = scroll_bar.mapToScene(QPointF(scroll_bar.width() / 2, 20)).toPoint()
+    end = scroll_bar.mapToScene(QPointF(scroll_bar.width() / 2, 120)).toPoint()
+    gesture = QTest.touchEvent(window, QTest.createTouchDevice(), False)
+    gesture.press(0, start, window).commit()
+    gesture.move(0, end, window).commit()
+    gesture.release(0, end, window).commit()
+    QTest.qWait(80)
+    assert scroll_bar.property("position") >= 0.1
+    assert selection.property("selectedText") == original
+    log.write_text(data)
+    backend.refreshLogs()
+    QTest.qWait(140)
+
+    clear_loader = window.findChild(QObject, "clearLogsConfirmLoader")
+    assert clear_loader is not None
+    assert (clear_loader.property("item") is not None) == (width >= 900)
     click(named("logsClear"))
     QTest.qWait(100)
     assert window.property("clearLogsConfirmOpen")
@@ -130,6 +167,7 @@ try:
     QTest.qWait(90)
     assert not window.property("clearLogsConfirmOpen")
     assert log.read_text() == data
+    assert (clear_loader.property("item") is not None) == (width >= 900)
 
     back = find(view, lambda item: item.isVisible() and item.property("iconName") == "back")
     click(back)

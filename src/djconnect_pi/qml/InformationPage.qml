@@ -13,6 +13,7 @@ Item {
     property bool feedbackOpenFailed: false
     property string fontLicense: ""
     signal back()
+    signal inputActivity()
     function tr(key) { backend.translationVersion; return backend.t(key) }
 
     function updateFeedbackPrompt() {
@@ -132,6 +133,18 @@ Item {
             Layout.fillWidth: true; Layout.fillHeight: true
             contentWidth: availableWidth; clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            TapHandler {
+                onPressedChanged: if (pressed) page.inputActivity()
+            }
+            Connections {
+                target: scroll.insetBounds.viewport
+                function onDraggingChanged() {
+                    if (target.dragging) page.inputActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) page.inputActivity()
+                }
+            }
             ColumnLayout {
                 width: scroll.availableWidth
                 spacing: 20

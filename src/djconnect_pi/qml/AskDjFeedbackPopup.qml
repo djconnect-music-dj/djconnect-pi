@@ -66,10 +66,25 @@ GlassPopup {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.max(56, Math.min(answerText.implicitHeight, askDjFeedbackPopup.keyboardTarget ? 112 : 180))
             contentWidth: availableWidth; clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical: ScrollBar {
+                objectName: "askDjFeedbackAnswerScrollBar"
+                policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                orientation: Qt.Vertical
+                interactive: true
+                width: 36
+                height: answerScroll.availableHeight
+                minimumSize: Math.min(1, 32 / height)
+                leftPadding: 13
+                rightPadding: 13
+                onPressedChanged: if (pressed) askDjFeedbackPopup.activity()
+                onPositionChanged: if (pressed) askDjFeedbackPopup.activity()
+            }
             TextArea {
                 id: answerText
                 objectName: "askDjFeedbackAnswer"
                 width: answerScroll.availableWidth
+                rightPadding: Math.max(leftPadding, answerScroll.effectiveScrollBarWidth)
                 textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 Accessible.name: askDjFeedbackPopup.translate("ask_dj_feedback_edit_answer")
@@ -116,7 +131,7 @@ GlassPopup {
             target: askDjFeedbackPopup.keyboardTarget
             lazyKeys: askDjFeedbackPopup.backend.releaseProfile === "pi-zero-2w-arm64"
             keyboardName: "askDjFeedbackNoteKeyboard"
-            onEdited: askDjFeedbackPopup.activity()
+            onActivity: askDjFeedbackPopup.activity()
             onSubmitted: askDjFeedbackPopup.keyboardTarget = null
             onDismissed: askDjFeedbackPopup.keyboardTarget = null
         }

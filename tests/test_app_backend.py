@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -26,6 +27,7 @@ from djconnect_pi.app import (
     DJConnectBackend,
     SaveCurrentTrackError,
     _ask_dj_actions,
+    _ask_dj_catalogue_offer,
     _ask_dj_display_time,
     _current_track_insight_proof,
     _DiscoveryReadResult,
@@ -66,6 +68,7 @@ from djconnect_pi.ha import (
     StatusObservation,
     UnsupportedBackendCapability,
 )
+from djconnect_pi.local_command_lock import command_event_lock
 from djconnect_pi.paired_websocket import PairedDenied, PairedReply
 from djconnect_pi.session_transport import SessionError
 
@@ -172,6 +175,7 @@ def test_audio_device_observer_reports_input_and_output_independently(tmp_path):
     multimedia.QMediaDevices = Mock(return_value=devices)
     with patch.dict(sys.modules, {multimedia.__name__: multimedia}):
         backend.observeLocalAudioDevices()
+        backend.observeLocalAudioDevices()
     multimedia.QMediaDevices.assert_called_once_with(backend)
     assert not backend.localMicrophoneAvailable and backend.localAudioOutputAvailable
     devices.audioInputs.return_value = [object()]
@@ -189,6 +193,7 @@ def test_audio_device_observer_handles_missing_multimedia(tmp_path):
 
     with patch.dict(sys.modules, {"PySide6.QtMultimedia": None}):
         backend.observeLocalAudioDevices()
+        backend.playGameSound("start")
 
     assert not backend.localMicrophoneAvailable
     assert not backend.localAudioOutputAvailable
@@ -2240,16 +2245,35 @@ def test_cached_image_url_reuses_24_hour_cache(tmp_path: Path, monkeypatch) -> N
     cache_root = tmp_path / "state" / "client.log"
     monkeypatch.setattr("djconnect_pi.app.DEFAULT_LOG_PATH", cache_root)
     response = Mock()
-    response.content = b"image"
-    response.raise_for_status.return_value = None
+    response.iter_content.return_value = iter((b"im", b"age"))
 
-    with patch("djconnect_pi.app.requests.get", return_value=response) as get:
+    with patch("djconnect_pi.app.requests.get", return_value=nullcontext(response)) as get:
         first = cached_image_url("https://example.test/art.jpg")
         second = cached_image_url("https://example.test/art.jpg")
 
     assert first == second
     assert first.startswith("file://")
-    get.assert_called_once()
+    assert Path(QUrl(first).toLocalFile()).read_bytes() == b"image"
+    get.assert_called_once_with("https://example.test/art.jpg", timeout=8, stream=True)
+
+
+def test_cached_image_url_keeps_complete_art_if_refresh_is_interrupted(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("djconnect_pi.app.DEFAULT_LOG_PATH", tmp_path / "state" / "client.log")
+    url = "https://example.test/art.jpg"
+    response = Mock()
+    response.iter_content.return_value = iter((b"original image",))
+
+    def interrupted_transfer():
+        yield b"incomplete"
+        raise requests.ConnectionError("transfer closed")
+
+    with patch("djconnect_pi.app.requests.get", return_value=nullcontext(response)):
+        target = Path(QUrl(cached_image_url(url)).toLocalFile())
+        response.iter_content.return_value = interrupted_transfer()
+        assert cached_image_url(url, ttl_seconds=0) == url
+
+    assert target.read_bytes() == b"original image"
+    assert list(target.parent.iterdir()) == [target]
 
 
 def test_media_list_parsers_accept_ha_artwork_aliases() -> None:
@@ -2602,6 +2626,38 @@ def test_ask_dj_inline_legacy_playback_needs_an_explicit_matching_action_in_the_
     assert messages[0]["items"][0]["playbackActionIndex"] == 0
     assert "playbackActionIndex" not in messages[1]["items"][0]
     assert "playbackActionIndex" not in messages[2]["items"][0]
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_ask_dj_recent_occurrences_link_only_to_a_current_qualified_offer(ambiguous):
+    action = {
+        "kind": "track", "title": "Result", "uri": "spotify:track:fixture",
+        "command": "ask_dj_play_recommendation", "result_set_id": "set", "action_id": "choice",
+    }
+    actions = [action, {**action, "action_id": "other-choice"}] if ambiguous else [action]
+    recent = {
+        "id": "reply", "client_message_id": "ask", "role": "assistant", "text": "Recent listening.",
+        "text_source": "qualified_catalog_result",
+        "intent": {"intent": "recently_played_history", "action": "recently_played", "item_type": "tracks"},
+        "items": [
+            {"kind": "track", "title": "Result", "uri": action["uri"], "played_at": "2026-07-01T00:00:00Z"},
+            {"kind": "track", "title": "Result", "uri": action["uri"], "played_at": "2026-07-01T00:04:00Z"},
+            {"kind": "track", "title": "Result", "uri": "spotify:track:another", "played_at": "2026-07-01T00:07:00Z"},
+        ],
+        "playback_actions": actions,
+    }
+    response = {
+        "success": True, "assistant_message": recent,
+        "result_set": {"schema_version": 1, "result_set_id": "set", "expires_in": 60, "items": actions},
+    }
+    deadline, live = _ask_dj_catalogue_offer(response, "ask", now=1000)
+    assert deadline == 1060
+    assert [row.get("playbackActionIndex") for row in live["items"]] == (
+        [None, None, None] if ambiguous else [0, 0, None]
+    )
+    assert json.loads(live["actions"][0]["payload"]) == action
+    [stored] = parse_ask_dj_messages({"messages": [recent]})
+    assert all("playbackActionIndex" not in item for item in stored["items"])
 
 
 def test_ask_dj_inline_uniqueness_checks_actions_beyond_the_display_limit():
@@ -4137,6 +4193,7 @@ def test_authentication_error_clears_pairing_and_ask_dj_cache(tmp_path: Path) ->
     backend.client.command = Mock(side_effect=AuthenticationError("stale pairing"))
     backend._run("status", lambda: backend.client.command("status"))
     backend._executor.shutdown(wait=True)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
 
     saved = load_config(config_path)
     assert saved.device_token == ""
@@ -4144,6 +4201,52 @@ def test_authentication_error_clears_pairing_and_ask_dj_cache(tmp_path: Path) ->
     assert backend.askDjMessages == []
     assert backend._ask_dj_history_revision == 0
     assert backend._ask_dj_clear_revision == 0
+
+
+@pytest.mark.parametrize("reload_before_rejection", (False, True))
+@pytest.mark.parametrize("error", [
+    pytest.param(AuthenticationError("rejected original fixture token"), id="authentication"),
+    pytest.param(ProtocolVersionMismatch("4.1.26", "4.0.0"), id="version"),
+    pytest.param(BackendUnavailable("old fixture backend unavailable"), id="backend-unavailable"),
+    pytest.param(requests.ConnectionError("old fixture connection lost"), id="connection"),
+])
+def test_error_from_the_old_ha_preserves_a_replacement_pairing(tmp_path, reload_before_rejection, error):
+    ensure_app()
+    path = tmp_path / "config.json"
+    old = Config(paired=True, device_token="old-fixture-token", ha_url="http://ha.fixture.invalid")
+    save_config(path, old)
+    backend = DJConnectBackend(path)
+    try:
+        backend._trigger_update_service = Mock()
+        old_request = Event()
+        return_error = Event()
+
+        def unauthenticated():
+            old_request.set()
+            assert return_error.wait(3)
+            raise error
+
+        future = backend._run("status", unauthenticated, interactive=False)
+        try:
+            assert old_request.wait(3)
+            replacement = replace(old, ha_url="https://external.fixture.invalid", device_token="new-fixture-token")
+            save_config(path, replacement)
+            if reload_before_rejection:
+                backend._sync_config_from_disk()
+                backend._set_backend_available(True)
+        finally:
+            return_error.set()
+        future.result(timeout=3)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
+
+        assert backend.paired and backend.cfg.device_token == "new-fixture-token"
+        assert load_config(path).device_token == "new-fixture-token"
+        assert backend.cfg.ha_url == "https://external.fixture.invalid"
+        assert not backend.toastVisible and not backend.versionMismatchVisible
+        assert backend.backendAvailable is reload_before_rejection
+        backend._trigger_update_service.assert_not_called()
+    finally:
+        backend.shutdown()
 
 
 def test_save_current_track_worker_raises_specific_error_on_success_false(tmp_path: Path) -> None:
@@ -4766,6 +4869,25 @@ def test_backend_clamps_screen_brightness(tmp_path: Path) -> None:
     assert backend.screenBrightnessPercent == 100
 
 
+def test_backend_persists_reduce_motion_and_applies_reload(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    config_path.write_text("{}", encoding="utf-8")
+    backend = DJConnectBackend(config_path)
+    try:
+        assert not backend.reduceMotion
+        backend.setReduceMotion(True)
+        settings = load_config(config_path)
+        assert backend.reduceMotion and settings.reduce_motion
+
+        settings.reduce_motion = False
+        save_config(config_path, settings)
+        backend._sync_config_from_disk()
+        assert not backend.reduceMotion
+    finally:
+        backend.shutdown()
+
+
 def test_backend_persists_language_and_translates(tmp_path: Path) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -5293,8 +5415,10 @@ def test_backend_reset_pairing_exits_demo_and_clears_token(tmp_path: Path) -> No
     backend = DJConnectBackend(tmp_path / "config.json")
     backend.cfg.paired = True
     backend.cfg.device_token = "token"
+    backend.playback = Playback(title="Old track", output_device="Old output")
 
     backend.resetPairing()
+    assert not backend.playback.title and not backend.playback.output_device
     backend.enterDemoMode()
     backend.resetPairing()
 
@@ -5323,7 +5447,8 @@ def test_backend_displays_local_dj_response_event_file(tmp_path: Path) -> None:
     assert not event_file.exists()
 
 
-def test_backend_executes_local_command_event_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("event_format", ("envelope", "list", "single", "invalid"))
+def test_backend_executes_local_command_event_file(tmp_path: Path, event_format: str) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
     backend = DJConnectBackend(config_path)
@@ -5333,14 +5458,17 @@ def test_backend_executes_local_command_event_file(tmp_path: Path) -> None:
     backend.cfg.device_token = "token"
     calls: list[tuple[str, dict[str, object]]] = []
     backend.command = lambda command, **payload: calls.append((command, payload))  # type: ignore[method-assign]
-    event_file.write_text(
-        json.dumps({"events": [{"command": "next", "payload": {"command": "next", "client_type": "raspberry_pi"}}]}),
-        encoding="utf-8",
-    )
+    event = {"command": "next", "payload": {"command": "next", "client_type": "raspberry_pi"}}
+    data = {"envelope": {"events": [event]}, "list": [event], "single": event, "invalid": None}[event_format]
+    event_file.write_text(json.dumps(data), encoding="utf-8")
 
+    with command_event_lock(event_file, blocking=True):
+        backend._poll_local_events()
+        assert calls == []
+        assert event_file.is_file()
     backend._poll_local_events()
 
-    assert calls == [("next", {})]
+    assert calls == ([] if event_format == "invalid" else [("next", {})])
     assert not event_file.exists()
 
 
@@ -6854,6 +6982,76 @@ def test_backend_sync_config_updates_device_name_when_it_is_the_only_change(tmp_
     settings_changed.assert_called_once()
 
 
+@pytest.mark.parametrize(("field", "replacement"), [
+    ("ha_url", "https://external.fixture.invalid"),
+    ("device_id", "djconnect-raspberry-pi-999999999999"),
+    ("device_token", "replacement-fixture-token"),
+    ("paired", False),
+    ("explicit_profile_id", "replacement-profile"),
+    ("private_session", True),
+])
+def test_config_reload_withdraws_media_from_the_previous_pairing_scope(tmp_path: Path, field, replacement) -> None:
+    ensure_app()
+    path = tmp_path / "config.json"
+    save_config(path, Config(paired=True, device_token="fixture-token", ha_url="http://ha.fixture.invalid",
+                             device_id="djconnect-raspberry-pi-111111111111", active_profile_id="fixture-profile"))
+    backend = DJConnectBackend(path)
+    backend._set_backend_available(True)
+    backend._queue_items = [{"title": "Old queue"}]
+    backend._playlist_items = [{"title": "Old playlist"}]
+    backend.djSession._session = {"session_id": "old-session", "runtime_state": "active"}
+    backend._music_dna_summary = "Old Music DNA"
+    backend.playback = Playback(title="Old track", output_device="Old output", output_device_id="old-output")
+    backend._pending_output_device = "Pending old output"
+    previous_revision = backend.musicDnaContextRevision
+    previous_context = backend._private_read_context()
+    backend._apply_about_connection_origin(previous_context, "http://ha.fixture.invalid", elapsed_time())
+    assert backend.aboutConnectionOrigin
+    replacement_config = load_config(path)
+    setattr(replacement_config, field, replacement)
+    save_config(path, replacement_config)
+
+    backend._sync_config_from_disk()
+
+    assert getattr(backend.cfg, field) == replacement
+    assert backend.client.fast_path.cfg is backend.cfg
+    assert not backend.queueItems and not backend.playlistItems
+    assert not backend.djSession.runtimeHeader["session_id"]
+    assert not backend.aboutConnectionOrigin and not backend.musicDnaSummary
+    assert backend.musicDnaContextRevision != previous_revision
+    assert not backend._profile_result_current(backend._profile_read_result({}, previous_context))
+    pairing_changed = field in {"ha_url", "device_id", "device_token", "paired"}
+    assert backend.playback.title == ("" if pairing_changed else "Old track")
+    assert backend.playback.output_device == ("" if pairing_changed else "Old output")
+    assert backend._pending_output_device == ("" if pairing_changed else "Pending old output")
+    assert backend._backend_available is not pairing_changed
+    backend.shutdown()
+
+
+def test_profile_reload_rejects_an_export_picker_from_the_previous_profile(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    config = Config(paired=True, device_token="fixture-token", active_profile_id="original",
+                    active_profile_type="personal")
+    save_config(config_path, config)
+    backend = DJConnectBackend(config_path)
+    backend._set_backend_available(True)
+    backend._executor.submit = Mock()
+    revision = backend.musicDnaContextRevision
+    destination = tmp_path / "profile.zip"
+
+    config.active_profile_id = "replacement"
+    save_config(config_path, config)
+    backend._sync_config_from_disk()
+    backend.exportProfile(QUrl.fromLocalFile(str(destination)), revision)
+
+    assert backend.personalProfileExportAllowed
+    assert backend.musicDnaContextRevision != revision
+    backend._executor.submit.assert_not_called()
+    assert not destination.exists()
+    backend.shutdown()
+
+
 @pytest.mark.parametrize(("profile_changes", "failed"), [(False, False), (True, False), (False, True)])
 def test_profile_zip_only_saves_for_original_profile(
     tmp_path: Path, profile_changes: bool, failed: bool,
@@ -8247,22 +8445,29 @@ def test_queued_media_start_cannot_switch_to_a_replacement_session(tmp_path, com
     backend.shutdown()
 
 
-@pytest.mark.parametrize("new_positions", [[5], [5, 6], [4, 5]])
-def test_queued_playback_follows_a_moved_track_only_when_its_position_is_known(tmp_path, new_positions):
+@pytest.mark.parametrize(("initial_positions", "new_positions", "expected_position"), [
+    ([4], [5], 5),
+    ([4], [5, 6], None),
+    ([4], [4, 5], 4),
+    ([4, 9], [9], None),
+    ([4, 9], [4], 4),
+])
+def test_queued_playback_follows_a_moved_track_only_when_its_position_is_known(
+        tmp_path, initial_positions, new_positions, expected_position):
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
     backend._executor.submit = Mock()
     backend._play_media_item_worker = Mock(return_value=False)
     row = {"uri": "spotify:track:chosen", "contextUri": "spotify:playlist:source", "index": 4}
-    backend._apply_media_list("queue", [row])
+    backend._apply_media_list("queue", [{**row, "index": position} for position in initial_positions])
     backend.playMediaItem("play_context_at", json.dumps(row), True)
     backend._apply_media_list("queue", [{**row, "index": position} for position in new_positions])
     backend._executor.submit.call_args.args[0]()
-    if new_positions == [5, 6]:
+    if expected_position is None:
         backend._play_media_item_worker.assert_not_called()
     else:
         backend._play_media_item_worker.assert_called_once()
-        assert backend._play_media_item_worker.call_args.args[1]["value"]["index"] == new_positions[0]
+        assert backend._play_media_item_worker.call_args.args[1]["value"]["index"] == expected_position
     backend.shutdown()
 
 

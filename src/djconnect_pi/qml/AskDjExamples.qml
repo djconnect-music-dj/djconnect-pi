@@ -11,6 +11,7 @@ GlassSurface {
     property string refreshContext: ""
     property real suggestionsOffset: 0
     readonly property bool canUseCurrentExamples: !!refreshContext && !backend.askDjHelpBusy
+    signal activity()
     signal refreshRequested()
     signal closeRequested()
     signal exampleChosen(string entryId)
@@ -96,6 +97,18 @@ GlassSurface {
             clip: true
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            TapHandler {
+                onPressedChanged: if (pressed) panel.activity()
+            }
+            Connections {
+                target: answers.contentItem
+                function onDraggingChanged() {
+                    if (target.dragging) panel.activity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) panel.activity()
+                }
+            }
             ColumnLayout {
                 width: parent.width
                 Text {
@@ -131,6 +144,7 @@ GlassSurface {
                         font.pixelSize: 16
                         cornerRadius: 14
                         Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(implicitHeight, contentItem.implicitHeight + topPadding + bottomPadding)
                         enabled: panel.canUseCurrentExamples && panel.canChoose
                         onClicked: panel.suggestionChosen(modelData.id)
                     }
@@ -162,6 +176,7 @@ GlassSurface {
                                 font.pixelSize: 16
                                 cornerRadius: 14
                                 Layout.fillWidth: true
+                                Layout.preferredHeight: Math.max(implicitHeight, contentItem.implicitHeight + topPadding + bottomPadding)
                                 enabled: !!modelData.available && panel.canUseCurrentExamples && panel.canChoose
                                 onClicked: panel.exampleChosen(modelData.id)
                             }

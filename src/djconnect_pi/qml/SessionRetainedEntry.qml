@@ -147,6 +147,21 @@ GlassCard {
             onClicked: actionLoader.trigger()
         }
     }
+    component ScopedEntryButton: GlassButton {
+        readonly property string requestScope: JSON.stringify([historyCard.copyScope, historyCard.entry.session_id, historyCard.entry.entry_id])
+        property string pressedScope: ""
+        signal entryRequested(string sessionId, string entryId)
+
+        onPressed: pressedScope = requestScope
+        onRequestScopeChanged: pressedScope = ""
+        onEnabledChanged: if (!enabled) pressedScope = ""
+        onCanceled: pressedScope = ""
+        onClicked: {
+            const scope = pressedScope
+            pressedScope = ""
+            if (scope && scope === requestScope) entryRequested(historyCard.entry.session_id, historyCard.entry.entry_id)
+        }
+    }
     component RetainedAskButton: RetainedAction {
         active: parent.visible && historyCard.canAsk
         enabled: !historyCard.selectionBusy
@@ -600,13 +615,13 @@ GlassCard {
     Loader {
         active: historySources.ready && !historyCard.sourceWithdrawn && historyCard.entryArtwork.can_prepare === true
         visible: active
-        sourceComponent: GlassButton {
+        sourceComponent: ScopedEntryButton {
             objectName: "sessionRetainedEntryArtworkLoad"
             enabled: !historyCard.entryArtwork.prepare_busy
             text: historyCard.translate(historyCard.entryArtwork.status === "loading" ? "session_artwork_loading" : "session_artwork_load")
             wrapText: true
             tertiary: true
-            onClicked: historyCard.entryArtworkRequested(entry.session_id, entry.entry_id)
+            onEntryRequested: (sessionId, entryId) => historyCard.entryArtworkRequested(sessionId, entryId)
         }
     }
     Text {
@@ -622,13 +637,13 @@ GlassCard {
         active: historyCard.canAsk && historyCard.musicOriginDiscoveryAvailable && !!historyCard.musicOrigin.can_discover_original
         visible: active
         Layout.fillWidth: true
-        sourceComponent: GlassButton {
+        sourceComponent: ScopedEntryButton {
             objectName: "sessionRetainedMusicOriginDiscover"
             enabled: !historyCard.selectionBusy
             text: historyCard.translate("music_origin_discover")
             wrapText: true
             tertiary: true
-            onClicked: historyCard.discoverOriginal(entry.session_id, entry.entry_id)
+            onEntryRequested: (sessionId, entryId) => historyCard.discoverOriginal(sessionId, entryId)
         }
     }
     ColumnLayout {

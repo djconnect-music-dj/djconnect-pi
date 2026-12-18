@@ -20,21 +20,19 @@ def test_ffmpeg_clip_requires_libx264(monkeypatch, encoders, available):
     monkeypatch.setattr(track_insight_clip.subprocess, "run", Mock(
         return_value=subprocess.CompletedProcess([executable], 0, stdout=encoders),
     ))
-    track_insight_clip.ffmpeg_clip_encoder.cache_clear()
-    try:
-        assert track_insight_clip.ffmpeg_clip_encoder() == (executable if available else None)
-    finally:
-        track_insight_clip.ffmpeg_clip_encoder.cache_clear()
+    assert track_insight_clip.ffmpeg_clip_encoder() == (executable if available else None)
 
 
-def test_track_insight_probes_external_encoder_without_blocking_the_ui(tmp_path, monkeypatch):
+@pytest.mark.parametrize("encoder", ["/usr/bin/ffmpeg", None])
+def test_track_insight_probes_external_encoder_without_blocking_the_ui(tmp_path, monkeypatch, encoder):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     app = QGuiApplication.instance() or QGuiApplication([])
     assert app
     backend = pi_app.DJConnectBackend(tmp_path / "config.json")
     backend._executor.submit = Mock()
-    monkeypatch.setattr(pi_app, "clip_format", lambda: None)
-    probe = Mock(return_value="/usr/bin/ffmpeg")
+    qt_probe = Mock(return_value=None)
+    monkeypatch.setattr(pi_app, "clip_format", qt_probe)
+    probe = Mock(return_value=encoder)
     monkeypatch.setattr(pi_app, "ffmpeg_clip_encoder", probe)
     changes = Mock()
     backend.trackInsightClipSupportChanged.connect(changes)
@@ -42,15 +40,40 @@ def test_track_insight_probes_external_encoder_without_blocking_the_ui(tmp_path,
         backend.prepareTrackInsightClip()
         backend.prepareTrackInsightClip()
         assert not backend.trackInsightClipSupported
+        assert not backend.trackInsightClipSupportKnown
         probe.assert_not_called()
         backend._executor.submit.assert_called_once()
         backend._executor.submit.call_args.args[0]()
-        assert backend.trackInsightClipSupported
+        assert backend.trackInsightClipSupportKnown
+        assert backend.trackInsightClipSupported == bool(encoder)
         probe.assert_called_once()
         changes.assert_called_once()
+        if encoder is None:
+            probe.return_value = "/usr/bin/ffmpeg"
+            backend.prepareTrackInsightClip()
+            assert not backend.trackInsightClipSupportKnown
+            assert backend._executor.submit.call_count == 2
+            backend._executor.submit.call_args.args[0]()
+            assert backend.trackInsightClipSupportKnown
+            assert backend.trackInsightClipSupported
+        submissions = backend._executor.submit.call_count
+        backend.prepareTrackInsightClip()
+        assert backend._executor.submit.call_count == submissions
+        qt_probe.assert_called_once()
     finally:
         backend.shutdown()
         backend.deleteLater()
+
+
+def test_ffmpeg_clip_recovers_after_the_encoder_is_installed(monkeypatch):
+    executable = "/usr/bin/ffmpeg"
+    which = Mock(side_effect=[None, executable])
+    monkeypatch.setattr(track_insight_clip.shutil, "which", which)
+    monkeypatch.setattr(track_insight_clip.subprocess, "run", Mock(return_value=subprocess.CompletedProcess(
+        [executable], 0, stdout=b" V....D libx264  libx264 H.264\n",
+    )))
+    assert track_insight_clip.ffmpeg_clip_encoder() is None
+    assert track_insight_clip.ffmpeg_clip_encoder() == executable
 
 
 @pytest.mark.parametrize("scope_changes", [False, True])

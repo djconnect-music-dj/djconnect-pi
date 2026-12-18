@@ -37,6 +37,7 @@ Window {{
     property bool trackTitleEnabled: true
     property string composition: "central"
     property int writes: 0
+    property int inputActivity: 0
     property int artworkRequests: 0
     property int forgets: 0
     property bool forgotWithCleanup: false
@@ -89,6 +90,7 @@ Window {{
     }}
     MusicCanvasPanel {{
         controller: canvas
+        onActivity: fixture.inputActivity++
         translate: key => ({{canvas_composition: "Compositie", canvas_cadence: "Kunstwerk wisselen",
                             canvas_matte: "Passe-partout", canvas_new_artwork: "Kunstwerk vernieuwen"}})[key] || key
         Component.onCompleted: open()
@@ -344,10 +346,20 @@ click(choice, choice.width() / 2)
 assert window.property("writes") == 1 and window.property("composition") == "free"
 assert composition.property("text") == "canvas_composition_free"
 click(composition, composition.width() / 2)
+
+# The shared footer must discard a press started on the previous screen.
+requests = window.property("artworkRequests")
+point = new_artwork.mapToScene(new_artwork.boundingRect().center()).toPoint()
+QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+assert new_artwork.property("down")
 window.setProperty("screenId", "second")
 QTest.qWait(160)
+QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+assert window.property("artworkRequests") == requests
 assert not fields.property("active") and item_named("musicCanvasChoice-composition") is None
 assert item_named("musicCanvasNewArtwork").isVisible()
+click(new_artwork, new_artwork.width() / 2)
+assert window.property("artworkRequests") == requests + 1
 click(settings, settings.width() - 12)
 assert fields.property("active")
 assert item_named("musicCanvasOption-composition-free") is None
@@ -365,6 +377,7 @@ QTest.qWait(100)
 click(geometry_input, geometry_input.width() / 2)
 panel = window.findChild(QObject, "sessionMusicCanvasPanel")
 assert panel.property("input") == geometry_input
+assert window.property("inputActivity") == 1
 input_y = geometry_input.mapToItem(geometry_scroll, QPointF()).y()
 assert 0 <= input_y and input_y + geometry_input.height() <= geometry_scroll.height()
 QTest.keyClick(window, Qt.Key.Key_Tab)
@@ -376,6 +389,7 @@ assert 0 <= height_y and height_y + height_input.height() <= geometry_scroll.hei
 digit = item_named("musicCanvasKeypad-4")
 click(digit, digit.width() / 2)
 assert height_input.property("text") == "4" and geometry_input.property("text") == "1920"
+assert window.property("inputActivity") == 2
 QTest.keyClick(window, Qt.Key.Key_Escape)
 QTest.qWait(120)
 assert panel.property("input") is None and panel.property("opened")

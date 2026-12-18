@@ -11,7 +11,7 @@ from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -108,6 +108,10 @@ try:
     assert ancestor == metadata, "Attribution must be within the Now Playing card"
     assert abs(source.mapToScene(QPointF()).y() - item("sessionCurrentVolume").mapToScene(QPointF()).y()) <= 2
     assert item("sessionCurrentVolume").property("text") == "–"  # Broadcast has no volume.
+    volume_loader = popup("sessionVolumeLoader")
+    assert (volume_loader.property("item") is not None) == (width == 1200)
+    output_loader = popup("sessionOutputLoader")
+    assert (output_loader.property("item") is not None) == (width == 1200)
     device = {"name": "Fixture speaker", "id": "test-out", "active": True, "cached": False,
               "is_restricted": False, "supports_volume": True, "volume_percent": 31}
     status = {"success": True, "backend_available": True, "music_backend_available": True,
@@ -130,10 +134,14 @@ try:
     owner._playback_control.executor = SimpleNamespace(submit=jobs.append, shutdown=lambda **_kw: None)
 
     def begin_poll():
+        submit = backend._session_executor.submit
+        submissions = submit.call_count
         owner.poll()
         assert owner.refreshing and owner._passive_runtime_poll
+        assert submit.call_count == submissions + 1
+        serial, worker = owner._running, submit.call_args.args[0]
         QTest.qWait(120)
-        return owner._running
+        return serial, worker
 
     def complete_job():
         assert len(jobs) == 1
@@ -141,7 +149,7 @@ try:
         QTest.qWait(120)
 
     transport = popup("sessionTransportPanel")
-    poll_serial = begin_poll()
+    poll_serial, _ = begin_poll()
     click(item("sessionPlaybackProgress"))
     assert transport.property("opened") and item("sessionPlaybackToggle").isEnabled()
     click(item("sessionPlaybackToggle"))
@@ -161,6 +169,7 @@ try:
     complete_job()
     assert owner.screenState["playback_control"]["outputs"]["origin"] == "test-out"
     close_popup()
+    assert (output_loader.property("item") is not None) == (width == 1200)
 
     begin_poll()
     click(item("sessionCurrentVolume"))
@@ -177,6 +186,7 @@ try:
     assert max(p.y() for p in points) - min(p.y() for p in points) <= 1, points
     assert points[0].x() < points[1].x() < points[2].x(), points
     close_popup()
+    assert (volume_loader.property("item") is not None) == (width == 1200)
 
     # Ambiguous ordinary owner readback must not grant a volume lease.
     status["playback"]["volume_percent"] = 32
@@ -319,7 +329,14 @@ try:
         remaining = image.pixelColor(image.width() * 9 // 10, row)
         assert filled == QColor("#642c80"), (width, mood, filled.getRgb())
         assert remaining.getRgb() == (255, 255, 255, 46), (width, mood, remaining.getRgb())
-    click(seek, 0.75)
+    seek_activity = QSignalSpy(item("djSessionScreen").popupInputActivity)
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, position(seek, 0.70))
+    assert seek_activity.count() == 1
+    target = position(seek, 0.75)
+    QTest.mouseMove(window, target)
+    assert seek_activity.count() == 2 and not jobs
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, target)
+    QTest.qWait(120)
     complete_job()
     owner.transport.playback_seek_offset.assert_called_once()
     assert owner.refreshing and not owner._passive_runtime_poll
@@ -376,8 +393,12 @@ try:
     QTest.qWait(120)
     assert slider.isEnabled()
     point = position(slider, 0.75)
+    popup_activity = QSignalSpy(item("djSessionScreen").popupInputActivity)
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
     assert item("sessionVolumePointer").property("intentLease") >= 0
+    assert popup_activity.count() == 1
+    QTest.mouseMove(window, position(slider, 0.80))
+    assert popup_activity.count() == 2 and not jobs
     backend.playback.output_device_id = "replacement-output"
     owner._session["broadcast"]["playback"]["target_name"] = "New speaker"
     backend.outputDeviceChanged.emit()
@@ -427,11 +448,31 @@ try:
         assert view.property("count") == 25 and not item("sessionOutputReadSpinner")
         for _ in range(3):
             owner._session["broadcast"]["playback"]["position_ms"] += 1_000
-            begin_poll()
-            backend._session_executor.submit.call_args.args[0]()
+            _, apply_poll = begin_poll()
+            apply_poll()
             QTest.qWait(120)
             assert not owner.refreshing and view.property("contentY") == held_position
             assert view is item("sessionOutputChoices") and view.property("count") == 25
+
+        # A long touch scroll through the speaker list must keep the display awake.
+        blanked = QSignalSpy(window.screenBlankedChanged)
+        previous_timeout = backend.cfg.screen_timeout_seconds
+        backend.cfg.screen_timeout_seconds = 1
+        backend.screenTimeoutChanged.emit()
+        assert QMetaObject.invokeMethod(window, "restartIdleTimer")
+        QTest.qWait(430)
+        touch = QTest.touchEvent(window, QTest.createTouchDevice(), False)
+        start = view.mapToScene(QPointF(view.width() / 2, view.height() - 12)).toPoint()
+        step = min(40, int((view.height() - 24) / 4))
+        touch.press(0, start, window).commit()
+        for offset in range(1, 5):
+            QTest.qWait(230)
+            point = start - type(start)(0, offset * step)
+            touch.move(0, point, window).commit()
+        touch.release(0, point, window).commit()
+        assert blanked.count() == 0 and view.property("contentY") > held_position + 24
+        backend.cfg.screen_timeout_seconds = previous_timeout
+        backend.screenTimeoutChanged.emit()
         owner.transport.playback_output.assert_not_called()
         close_popup()
 
@@ -441,13 +482,63 @@ try:
     assert volume_view.isEnabled() and volume_view.property("value") == 31
     for _ in range(3):
         owner._session["broadcast"]["playback"]["position_ms"] += 1_000
-        begin_poll()
-        backend._session_executor.submit.call_args.args[0]()
+        _, apply_poll = begin_poll()
+        apply_poll()
         QTest.qWait(120)
         assert not owner.refreshing and volume_view is item("sessionVolumeSlider")
         assert volume_view.isEnabled() and volume_view.property("value") == 31
         assert popup("sessionVolumePanel").property("opened")
     close_popup()
+
+    # Artwork without an active speaker opens the same picker with a scoped Ask DJ offer.
+    backend.playback.output_device_active = False
+    owner._session["broadcast"]["playback"]["state"] = "paused"
+    owner._bootstrap_binding = SessionBinding.capture(backend.cfg)
+    owner._bootstrap_owner = "owner"
+    owner._bootstrap_private = True
+    owner._caps = {
+        "capabilities": {"session_conversation_history": True, "ask_dj_contextual_dialogue": True},
+        "contract_versions": {"session_history_entries": 2, "ask_dj_contextual_dialogue": 1},
+    }
+
+    def speaker_offer(binding, request):
+        return {
+            "success": True,
+            "owner_profile_id": binding.resolved_profile_id,
+            "client_message_id": request["client_message_id"],
+            "conversation": {"schema_version": 1, "input_type": "text", "turn_id": "speaker-turn",
+                             "context": {"session_id": sid}, "entry_ids": []},
+            "intent": {"intent": "list_outputs"},
+            "playback_actions": [{"kind": "output", "command": "set_output", "value": "kitchen",
+                                  "device_id": "kitchen", "device_name": "Kitchen",
+                                  "backend": "spotify_direct", "active": False}],
+        }
+
+    owner.transport.question = Mock(side_effect=speaker_offer)
+    owner.transport.timeline = Mock(side_effect=SessionError("unavailable"))
+    backend._question_executor.submit.reset_mock()
+    owner.changed.emit()
+    QTest.qWait(120)
+    artwork = item("sessionArtworkPlayback")
+    assert artwork is not None and artwork.property("needsSpeaker")
+    artwork.forceActiveFocus(Qt.TabFocusReason)
+    QTest.keyClick(window, Qt.Key_Space)
+    QTest.qWait(120)
+    assert popup("sessionOutputPanel").property("speakerChoice")
+    backend._question_executor.submit.assert_called_once()
+    backend._question_executor.submit.call_args.args[0]()
+    QTest.qWait(120)
+    choices = item("sessionOutputChoices")
+    assert choices is not None and choices.property("count") == 1
+    choice = next(row for row in choices.property("contentItem").childItems()
+                  if row.objectName() == "sessionOutputChoice-kitchen")
+    assert choice.isVisible() and choice.isEnabled() and choice.property("text") == "Kitchen"
+    close_popup()
+    assert not owner.screenState["playback_control"]["outputs"]
+    assert (output_loader.property("item") is not None) == (width == 1200)
+    backend.playback.output_device_active = True
+    owner._session = deepcopy(original_runtime)
+    owner.changed.emit()
 
     # Explicit/manual refresh and non-owner display remain disabled.
     click(item("sessionRefresh"))

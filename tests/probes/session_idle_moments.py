@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -162,7 +162,7 @@ try:
         "success": True, "contract_version": 1, "session_id": sid,
         "types": [{"type_id": "session", "moment_type": "session", "order": 0, "available": True,
                    "label": {lang: "Over de sessie" for lang in ("nl", "de", "en", "es", "fr")},
-                   "subject": {"subject_ref": "fixture-session", "title": "Sessie"}}],
+                   "subject": {"subject_ref": "fixture-session", "title": "Over de sessie", "subtitle": "Huidige luistersessie"}}],
     })
     compact = width == 720
     owner.transport.moments_action = Mock(side_effect=AssertionError("A catalogue read must not submit a Moment"))
@@ -200,6 +200,9 @@ try:
     if playing:
         connection = find_item(window.contentItem(), "sessionToolbarConnection")
         assert connection is not None
+        connection_loader = window.findChild(QObject, "sessionConnectionInfoLoader")
+        assert connection_loader is not None
+        assert (connection_loader.property("item") is not None) == (not compact)
         click_at(center(connection))
         QTest.qWait(170)
         info = find_item(window.contentItem(), "sessionConnectionAbout")
@@ -216,6 +219,14 @@ try:
         click_at(center(find_item(window.contentItem(), "aboutClose")))
         QTest.qWait(170)
         assert not about.isVisible() and window.property("activeScreen") == "session"
+        assert not connection_loader.property("panelVisible")
+        assert (connection_loader.property("item") is not None) == (not compact)
+        click_at(center(connection))
+        QTest.qWait(170)
+        assert connection_loader.property("panelVisible")
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(170)
+        assert not connection_loader.property("panelVisible")
         backend._session_executor.submit.reset_mock()
         print(f"PASS width {width}: active Session connection opens Over from one trailing info action")
 
@@ -271,6 +282,8 @@ try:
     QTest.qWait(170)
     offered = find_item(window.contentItem(), "sessionRequestedMoment-session")
     assert offered is not None and offered.isEnabled()
+    details = QQmlExpression(QQmlEngine.contextForObject(offered), offered, "JSON.stringify(subjectDetails)")
+    assert details.evaluate() == ('["Huidige luistersessie"]', False)
     if playing:
         for_you = find_item(window.contentItem(), "sessionRequestedMomentForYou")
         assert for_you is not None and for_you.isEnabled()
@@ -299,6 +312,27 @@ try:
         assert owner.forYouDetailOpen
         assert find_item(window.contentItem(), "sessionForYouBack").hasActiveFocus()
         backend._question_executor.submit.assert_called_once()
+        card = find_item(window.contentItem(), "sessionForYou")
+        card.setProperty("loading", False)
+        card.setProperty("offer", {"visible": True, "can_choose": True, "options": [
+            {"option_id": "long", "action_id": "fixture-long", "direction": "misty_valley", "mood": "groove",
+             "label": ("Een rustige muzikale selectie met verschillende opnames en uitvoeringen. " * 4).strip()},
+            {"option_id": "short", "action_id": "fixture-short", "direction": "layered_dunes", "mood": "chill",
+             "label": "Korte optie"},
+        ]})
+        QTest.qWait(170)
+        option = find_item(card, "sessionForYouOption-long")
+        label = find_item(option, "sessionForYouOptionLabel")
+        label_top = label.mapToItem(option, QPointF()).y()
+        assert 0 <= label_top and label_top + label.property("contentHeight") <= option.height() + 1
+        speaker_name = ("Woonkamer met de grote versterker en de luidsprekers naast de boekenkast. " * 3).strip()
+        card.setProperty("offer", {"visible": True, "outputs": [{"action_id": "speaker", "label": speaker_name}]})
+        QTest.qWait(170)
+        output = find_item(card, "sessionForYouOutput-speaker")
+        name = next(item for item in output.property("contentItem").childItems() if item.property("text") == speaker_name)
+        name_top = name.mapToItem(output, QPointF()).y()
+        assert not name.property("truncated")
+        assert 0 <= name_top and name_top + name.property("contentHeight") <= output.height() + 1
         click_at(center(find_item(window.contentItem(), "sessionForYouBack")))
         QTest.qWait(170)
         assert not owner.forYouDetailOpen and for_you.hasActiveFocus()
@@ -325,6 +359,20 @@ try:
         assert find_item(window.contentItem(), "sessionWaitingAvatar") is None
     assert find_item(window.contentItem(), "sessionRequestedMoment-session") is None
     print(f"PASS width {width}: idle avatar opens the offered Moments and withdraws with admission")
+    if playing:
+        assert backend.enterDemoMode()
+        assert backend.title == "Midnight City" and backend.queueItems and backend.playlistItems
+        QTest.qWait(170)
+        demo_connection = find_item(window.contentItem(), "sessionToolbarConnection")
+        assert demo_connection is not None and QMetaObject.invokeMethod(demo_connection, "click")
+        QTest.qWait(170)
+        stop_demo = find_item(window.contentItem(), "sessionConnectionStopDemo")
+        assert stop_demo is not None
+        click_at(center(stop_demo))
+        QTest.qWait(250)
+        assert not backend.demoMode and backend.paired and window.property("activeScreen") == "session"
+        assert not connection_loader.property("panelVisible")
+        assert (connection_loader.property("item") is not None) == (not compact)
 finally:
     delete(window)
     delete(engine)

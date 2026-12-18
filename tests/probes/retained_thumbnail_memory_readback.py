@@ -311,6 +311,22 @@ def probe_optional_roles(source, width):
             assert button and button.isVisible() and button.width() >= 44 and button.height() >= 44
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
         assert requests == [(kind, "same-session", "same-entry") for kind in ("discover", "artwork")]
+        admitted_entry = {**base, "music_origin_display": {"can_discover_original": True}}
+        for action_name, kind in ((artwork_name, "artwork"), (discover_name, "discover")):
+            card.setProperty("entry", admitted_entry)
+            QTest.qWait(50)
+            button = card.findChild(QQuickItem, action_name)
+            point = button.mapToScene(button.boundingRect().center()).toPoint()
+            request_count = len(requests)
+            QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+            assert button.property("pressed")
+            card.setProperty("entry", {**admitted_entry, "entry_id": "replacement-entry"})
+            QTest.qWait(50)
+            QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+            assert len(requests) == request_count
+            button = card.findChild(QQuickItem, action_name)
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, button.mapToScene(button.boundingRect().center()).toPoint())
+            assert requests[request_count:] == [(kind, "same-session", "replacement-entry")]
         card.setProperty("entry", base)
         card.setProperty("entryArtwork", {})
         card.setProperty("selectionAvailable", False)

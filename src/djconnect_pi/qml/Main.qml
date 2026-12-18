@@ -50,18 +50,16 @@ BrandWindow {
     }
     Connections {
         target: djconnect
-        function onProfileChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptIn.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
-        function onPairedChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptIn.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
+        function onProfileChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptInLoader.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
+        function onPairedChanged() { root.trackArtworkOpen = false; root.syncVibeScape(); musicDnaOptInLoader.close(); root.closeMusicDnaConfirmation(); root.closeDiscoveryDetail() }
         function onDemoModeChanged() {
             root.closeVibeScape()
-            musicDnaOptIn.close()
+            musicDnaOptInLoader.close()
             root.closeMusicDnaConfirmation()
         }
         function onMusicDnaChanged() {
             if (root.musicDnaConfirmationRevision !== djconnect.musicDnaContextRevision)
                 root.closeMusicDnaConfirmation()
-            if (musicDnaOptIn.visible && !musicDnaOptIn.currentProfile)
-                musicDnaOptIn.close()
         }
     }
     function openVibeScape(pickerTop) {
@@ -123,7 +121,7 @@ BrandWindow {
     }
     readonly property bool liquidGlassEnabled: djconnect.glassEnabled
     readonly property string appearanceMood: {
-        if (root.activeScreen === "games") return gamesPanel.gameMood
+        if (root.activeScreen === "games") return gamesLoader.item ? gamesLoader.item.gameMood : "chill"
         if (root.activeScreen === "trackinsight" && !root.trackInsightHasLiveSession)
             return root.trackInsightVisualMood
         var session = root.sessionHeader
@@ -143,6 +141,7 @@ BrandWindow {
     Binding { target: GlassStyle; property: "heroMid"; value: MoodTheme.mix("#211745",MoodTheme.moodColor(root.appearanceMood,"gradientMid"),GlassStyle.heroMoodStrength) }
     Binding { target: GlassStyle; property: "heroEnd"; value: MoodTheme.mix("#2B1452",MoodTheme.moodColor(root.appearanceMood,"gradientEnd"),GlassStyle.heroMoodStrength) }
     Binding { target: GlassStyle; property: "enabled"; value: root.liquidGlassEnabled }
+    Binding { target: GlassStyle; property: "reduceMotion"; value: djconnect.reduceMotion }
     Binding { target: GlassStyle; property: "hardware"; value: root.wallProfile && root.GraphicsInfo.api === GraphicsInfo.OpenGL }
     Binding { target: GlassStyle; property: "awake"; value: root.visible && !root.screenBlanked }
     readonly property real navigationBottomInset: bottomNav.routeVisible ? root.height - bottomNav.y : 0
@@ -361,13 +360,15 @@ BrandWindow {
     readonly property real detailSideInset: width > height ? Math.max(0, (width - 1048) / 2) : 0
     readonly property real mediaPageHorizontalInset: detailSideInset + (width < 900 ? 16 : 24)
     property bool screenBlanked: djconnect.screenTimeoutSeconds > 0 && idleTimer.expired && !root.forceScreenAwake && !vibeScapeLoader.active
-    property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0 : 1 - (djconnect.screenBrightnessPercent / 100.0)
+    property int brightnessPreviewPercent: -1
+    property real brightnessOverlayOpacity: root.screenBlanked || root.forceBrightnessFull ? 0
+        : 1 - (root.brightnessPreviewPercent >= 0 ? root.brightnessPreviewPercent : djconnect.screenBrightnessPercent) / 100
     property int trVersion: djconnect.translationVersion
 
     readonly property string edgeBackRoute: {
         if (!root.active || root.screenBlanked || root.splashVisible || Overlay.overlay.visible
                 || (!djconnect.paired && !djconnect.demoMode)
-                || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptIn.visible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
+                || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptInLoader.panelVisible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
                 || root.shutdownConfirmOpen || root.clearLogsConfirmOpen || root.askDjClearConfirmOpen
                 || root.musicDnaDisableConfirmOpen || root.musicDnaClearConfirmOpen || (musicDiscoveryLoader.item && musicDiscoveryLoader.item.detailVisible))
             return ""
@@ -394,15 +395,13 @@ BrandWindow {
     }
 
     function openMusicDnaPrompt(discoveryConsent) {
-        if (musicDnaOptIn.visible || djconnect.musicDnaBusy || djconnect.musicDiscoveryBusy) return
-        musicDnaOptIn.discoveryConsent = discoveryConsent
-        musicDnaOptIn.profileRevision = djconnect.musicDnaContextRevision
-        musicDnaOptIn.open()
+        if (musicDnaOptInLoader.panelVisible || djconnect.musicDnaBusy || djconnect.musicDiscoveryBusy) return
+        musicDnaOptInLoader.openPrompt(discoveryConsent)
     }
 
     function offerMusicDnaOptIn(screen) {
         if (screen !== activeScreen || !active || screenBlanked || splashVisible
-                || musicDnaOptIn.visible || djconnect.musicDiscoveryBusy
+                || musicDnaOptInLoader.panelVisible || djconnect.musicDiscoveryBusy
                 || (!djconnect.demoMode && djconnect.versionMismatchVisible)) return
         if (djconnect.offerMusicDnaOptIn(djconnect.musicDnaContextRevision))
             root.openMusicDnaPrompt(false)
@@ -470,6 +469,9 @@ BrandWindow {
         aiBackendMessage: root.tr("ai_backend_" + djconnect.aiBackendStatus)
         stopDemoLabel: djconnect.demoMode ? root.tr("exit_demo") : ""
         pairAgainLabel: connectionProblem === "session_connection_address_missing" ? root.tr("reset_pairing") : ""
+        connectionRetryLabel: connectionProblem === "ha_connection_unavailable" ? root.tr("session_connection_retry") : ""
+        connectionRetryEnabled: !djconnect.busy && !djconnect.statusRefreshing
+        onConnectionRetryRequested: djconnect.refresh()
         onAboutRequested: opener => root.openAboutFrom(opener)
         onStopDemoRequested: root.leaveDemoMode()
         onPairAgainRequested: if (pairAgainLabel.length) root.resetPairingConfirmOpen = true
@@ -587,7 +589,7 @@ BrandWindow {
         sharedSessionScreen.closeSearchForSleep()
         root.closeMusicDnaConfirmation()
         root.closeDiscoveryDetail()
-        musicDnaOptIn.close()
+        musicDnaOptInLoader.close()
     }
 
     function restoreSessionFromSleep() {
@@ -915,6 +917,8 @@ BrandWindow {
         // An explicitly hidden capture source is still presented through glass.
         readonly property bool presented: visible
             || (appCanvas === glassUnderlay && sharedGlassCapture.active && !root.usesPageBackdrop)
+        readonly property bool motionAllowed: root.wallProfile && !root.screenBlanked
+            && !sessionCanvas && presented && !djconnect.reduceMotion
         anchors.fill: parent
 
         Rectangle {
@@ -940,19 +944,19 @@ BrandWindow {
             scale: 0.94
 
             SequentialAnimation on scale {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: 1.08; duration: 7200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.94; duration: 7200; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftX {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: parent.width * 0.035; duration: 18000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 18000; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftY {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: parent.height * 0.018; duration: 21000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 21000; easing.type: Easing.InOutSine }
@@ -972,19 +976,19 @@ BrandWindow {
             scale: 1.05
 
             SequentialAnimation on scale {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.92; duration: 8200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 1.05; duration: 8200; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftX {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: -parent.width * 0.028; duration: 20000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 20000; easing.type: Easing.InOutSine }
             }
             SequentialAnimation on driftY {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: -parent.height * 0.014; duration: 17000; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0; duration: 17000; easing.type: Easing.InOutSine }
@@ -1001,7 +1005,7 @@ BrandWindow {
                 GradientStop { position: 1.0; color: root.moodColor("overlayEnd") }
             }
             SequentialAnimation on opacity {
-                running: root.wallProfile && !root.screenBlanked && !appCanvas.sessionCanvas && appCanvas.presented
+                running: appCanvas.motionAllowed
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.62; duration: 5200; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.42; duration: 5200; easing.type: Easing.InOutSine }
@@ -1177,6 +1181,8 @@ BrandWindow {
         property real shift: 0
         readonly property real overflow: Math.max(0, metrics.advanceWidth - width)
         readonly property bool scrolling: queueLabel && root.active && GlassStyle.awake && !reduceMotion && overflow > 1
+        onTextChanged: if (textMotion.running) textMotion.restart()
+        onOverflowChanged: if (textMotion.running) textMotion.restart()
         implicitHeight: label.implicitHeight
         clip: scrolling
 
@@ -1194,7 +1200,9 @@ BrandWindow {
                 ? Text.ElideNone : Text.ElideRight
         }
         SequentialAnimation {
-            running: overflowLabel.scrolling && overflowLabel.inViewport && overflowLabel.visible
+            id: textMotion
+            running: overflowLabel.scrolling && overflowLabel.visible
+            paused: running && !overflowLabel.inViewport
             loops: Animation.Infinite
             onRunningChanged: if (!running) overflowLabel.shift = 0
             PauseAnimation { duration: 1250 }
@@ -1252,9 +1260,10 @@ BrandWindow {
         readonly property var searchableItems: searching
             ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
         readonly property var matches: {
+            if (!query) return visibleItems
             const term = searchText(query)
             return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
-                : visibleItems
+                : []
         }
         signal refreshRequested()
         signal profileReloadRequested()
@@ -1601,6 +1610,11 @@ BrandWindow {
                     spacing: panel.compact ? 10 : 14
                     onMovementStarted: panel.pendingMediaReading = null
                     onMovementEnded: if (panel.modelUpdatePending) Qt.callLater(panel.updateMediaRows)
+                    onDraggingChanged: if (dragging) root.recordActivity()
+                    onContentYChanged: if (dragging) root.recordActivity()
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
                     ScrollBar.vertical: ScrollBar {}
 
                     PullToRefresh {
@@ -1813,9 +1827,10 @@ BrandWindow {
     }
 
     Timer {
-        id: askDjPollTimer
+        objectName: "askDjPollTimer"
         interval: 7000
-        running: root.activeScreen === "askdj" && djconnect.paired && !djconnect.demoMode
+        running: root.activeScreen === "askdj" && root.active && !root.screenBlanked
+            && djconnect.paired && !djconnect.demoMode
         repeat: true
         triggeredOnStart: true
         onTriggered: djconnect.pollAskDjHistory()
@@ -2061,11 +2076,17 @@ BrandWindow {
                     else djconnect.commitPlaybackSeekMilliseconds(ticket, target)
                 }
                 onPressed: function(mouse) {
+                    root.recordActivity()
                     positionSlider.forceActiveFocus(Qt.MouseFocusReason)
                     lease = djconnect.beginPlaybackSeek()
                     draftMs = targetAt(mouse.x)
                 }
-                onPositionChanged: function(mouse) { if (lease) draftMs = targetAt(mouse.x) }
+                onPositionChanged: function(mouse) {
+                    if (lease) {
+                        root.recordActivity()
+                        draftMs = targetAt(mouse.x)
+                    }
+                }
                 onReleased: function(mouse) {
                     const ticket = lease
                     lease = 0
@@ -2567,12 +2588,16 @@ BrandWindow {
                         }
 
                         onPressed: function(mouse) {
+                            root.recordActivity()
                             controlVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
                             lease = djconnect.beginControlVolume()
                             draft = valueAt(mouse.x)
                         }
                         onPositionChanged: function(mouse) {
-                            if (pressed && lease > 0) draft = valueAt(mouse.x)
+                            if (pressed && lease > 0) {
+                                root.recordActivity()
+                                draft = valueAt(mouse.x)
+                            }
                         }
                         onReleased: function(mouse) {
                             var captured = lease
@@ -2728,6 +2753,19 @@ BrandWindow {
                         && !djconnect.controlOutputsRefreshing
                     onEnabledChanged: if (!enabled && popup && popup.visible) popup.close()
                     visible: djconnect.outputDeviceChoices.length > 0
+                    TapHandler {
+                        parent: controlOutputDeviceCombo.popup ? controlOutputDeviceCombo.popup.contentItem : null
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
+                    Connections {
+                        target: controlOutputDeviceCombo.popup ? controlOutputDeviceCombo.popup.contentItem : null
+                        function onDraggingChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                        function onContentYChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                    }
                     function restoreConfirmedIndex() {
                         currentIndex = confirmedOutputIndex
                     }
@@ -2874,7 +2912,9 @@ BrandWindow {
                 }
 
                 IconButton {
+                    id: controlFavorite
                     objectName: "playbackControlFavorite"
+                    property bool favoritePressCurrent: false
                     iconName: djconnect.currentTrackFavorite ? "heartFilled" : "heart"
                     active: djconnect.currentTrackFavorite
                     Accessible.name: root.tr(djconnect.currentTrackFavorite ? "session_favorite_remove" : "session_favorite_add")
@@ -2882,9 +2922,18 @@ BrandWindow {
                         && (!djconnect.currentTrackFavorite || djconnect.favoriteRemovalAvailable)
                     waiting: djconnect.favoriteAvailable && djconnect.favoriteBusy
                     opacity: djconnect.favoriteAvailable ? 1.0 : 0.0
+                    onPressed: favoritePressCurrent = enabled
+                    onCanceled: favoritePressCurrent = false
+                    onEnabledChanged: if (!enabled) favoritePressCurrent = false
                     onClicked: {
+                        if (!favoritePressCurrent) return
+                        favoritePressCurrent = false
                         if (djconnect.currentTrackFavorite) djconnect.removeCurrentTrackFavorite()
                         else djconnect.saveCurrentTrack()
+                    }
+                    Connections {
+                        target: djconnect
+                        function onFavoriteChanged() { controlFavorite.favoritePressCurrent = false }
                     }
                 }
 
@@ -3090,7 +3139,10 @@ BrandWindow {
         objectName: "settingsPanel"
         property bool logDisableFailed: false
         color: "transparent"
-        readonly property bool canChangeMusicDna: djconnect.musicDnaLoaded && !djconnect.musicDnaBusy
+        readonly property bool musicDnaConsentAvailable: djconnect.musicDnaLoaded && djconnect.musicDnaConsentKnown
+        readonly property bool canReadMusicDna: djconnect.paired && djconnect.backendAvailable
+            && !djconnect.demoMode && !djconnect.versionMismatchVisible
+        readonly property bool canChangeMusicDna: musicDnaConsentAvailable && !djconnect.musicDnaBusy
             && (djconnect.paired || djconnect.demoMode)
         readonly property bool canExportProfile: root.canTransferProfileData && !djconnect.askDjBusy
 
@@ -3236,7 +3288,7 @@ BrandWindow {
         }
 
         ProfileReadOnOpen {
-            surfaceVisible: settingsPanel.visible
+            surfaceVisible: settingsPanel.visible && settingsPanel.canReadMusicDna
             busy: djconnect.musicDnaBusy
             loaded: djconnect.musicDnaLoaded
             onRequested: djconnect.loadMusicDna()
@@ -3281,6 +3333,18 @@ BrandWindow {
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             contentWidth: availableWidth
             contentHeight: settingsGroups.height
+            TapHandler {
+                onPressedChanged: if (pressed) root.recordActivity()
+            }
+            Connections {
+                target: settingsScroll.insetBounds.viewport
+                function onDraggingChanged() {
+                    if (target.dragging) root.recordActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) root.recordActivity()
+                }
+            }
 
             function revealKeyboardFocus() {
                 const item = root.activeFocusItem
@@ -3442,7 +3506,7 @@ BrandWindow {
                     Text {
                         objectName: "musicDnaSettingsStatusText"
                         text: {
-                            if (!djconnect.musicDnaLoaded) {
+                            if (!settingsPanel.musicDnaConsentAvailable) {
                                 return djconnect.musicDnaBusy ? root.tr("music_dna_loading_profile")
                                     : djconnect.musicDnaError || root.tr("music_dna_profile_unavailable")
                             }
@@ -3458,6 +3522,7 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsToggle"
+                        visible: settingsPanel.musicDnaConsentAvailable
                         fieldLabel: root.tr("music_dna")
                         iconName: "heart"
                         text: djconnect.musicDnaEnabled ? root.tr("music_dna_disable") : root.tr("music_dna_enable")
@@ -3472,11 +3537,21 @@ BrandWindow {
                         }
                     }
                     SettingsActionRow {
+                        objectName: "musicDnaSettingsRetry"
+                        fieldLabel: root.tr("music_dna")
+                        iconName: "refresh"
+                        text: root.tr("retry")
+                        visible: !settingsPanel.musicDnaConsentAvailable && settingsPanel.canReadMusicDna
+                            && !djconnect.musicDnaBusy && djconnect.musicDnaError.length > 0
+                        enabled: visible && root.active && !root.screenBlanked
+                        onClicked: djconnect.refreshMusicDna()
+                    }
+                    SettingsActionRow {
                         objectName: "musicDnaSettingsClear"
                         fieldLabel: root.tr("settings_listening_profile")
                         iconName: "trash"
                         text: root.tr("settings_clear")
-                        visible: djconnect.musicDnaEnabled
+                        visible: settingsPanel.musicDnaConsentAvailable && djconnect.musicDnaEnabled
                         enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
                         destructive: true
                         onClicked: {
@@ -3490,6 +3565,17 @@ BrandWindow {
                     objectName: "settingsDisplayGroup"
                     title: root.tr("settings_display_group")
                     iconName: "control"
+
+                    SettingsRow {
+                        title: root.tr("settings_reduce_motion")
+                        BrandSwitch {
+                            objectName: "settingsReduceMotion"
+                            Layout.minimumHeight: 48
+                            Accessible.name: root.tr("settings_reduce_motion")
+                            checked: djconnect.reduceMotion
+                            onToggled: djconnect.setReduceMotion(checked)
+                        }
+                    }
 
                     SettingsRow {
                         title: root.tr("screen_off")
@@ -3516,7 +3602,18 @@ BrandWindow {
                             stepSize: 1
                             value: djconnect.screenBrightnessPercent
                             Layout.fillWidth: true
-                            onMoved: djconnect.setScreenBrightnessPercent(Math.round(value))
+                            onMoved: {
+                                const percent = Math.round(value)
+                                if (pressed) root.brightnessPreviewPercent = percent
+                                else djconnect.setScreenBrightnessPercent(percent)
+                            }
+                            onPressedChanged: {
+                                if (pressed || root.brightnessPreviewPercent < 0) return
+                                if (visible && root.activeScreen === "settings" && !root.aboutOpen)
+                                    djconnect.setScreenBrightnessPercent(root.brightnessPreviewPercent)
+                                root.brightnessPreviewPercent = -1
+                            }
+                            onVisibleChanged: if (!visible) root.brightnessPreviewPercent = -1
                             background: Rectangle {
                                 x: brightnessSlider.leftPadding
                                 y: brightnessSlider.topPadding + brightnessSlider.availableHeight / 2 - height / 2
@@ -3726,6 +3823,7 @@ BrandWindow {
                 PageToolbar { id: moreToolbar; title: root.tr("more") }
 
                 PageScrollView {
+                    id: moreMenuScroll
                     bottomOverlay: parent.anchors.bottomMargin
                     objectName: "moreMenuScroll"
                     Layout.fillWidth: true
@@ -3733,6 +3831,18 @@ BrandWindow {
                     contentWidth: availableWidth
                     clip: true
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
+                    Connections {
+                        target: moreMenuScroll.insetBounds.viewport
+                        function onDraggingChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                        function onContentYChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                    }
                     GridLayout {
                         width: parent.width
                         columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))
@@ -3816,6 +3926,7 @@ BrandWindow {
                 navigationBottomInset: root.navigationBottomInset
                 backend: djconnect
                 onBack: root.activeScreen = "more"
+                onInputActivity: root.recordActivity()
             }
         }
     }
@@ -3855,8 +3966,7 @@ BrandWindow {
             && !root.screenBlanked && !root.splashVisible && !djconnect.versionMismatchVisible
             && (djconnect.demoMode || djconnect.backendAvailable) && !!djconnect.trackInsightShareText
         onCanShareInsightChanged: {
-            if (canShareInsight) djconnect.prepareTrackInsightClip()
-            else if (insightSharePopup) insightSharePopup.close()
+            if (!canShareInsight && insightSharePopup) insightSharePopup.close()
         }
         readonly property bool canAutoRequestAnalysis: autoInsightSurfaceActive
             && (djconnect.demoMode || (canRequestAnalysis && djconnect.playing))
@@ -3974,6 +4084,7 @@ BrandWindow {
                 flickable.cancelFlick()
                 flickable.contentY = flickable.originY
             }
+            onOpened: djconnect.prepareTrackInsightClip()
             onAboutToHide: {
                 saveIntent = ""
                 exportFile = ""
@@ -4126,7 +4237,8 @@ BrandWindow {
                 Text {
                     objectName: "trackInsightClipUnavailable"
                     visible: !djconnect.trackInsightClipSupported
-                    text: root.tr("track_insight_clip_unavailable")
+                    text: root.tr(djconnect.trackInsightClipSupportKnown
+                        ? "track_insight_clip_unavailable" : "track_insight_clip_checking")
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: BrandTheme.colors.muted
@@ -4141,6 +4253,18 @@ BrandWindow {
                     Layout.preferredHeight: Math.min(insightShareContent.implicitHeight, trackInsightPanel.height <= 760
                         ? (insightSharePopup.exportBusy ? 250 : 320) : 380)
                     contentWidth: availableWidth; clip: true
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
+                    Connections {
+                        target: insightShareScroll.contentItem
+                        function onDraggingChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                        function onContentYChanged() {
+                            if (target.dragging) root.recordActivity()
+                        }
+                    }
                     ColumnLayout {
                         id: insightShareContent
                         width: insightShareScroll.availableWidth
@@ -4378,6 +4502,18 @@ BrandWindow {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 contentWidth: availableWidth
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: trackInsightScroll.insetBounds.viewport
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
                 PullToRefresh {
                     objectName: "trackInsightPullToRefresh"
                     flickable: trackInsightScroll.contentItem
@@ -4412,6 +4548,7 @@ BrandWindow {
                     }
 
                     IntroductionCard {
+                        id: trackInsightEmptyHero
                         objectName: "trackInsightEmptyHero"
                         compact: root.width < 900
                         iconName: "trackInsight"
@@ -4426,7 +4563,9 @@ BrandWindow {
                             iconName: "sparkles"
                             busy: djconnect.trackInsightLoading
                             primary: true
-                            Layout.fillWidth: true
+                            wrapText: true
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.maximumWidth: trackInsightEmptyHero.availableWidth
                             enabled: trackInsightPanel.canRequestAnalysis
                             onClicked: djconnect.refreshTrackInsight()
                         }
@@ -5162,11 +5301,12 @@ BrandWindow {
             color: "#5c000000"
             visible: artwork.active && artwork.playbackPending
         }
-        LoadingSpinner {
-            objectName: "discoveryArtworkSpinner"
+        Loader {
             anchors.centerIn: parent
-            visible: artwork.active && (artwork.playbackPending || cover.status === Image.Loading)
-            running: visible
+            active: artwork.active && (artwork.playbackPending || cover.status === Image.Loading)
+            sourceComponent: LoadingSpinner {
+                objectName: "discoveryArtworkSpinner"
+            }
         }
     }
 
@@ -5523,6 +5663,8 @@ BrandWindow {
                         IntroductionCard {
                             objectName: "discoveryIntroduction"
                             compact: root.width < 900
+                            animationVisible: y + height > discoveryFlick.contentY
+                                && y < discoveryFlick.contentY + discoveryFlick.height
                             iconName: "discover"
                             title: root.tr("music_discovery")
                             message: root.tr("music_discovery_introduction")
@@ -5923,6 +6065,18 @@ BrandWindow {
                 clip: true
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: detailScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
 
                 ColumnLayout {
                     id: detailContent
@@ -6381,6 +6535,18 @@ BrandWindow {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 contentWidth: availableWidth
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: musicDnaScroll.insetBounds.viewport
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
 
                 PullToRefresh {
                     objectName: "musicDnaPullToRefresh"
@@ -6406,7 +6572,7 @@ BrandWindow {
                         mood: root.appearanceMood
                         description: root.tr("music_dna_hero_description")
                         animate: musicDnaScroll.visible && root.active && GlassStyle.awake && !GlassStyle.reduceMotion
-                            && y + height > musicDnaScroll.contentItem.contentY
+                            && y + illustrationBottom > musicDnaScroll.contentItem.contentY
                     }
 
                     GlassCard {
@@ -6781,7 +6947,7 @@ BrandWindow {
         readonly property var feedbackAnswer: feedbackMessageId && !historyOffline ? djconnect.askDjMessages.find(message =>
             message.id === feedbackMessageId && message.role === "assistant" && message.text) : null
         onFeedbackAnswerChanged: if (!feedbackAnswer) Qt.callLater(function() {
-            if (!askDjPanel.feedbackAnswer && askDjFeedbackPopup.opened) askDjFeedbackPopup.close()
+            if (!askDjPanel.feedbackAnswer && feedbackLoader.popupVisible) feedbackLoader.item.close()
         })
         readonly property int profileContextRevision: djconnect.musicDnaContextRevision
         onProfileContextRevisionChanged: {
@@ -6822,20 +6988,32 @@ BrandWindow {
             }
         }
 
-        AskDjFeedbackPopup {
-            id: askDjFeedbackPopup
-            objectName: "askDjFeedbackPopup"
-            width: Math.min(askDjPanel.width - 40, 620)
-            backend: djconnect
-            translate: root.tr
-            answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
-            onClosed: askDjPanel.feedbackMessageId = ""
-            onActivity: root.recordActivity()
-            onCopyRequested: (note, editedAnswer) =>
-                djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
-            onIssueRequested: {
-                if (!djconnect.openFeedbackIssue("ask_dj"))
-                    djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
+        Loader {
+            id: feedbackLoader
+            objectName: "askDjFeedbackLoader"
+            property bool requested: false
+            readonly property bool popupVisible: !!item && item.visible
+            active: !root.lowMemoryProfile || requested
+            sourceComponent: AskDjFeedbackPopup {
+                parent: askDjPanel
+                objectName: "askDjFeedbackPopup"
+                width: Math.min(askDjPanel.width - 40, 620)
+                backend: djconnect
+                translate: root.tr
+                answer: askDjPanel.feedbackAnswer ? askDjPanel.feedbackAnswer.text : ""
+                onClosed: {
+                    askDjPanel.feedbackMessageId = ""
+                    Qt.callLater(() => {
+                        if (!feedbackLoader.popupVisible) feedbackLoader.requested = false
+                    })
+                }
+                onActivity: root.recordActivity()
+                onCopyRequested: (note, editedAnswer) =>
+                    djconnect.copyAskDjFeedbackAnswer(askDjPanel.feedbackMessageId, note, editedAnswer)
+                onIssueRequested: {
+                    if (!djconnect.openFeedbackIssue("ask_dj"))
+                        djconnect.showToastForContext(root.tr("feedback_unavailable"), "connectivity")
+                }
             }
         }
 
@@ -6854,7 +7032,9 @@ BrandWindow {
             if (!visible || !historyForeground || historyOffline || djconnect.askDjHistoryDenied) return
             chatKeyboardOpen = false
             feedbackMessageId = messageId
-            if (feedbackAnswer) askDjFeedbackPopup.open()
+            if (!feedbackAnswer) return
+            feedbackLoader.requested = true
+            if (feedbackLoader.item) feedbackLoader.item.open()
         }
 
         function clearChatDraft() {
@@ -7388,10 +7568,15 @@ BrandWindow {
                     model: askDjPanel.displayedMessages
                     spacing: 10
                     cacheBuffer: root.lowMemoryProfile ? 160 : 320
+                    TapHandler {
+                        onPressedChanged: if (pressed) root.recordActivity()
+                    }
                     onDragStarted: {
+                        root.recordActivity()
                         askDjPanel.chatKeyboardOpen = false
                         askDjPanel.searchKeyboardOpen = false
                     }
+                    onContentYChanged: if (dragging) root.recordActivity()
 
                     PullToRefresh {
                         objectName: "askDjPullToRefresh"
@@ -8139,13 +8324,14 @@ BrandWindow {
                                                 && !!askDjPanel.structuredActionMatches(askDjPanel.pendingStructuredAction,
                                                     askDjMessage.modelData, actionIndex, action, index)
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 70
+                                            Layout.preferredHeight: Math.max(70, askDjItemContent.implicitHeight + 16)
                                             radius: 8
                                             clip: true
                                             focused: askDjItemPlay.activeFocus
                                             pressed: askDjItemPlay.down
 
                                             RowLayout {
+                                                id: askDjItemContent
                                                 anchors.fill: parent
                                                 anchors.margins: 8
                                                 spacing: 10
@@ -8208,18 +8394,19 @@ BrandWindow {
                                                         visible: text.length > 0
                                                         Layout.fillWidth: true
                                                     }
-                                                }
 
-                                                Text {
-                                                    text: modelData.time || ""
-                                                    color: BrandTheme.colors.muted
-                                                    font.pixelSize: 14
-                                                    font.bold: true
-                                                    horizontalAlignment: Text.AlignRight
-                                                    elide: Text.ElideRight
-                                                    maximumLineCount: 1
-                                                    Layout.preferredWidth: 112
-                                                    visible: text.length > 0
+                                                    Text {
+                                                        objectName: "askDjItemPlayedAt"
+                                                        text: modelData.time || ""
+                                                        textFormat: Text.PlainText
+                                                        color: BrandTheme.colors.muted
+                                                        font.pixelSize: 14
+                                                        font.bold: true
+                                                        elide: Text.ElideRight
+                                                        maximumLineCount: 1
+                                                        visible: text.length > 0
+                                                        Layout.fillWidth: true
+                                                    }
                                                 }
 
                                                 Item {
@@ -8701,6 +8888,7 @@ BrandWindow {
                     property int expiryRevision: 0
                     previewObjectName: "askDjSelectedContributionPreview"
                     translate: root.tr
+                    onInputActivity: root.recordActivity()
                     preview: {
                         void askDjPanel.answerContextRevision
                         void expiryRevision
@@ -8856,20 +9044,24 @@ BrandWindow {
                 }
             }
 
-            AskDjExamples {
-                objectName: "askDjHelpPanel"
+            Loader {
                 visible: askDjPanel.helpOpen
-                refreshContext: visible && askDjPanel.visible && askDjPanel.historyForeground && !askDjPanel.historyOffline
-                    && (djconnect.demoMode || djconnect.musicBackendAvailable)
-                    ? JSON.stringify([djconnect.language, djconnect.musicBackendId]) : ""
+                active: !root.lowMemoryProfile || askDjPanel.helpOpen
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(340, askDjPanel.height * 0.36)
-                backend: djconnect
-                canChoose: askDjChatInput.enabled && askDjPanel.questionActionsReady && askDjChatInput.text === ""
-                onRefreshRequested: djconnect.openAskDjHelp()
-                onCloseRequested: askDjPanel.closeHelp()
-                onExampleChosen: entryId => djconnect.selectAskDjHelp(entryId, askDjPanel.draftEditRevision)
-                onSuggestionChosen: entryId => djconnect.selectAskDjSuggestion(entryId, askDjPanel.draftEditRevision)
+                sourceComponent: AskDjExamples {
+                    objectName: "askDjHelpPanel"
+                    refreshContext: visible && askDjPanel.historyForeground && !askDjPanel.historyOffline
+                        && (djconnect.demoMode || djconnect.musicBackendAvailable)
+                        ? JSON.stringify([djconnect.language, djconnect.musicBackendId]) : ""
+                    backend: djconnect
+                    canChoose: askDjChatInput.enabled && askDjPanel.questionActionsReady && askDjChatInput.text === ""
+                    onActivity: root.recordActivity()
+                    onRefreshRequested: djconnect.openAskDjHelp()
+                    onCloseRequested: askDjPanel.closeHelp()
+                    onExampleChosen: entryId => djconnect.selectAskDjHelp(entryId, askDjPanel.draftEditRevision)
+                    onSuggestionChosen: entryId => djconnect.selectAskDjSuggestion(entryId, askDjPanel.draftEditRevision)
+                }
             }
 
             GlassSurface {
@@ -8891,12 +9083,26 @@ BrandWindow {
                         clip: true
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ScrollBar.vertical: ScrollBar {
+                            objectName: "askDjDraftScrollBar"
+                            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                            orientation: Qt.Vertical
+                            interactive: true
+                            width: 36
+                            height: askDjComposeScroll.availableHeight
+                            minimumSize: Math.min(1, 32 / height)
+                            leftPadding: 13
+                            rightPadding: 13
+                            onPressedChanged: if (pressed) root.recordActivity()
+                            onPositionChanged: if (pressed) root.recordActivity()
+                        }
                         TextArea {
                             id: askDjChatInput
                             objectName: "askDjChatInput"
                             readonly property int maximumLength: 4000
                             property bool draftReady: false
                             width: askDjComposeScroll.availableWidth
+                            rightPadding: Math.max(leftPadding, askDjComposeScroll.effectiveScrollBarWidth)
                             text: root.askDjDraft
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
@@ -9033,6 +9239,7 @@ BrandWindow {
             historical: root.activeScreen === "history" || root.activeScreen === "session-history"
             currentHistory: root.activeScreen === "session-history"
             onExpandTrackArtwork: function(source) { root.openTrackArtwork(source) }
+            onArtworkTransportActivated: if (root.trackArtworkControlsOpen) trackArtworkControlsTimer.restart()
             onPopupInputActivity: root.recordActivity()
             onOpenVibeScape: function(pickerTop) { root.openVibeScape(pickerTop) }
             onPairingRecoveryRequested: root.resetPairingConfirmOpen = true
@@ -9053,24 +9260,57 @@ BrandWindow {
         }
     }
 
-    GamePinPopup {
-        translate: key => root.tr(key)
-        visible: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
+    Loader {
+        id: gamesPinLoader
+        objectName: "gamesPinLoader"
+        readonly property bool needsPin: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
             && !root.splashVisible && !djconnect.versionMismatchVisible && !djconnect.logsVisible
-        onUnlocked: root.gamesUnlocked = true
-        onCancelled: root.activeScreen = "more"
-        onActivity: root.recordActivity()
+        property bool requested: false
+        active: !root.lowMemoryProfile || requested
+        onNeedsPinChanged: if (needsPin) requested = true
+        sourceComponent: GamePinPopup {
+            parent: root.contentItem
+            translate: root.tr
+            visible: gamesPinLoader.needsPin
+            onUnlocked: {
+                root.gamesUnlocked = true
+                Qt.callLater(() => {
+                    if (root.gamesOpen && root.gamesUnlocked) djconnect.observeLocalAudioDevices()
+                })
+            }
+            onCancelled: root.activeScreen = "more"
+            onActivity: root.recordActivity()
+            onClosed: Qt.callLater(() => {
+                if (!gamesPinLoader.needsPin) gamesPinLoader.requested = false
+            })
+        }
     }
 
-    GamesPanel {
-        id: gamesPanel
+    Loader {
+        id: gamesLoader
+        objectName: "gamesLoader"
         anchors.fill: parent
-        routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
-        foreground: root.active && !root.screenBlanked && !root.splashVisible
-            && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         z: 18
-        onCloseRequested: root.activeScreen = "more"
-        onActivity: root.recordActivity()
+        readonly property bool visiting: root.gamesOpen
+        property bool mounted: false
+        property int selectedGame: 0
+        active: !root.lowMemoryProfile || mounted
+        onVisitingChanged: {
+            if (visiting) mounted = true
+            // Let the game stop its round and audio before releasing its scene.
+            else Qt.callLater(() => {
+                if (!visiting) mounted = false
+            })
+        }
+        sourceComponent: GamesPanel {
+            gameIndex: gamesLoader.selectedGame
+            onGameIndexChanged: gamesLoader.selectedGame = gameIndex
+            routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
+            foreground: root.active && !root.screenBlanked && !root.splashVisible
+                && !djconnect.versionMismatchVisible && !djconnect.logsVisible
+            onCloseRequested: root.activeScreen = "more"
+            onActivity: root.recordActivity()
+        }
     }
 
     GlassSurface {
@@ -9566,13 +9806,20 @@ BrandWindow {
         }
     }
 
-    Rectangle {
+    Loader {
+        anchors.fill: parent
+        readonly property bool updateRequired: !root.splashVisible && djconnect.versionMismatchVisible
+        active: !root.lowMemoryProfile || updateRequired
+        visible: updateRequired && !djconnect.logsVisible
+        z: 60
+        sourceComponent: VersionMismatchPage {}
+        onLoaded: if (visible) item.focusUpdateControls()
+    }
+
+    component VersionMismatchPage: Rectangle {
         id: versionMismatchPanel
         objectName: "versionMismatchPanel"
-        anchors.fill: parent
         color: BrandTheme.alpha(BrandTheme.colors.background, "f2")
-        visible: !root.splashVisible && djconnect.versionMismatchVisible && !djconnect.logsVisible
-        z: 60
         onVisibleChanged: if (visible) focusUpdateControls()
 
         Shortcut {
@@ -9665,11 +9912,37 @@ BrandWindow {
                 confirmationOpen: root.clearLogsConfirmOpen
                 findShortcutEnabled: root.active && !root.screenBlanked && !root.splashVisible
                 onClearRequested: root.clearLogsConfirmOpen = true
+                onInputActivity: root.recordActivity()
             }
         }
     }
 
-    GlassSheet {
+    Loader {
+        id: musicDnaOptInLoader
+        objectName: "musicDnaOptInLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !root.lowMemoryProfile || requested
+
+        function openPrompt(discoveryConsent) {
+            requested = true
+            if (!item) return
+            item.discoveryConsent = discoveryConsent
+            item.profileRevision = djconnect.musicDnaContextRevision
+            item.open()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: MusicDnaOptInSheet {
+            onClosed: Qt.callLater(() => {
+                if (!musicDnaOptInLoader.panelVisible) musicDnaOptInLoader.requested = false
+            })
+        }
+    }
+    component MusicDnaOptInSheet: GlassSheet {
         id: musicDnaOptIn
         objectName: "musicDnaOptInSheet"
         property bool discoveryConsent: false
@@ -9682,6 +9955,7 @@ BrandWindow {
         property string activationError: ""
         z: 86
         onRequestBusyChanged: finishActivation()
+        onCurrentProfileChanged: if (!currentProfile && visible) close()
         onClosed: {
             profileRevision = -1
             activationPending = false
@@ -9813,7 +10087,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "clearLogsConfirmLoader"
+        showing: root.clearLogsConfirmOpen
+        sourceComponent: ClearLogsConfirmation {}
+    }
+    component ClearLogsConfirmation: GlassSheet {
         id: clearLogsConfirmPanel
         objectName: "clearLogsConfirmSheet"
         visible: root.clearLogsConfirmOpen
@@ -9874,7 +10153,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "askDjClearConfirmLoader"
+        showing: root.askDjClearConfirmOpen
+        sourceComponent: AskDjClearConfirmation {}
+    }
+    component AskDjClearConfirmation: GlassSheet {
         id: askDjClearConfirmPanel
         visible: root.askDjClearConfirmOpen
         z: 86
@@ -9936,13 +10220,19 @@ BrandWindow {
                     font.pixelSize: 24
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
+                    objectName: "askDjClearCancel"
                     onClicked: root.askDjClearConfirmOpen = false
                 }
             }
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "musicDnaClearConfirmLoader"
+        showing: root.musicDnaClearConfirmOpen
+        sourceComponent: MusicDnaClearConfirmation {}
+    }
+    component MusicDnaClearConfirmation: GlassSheet {
         id: musicDnaClearConfirmPanel
         objectName: "musicDnaClearConfirmPanel"
         visible: root.musicDnaClearConfirmOpen
@@ -10011,13 +10301,19 @@ BrandWindow {
                     font.pixelSize: 24
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
+                    objectName: "musicDnaClearCancel"
                     onClicked: root.musicDnaClearConfirmOpen = false
                 }
             }
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "musicDnaDisableConfirmLoader"
+        showing: root.musicDnaDisableConfirmOpen
+        sourceComponent: MusicDnaDisableConfirmation {}
+    }
+    component MusicDnaDisableConfirmation: GlassSheet {
         id: musicDnaDisableConfirmPanel
         visible: root.musicDnaDisableConfirmOpen
         z: 86
@@ -10072,13 +10368,35 @@ BrandWindow {
                     font.pixelSize: 24
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
+                    objectName: "musicDnaDisableCancel"
                     onClicked: root.musicDnaDisableConfirmOpen = false
                 }
             }
         }
     }
 
-    GlassSheet {
+    component CompactConfirmationLoader: Loader {
+        id: confirmation
+        required property bool showing
+        property bool requested: false
+        active: !root.lowMemoryProfile || requested
+        onShowingChanged: if (showing) requested = true
+        Connections {
+            target: confirmation.item
+            function onClosed() {
+                Qt.callLater(() => {
+                    if (!confirmation.showing) confirmation.requested = false
+                })
+            }
+        }
+    }
+
+    CompactConfirmationLoader {
+        objectName: "resetPairingConfirmLoader"
+        showing: root.resetPairingConfirmOpen
+        sourceComponent: ResetPairingConfirmation {}
+    }
+    component ResetPairingConfirmation: GlassSheet {
         id: resetPairingConfirmPanel
         objectName: "resetPairingConfirmPanel"
         visible: root.resetPairingConfirmOpen
@@ -10143,7 +10461,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "settingsRebootConfirmLoader"
+        showing: root.rebootConfirmOpen
+        sourceComponent: RebootConfirmation {}
+    }
+    component RebootConfirmation: GlassSheet {
         id: rebootConfirmPanel
         visible: root.rebootConfirmOpen
         z: 84
@@ -10204,7 +10527,12 @@ BrandWindow {
         }
     }
 
-    GlassSheet {
+    CompactConfirmationLoader {
+        objectName: "settingsShutdownConfirmLoader"
+        showing: root.shutdownConfirmOpen
+        sourceComponent: ShutdownConfirmation {}
+    }
+    component ShutdownConfirmation: GlassSheet {
         id: shutdownConfirmPanel
         visible: root.shutdownConfirmOpen
         z: 84
@@ -10326,6 +10654,18 @@ BrandWindow {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 contentWidth: availableWidth
+                TapHandler {
+                    onPressedChanged: if (pressed) root.recordActivity()
+                }
+                Connections {
+                    target: aboutScroll.insetBounds.viewport
+                    function onDraggingChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) root.recordActivity()
+                    }
+                }
 
                 ColumnLayout {
                     width: Math.max(0, aboutScroll.availableWidth)

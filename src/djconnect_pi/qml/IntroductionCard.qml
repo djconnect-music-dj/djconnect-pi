@@ -9,6 +9,7 @@ GlassCard {
     required property string message
     property bool compact: true
     property bool centeredMessage: true
+    property bool animationVisible: true
     Layout.fillWidth: true
     Layout.minimumHeight: compact ? 212 : 340
     padding: compact ? 16 : 30
@@ -23,7 +24,7 @@ GlassCard {
     FeatureIcon {
         id: glyph
         objectName: "introductionGlyph"
-        readonly property bool glowing: visible && GlassStyle.awake && !GlassStyle.reduceMotion
+        readonly property bool glowing: visible && intro.animationVisible && GlassStyle.awake && !GlassStyle.reduceMotion
             && Qt.application.state === Qt.ApplicationActive
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredWidth: intro.compact ? 64 : 102
@@ -35,7 +36,7 @@ GlassCard {
         Accessible.ignored: true
         property real phase: 0
         Timer {
-            interval: 33
+            interval: intro.compact ? 64 : 33
             repeat: true
             running: glyph.glowing
             onTriggered: glyph.phase = (glyph.phase + interval / 12000) % 1

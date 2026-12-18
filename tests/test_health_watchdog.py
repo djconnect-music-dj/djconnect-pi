@@ -1,6 +1,32 @@
+from io import BytesIO
 from unittest.mock import Mock
 
+import pytest
+
 from djconnect_pi import health_watchdog
+
+
+@pytest.mark.parametrize(("status", "body", "healthy"), [
+    (200, b'{"success": true, "client_type": "raspberry_pi"}', True),
+    (200, b'{"success": true, "client_type": "apple"}', False),
+    (200, b'{"success": false, "client_type": "raspberry_pi"}', False),
+    (201, b'{"success": true, "client_type": "raspberry_pi"}', False),
+    (302, b'{"success": true, "client_type": "raspberry_pi"}', False),
+    (503, b'{"success": true, "client_type": "raspberry_pi"}', False),
+])
+def test_watchdog_api_probe_requires_a_healthy_pi_response(monkeypatch, status, body, healthy):
+    with BytesIO(body) as response:
+        response.status = status
+        connection = Mock()
+        connection.getresponse.return_value = response
+        http_connection = Mock(return_value=connection)
+        monkeypatch.setattr(health_watchdog, "HTTPConnection", http_connection)
+
+        assert health_watchdog.api_healthy("http://localhost:18080/", 4) is healthy
+        http_connection.assert_called_once_with("localhost", 18080, timeout=4)
+        connection.request.assert_called_once_with("GET", "/api/device/info")
+        connection.close.assert_called_once()
+        assert response.closed
 
 
 def test_healthy_watchdog_keeps_state_file_until_health_changes(tmp_path, monkeypatch):

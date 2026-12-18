@@ -24,10 +24,13 @@ Control {
     property string aiBackendStatus: ""
     property string stopDemoLabel: ""
     property string pairAgainLabel: ""
+    property string connectionRetryLabel: ""
+    property bool connectionRetryEnabled: true
     signal aboutRequested(Item opener)
     signal aiCostsRequested(Item opener)
     signal stopDemoRequested()
     signal pairAgainRequested()
+    signal connectionRetryRequested()
     onVisibleChanged: if (!visible) connectionInfo.close()
     property bool compact: width < 900
     default property alias actions: trailingRow.data
@@ -80,6 +83,18 @@ Control {
                 }
                 heading: bar.aiBackendTitle
                 message: bar.aiBackendMessage
+            }
+            GlassButton {
+                objectName: "pageToolbarRetryConnection"
+                visible: bar.connectionRetryLabel.length > 0
+                enabled: bar.connectionRetryEnabled
+                text: bar.connectionRetryLabel
+                iconName: "refresh"
+                Layout.fillWidth: true
+                onClicked: {
+                    connectionInfo.close()
+                    bar.connectionRetryRequested()
+                }
             }
             GlassButton {
                 objectName: "pageToolbarPairAgain"

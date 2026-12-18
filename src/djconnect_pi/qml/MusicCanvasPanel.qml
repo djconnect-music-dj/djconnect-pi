@@ -26,6 +26,7 @@ GlassSheet {
     property string expandedChoice: ""
     property string screenOrientation: "portrait"
     property var input: null
+    signal activity()
     onInputChanged: if (input) Qt.callLater(keepInputVisible)
     onTargetIdChanged: {
         presentationSettingsOpen = false
@@ -198,7 +199,12 @@ GlassSheet {
             validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
             Accessible.name: panel.tr(geometryRow.field)
             selectByMouse: true
-            TapHandler { onTapped: panel.input = numberInput }
+            TapHandler {
+                onTapped: {
+                    panel.activity()
+                    panel.input = numberInput
+                }
+            }
             onActiveFocusChanged: {
                 if (activeFocus && panel.input) {
                     panel.input = numberInput
@@ -273,6 +279,7 @@ GlassSheet {
                 iconName: "chevron_down"
                 implicitWidth: 52
                 Accessible.name: panel.translate ? panel.translate("keyboard_hide") : ""
+                onPressed: panel.activity()
                 onClicked: panel.input = null
             }
         }
@@ -305,6 +312,11 @@ GlassSheet {
             contentWidth: width
             contentHeight: body.height + 24
             boundsBehavior: Flickable.StopAtBounds
+            onDraggingChanged: if (dragging) panel.activity()
+            onContentYChanged: if (dragging) panel.activity()
+            TapHandler {
+                onPressedChanged: if (pressed) panel.activity()
+            }
             ScrollBar.vertical: ScrollBar {}
             ColumnLayout {
                 id: body
@@ -708,6 +720,11 @@ GlassSheet {
             iconName: "image"
             busy: !!panel.target.artwork_pending
             enabled: !!panel.state.can_edit && !!panel.target.can_request_artwork
+            readonly property string actionTarget: visible && enabled ? (panel.target.id || "") : ""
+            property string pressedTarget: ""
+            onActionTargetChanged: pressedTarget = ""
+            onPressed: pressedTarget = actionTarget
+            onCanceled: pressedTarget = ""
             opacity: enabled || busy ? 1 : 0.4
             implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
             Accessible.description: busy ? panel.tr("working") : ""
@@ -760,7 +777,11 @@ GlassSheet {
                     }
                 }
             }
-            onClicked: panel.controller.newArtwork()
+            onClicked: {
+                const target = pressedTarget
+                pressedTarget = ""
+                if (target && target === actionTarget) panel.controller.newArtwork()
+            }
         }
         GlassButton {
             objectName: "musicCanvasDone"
@@ -791,6 +812,7 @@ GlassSheet {
                     text: modelData
                     Accessible.name: modelData === "⌫" ? panel.tr("delete_digit") : modelData === "✓" ? panel.tr("done") : modelData
                     focusPolicy: Qt.NoFocus
+                    onPressed: panel.activity()
                     onClicked: {
                         const entry = panel.input
                         if (!entry || !entry.enabled) return

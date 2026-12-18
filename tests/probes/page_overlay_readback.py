@@ -114,6 +114,17 @@ try:
     f = overlay(flow, workbar, nav)
     assert f.property("bottomMargin") >= height - y(dock)
     wait_for(lambda: f.property("atYBeginning"))
+    if width == 1200:
+        meter = item("sessionPlaybackMeter")
+        wait_for(lambda: meter.property("animating"))
+        start = f.property("contentY")
+        f.setProperty("contentY", start + 1000)
+        wait_for(lambda: y(meter) + meter.height() < y(flow))
+        phase = meter.property("phase")
+        QTest.qWait(250)
+        assert not meter.property("animating") and meter.property("phase") == phase
+        f.setProperty("contentY", start)
+        wait_for(lambda: meter.property("phase") != phase)
     tap(item("sessionForecastMode"))
     horizon = item("sessionForecastScroll")
     horizon_flick = overlay(horizon, workbar, nav)
@@ -238,7 +249,33 @@ try:
         backend.showLogs()
         verify_centered("logsView", 1048)
         backend.hideLogs()
+        owner._demo_action("end", None)
+        window.setProperty("activeScreen", "session")
+        verify_centered("sessionStartCard", 960)
         print("Landscape list and More detail columns stay centered", flush=True)
+    else:
+        owner._demo_action("end", None)
+        window.setProperty("activeScreen", "session")
+        welcome = item("sessionStartCard")
+        idle = item("sessionHistoryScroll")
+        overlay(idle, item("sessionWorkbar"), nav, scrolls_under_title=False)
+        assert y(welcome) >= y(idle) + 15
+        window.setProperty("activeScreen", "control")
+        favorite = item("playbackControlFavorite")
+        wait_for(lambda: favorite.isEnabled() and favorite.width() >= 44 and favorite.height() >= 44)
+        original_uri = backend.playback.uri
+        point = favorite.mapToScene(favorite.boundingRect().center()).toPoint()
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
+        assert favorite.property("pressed")
+        backend._move_demo_track(1)
+        assert backend.playback.uri != original_uri and not backend.currentTrackFavorite
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point)
+        assert not backend.currentTrackFavorite
+        tap(favorite)
+        assert backend.currentTrackFavorite
+        favorite.forceActiveFocus(Qt.TabFocusReason)
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        assert not backend.currentTrackFavorite
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets

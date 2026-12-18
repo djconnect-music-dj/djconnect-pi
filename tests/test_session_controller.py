@@ -77,7 +77,7 @@ def test_retained_impression_targets_are_scoped_to_the_visible_entry_and_audienc
              "historical_view_only": True, "current_display_allowed": False,
              "live_impression": {"photos": [{"photo_id": "photo-a", "revision": "a" * 64,
                  "license_url": "https://fixture.invalid/license", "source_url": "https://fixture.invalid/source",
-                 "credit": "Photo credit", "alt_text": {"nl": "Foto"}}]}}
+                 "credit": "Photo credit", "alt_text": {"nl": "Foto"}, "width": 1024, "height": 768}]}}
     owner._view_active = True
     owner._session = {"session_id": "session-a", "runtime_state": "active"}
     owner._timeline = {"session": {"session_id": "session-a", "read_only": False}, "entries": [entry]}
@@ -311,6 +311,22 @@ def test_requested_moment_context_must_identify_the_same_subject_as_the_entire_c
         hidden["subject"] = {"subject_ref": "other"}
         with pytest.raises(SessionError, match="invalid"):
             catalogue(data, "session-a", "nl")
+
+
+@pytest.mark.parametrize(("reason_labels", "expected"), [
+    ({"nl": "Geen nieuws beschikbaar"}, "Geen nieuws beschikbaar"),
+    ({"en": "No news available"}, "Niet beschikbaar voor dit nummer"),
+    (None, "Niet beschikbaar voor dit nummer"),
+])
+def test_requested_moment_keeps_the_available_reason_text(reason_labels, expected):
+    row = {"type_id": "dj_bulletin", "moment_type": "bulletin", "order": 0, "available": False,
+           "label": {"nl": "DJ Bulletin"}, "subject": {"subject_ref": "current"},
+           "reason": "temporary_unavailable", "reason_labels": reason_labels,
+           "reason_text": "Niet beschikbaar voor dit nummer"}
+    data = {"success": True, "contract_version": 1, "session_id": "session-a", "types": [row]}
+    choices, _ = catalogue(data, "session-a", "nl")
+    assert choices["dj_bulletin"]["visible"] and not choices["dj_bulletin"]["available"]
+    assert choices["dj_bulletin"]["reason"] == expected
 
 
 @pytest.mark.parametrize(("profile", "offer"), [
@@ -1357,7 +1373,9 @@ def test_demo_session_never_uses_server_or_survives_demo_exit(controller):
     assert len(owner.archiveRows) == 1
     owner.searchArchive("something absent from the session")
     assert owner.archiveSearchState["sessions"] == []
-    owner.searchArchive("TIDAL LINES")
+    owner.searchArchive("\u0301")
+    assert owner.archiveSearchState["sessions"] == []
+    owner.searchArchive("TÍDAL LINES")
     assert owner.archiveSearchState["sessions"] == owner.archiveRows
     owner.searchArchive("LISTEN TO NEXT")
     found = owner.archiveSearchState["sessions"]
@@ -2380,7 +2398,7 @@ def test_archive_search_keeps_the_session_lookup_bounded_and_skips_live_headers(
         number = int(cursor) if cursor else 0
         return {"success": True, "schema_version": 2, "history_contract_version": 2, "session_id": sid,
                 "query": query, "revision": "fixture-search", "complete": False, "next_cursor": str(number + 1),
-                "matches": [], "returned_count": 0}
+                "matches": [], "returned_count": 0, "normalization": "NFKC-casefold", "highlight_units": "utf16"}
     owner.transport.search = Mock(side_effect=page)
     binding = owner.transport.binding()
     result = owner._read_archive_search(binding, "contribution", owner._view_epoch)

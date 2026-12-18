@@ -9,6 +9,7 @@ from djconnect_pi.music_origin import music_origin
 from djconnect_pi.requested_moments import admitted_card
 from djconnect_pi.session_history_view import (
     conversation_entries,
+    demo_search_matches,
     flow_contributions,
     live_presentations,
     local_highlighted_text,
@@ -19,6 +20,28 @@ from djconnect_pi.session_history_view import (
 )
 from djconnect_pi.session_projection import history_page, timestamp
 from djconnect_pi.session_transport import SessionError
+
+
+@pytest.mark.parametrize(("body", "query", "highlighted"), [
+    ("Café", "CAFE\u0301", "<b><u>Café</u></b>"),
+    ("Cafe\u0301", "CAFÉ", "<b><u>Cafe\u0301</u></b>"),
+    ("😀 Straße & STRASSE", "strasse", "😀 <b><u>Straße</u></b> &amp; <b><u>STRASSE</u></b>"),
+    ("sß", "ss", "s<b><u>ß</u></b>"),
+    ("ßs", "s", "ß<b><u>s</u></b>"),
+    ("Café", "cafe", None),
+    ("Cafe\u0301", "cafe", None),
+    ("İstanbul", "istanbul", None),
+])
+def test_demo_timeline_search_highlights_the_original_casefolded_text(body, query, highlighted):
+    row = {"text": body}
+    matches = demo_search_matches([row], query)
+    if highlighted is None:
+        assert matches == []
+    else:
+        assert len(matches) == 1
+        assert matches[0]["text"] == body
+        assert matches[0]["highlighted_text"] == highlighted
+    assert row == {"text": body}
 
 
 def timeline_fixture():
@@ -40,7 +63,8 @@ def test_saved_announcement_search_preserves_validated_category_source_and_highl
     now = timestamp(row["retained_until"]) - 1
     response = {"success": True, "schema_version": 2, "history_contract_version": 2,
                 "session_id": sid, "query": query, "revision": page["revision"], "matches": [row],
-                "returned_count": 1, "total_count": 1, "complete": True, "next_cursor": None}
+                "returned_count": 1, "total_count": 1, "complete": True, "next_cursor": None,
+                "normalization": "NFKC-casefold", "highlight_units": "utf16"}
     match, = search_page(response, sid, query, now=now)["matches"]
     assert match.get("music_announcement_display", False) is (kind == "music_announcement")
     assert match["text"] == row["text"] and match["highlighted_text"].startswith(f"<b><u>{query}</u></b>")
@@ -279,6 +303,10 @@ def test_search_decodes_exact_session_query_and_retained_entry_not_live_permissi
     lambda s: s.update(returned_count=8),
     lambda s: s.update(complete=False),
     lambda s: s.update(next_cursor=[]),
+    lambda s: s.pop("normalization"),
+    lambda s: s.update(normalization="NFC"),
+    lambda s: s.pop("highlight_units"),
+    lambda s: s.update(highlight_units="utf8"),
     lambda s: s['matches'][0].update(entry_id=[]),
     lambda s: s['matches'][0].update(highlights=[{'start_utf16':0,'length_utf16':999999}]),
     lambda s: s['matches'][0].update(highlights=[{'start_utf16':True,'length_utf16':1}]),
@@ -353,6 +381,13 @@ def test_search_rejects_highlight_that_splits_emoji_surrogate_pair():
     data['matches'][0]['highlights'] = [{'start_utf16': 2, 'length_utf16': 1}]
     with pytest.raises(SessionError):
         search_page(data, data['session_id'], data['query'])
+
+
+def test_search_reports_invalid_text_with_unpaired_surrogate():
+    data = search_fixture()
+    data["matches"][0]["text"] = "Invalid \ud800 text"
+    with pytest.raises(SessionError, match="invalid"):
+        search_page(data, data["session_id"], data["query"])
 
 
 def test_emphasis_follows_server_range_without_local_query_matching():

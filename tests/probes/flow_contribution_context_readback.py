@@ -67,6 +67,22 @@ Window {{
             }}
         }}
         property alias revealedFlowAction: screen.revealedFlowAction
+        Loader {{
+            objectName: "selectedContribution"
+            active: screen.explored > 0
+            width: parent.width - 48
+            x: 24; y: 330
+            sourceComponent: ContributionSelection {{
+                translate: screen.tr
+                preview: ({{
+                    text: "Selected contribution with sources.",
+                    sources: Array.from({{length: 16}}, (_, index) => ({{
+                        provider: "Fixture source " + index,
+                        links: ["https://example.invalid/source/" + index]
+                    }}))
+                }})
+            }}
+        }}
         TapHandler {{
             enabled: !!backing.revealedFlowAction
             onTapped: point => {{
@@ -178,6 +194,21 @@ try:
     assert not visible("sessionFlowContext-delete")
     click("sessionFlowContext-explore")
     assert window.property("explored") == 1 and not window.property("prepared")
+    selected = visible("selectedContribution")
+    def last_source(item):
+        if item.objectName() == "sessionAttributionSourceLink" and item.property("text") == "Fixture source 15":
+            return item
+        return next((found for child in item.childItems() if (found := last_source(child))), None)
+
+    last = last_source(selected)
+    assert last is not None
+    viewport = last.parentItem()
+    while viewport is not None and viewport.property("contentY") is None:
+        viewport = viewport.parentItem()
+    assert viewport is not None and viewport.property("contentHeight") > viewport.height()
+    viewport.setProperty("contentY", viewport.property("contentHeight") - viewport.height())
+    QTest.qWait(120)
+    assert 0 <= last.mapToItem(viewport, QPointF()).y() <= viewport.height() - 10
 finally:
     delete(window)
     delete(engine)

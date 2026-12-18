@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -95,6 +95,49 @@ def rendered(item):
         QTest.qWait(30)
     raise AssertionError(item.objectName())
 
+
+def verify_consent_sheet():
+    loader = window.findChild(QObject, "musicDnaOptInLoader")
+    assert loader is not None
+    assert (loader.property("item") is not None) == (width == 1200)
+    # This fixture does not run the queued initial profile read.
+    backend._music_dna_busy = False
+    backend.musicDnaChanged.emit()
+
+    def open_prompt(discovery):
+        value = "true" if discovery else "false"
+        expression = QQmlExpression(QQmlEngine.contextForObject(window), window, f"openMusicDnaPrompt({value})")
+        expression.evaluate()
+        assert not expression.hasError(), expression.error().toString()
+        sheet = loader.property("item")
+        assert loader.property("panelVisible") and sheet.property("currentProfile")
+        assert sheet.property("discoveryConsent") == discovery
+        return visible("musicDnaDeclineEnable")
+
+    def verify_closed():
+        for _ in range(50):
+            if not loader.property("panelVisible") and (loader.property("item") is not None) == (width == 1200):
+                return
+            QTest.qWait(20)
+        raise AssertionError("Consent sheet did not close and restore its idle lifecycle")
+
+    decline = open_prompt(False)
+    assert QMetaObject.invokeMethod(decline, "click")
+    verify_closed()
+    assert backend.cfg.music_dna_opt_in_seen
+
+    open_prompt(True)
+    backend._music_dna_context_revision += 1
+    backend.musicDnaChanged.emit()
+    verify_closed()
+    assert not backend._music_discovery_consent_rejected
+
+    decline = open_prompt(True)
+    assert QMetaObject.invokeMethod(decline, "click")
+    verify_closed()
+    assert backend._music_discovery_consent_rejected
+
+
 try:
     viewport = visible("musicDnaScroll")
     refresh = visible("musicDnaRefreshButton")
@@ -127,6 +170,7 @@ try:
         assert results == [(key, 0, 0) for key, _, _ in cover_fixtures], results
         owner.transport.playback_command.assert_not_called()
         sys.exit(0)
+    verify_consent_sheet()
     hero = visible("musicDnaActiveHero")
     graphic = visible("musicDnaHelix")
     backdrop = visible("musicDnaHelixBackdrop")

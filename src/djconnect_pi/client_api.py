@@ -55,6 +55,7 @@ class ClientAPIState:
         self.forget_handler = forget_handler
         self.portal_state_provider = portal_state_provider
         self.mdns_refresh_handler = mdns_refresh_handler
+        self.portal_settings_lock = threading.Lock()
 
     def reload_config(self) -> None:
         self.cfg = load_config(self.config_path)
@@ -283,13 +284,15 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
         if not command:
             return {"success": False, "error": "missing_command"}
         if command == "settings":
-            if "dj_announcement_output" in payload:
-                self.server.state.reload_config()
-                cfg = self.server.state.cfg
-                if cfg.paired:
-                    return {"success": False, "error": "settings_contract_upgrade_required",
-                            "message": translate(cfg.language, "shared_error_unsupported")}
-            self._apply_portal_settings(payload)
+            state = self.server.state
+            with state.portal_settings_lock:
+                if "dj_announcement_output" in payload:
+                    state.reload_config()
+                    cfg = state.cfg
+                    if cfg.paired:
+                        return {"success": False, "error": "settings_contract_upgrade_required",
+                                "message": translate(cfg.language, "shared_error_unsupported")}
+                self._apply_portal_settings(payload)
             return {"success": True, "command": command}
         if command == "forget_pairing":
             self.server.state.forget_handler()

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-SUPPORTED_LANGUAGES = ("en", "nl", "de", "fr", "es")
+from . import language
+
+SUPPORTED_LANGUAGES = language.SUPPORTED_LANGUAGES
+normalize_language = language.normalize_language
 
 LANGUAGES = {
     "en": "English",
@@ -212,6 +215,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "game_help_fly": "Sleep omhoog of omlaag en vlieg door de openingen. Schieten ruimt een obstakel op.",
         "game_help_pacman": "Tik richting de bolletjes. Het grote witte bolletje maakt de geest kort opeetbaar.",
         "refresh": "Verversen",
+        "retry": "Opnieuw proberen",
         "pair": "Koppelen",
         "save": "Opslaan",
         "close": "Sluiten",
@@ -511,6 +515,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "game_help_fly": "Drag up or down and fly through the gaps. Fire clears an obstacle.",
         "game_help_pacman": "Tap toward the dots. The large white dot makes the ghost edible for a moment.",
         "refresh": "Refresh",
+        "retry": "Try again",
         "pair": "Pair",
         "save": "Save",
         "close": "Close",
@@ -704,6 +709,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "game_help_pacman": "Sammle Punkte und weiche dem Geist aus. Große Punkte machen ihn kurz verwundbar.",
         "tap_to_play": "Tippen zum Spielen", "left": "Links", "right": "Rechts", "up": "Hoch", "down": "Runter",
         "fire": "Feuern", "reset": "Zurücksetzen", "refresh": "Aktualisieren", "pair": "Koppeln",
+        "retry": "Erneut versuchen",
         "save": "Speichern", "close": "Schließen", "dj_response": "DJ-Antwort", "dismiss": "Schließen",
         "reset_pairing": "Neu koppeln", "reset_pairing_confirm_title": "Neu koppeln?", "cancel": "Abbrechen",
         "reset_pairing_confirm_message": "Dadurch wird die lokale Kopplung mit Home Assistant entfernt und die Kopplungseinrichtung erneut geöffnet.",
@@ -833,6 +839,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "game_help_pacman": "Mangez les points et évitez le fantôme. Les gros points le rendent brièvement vulnérable.",
         "tap_to_play": "Toucher pour jouer", "left": "Gauche", "right": "Droite", "up": "Haut", "down": "Bas",
         "fire": "Tirer", "reset": "Réinitialiser", "refresh": "Actualiser", "pair": "Appairer",
+        "retry": "Réessayer",
         "save": "Enregistrer", "close": "Fermer", "dj_response": "Réponse DJ", "dismiss": "Fermer",
         "reset_pairing": "Réappairer", "reset_pairing_confirm_title": "Réappairer ?", "cancel": "Annuler",
         "reset_pairing_confirm_message": "Cette action supprime l’association locale avec Home Assistant et ouvre à nouveau l’écran d’association.",
@@ -958,6 +965,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "score": "Puntuación", "high": "Récord", "tap_to_play": "Toca para jugar", "left": "Izquierda",
         "right": "Derecha", "up": "Arriba", "down": "Abajo", "fire": "Disparar", "reset": "Reiniciar",
         "refresh": "Actualizar", "pair": "Vincular", "save": "Guardar", "close": "Cerrar",
+        "retry": "Volver a intentar",
         "dj_response": "Respuesta DJ", "dismiss": "Cerrar", "reset_pairing": "Vincular de nuevo",
         "reset_pairing_confirm_title": "¿Vincular de nuevo?", "cancel": "Cancelar", "none": "Ninguno",
         "reset_pairing_confirm_message": "Esto elimina la vinculación local con Home Assistant y vuelve a abrir la pantalla de vinculación.",
@@ -1522,14 +1530,6 @@ TRANSLATIONS['es'].update({
 })
 
 
-def normalize_language(language: str) -> str:
-    if not language:
-        return "en"
-    normalized = language.strip().lower().replace("_", "-")
-    primary = normalized.split("-", 1)[0]
-    return primary if primary in SUPPORTED_LANGUAGES else "en"
-
-
 def locale_for_language(language: str) -> str:
     return {
         "en": "en-GB",
@@ -1894,6 +1894,7 @@ _KEYBOARD_TRANSLATIONS = {
     "settings_clear": ("Clear", "Wissen", "Löschen", "Effacer", "Borrar"),
     "settings_profile": ("Profile", "Profiel", "Profil", "Profil", "Perfil"),
     "settings_display_group": ("Appearance", "Weergave", "Darstellung", "Affichage", "Apariencia"),
+    "settings_reduce_motion": ("Reduce Motion", "Minder beweging", "Bewegung reduzieren", "Réduire les animations", "Reducir movimiento"),
     "settings_connection_group": ("Connection", "Verbinding", "Verbindung", "Connexion", "Conexión"),
     "settings_maintenance_group": ("Maintenance", "Onderhoud", "Wartung", "Maintenance", "Mantenimiento"),
     "settings_device_group": ("Device actions", "Apparaatacties", "Geräteaktionen", "Actions de l’appareil", "Acciones del dispositivo"),
@@ -2208,6 +2209,13 @@ _SESSION_COMPOSER_TRANSLATIONS = {
     "track_insight_share_story": ("Story", "Story", "Story", "Story", "Historia"),
     "track_insight_share_square": ("Square", "Vierkant", "Quadrat", "Carré", "Cuadrado"),
     "track_insight_share_animate": ("Animate preview", "Bewegend voorbeeld", "Vorschau animieren", "Animer l’aperçu", "Animar la vista previa"),
+    "track_insight_clip_checking": (
+        "Checking whether this device can save a video clip…",
+        "Controleren of dit apparaat een videoclip kan opslaan…",
+        "Es wird geprüft, ob dieses Gerät einen Videoclip speichern kann…",
+        "Vérification de la possibilité d’enregistrer un clip vidéo sur cet appareil…",
+        "Comprobando si este dispositivo puede guardar un vídeo…",
+    ),
     "track_insight_clip_unavailable": (
         "Saving a video clip is unavailable on this device.",
         "Op dit apparaat kun je geen videoclip opslaan.",

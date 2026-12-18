@@ -5,9 +5,10 @@ import json
 import logging
 import subprocess
 import time
+from contextlib import closing
+from http.client import HTTPConnection, HTTPSConnection
 from pathlib import Path
-
-import requests
+from urllib.parse import urlsplit
 
 from .config import DEFAULT_CONFIG_PATH, DEFAULT_LOG_LEVEL, load_config
 from .logging_config import setup_logging
@@ -18,13 +19,18 @@ DEFAULT_STATE_FILE = Path("/opt/djconnect/config/watchdog-state.json")
 
 
 def api_healthy(local_url: str, timeout: float) -> bool:
-    if not local_url:
+    endpoint = urlsplit(local_url)
+    if (endpoint.scheme not in {"http", "https"} or not endpoint.hostname
+            or endpoint.username is not None or endpoint.query or endpoint.fragment):
         return False
-    response = requests.get(f"{local_url.rstrip('/')}/api/device/info", timeout=timeout)
-    if response.status_code != 200:
-        _LOGGER.warning("Watchdog API health returned HTTP %s", response.status_code)
-        return False
-    data = response.json()
+    connection_type = HTTPSConnection if endpoint.scheme == "https" else HTTPConnection
+    with closing(connection_type(endpoint.hostname, endpoint.port, timeout=timeout)) as connection:
+        connection.request("GET", f"{endpoint.path.rstrip('/')}/api/device/info")
+        with connection.getresponse() as response:
+            if response.status != 200:
+                _LOGGER.warning("Watchdog API health returned HTTP %s", response.status)
+                return False
+            data = json.load(response)
     return bool(data.get("success") and data.get("client_type") == "raspberry_pi")
 
 

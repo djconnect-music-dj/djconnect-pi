@@ -72,6 +72,13 @@ def main():
             # The software renderer on a busy runner may not deliver a frame
             # within 200 ms. Require actual motion within the bounded Qt loop.
             wait_for(lambda: drift.property("driftX") != before)
+            backend.setReduceMotion(True)
+            assert not any(obj.property("running") for obj in animations)
+            before = drift.property("driftX")
+            QTest.qWait(250)
+            assert drift.property("driftX") == before
+            backend.setReduceMotion(False)
+            wait_for(lambda: drift.property("driftX") != before)
         else:
             QTest.qWait(200)
             assert not any(obj.property("running") for obj in animations)

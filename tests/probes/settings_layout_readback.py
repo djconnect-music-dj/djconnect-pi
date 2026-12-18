@@ -51,6 +51,7 @@ for timer in backend.findChildren(QTimer):
 for pool in (backend._executor, backend._session_executor, backend._question_executor):
     pool.submit = Mock()
 backend._music_dna_loaded = True
+backend._music_dna_consent_known = True
 backend._backend_available = True
 
 backend._music_dna_enabled = True
@@ -157,11 +158,17 @@ try:
     backend.musicDnaChanged.emit()
 
     # Real focus and actual confirmation surfaces; never confirm any operation.
-    for target_name, panel_property, cancel_name in (
-        ("settingsPairAgain", "resetPairingConfirmOpen", "resetPairingCancel"),
-        ("settingsRebootDevice", "rebootConfirmOpen", "settingsRebootCancel"),
-        ("settingsShutdownDevice", "shutdownConfirmOpen", "settingsShutdownCancel"),
+    for target_name, panel_property, cancel_name, loader_name in (
+        ("settingsPairAgain", "resetPairingConfirmOpen", "resetPairingCancel", "resetPairingConfirmLoader"),
+        ("settingsRebootDevice", "rebootConfirmOpen", "settingsRebootCancel", "settingsRebootConfirmLoader"),
+        ("settingsShutdownDevice", "shutdownConfirmOpen", "settingsShutdownCancel",
+         "settingsShutdownConfirmLoader"),
+        ("musicDnaSettingsClear", "musicDnaClearConfirmOpen", "musicDnaClearCancel", "musicDnaClearConfirmLoader"),
+        ("musicDnaSettingsToggle", "musicDnaDisableConfirmOpen", "musicDnaDisableCancel",
+         "musicDnaDisableConfirmLoader"),
     ):
+        loader = item(loader_name)
+        assert (loader.property("item") is not None) == (width == 1200)
         target = item(target_name)
         target.forceActiveFocus(Qt.TabFocusReason)
         wait_for(lambda target=target: target.property("visualFocus"))
@@ -179,6 +186,7 @@ try:
             screenshot("confirm")
         QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, cancel.mapToScene(cancel.boundingRect().center()).toPoint())
         wait_for(lambda panel_property=panel_property: not window.property(panel_property))
+        wait_for(lambda loader=loader: (loader.property("item") is not None) == (width == 1200))
     assert backend.paired and backend.musicDnaEnabled
     backend._music_dna_enabled = False
     backend.musicDnaChanged.emit()
@@ -203,6 +211,7 @@ try:
 
     dna_status = item("musicDnaSettingsStatusText")
     backend._music_dna_loaded = False
+    backend._music_dna_consent_known = False
     backend._music_dna_busy = True
     backend._music_dna_error = ""
     backend.musicDnaChanged.emit()
@@ -214,9 +223,31 @@ try:
     backend._music_dna_error = "Fixture: could not read profile"
     backend.musicDnaChanged.emit()
     wait_for(lambda: dna_status.property("text") == "Fixture: could not read profile")
-    backend._music_dna_error = ""
-    backend._music_dna_loaded = True
-    backend.musicDnaChanged.emit()
+    retry = item("musicDnaSettingsRetry")
+    assert retry.isVisible() and not item("musicDnaSettingsToggle").isVisible()
+    backend.client.music_dna_profile = Mock(return_value={"success": True, "enabled": False, "profile": {}})
+    backend._executor.submit.reset_mock()
+    retry.forceActiveFocus(Qt.TabFocusReason)
+    wait_for(lambda: retry.property("visualFocus"))
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    wait_for(lambda: backend.musicDnaBusy)
+    backend._executor.submit.assert_called_once()
+    backend.client.music_dna_profile.assert_not_called()
+    assert not retry.isVisible() and not item("musicDnaSettingsToggle").isVisible()
+    backend._executor.submit.call_args.args[0]()
+    wait_for(lambda: item("musicDnaSettingsToggle").isVisible() and not backend.musicDnaBusy)
+    backend.client.music_dna_profile.assert_called_once()
+    assert backend.musicDnaConsentKnown and not backend.musicDnaEnabled
+
+    backend._executor.submit.reset_mock()
+    backend._set_backend_available(False)
+    QTest.qWait(120)
+    backend._executor.submit.assert_not_called()
+    backend._set_backend_available(True)
+    wait_for(lambda: backend.musicDnaBusy)
+    backend._executor.submit.assert_called_once()
+    backend._executor.submit.call_args.args[0]()
+    wait_for(lambda: not backend.musicDnaBusy)
 
     back = item("settingsBack")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, back.mapToScene(back.boundingRect().center()).toPoint())

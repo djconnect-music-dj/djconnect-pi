@@ -48,14 +48,17 @@ def photo_projection(photo, language):
     credit = text(photo.get("credit"), 4096)
     author = text(photo.get("author"), 640)
     license_url = safe_link(photo.get("license_url"))
+    width, height = photo.get("width"), photo.get("height")
     if (not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", photo_id) or not re.fullmatch(r"[a-f0-9]{64}", revision)
-            or not source or not license_url or not alt or not credit):
+            or not source or not license_url or not alt or not credit
+            or any(type(size) is not int or not 0 < size <= 2048 for size in (width, height))
+            or width * height > 4_000_000):
         return None
     if author and author != credit:
         credit = f"{credit} · {author}"
     return {"photo_id": photo_id, "revision": revision, "source_url": source, "alt": alt, "credit": credit,
             "caption": text(photo.get("caption"), 4096), "license": text(photo.get("license"), 512),
-            "license_url": license_url}
+            "license_url": license_url, "width": width, "height": height}
 
 
 def bundled_photo_leases(impression, language, rows, session_id, target, audience, now, card_expiry):
@@ -105,11 +108,11 @@ def prepared_photo_lease(photo, rows, session_id, target, audience, now, card_ex
             or not isinstance(path, str) or not re.fullmatch(PATH, path) or path.split("/")[-2] != session_id
             or captured is None or expiry is None or not captured <= now < min(expiry, card_expiry)
             or not 0 < expiry - captured <= 300
-            or any(type(size) is not int or not 0 < size <= 2048 for size in (width, height))
-            or width * height > 4_000_000):
+            or any(type(size) is not int for size in (width, height))
+            or (width, height) != (photo["width"], photo["height"])):
         return None
     return {**photo, "session_id": session_id, "target_id": target_id, "path": path,
-            "deadline": min(expiry, card_expiry), "width": width, "height": height}
+            "deadline": min(expiry, card_expiry)}
 
 
 def public_photo(pixels, asset):
@@ -171,7 +174,7 @@ class ImpressionImages(ForecastImages):
             self._set_lease(None, None)
 
     def fetch(self, binding, lease, allowed):
-        return fetch_artwork(binding, lease, allowed)
+        return fetch_artwork(binding, lease, allowed, expected_sha256=lease["revision"])
 
     def public_pixels(self, pixels):
         return public_photo(pixels, self.desired)
@@ -381,7 +384,8 @@ class SavedImpressionImages(ForecastImages):
                                      reference["retained_deadline"])
         if not asset:
             return None
-        pixels = fetch_artwork(binding, asset, lambda: allowed() and self.owner._clock.now() < asset["deadline"])
+        pixels = fetch_artwork(binding, asset, lambda: allowed() and self.owner._clock.now() < asset["deadline"],
+                               expected_sha256=photo["revision"])
         return (pixels, asset) if pixels else None
 
     def public_pixels(self, result):

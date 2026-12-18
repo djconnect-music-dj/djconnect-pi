@@ -277,6 +277,19 @@ try:
     assert evaluate(f"displayedFlow[{index}].contribution.metadata.order.join(',')") == "y,x"
     updated = moment_at(flow_rows, index).property("item")
     assert updated.property("entry")["metadata"]["order"] == ["y", "x"]
+    anchor_index = evaluate("displayedFlow.findIndex(row => row.contribution.entry_id === 'entry-8')")
+    anchor = moment_at(flow_rows, anchor_index).property("item")
+    flick.setProperty("contentY", flick.property("contentY") + anchor.mapToItem(flick, QPointF()).y() - 90)
+    QTest.qWait(120)
+    offset = anchor.mapToItem(flick, QPointF()).y()
+    assert abs(offset - 90) <= 1
+    latest = {**current_row, "entry_id": "entry-24", "turn_id": "turn-24",
+              "occurred_at": "2026-01-02T10:24:00Z", "text": "New fixture reply"}
+    owner._retained_flow = [*owner._retained_flow[1:], latest]
+    owner.changed.emit()
+    QTest.qWait(300)
+    assert evaluate("displayedFlow.some(row => row.contribution.entry_id === 'entry-24')")
+    assert isValid(anchor) and abs(anchor.mapToItem(flick, QPointF()).y() - offset) <= 1
     print(f"{width}: same source rows preserved actual delegate; nested changed order committed with no serialized identity.")
 finally:
     delete(window)

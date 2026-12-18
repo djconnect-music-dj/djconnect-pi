@@ -3,6 +3,7 @@ import math
 import os
 import sys
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import (
@@ -75,7 +76,10 @@ save_config(config_path, Config(
     screen_timeout_seconds=30, log_file=str(config_path.with_suffix(".log")),
 ))
 backend = DJConnectBackend(config_path)
-backend._audio_devices = None
+audio_module = ModuleType("PySide6.QtMultimedia")
+audio_module.QMediaDevices = Mock(return_value=Mock(audioInputs=Mock(return_value=[]), audioOutputs=Mock(return_value=[])))
+audio_module_patch = patch.dict(sys.modules, {audio_module.__name__: audio_module})
+audio_module_patch.start()
 for timer in backend.findChildren(QTimer):
     timer.stop()
 for pool in (backend._executor, backend._session_executor, backend._question_executor):
@@ -95,7 +99,11 @@ QTest.qWait(500)
 
 try:
     content = window.contentItem()
-    game = find(content, "gamesPanel")
+    audio_module.QMediaDevices.assert_not_called()
+    pin_loader = window.findChild(QObject, "gamesPinLoader")
+    assert pin_loader is not None
+    assert (pin_loader.property("item") is not None) == (width >= 900)
+    assert (find(content, "gamesPanel") is not None) == (width >= 900)
     wait_for(lambda: find(content, "openGamesMenuItem") is not None, "Missing Games menu item")
     wait_for_frame(window)
     games_menu = find(content, "openGamesMenuItem")
@@ -107,18 +115,26 @@ try:
     wait_for_frame(window)
     click(window, center(games_menu))
     wait_for(lambda: window.property("activeScreen") == "games", "Games menu touch did not open the route")
+    game = find(content, "gamesPanel")
     assert not game.isVisible() and not game.property("gameplayActive")
     wait_for(lambda: (pin_input := find(content, "gamePinInput")) is not None
              and pin_input.isVisible() and pin_input.hasActiveFocus(), "Games PIN did not receive focus")
+    prompt = find(content, "gamePinPrompt")
+    assert prompt.isVisible() and prompt.property("text") == backend.t("games_pin_prompt")
     for _ in range(4):
         QTest.keyClick(window, Qt.Key.Key_0)
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert find(content, "gamePinError").isVisible() and not game.isVisible()
     click(window, center(find(content, "gamePinCancel")))
     assert window.property("activeScreen") == "more"
+    QTest.qWait(120)
+    assert (find(content, "gamesPanel") is not None) == (width >= 900)
+    assert (pin_loader.property("item") is not None) == (width >= 900)
     window.setProperty("activeScreen", "games")
     QTest.qWait(220)
+    game = find(content, "gamesPanel")
     assert not game.isVisible()
+    audio_module.QMediaDevices.assert_not_called()
     assert not find(content, "gamePinSubmit").isEnabled()
     backend.cfg.screen_timeout_seconds = 2
     backend.screenTimeoutChanged.emit()
@@ -132,6 +148,9 @@ try:
     click(window, center(find(content, "gamePinSubmit")))
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")
+    audio_module.QMediaDevices.assert_called_once_with(backend)
+    wait_for(lambda: (pin_loader.property("item") is not None) == (width >= 900),
+             "Compact Games PIN prompt was retained after unlocking")
     start = find(game, "gameStart")
     pad = find(game, "gameDirectionPad")
     card = find(game, "gameContentCard")
@@ -548,16 +567,21 @@ try:
         click(window, QPointF(width / 2, 80).toPoint())
     assert not window.property("screenBlanked")
     assert window.property("activeScreen") == "session"
+    QTest.qWait(120)
+    assert (find(content, "gamesPanel") is not None) == (width >= 900)
 
     backend.setScreenTimeoutSeconds(30)
     window.setProperty("activeScreen", "games")
     QTest.qWait(220)
+    game = find(content, "gamesPanel")
+    start = find(game, "gameStart")
     assert not game.isVisible() and find(content, "gamePinInput").hasActiveFocus()
     for _ in range(4):
         QTest.keyClick(window, Qt.Key.Key_1)
     QTest.keyClick(window, Qt.Key.Key_Return)
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")
+    assert game.property("gameId") == "pacman" and game.property("score") == 0
     click(window, center(find(game, "gameSelect-pong")))
     click(window, center(start))
     assert game.property("playing")
@@ -588,3 +612,4 @@ finally:
     delete(engine)
     backend.shutdown()
     delete(backend)
+    audio_module_patch.stop()

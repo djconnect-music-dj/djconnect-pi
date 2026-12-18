@@ -20,7 +20,7 @@ Item {
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
     property Item trackInsightMoodSurface: null
     property Item introductionNavigationTarget: null
-    onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && choices && choices.fromTrackInsight) choices.close()
+    onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && toolbarChoice.item?.fromTrackInsight) toolbarChoice.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
     readonly property var visibleTimelineEntries: visible && historical
@@ -70,7 +70,7 @@ Item {
     function openConversationDraft(prompt) {
         if (!conversationDraftEnabled || !prompt) return
         draft = prompt
-        composerPanel.open()
+        composerLoader.open()
     }
     readonly property bool inlineQuestionRecovery: pendingQuestionCard.visible && !!pendingQuestionCard.unresolvedText
     component QuestionRecoveryButton: GlassButton {
@@ -147,32 +147,53 @@ Item {
         }
     }
     onReplyFeedbackAnswerChanged: if (!replyFeedbackAnswer) Qt.callLater(function() {
-        if (!screen.replyFeedbackAnswer && replyFeedbackPopup.opened) replyFeedbackPopup.close()
+        if (!screen.replyFeedbackAnswer && replyFeedbackLoader.popupVisible)
+            replyFeedbackLoader.item.close()
     })
-    AskDjFeedbackPopup {
-        id: replyFeedbackPopup
-        objectName: "sessionReplyFeedbackPopup"
-        backend: screen.backend
-        translate: screen.tr
-        width: Math.min(screen.width - 40, 620)
-        answer: screen.replyFeedbackAnswer
-        onClosed: screen.owner.clearReplyFeedback()
-        onActivity: screen.popupInputActivity()
-        onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
-        onIssueRequested: {
-            if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
-                screen.backend.showToastForContext(screen.tr("feedback_unavailable"), "connectivity")
+    Loader {
+        id: replyFeedbackLoader
+        objectName: "sessionReplyFeedbackLoader"
+        property bool requested: false
+        readonly property bool popupVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function open() {
+            if (!screen.replyFeedbackAnswer) return
+            requested = true
+            if (item) item.open()
+        }
+
+        sourceComponent: AskDjFeedbackPopup {
+            parent: screen
+            objectName: "sessionReplyFeedbackPopup"
+            backend: screen.backend
+            translate: screen.tr
+            width: Math.min(screen.width - 40, 620)
+            answer: screen.replyFeedbackAnswer
+            onClosed: {
+                screen.owner.clearReplyFeedback()
+                Qt.callLater(() => {
+                    if (!replyFeedbackLoader.popupVisible) replyFeedbackLoader.requested = false
+                })
+            }
+            onActivity: screen.popupInputActivity()
+            onCopyRequested: (note, editedAnswer) => screen.owner.copyReplyFeedback(note, editedAnswer)
+            onIssueRequested: {
+                if (screen.replyFeedbackAnswer && !screen.owner.openReplyFeedbackIssue())
+                    screen.backend.showToastForContext(screen.tr("feedback_unavailable"), "connectivity")
+            }
         }
     }
     readonly property bool momentsMenuAvailable: liveViewOpen && !showForecast && !vibeScapeActive
         && ((!!requestedMoments && requestedMoments.available) || (!!owner && owner.forYouAvailable === true))
     readonly property bool liveContributionSurface: liveViewOpen && !showForecast && !vibeScapeActive
         && !trackArtworkOverlayOpen
-        && !(composerPanel.visible || sessionIntroduction.visible
-            || outputsPanel.visible || musicCanvasPanel.visible || sessionDjSettings.visible
-            || endConfirmation.visible || searchPanel.showing || replyFeedbackPopup.visible)
-    readonly property bool personaReactionSurface: liveContributionSurface && !momentsPanel.visible
-    readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPanel.visible ? "requested" : "flow") : ""
+        && !(composerLoader.panelVisible || sessionIntroduction.panelVisible
+            || outputPanelLoader.panelVisible || musicCanvasPanel.panelVisible || sessionDjSettingsLoader.panelVisible
+            || endConfirmationLoader.panelVisible || searchPanel.showing || replyFeedbackLoader.popupVisible)
+    readonly property var requestedMomentPresentation: requestedMoments ? requestedMoments.presentation : ({})
+    readonly property bool personaReactionSurface: liveContributionSurface && !momentsPopup.panelVisible
+    readonly property string momentSpeakerSurface: liveContributionSurface ? (momentsPopup.panelVisible ? "requested" : "flow") : ""
     function syncLiveContributionSurfaces() {
         if (!owner) return
         owner.setPersonaReactionSurface(personaReactionSurface)
@@ -191,11 +212,11 @@ Item {
         playfulLabel: screen.tr("session_reaction_playful")
         easterEggLabel: screen.tr("session_reaction_easter_egg")
         reactionHint: screen.tr("session_reaction_avatar_hint")
-        onMomentsRequested: momentsPanel.openFrom(currentAvatar)
+        onMomentsRequested: momentsPopup.openFrom(currentAvatar)
         onReactionRequested: (kind) => screen.owner.requestPersonaReaction(kind)
     }
-    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPanel) Qt.callLater(function() {
-        if (!screen.momentsMenuAvailable) momentsPanel.close()
+    onMomentsMenuAvailableChanged: if (!momentsMenuAvailable && momentsPopup.panelVisible) Qt.callLater(function() {
+        if (!screen.momentsMenuAvailable) momentsPopup.close()
     })
     onLiveViewOpenChanged: {
         syncSessionVisibility()
@@ -203,8 +224,8 @@ Item {
         if (!liveViewOpen) {
             if (sessionIntroduction) sessionIntroduction.close()
             stopSubmittedQuestionFollowing()
-            if (composerPanel) composerPanel.closeExamples()
-            if (outputsPanel && outputsPanel.speakerChoice) outputsPanel.close()
+            if (composerLoader && composerLoader.item) composerLoader.item.closeExamples()
+            if (outputPopup && outputPopup.speakerChoice) outputPopup.close()
         }
     }
     // Keep an unchanged empty value on cards unrelated to a media update.
@@ -234,13 +255,14 @@ Item {
         onEntryArtworkRequested: (sessionId, entryId) =>
             screen.owner.prepareRetainedEntryArtwork(sourceView, sessionId, entryId)
         onSavedPhotoRequested: (sessionId, entryId, photoId) => screen.owner.showSavedImpressionPhoto(sessionId, entryId, photoId)
-        onSavedPhotoDetailsRequested: frame => photoViewer.openFrom(frame)
+        onSavedPhotoDetailsRequested: frame => photoViewerLoader.openFrom(frame)
     }
     property Item revealedFlowAction: null
     readonly property bool trackArtworkAvailable: playbackMetadata.visible && playbackSources.ready
     readonly property url trackArtworkSource: coverTile.visible && trackArtworkFrame.admittedCover
         ? (owner.playbackArtwork.source || "") : ""
     signal expandTrackArtwork(Item source)
+    signal artworkTransportActivated()
     signal popupInputActivity()
     // Observe taps from the ancestor without an overlay above the trash button.
     TapHandler {
@@ -279,8 +301,8 @@ Item {
     readonly property bool connectionOffline: !backend.demoMode && (state.connection_offline || state.error === "offline")
     onConnectionOfflineChanged: {
         if (!connectionOffline) return
-        if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
-        if (outputsPanel && outputsPanel.opened) outputsPanel.reloadPending = true
+        if (volumePanelLoader) volumePanelLoader.scheduleReload()
+        if (outputPopup && outputPopup.opened) outputPopup.reloadPending = true
     }
     readonly property bool connectionRetrying: connectionOffline && owner.connectionReadInFlight
     readonly property bool pairingRecoveryNeeded: !backend.demoMode && backend.paired && !backend.haUrl.trim().length
@@ -297,8 +319,11 @@ Item {
     readonly property bool archiveHasOtherWindows: state.archive_older_window
         || state.has_more_sessions || state.has_older_sessions
     readonly property bool sessionVoiceAvailable: backend.sessionVoiceAvailable
-    onSessionVoiceAvailableChanged: if (!sessionVoiceAvailable && choices && choices.field === "voice"
-        && !choices.settingsAction && !choices.errorKey) choices.close()
+    onSessionVoiceAvailableChanged: {
+        const choice = toolbarChoice.item
+        if (!sessionVoiceAvailable && choice?.field === "voice" && !choice.settingsAction && !choice.errorKey)
+            toolbarChoice.close()
+    }
     // Keep the canonical rows in the controller, but do not marshal or retain
     // their presentation copy when the low-memory profile is showing Horizon.
     readonly property bool flowProjectionVisible: routeOpen && !historical
@@ -365,6 +390,15 @@ Item {
         let first = 0
         while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
         if (first === previous.length && first === rows.length) return
+        if (rowSlots === flowSlots && first < previous.length && screen.flowReaderVisible
+                && !screen.followingQuestion && !screen.flowReturn && historyScroll.contentItem
+                && !historyScroll.contentItem.atYBeginning && !historyScroll.contentItem.moving) {
+            screen.rememberArtworkReading()
+            if (screen.flowReturn) {
+                flowReturnRestore.resetIfMissing = false
+                flowReturnRestore.restart()
+            }
+        }
         let tail = 0
         while (tail < limit - first && sameFlowValue(previous[previous.length - tail - 1],
                                                      rows[rows.length - tail - 1], 0)) ++tail
@@ -537,14 +571,14 @@ Item {
             : (screen.flowImpressionPhoto || {}).moment_id === modelData.moment_id ? screen.flowImpressionPhoto : ({})
         function chooseImpressionPhoto(photoId) {
             if (requestedResult)
-                screen.requestedMoments.selectPhoto(modelData.moment_id, momentsPanel.detail.generation, photoId)
+                screen.requestedMoments.selectPhoto(modelData.moment_id, screen.requestedMomentPresentation.generation, photoId)
             else screen.owner.selectFlowImpressionPhoto(screen.state.session_id, modelData.moment_id, photoId)
         }
         property string expandedImpressionId: ""
         readonly property bool impressionExpanded: expandedImpressionId.length > 0
             && expandedImpressionId === modelData.moment_id
         readonly property bool dialogueAvailable: screen.state.composer_available && liveSources.ready
-            && (requestedResult ? screen.state.contribution_exploration && !!momentsPanel.detail.dialogue_available
+            && (requestedResult ? screen.state.contribution_exploration && !!screen.requestedMomentPresentation.dialogue_available
                 : typeof modelData.dialogue_deadline === "number")
         readonly property bool canAsk: dialogueAvailable && !screen.owner.busy && !screen.owner.questionBusy
         function askAbout() {
@@ -553,7 +587,7 @@ Item {
                 return
             }
             if (canAsk && screen.owner.selectMoment(screen.state.session_id, modelData.moment_id))
-                composerPanel.open()
+                composerLoader.open()
         }
         function tellMore() {
             if (!canAsk) return
@@ -564,7 +598,7 @@ Item {
             if (!sent)
                 screen.followQuestionReply = false
             else if (requestedResult)
-                momentsPanel.close()
+                momentsPopup.close()
         }
         SessionFlowDelete {
             id: deleteAction
@@ -576,9 +610,9 @@ Item {
                 && !!screen.state.session_id && !!modelData.moment_id
                 && !screen.owner.busy && !screen.owner.questionBusy && !screen.showForecast
                 && !screen.vibeScapeActive && !screen.connectionOffline
-                && (!liveCard.requestedResult || momentsPanel.opened)
+                && (!liveCard.requestedResult || momentsPopup.panelOpened)
             scope: JSON.stringify([screen.composerContext, screen.state.session_id, modelData.moment_id,
-                liveCard.requestedResult ? momentsPanel.detail.generation : null])
+                liveCard.requestedResult ? screen.requestedMomentPresentation.generation : null])
             actionLabel: screen.tr("session_content_delete_action")
             contextText: momentBody.copyAllowed ? momentBody : null
             contextActions: (momentBody.copyAllowed ? [{name: "copy", label: screen.tr("copy_notice")}] : [])
@@ -687,7 +721,7 @@ Item {
                     detailsLabel: screen.tr("live_impression_view_photo")
                     compact: screen.compact
                     lowMemory: screen.lowMemoryProfile
-                    onDetailsRequested: photoViewer.openFrom(liveImpressionFrame)
+                    onDetailsRequested: photoViewerLoader.openFrom(liveImpressionFrame)
                 }
                 BrandBusyIndicator {
                     objectName: "liveImpressionPhotoProgress"
@@ -718,7 +752,7 @@ Item {
                 RowLayout {
                     id: impressionPhotoChoices
                     objectName: liveCard.requestedResult ? "requestedLiveImpressionPhotos" : "flowLiveImpressionPhotos"
-                    readonly property var selection: liveCard.requestedResult ? momentsPanel.detail : liveCard.impressionPhoto
+                    readonly property var selection: liveCard.requestedResult ? screen.requestedMomentPresentation : liveCard.impressionPhoto
                     readonly property var photoIds: liveSources.ready ? selection.photo_ids || [] : []
                     visible: photoIds.length > 1
                     Layout.fillWidth: true
@@ -781,10 +815,10 @@ Item {
                             onCardMenuRequested: position => deleteAction.openContext(momentBody, position)
                             copyAllowed: visible && screen.liveViewOpen && !screen.showForecast
                                 && !screen.vibeScapeActive && liveCard.dialogueAvailable
-                                && (!liveCard.requestedResult || momentsPanel.opened)
+                                && (!liveCard.requestedResult || momentsPopup.panelOpened)
                                 && !liveCard.impression.lead && !liveCard.musicOrigin.relation_key
                             copyScope: JSON.stringify([screen.composerContext, modelData.moment_id,
-                                liveCard.requestedResult ? momentsPanel.detail.generation : null])
+                                liveCard.requestedResult ? screen.requestedMomentPresentation.generation : null])
                             text: liveCard.impressionExpanded ? modelData.body : (liveCard.impression.lead || modelData.body)
                             wrapMode: TextEdit.WordWrap
                             TapHandler {
@@ -887,6 +921,7 @@ Item {
     }
     property string draft: ""
     property int draftEditRevision: 0
+    onDraftChanged: draftEditRevision += 1
     property bool followQuestionReply: false
     property string pendingReplyId: ""
     property bool submittingManualQuestion: false
@@ -934,21 +969,21 @@ Item {
         backend ? backend.outputDeviceId : "", state.playback.target_name || ""
     ])
     onPlaybackOutputScopeChanged: {
-        const requestedOutput = outputsPanel && outputsPanel.pendingOutput ? outputsPanel.pendingOutput.id : ""
+        const requestedOutput = outputPopup && outputPopup.pendingOutput ? outputPopup.pendingOutput.id : ""
         closePlaybackPanels(!!requestedOutput && backend.outputDeviceId === requestedOutput)
     }
     onPlaybackMenuScopeChanged: {
         if (transportPanel) transportPanel.close()
-        if (volumePanel && volumePanel.opened) volumePanel.reloadPending = true
-        if (outputsPanel && outputsPanel.opened) {
-            if (outputsPanel.speakerChoice) outputsPanel.close()
-            else outputsPanel.reloadPending = true
+        if (volumePanelLoader) volumePanelLoader.scheduleReload()
+        if (outputPopup && outputPopup.opened) {
+            if (outputPopup.speakerChoice) outputPopup.close()
+            else outputPopup.reloadPending = true
         }
     }
     function closePlaybackPanels(keepOutputs) {
         if (transportPanel) transportPanel.close()
-        if (volumePanel) volumePanel.close()
-        if (outputsPanel && !keepOutputs) outputsPanel.close()
+        if (volumePanelLoader) volumePanelLoader.close()
+        if (outputPopup && !keepOutputs) outputPopup.close()
     }
     property bool forecastMode: false
     property var flowBeforeForecast: null
@@ -1069,20 +1104,20 @@ Item {
     onStateChanged: {
         if (submittedQuestion && ["", "uncertain", "failed", "busy", "reference_unavailable"].includes(state.question_status))
             stopSubmittedQuestionFollowing()
-        if (endConfirmation && endConfirmation.visible && !endConfirmation.currentSession)
-            endConfirmation.close()
+        if (endConfirmationLoader && endConfirmationLoader.panelVisible && !endConfirmationLoader.item.currentSession)
+            endConfirmationLoader.close()
         if (contentDeletePanel && contentDeletePanel.opened && state.content_delete
                 && (!state.content_delete.status
                     || (!state.content_delete.available && !state.content_delete.status_available)))
             contentDeletePanel.close()
-        if (archiveDeletePanel && archiveDeletePanel.opened && state.archive_delete
-                && !state.archive_delete.status && !state.archive_delete.running) archiveDeletePanel.close()
+        if (archiveDeleteLoader && archiveDeleteLoader.panelOpened && state.archive_delete
+                && !state.archive_delete.status && !state.archive_delete.running) archiveDeleteLoader.close()
         var control = state.playback_control
         if (!control) return
-        if (volumePanel && (!control.available || !control.volume_supported)) volumePanel.close()
-        if (outputsPanel && (!control.available || !control.outputs_supported
-                || (outputsPanel.speakerChoice && !control.speaker_choice_available
-                    && !outputsPanel.switchingOutput))) outputsPanel.close()
+        if (volumePanelLoader && (!control.available || !control.volume_supported)) volumePanelLoader.close()
+        if (outputPopup && (!control.available || !control.outputs_supported
+                || (outputPopup.speakerChoice && !control.speaker_choice_available
+                    && !outputPopup.switchingOutput))) outputPopup.close()
     }
     onComposerContextChanged: {
         if (searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false)
@@ -1099,30 +1134,40 @@ Item {
             navigate("session")
         }
     }
-    function clearComposer() { stopSubmittedQuestionFollowing(); followQuestionReply = false; pendingReplyId = ""; draft = ""; if (composeInput) composeInput.clear(); if (composerPanel) composerPanel.close(); if (owner) owner.clearSelection() }
+    function clearComposerDraft() {
+        draft = ""
+        if (composerLoader && composerLoader.item) composerLoader.item.clearInput()
+    }
+    function clearComposer() {
+        stopSubmittedQuestionFollowing()
+        followQuestionReply = false
+        pendingReplyId = ""
+        clearComposerDraft()
+        if (composerLoader) composerLoader.close()
+        if (owner) owner.clearSelection()
+    }
     function discoverMusicOrigin(sessionId, contributionId, source) {
         followQuestionReply = true
         if (!owner.discoverMusicOrigin(sessionId, contributionId, source)) {
             followQuestionReply = false
             return
         }
-        if (source === "requested") momentsPanel.close()
+        if (source === "requested") momentsPopup.close()
         if (historical) navigate("session")
     }
     function submitQuestion() {
         // A local demo answer can arrive before sendQuestion returns.
         if (backend.demoMode) followQuestionReply = true
         submittingManualQuestion = !backend.demoMode
-        const sent = owner.sendQuestion(composeInput.text)
+        const sent = owner.sendQuestion(draft)
         submittingManualQuestion = false
         if (!sent) {
             if (backend.demoMode) followQuestionReply = false
             return
         }
         forecastMode = false
-        draft = ""
-        composeInput.clear()
-        composerPanel.close()
+        clearComposerDraft()
+        composerLoader.close()
     }
     property string proposedMood: "groove"
     readonly property string searchTarget: historical ? ((state.timeline.session || {}).session_id || "") : state.session_id
@@ -1385,8 +1430,8 @@ Item {
             }
         }
     }
-    readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeletePanel.visible || contentDeletePanel.visible
-        || moreChoices.visible || connectionInfo.visible || choices.visible
+    readonly property bool historyNavigationBlocked: searchPanel.showing || archiveDeleteLoader.panelVisible || contentDeletePanel.visible
+        || moreChoices.panelVisible || connectionInfoLoader.panelVisible || toolbarChoice.panelVisible
     readonly property string timelineExtendScope: historyViewOpen && timelineExtend.visible && timelineExtend.enabled
         && backend.paired && !backend.demoMode && !historyNavigationBlocked && !state.error
         && !owner.refreshing && !historyReadPending
@@ -1660,8 +1705,8 @@ Item {
         enabled: (screen.liveViewOpen || screen.historyViewOpen) && screen.searchAvailable
             && !screen.trackArtworkOverlayOpen
             && (!screen.historyNavigationBlocked || searchPanel.showing)
-            && !(composerPanel.visible || outputsPanel.visible || sessionDjSettings.visible || musicCanvasPanel.visible
-                || momentsPanel.visible || endConfirmation.visible || replyFeedbackPopup.visible)
+            && !(composerLoader.panelVisible || outputPanelLoader.panelVisible || sessionDjSettingsLoader.panelVisible || musicCanvasPanel.panelVisible
+                || momentsPopup.panelVisible || endConfirmationLoader.panelVisible || replyFeedbackLoader.popupVisible)
         onActivated: screen.showSearch(false)
     }
     property var archiveSearchHandoff: null
@@ -1707,16 +1752,16 @@ Item {
         clearComposer()
         closePlaybackPanels()
         if (musicCanvasPanel) musicCanvasPanel.close()
-        if (momentsPanel) momentsPanel.close()
+        if (momentsPopup) momentsPopup.close()
         if (sessionIntroduction) sessionIntroduction.close()
         if (searchPanel) searchPanel.closeSearch()
         if (searchInput) searchInput.clear()
-        if (choices) choices.close()
-        if (sessionDjSettings) sessionDjSettings.close()
+        toolbarChoice.close()
+        if (sessionDjSettingsLoader) sessionDjSettingsLoader.close()
         if (moreChoices) moreChoices.close()
-        if (connectionInfo) connectionInfo.close()
-        if (endConfirmation) endConfirmation.close()
-        if (archiveDeletePanel) archiveDeletePanel.close()
+        if (connectionInfoLoader) connectionInfoLoader.close()
+        if (endConfirmationLoader) endConfirmationLoader.close()
+        if (archiveDeleteLoader) archiveDeleteLoader.close()
         if (contentDeletePanel) contentDeletePanel.close()
         if (owner) owner.clearSearch()
     }
@@ -1811,6 +1856,9 @@ Item {
     function openChoice(field, button, surface) {
         if (!sessionControlsVisible || (field === "voice" && !sessionVoiceAvailable)
                 || (surface && (field !== "mood" || surface !== trackInsightMoodSurface))) return
+        toolbarChoice.requested = true
+        const choices = toolbarChoice.item
+        if (!choices) return
         choices.fromTrackInsight = !!surface
         choices.sessionId = state.session_id
         choices.profileId = scopeProfileId
@@ -1832,11 +1880,13 @@ Item {
         onTriggered: if (screen.liveViewOpen) screen.owner.poll()
     }
     Timer {
+        objectName: "sessionArchiveInitialReadTimer"
         interval: 3000
         running: screen.historyViewOpen && screen.backend.paired && !screen.historyReadPending && !screen.searchRefreshPending
+            && !screen.currentHistory && !screen.state.history_loaded
         repeat: true
         triggeredOnStart: true
-        onTriggered: if (screen.historyViewOpen && !screen.currentHistory && !screen.state.history_loaded) screen.owner.loadHistory()
+        onTriggered: screen.owner.loadHistory()
     }
     Timer { objectName: "sessionHistoryRevalidationTimer"; interval: 15000; running: screen.historyViewOpen && screen.backend.paired; repeat: true; onTriggered: { if (!screen.state.saved_open_retry) screen.refreshHistory() } }
     Timer {
@@ -1965,7 +2015,10 @@ Item {
             const displacement = flick.contentY + flick.verticalOvershoot - flowScrollStart
             if (Math.abs(displacement) >= 3) readerDirection = displacement > 0 ? 1 : -1
         }
-        function onContentYChanged() { observeReaderMovement() }
+        function onContentYChanged() {
+            if (target.dragging) screen.popupInputActivity()
+            observeReaderMovement()
+        }
         function onVerticalOvershootChanged() { observeReaderMovement() }
         property string automaticLoadContext: ""
         property string archiveDragScope: ""
@@ -1984,6 +2037,7 @@ Item {
         function onDraggingChanged() {
             var flick = historyScroll.contentItem
             if (!flick.dragging) return
+            screen.popupInputActivity()
             archiveDragScope = historyScroll.archiveAutoPageAllowed ? screen.historyPullScope : ""
             timelineDragScope = screen.timelineExtendScope
             dragStart = flick.contentY
@@ -2133,10 +2187,8 @@ Item {
             if (!screen.owner.busy) searchPanel.scheduleTypedSearch()
         }
         function onSessionStarted(sessionId) {
-            if (screen.liveViewOpen && screen.backend.claimSessionIntroduction(sessionId)) {
-                sessionIntroduction.startedSessionId = sessionId
-                sessionIntroduction.open()
-            }
+            if (screen.liveViewOpen && screen.backend.claimSessionIntroduction(sessionId))
+                sessionIntroduction.begin(sessionId)
         }
         function onSearchUpdated() { searchPosition.restart() }
         function onContextCleared() { screen.cancelArchiveRead(); screen.clearFlowReturn(); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; readingRestore.stop(); screen.pendingReadingAnchor = ""; screen.readingOffset = 0; screen.closeTransient(); if (screen.historical) screen.navigate(screen.currentHistory ? "session" : "more"); screen.historyReadPending = false }
@@ -2158,7 +2210,7 @@ Item {
     Connections {
         target: screen.backend
         function onProfileChanged() { screen.cancelArchiveRead(); screen.clearFlowReturn(); if (screen.historyReadPending) screen.navigate(screen.historyReadKind === "current" ? "session" : "more"); historyRead.stop(); screen.historyReadProfile = ""; screen.historyReadSession = ""; screen.historyReadPending = false; screen.closeTransient(); screen.proposedMood = "groove" }
-        function onSharedSettingsChanged() { choices.sharedSettingsChanged() }
+        function onSharedSettingsChanged() { if (toolbarChoice.item) toolbarChoice.item.sharedSettingsChanged() }
     }
     component HistoryBackButton: GlassButton {
         objectName: "sessionHistoryBack"
@@ -2196,7 +2248,7 @@ Item {
                     onVisibleChanged: if (!visible && moreChoices) moreChoices.close()
                     iconName: "more"; Accessible.name: screen.tr("more")
                     implicitWidth: 52; background: Item {}
-                    onClicked: moreChoices.open()
+                    onClicked: moreChoices.showMenu()
                 }
                 GlassButton {
                     id: toolbarSearch
@@ -2218,7 +2270,7 @@ Item {
                     ToolTip.visible: hovered
                     hoverEnabled: true
                     implicitWidth: 52; background: Item {}
-                    onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeletePanel.open() }
+                    onClicked: { if (screen.owner.beginBulkHistoryDelete()) archiveDeleteLoader.open() }
                 }
                 GlassButton {
                     id: moodButton
@@ -2258,8 +2310,8 @@ Item {
                         && !screen.backend.demoMode && !!screen.backend.sharedSettings.active
                     iconName: "settings"; Accessible.name: screen.tr("shared_title")
                     implicitWidth: 52; background: Item {}
-                    onVisibleChanged: if (!visible && sessionDjSettings) sessionDjSettings.close()
-                    onClicked: sessionDjSettings.open()
+                    onVisibleChanged: if (!visible && sessionDjSettingsLoader) sessionDjSettingsLoader.close()
+                    onClicked: sessionDjSettingsLoader.showSettings()
                 }
                 GlassButton {
                     objectName: "sessionToolbarVibeCast"
@@ -2288,7 +2340,7 @@ Item {
                     iconName: "end"; Accessible.name: screen.tr("session_end")
                     enabled: !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
                     implicitWidth: 52; background: Item {}
-                    onClicked: endConfirmation.openForCurrentSession()
+                    onClicked: endConfirmationLoader.openForCurrentSession()
                 }
             }
         }
@@ -2311,7 +2363,7 @@ Item {
                     ToolTip.visible: hovered
                     hoverEnabled: true
                     implicitWidth: 52; background: Item {}
-                    onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeletePanel.open() }
+                    onClicked: { if (screen.owner.beginHistoryDelete(screen.state.timeline.session.session_id)) archiveDeleteLoader.open() }
                 }
                 GlassButton {
                     id: sessionConnectionButton
@@ -2324,7 +2376,7 @@ Item {
                     Accessible.name: screen.tr("ha_connection_status")
                     Accessible.description: screen.connectionStatusText
                     implicitWidth: 52; background: Item {}
-                    onClicked: connectionInfo.open()
+                    onClicked: connectionInfoLoader.open()
                 }
                 GlassButton {
                     id: toolbarRefresh
@@ -2475,6 +2527,18 @@ Item {
         clip: true; contentWidth: availableWidth
         contentHeight: forecastColumn.implicitHeight
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        TapHandler {
+            onPressedChanged: if (pressed) screen.popupInputActivity()
+        }
+        Connections {
+            target: forecastScroll.insetBounds.viewport
+            function onDraggingChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+            function onContentYChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+        }
         PullToRefresh {
             objectName: "sessionForecastPullToRefresh"
             flickable: forecastScroll.contentItem
@@ -2908,7 +2972,8 @@ Item {
         anchors.leftMargin: 20; anchors.rightMargin: 20
         readonly property int restingTopMargin: screen.idleWelcome && !screen.compact ? 44 : spaciousFlow ? flowSpacing : 20
         readonly property bool keyboardInset: searchPanel.inlineOpen && searchPanel.keyboardVisible
-        anchors.topMargin: screen.historical ? toolbar.y + toolbar.height : 0
+        anchors.topMargin: screen.historical || (screen.compact && screen.idleWelcome)
+            ? toolbar.y + toolbar.height : 0
         anchors.bottomMargin: keyboardInset ? searchKeyboard.height + screen.navigationBottomInset + 20 : 0
         topOverlay: (screen.idleWelcome && !screen.compact ? 0 : toolbar.y + toolbar.height - anchors.topMargin)
             + (searchPanel.inlineOpen ? restingTopMargin + activeSearchHeader.height + 12
@@ -2919,6 +2984,9 @@ Item {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         onContentHeightChanged: retainedCoverVisibility.start()
         onHeightChanged: retainedCoverVisibility.start()
+        TapHandler {
+            onPressedChanged: if (pressed) screen.popupInputActivity()
+        }
         Connections {
             target: historyScroll.contentItem
             function onContentYChanged() { retainedCoverVisibility.start() }
@@ -3151,15 +3219,30 @@ Item {
                 color: BrandTheme.colors.muted; font.pixelSize: 21
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
-            SessionStartCard {
+            Loader {
                 visible: screen.idleWelcome
+                active: !screen.lowMemoryProfile || visible
                 Layout.fillWidth: true
-                backend: screen.backend
-                ownerConfirmed: !screen.state.profile_confirmation_required && !screen.state.owner_read_only
-                    && !screen.connectionOffline
-                busy: screen.owner.busy
-                starting: screen.owner.startingSession
-                onStartRequested: function(mood) { screen.owner.start(mood) }
+                Layout.maximumWidth: screen.width > screen.height ? 960 : Infinity
+                Layout.alignment: Qt.AlignHCenter
+                sourceComponent: SessionStartCard {
+                    backend: screen.backend
+                    ownerConfirmed: !screen.state.profile_confirmation_required && !screen.state.owner_read_only
+                        && !screen.connectionOffline
+                    busy: screen.owner.busy
+                    starting: screen.owner.startingSession
+                    onStartRequested: function(mood) { screen.owner.start(mood) }
+                    onAdvancedSettingsShown: function(panel) {
+                        const flick = historyScroll.contentItem
+                        if (!historyScroll.visible || !flick || flick.dragging || flick.moving) return
+                        historyContent.ensurePolished()
+                        panel.ensurePolished()
+                        const top = panel.mapToItem(flick, 0, 0).y
+                        const bottom = flick.height - historyScroll.dockClearance
+                        const delta = Math.min(top - 12, top + panel.height + 12 - bottom)
+                        if (delta > 0) flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + delta)
+                    }
+                }
             }
             // Current music context precedes admitted native Moments, as in the Apple header.
             GlassCard {
@@ -3208,7 +3291,7 @@ Item {
                                 const output = screen.backend.outputDeviceId
                                 const observedItem = screen.backend.trackInsightPlaybackItemId
                                 if (!screen.liveViewOpen || screen.showForecast || screen.trackArtworkOverlayOpen
-                                        || outputsPanel.visible
+                                        || outputPanelLoader.panelVisible
                                         || !visible || !control.enabled || !control.transport_epoch
                                         || !item || (needsSpeaker ? observedItem && item !== observedItem
                                             : !output || item !== observedItem))
@@ -3229,7 +3312,7 @@ Item {
                                 cancelTaps()
                                 if (needsSpeaker) {
                                     if (command === "play" || command === "pause")
-                                        outputsPanel.openSpeakerChoice(artworkPlayback)
+                                        outputPanelLoader.openFrom(artworkPlayback, true)
                                     return
                                 }
                                 screen.owner.playbackArtworkCommand(screen.state.session_id,
@@ -3320,14 +3403,32 @@ Item {
                                         && screen.state.playback.state === "playing" && screen.backend.playing
                                         && screen.state.playback.item_id === screen.backend.trackInsightPlaybackItemId
                                         && screen.owner.artworkToggleCommand === "pause"
+                                    readonly property int breathingHalfCycle: 2100
+                                    readonly property real breathingMinimum: 0.97
+                                    property int breathingElapsed: 0
                                     property real breathingScale: 1
                                     scale: breathingScale
-                                    onBreathesChanged: if (!breathes) breathingScale = 1
+                                    onBreathesChanged: if (!breathes) {
+                                        breathingElapsed = 0
+                                        breathingScale = 1
+                                    }
+                                    Timer {
+                                        interval: 80
+                                        repeat: true
+                                        running: trackArtworkFrame.breathes && screen.lowMemoryProfile
+                                        onTriggered: {
+                                            const halfCycle = trackArtworkFrame.breathingHalfCycle
+                                            const elapsed = (trackArtworkFrame.breathingElapsed + interval) % (2 * halfCycle)
+                                            trackArtworkFrame.breathingElapsed = elapsed
+                                            trackArtworkFrame.breathingScale = 1 - (1 - trackArtworkFrame.breathingMinimum)
+                                                * (1 - Math.cos(Math.PI * elapsed / halfCycle)) / 2
+                                        }
+                                    }
                                     SequentialAnimation on breathingScale {
-                                        running: trackArtworkFrame.breathes
+                                        running: trackArtworkFrame.breathes && !screen.lowMemoryProfile
                                         loops: Animation.Infinite
-                                        NumberAnimation { to: 0.97; duration: 2100; easing.type: Easing.InOutSine }
-                                        NumberAnimation { to: 1; duration: 2100; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: trackArtworkFrame.breathingMinimum; duration: trackArtworkFrame.breathingHalfCycle; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 1; duration: trackArtworkFrame.breathingHalfCycle; easing.type: Easing.InOutSine }
                                     }
                                     admissionCheck: function() {
                                         return screen.owner.playbackArtwork.session_id === screen.state.session_id
@@ -3494,7 +3595,7 @@ Item {
                             checked: playbackProgressRow.favorite === true
                             iconName: checked ? "heart_filled" : "heart"
                             accessibleLabelKey: checked ? "session_favorite_remove" : "session_favorite_add"
-                            helpText: transportPanel.visible || volumePanel.visible || outputsPanel.visible
+                            helpText: transportPanel.visible || volumePanelLoader.panelVisible || outputPanelLoader.panelVisible
                                 ? "" : screen.tr(accessibleLabelKey)
                             waiting: !!playbackProgressRow.control.toggling_favorite
                         }
@@ -3527,9 +3628,16 @@ Item {
                                     id: playbackMeter
                                     objectName: "sessionPlaybackMeter"
                                     readonly property bool playing: screen.state.playback.state === "playing"
+                                    readonly property bool withinViewport: {
+                                        const flick = historyScroll.contentItem
+                                        if (!flick || !parent || flick.height <= 0) return false
+                                        const top = historyContent.y + playbackMetadata.y + playbackMetadata.contentItem.y
+                                            + playbackGrid.y + playbackProgressRow.y + insightShortcut.y + parent.y + y - flick.contentY
+                                        return top < flick.height && top + height > 0
+                                    }
                                     readonly property bool animating: visible && playing && GlassStyle.motionEnabled
                                         && screen.backend.releaseProfile !== "pi-zero-2w-arm64"
-                                        && Qt.application.state === Qt.ApplicationActive
+                                        && Qt.application.state === Qt.ApplicationActive && withinViewport
                                     property real phase: 0
                                     spacing: 2
                                     anchors.centerIn: parent
@@ -3641,7 +3749,7 @@ Item {
                             padding: 4
                             implicitHeight: Math.max(44, contentItem.implicitHeight + topPadding + bottomPadding)
                             background: Item {}
-                            onCurrentTrackClicked: outputsPanel.openForCurrentItem(outputShortcut)
+                            onCurrentTrackClicked: outputPanelLoader.openFrom(outputShortcut, false)
                         }
                         SessionPlaybackShortcut {
                             id: volumeShortcut
@@ -3663,7 +3771,7 @@ Item {
                             padding: 4
                             implicitHeight: 44
                             background: Item {}
-                            onCurrentTrackClicked: volumePanel.openForCurrentItem(volumeShortcut)
+                            onCurrentTrackClicked: volumePanelLoader.openFrom(volumeShortcut)
                             TextMetrics { id: volumeLabelWidth; font: volumeShortcut.font; text: "100%" }
                         }
                         // Required linked source stays with its playback data, not a separate Flow row.
@@ -3777,7 +3885,7 @@ Item {
                         objectName: "sessionExpandedEnd"
                         iconName: "end"; Accessible.name: screen.tr("session_end")
                         enabled: !screen.owner.lifecycleBusy && screen.state.runtime_state !== "ending"
-                        onClicked: endConfirmation.openForCurrentSession()
+                        onClicked: endConfirmationLoader.openForCurrentSession()
                     }
                 }
             }
@@ -3937,7 +4045,7 @@ Item {
                             onClicked: {
                                 var reply = screen.state.current_reply
                                 if (screen.owner.beginCurrentReplyFeedback(reply.session_id, reply.reply_id) && screen.replyFeedbackAnswer)
-                                    replyFeedbackPopup.open()
+                                    replyFeedbackLoader.open()
                             }
                         }
                     }
@@ -4086,7 +4194,7 @@ Item {
                             }
                             onFeedbackRequested: (sessionId, entryId) => {
                                 if (screen.owner.beginReplyFeedback(sessionId, entryId) && screen.replyFeedbackAnswer)
-                                    replyFeedbackPopup.open()
+                                    replyFeedbackLoader.open()
                             }
                             deletionAvailable: !modelData.inline_history_only && screen.liveViewOpen && screen.canDeleteUnrelatedContent
                                 && !screen.showForecast && !screen.vibeScapeActive && !screen.connectionOffline
@@ -4095,7 +4203,7 @@ Item {
                             flowSurface: screen
                             onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId,
                                 modelData.kind === "dj_moment")
-                            onAskAbout: (sessionId, entryId) => { if (screen.owner.selectFlowEntry(sessionId, entryId)) composerPanel.open() }
+                            onAskAbout: (sessionId, entryId) => { if (screen.owner.selectFlowEntry(sessionId, entryId)) composerLoader.open() }
                             onTellMore: (sessionId, entryId) => {
                                 screen.followQuestionReply = true
                                 if (!screen.owner.exploreFlowEntry(sessionId, entryId)) screen.followQuestionReply = false
@@ -4243,7 +4351,7 @@ Item {
                 objectName: "sessionDeleteStatus"
                 visible: screen.historical && !!screen.state.archive_delete && screen.state.archive_delete.status_available
                 text: screen.tr("session_delete_status_action"); enabled: !screen.owner.busy; Layout.fillWidth: true
-                onClicked: { if (screen.owner.checkHistoryDeleteStatus()) archiveDeletePanel.open() }
+                onClicked: { if (screen.owner.checkHistoryDeleteStatus()) archiveDeleteLoader.open() }
             }
             GlassButton {
                 objectName: "sessionDeleteRecovery"
@@ -4299,7 +4407,7 @@ Item {
                     onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId)
                     onAskAbout: (sessionId, entryId) => {
                         if (screen.state.standalone_saved_composer) screen.askAboutSavedInChat(sessionId, entryId)
-                        else if (screen.owner.selectEntry(sessionId, entryId)) { screen.navigate("session"); composerPanel.open() }
+                        else if (screen.owner.selectEntry(sessionId, entryId)) { screen.navigate("session"); composerLoader.open() }
                     }
                     onTellMore: (sessionId, entryId) => {
                         if (!screen.historyViewOpen) return
@@ -4464,7 +4572,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: screen.navigationBottomInset + 8
         readonly property real expandedWidth: screen.compact ? parent.width - 40 : Math.min(1000, parent.width - 24) * 0.75
-        readonly property bool fitsPlaceholder: !screen.draft.length && !composerPanel.visible
+        readonly property bool fitsPlaceholder: !screen.draft.length && !composerLoader.panelVisible
             && !composerLauncher.activeFocus && !screen.state.selection.kind && composerColumn.visibleChildren.length === 1
         width: fitsPlaceholder ? Math.min(expandedWidth, composerRow.implicitWidth + 2 * composerColumn.anchors.margins)
             : expandedWidth
@@ -4566,13 +4674,13 @@ Item {
                     objectName: "openSessionComposer"
                     Accessible.name: screen.tr("session_question_placeholder")
                     Layout.fillWidth: true; enabled: !screen.owner.busy
-                    onClicked: composerPanel.open()
+                    onClicked: composerLoader.open()
                     contentItem: Text { text: screen.draft || screen.tr("session_question_placeholder"); textFormat: Text.PlainText; elide: Text.ElideRight; color: BrandTheme.colors.muted; font.pixelSize: 21; verticalAlignment: Text.AlignVCenter }
                 }
                 GlassButton {
                     iconName: "send"; Accessible.name: screen.tr("session_send"); primary: true
                     enabled: !screen.owner.busy && !screen.owner.questionBusy && screen.draft.trim().length > 0
-                    onClicked: { composeInput.text = screen.draft; screen.submitQuestion() }
+                    onClicked: screen.submitQuestion()
                 }
             }
         }
@@ -4952,12 +5060,18 @@ Item {
                         return Math.round(slider.from + position * (slider.to - slider.from))
                     }
                     onPressed: function(mouse) {
+                        screen.popupInputActivity()
                         playbackPositionSlider.forceActiveFocus(Qt.MouseFocusReason)
                         epoch = playbackPositionSlider.transportEpoch
                         outputAtPress = playbackPositionSlider.outputId
                         draft = targetAt(mouse.x)
                     }
-                    onPositionChanged: function(mouse) { if (epoch > 0) draft = targetAt(mouse.x) }
+                    onPositionChanged: function(mouse) {
+                        if (epoch > 0) {
+                            screen.popupInputActivity()
+                            draft = targetAt(mouse.x)
+                        }
+                    }
                     onReleased: function(mouse) {
                         const captured = epoch
                         epoch = 0
@@ -5121,8 +5235,10 @@ Item {
         onClicked: {
             var epoch = pressedEpoch
             pressedEpoch = 0
-            if (epoch && enabled)
+            if (epoch && enabled) {
+                if (screen.trackArtworkOverlayOpen) screen.artworkTransportActivated()
                 screen.owner.playbackCommand(screen.state.session_id, screen.state.playback.item_id, commandName, epoch)
+            }
         }
     }
     component AnchoredPlaybackPopup: GlassPopup {
@@ -5152,10 +5268,11 @@ Item {
             var top = source.mapToItem(screen, 0, 0)
             var bottom = source.mapToItem(screen, source.width, source.height)
             sourceRect = Qt.rect(top.x, top.y, bottom.x - top.x, bottom.y - top.y)
-            if (prepare && !prepare()) return
+            if (prepare && !prepare()) return false
             openingControl = source
             openingScope = screen.playbackMenuScope
             open()
+            return true
         }
         onClosed: {
             reloadPending = false
@@ -5192,6 +5309,20 @@ Item {
             }
         }
     }
+    readonly property var outputPopup: outputPanelLoader.item
+    Loader {
+        id: outputPanelLoader
+        objectName: "sessionOutputLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionOutputPopup { parent: screen }
+
+        function openFrom(source, forSpeakerChoice) {
+            requested = true
+            if (!item || !item.openForCurrentItem(source, forSpeakerChoice)) requested = panelVisible
+        }
+    }
     AnchoredPlaybackPopup {
         id: transportPanel
         objectName: "sessionTransportPanel"
@@ -5212,15 +5343,37 @@ Item {
             }
         }
     }
-    AnchoredPlaybackPopup {
+    Loader {
+        id: volumePanelLoader
+        objectName: "sessionVolumeLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionVolumePopup { parent: screen }
+
+        function openFrom(source) {
+            requested = true
+            if (!item || !item.openFromControl(source, () => screen.owner.readPlaybackVolume(
+                    screen.state.session_id, screen.state.playback.item_id))) requested = panelVisible
+        }
+
+        function scheduleReload() {
+            if (item && item.opened) item.reloadPending = true
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionVolumePopup: AnchoredPlaybackPopup {
         id: volumePanel
         objectName: "sessionVolumePanel"
         wideWidth: 320
         onReloadPlayback: screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id)
-        function openForCurrentItem(source) {
-            openFromControl(source, () => screen.owner.readPlaybackVolume(screen.state.session_id, screen.state.playback.item_id))
-        }
         onAboutToHide: if (screen.owner) screen.owner.dismissPlaybackVolume()
+        onClosed: Qt.callLater(() => {
+            if (!volumePanelLoader.panelVisible) volumePanelLoader.requested = false
+        })
         contentItem: ColumnLayout {
             spacing: 12
             Text {
@@ -5294,12 +5447,16 @@ Item {
                             }
 
                             onPressed: function(mouse) {
+                                screen.popupInputActivity()
                                 sessionVolumeSlider.forceActiveFocus(Qt.MouseFocusReason)
                                 draft = valueAt(mouse.x)
                                 intentLease = sessionVolumeSlider.observationLease
                             }
                             onPositionChanged: function(mouse) {
-                                if (pressed && intentLease >= 0) draft = valueAt(mouse.x)
+                                if (pressed && intentLease >= 0) {
+                                    screen.popupInputActivity()
+                                    draft = valueAt(mouse.x)
+                                }
                             }
                             onReleased: function(mouse) {
                                 var lease = intentLease
@@ -5386,7 +5543,7 @@ Item {
             }
         }
     }
-    AnchoredPlaybackPopup {
+    component SessionOutputPopup: AnchoredPlaybackPopup {
         id: outputsPanel
         objectName: "sessionOutputPanel"
         wideWidth: 360
@@ -5410,11 +5567,10 @@ Item {
         readonly property string pendingOutputName: pendingOutput ? screen.outputDisplayName(pendingOutput.name, true) : ""
         readonly property bool switchingOutput: !!pendingOutput && screen.state.playback_control.status === "sending"
             && screen.state.playback_control.pending_command === "set_output"
-        function openForCurrentItem(source) {
-            openFromControl(source, () => screen.owner.readPlaybackOutputs(screen.state.session_id, screen.state.playback.item_id))
-        }
-        function openSpeakerChoice(source) {
-            openFromControl(source, () => {
+        function openForCurrentItem(source, forSpeakerChoice) {
+            return openFromControl(source, () => {
+                if (!forSpeakerChoice) return screen.owner.readPlaybackOutputs(
+                    screen.state.session_id, screen.state.playback.item_id)
                 if (!screen.owner.requestSessionSpeakerChoice(screen.state.session_id,
                         screen.state.playback.item_id, screen.state.playback_control.transport_epoch))
                     return false
@@ -5477,6 +5633,9 @@ Item {
                 screen.owner.cancelPlaybackIntent()
             }
         }
+        onClosed: Qt.callLater(() => {
+            if (!outputPanelLoader.panelVisible) outputPanelLoader.requested = false
+        })
         contentItem: ColumnLayout {
             id: outputLayout
             spacing: 16
@@ -5540,6 +5699,11 @@ Item {
                 keyNavigationEnabled: false
                 // A late inventory read may not rewind newer user scrolling.
                 onMovementStarted: outputsPanel.refreshAnchor = null
+                onDraggingChanged: if (dragging) screen.popupInputActivity()
+                onContentYChanged: if (dragging) screen.popupInputActivity()
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
                 function rememberPosition() {
                     if (moving) return null
                     for (let index = 0; index < count; index++) {
@@ -5683,17 +5847,56 @@ Item {
             }
         }
     }
-    LiveImpressionPhotoViewer {
-        id: photoViewer
-        translate: screen.tr
-        lowMemory: screen.lowMemoryProfile
+    Loader {
+        id: photoViewerLoader
+        property bool requested: false
+        readonly property bool holdsRequestedResult: !!item && item.holdsRequestedResult
+        active: !screen.lowMemoryProfile || requested
+
+        function openFrom(frame) {
+            if (!frame || !frame.visible || !frame.photo.source) return
+            requested = true
+            if (item) item.openFrom(frame)
+        }
+
+        sourceComponent: LiveImpressionPhotoViewer {
+            parent: screen
+            translate: screen.tr
+            lowMemory: screen.lowMemoryProfile
+            onInputActivity: screen.popupInputActivity()
+            onClosed: Qt.callLater(() => {
+                if (photoViewerLoader.item && !photoViewerLoader.item.visible)
+                    photoViewerLoader.requested = false
+            })
+        }
     }
-    SessionIntroduction {
+    Loader {
         id: sessionIntroduction
-        parent: Overlay.overlay
-        translate: screen.tr
-        activeSessionId: screen.state.session_id
-        targets: [toolbar, composerDock, artworkPlayback, screen.introductionNavigationTarget]
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function begin(sessionId) {
+            requested = true
+            if (item) {
+                item.startedSessionId = sessionId
+                item.open()
+            }
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: SessionIntroduction {
+            parent: Overlay.overlay
+            translate: screen.tr
+            activeSessionId: screen.state.session_id
+            targets: [toolbar, composerDock, artworkPlayback, screen.introductionNavigationTarget]
+            onClosed: Qt.callLater(() => {
+                if (!sessionIntroduction.panelVisible) sessionIntroduction.requested = false
+            })
+        }
     }
     component RequestedMomentChoice: GlassButton {
         id: row
@@ -5752,20 +5955,60 @@ Item {
             }
         }
     }
-    GlassPopup {
+    component MomentsScrollView: ScrollView {
+        id: scroll
+        Layout.fillWidth: true
+        Layout.preferredHeight: contentHeight
+        Layout.fillHeight: true
+        contentWidth: availableWidth
+        clip: true
+        TapHandler {
+            onPressedChanged: if (pressed) screen.popupInputActivity()
+        }
+        Connections {
+            target: scroll.contentItem
+            function onDraggingChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+            function onContentYChanged() {
+                if (target.dragging) screen.popupInputActivity()
+            }
+        }
+    }
+    Loader {
+        id: momentsPopup
+        objectName: "sessionRequestedMomentsLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        readonly property bool panelOpened: !!item && item.opened
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: RequestedMomentsPopup { parent: screen }
+
+        function openFrom(avatar) {
+            if (!screen.momentsMenuAvailable) return
+            requested = true
+            if (!item || !item.openFrom(avatar)) requested = panelVisible
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component RequestedMomentsPopup: GlassPopup {
         id: momentsPanel
         objectName: "sessionRequestedMomentsPanel"
         property Item opener: null
         readonly property bool showingForYou: !!screen.owner && screen.owner.forYouDetailOpen === true
         readonly property bool forYouAvailable: !!screen.owner && screen.owner.forYouAvailable === true
-        property string manuallyHeldResult: ""
-        readonly property var detail: screen.requestedMoments ? screen.requestedMoments.presentation : ({})
+        property string manuallyHeldScope: ""
+        readonly property var detail: screen.requestedMomentPresentation
         readonly property bool pending: detail.state === "pending" || detail.state === "cancelling"
         readonly property string resultId: (detail.card || {}).moment_id || ""
-        readonly property bool manualReadingHeld: resultId.length > 0 && resultId === manuallyHeldResult
+        readonly property string readingScope: resultId ? detail.generation + ":" + resultId : ""
+        readonly property bool manualReadingHeld: !!readingScope && readingScope === manuallyHeldScope
         readonly property bool readingHeld: opened && !showingForYou && resultId.length > 0
             && (manualReadingHeld || contentDeletePanel.visible || (momentsScroll.contentItem && momentsScroll.contentItem.moving)
-                || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewer.holdsRequestedResult)
+                || (requestedCard.item && requestedCard.item.impressionExpanded) || photoViewerLoader.holdsRequestedResult)
         readonly property bool resultInViewport: {
             const card = requestedCard.item
             const viewport = momentsScroll.contentItem
@@ -5782,7 +6025,7 @@ Item {
         readonly property var readingPresentation: resultId ? {
             moment: resultId, generation: detail.generation, visible: resultInViewport, held: readingHeld
         } : null
-        onResultIdChanged: manuallyHeldResult = ""
+        onReadingScopeChanged: manuallyHeldScope = ""
         onReadingPresentationChanged: {
             const current = readingPresentation
             if (current) Qt.callLater(function() {
@@ -5815,12 +6058,11 @@ Item {
             }
         }
         function openFrom(avatar) {
-            if (!screen.momentsMenuAvailable) return
             const momentsOpened = screen.requestedMoments && screen.requestedMoments.open()
-            if (momentsOpened || forYouAvailable) {
-                opener = avatar
-                open()
-            }
+            if (!momentsOpened && !forYouAvailable) return false
+            opener = avatar
+            open()
+            return true
         }
         function returnFromForYou() {
             if (screen.owner) screen.owner.closeForYou()
@@ -5836,11 +6078,14 @@ Item {
         }
         onClosed: {
             if (showingForYou) returnFromForYou()
-            manuallyHeldResult = ""
+            manuallyHeldScope = ""
             if (screen.requestedMoments) screen.requestedMoments.close()
             if (opener && opener.visible && screen.momentsMenuAvailable)
                 opener.forceActiveFocus(Qt.PopupFocusReason)
             opener = null
+            Qt.callLater(() => {
+                if (!momentsPopup.panelVisible) momentsPopup.requested = false
+            })
         }
         contentItem: ColumnLayout {
             spacing: 12
@@ -5872,13 +6117,8 @@ Item {
                     onClicked: momentsPanel.close()
                 }
             }
-            ScrollView {
+            MomentsScrollView {
                 visible: momentsPanel.showingForYou
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredHeight: contentHeight
-                clip: true
-                contentWidth: availableWidth
                 SessionForYouCard {
                     width: parent.width
                     offer: screen.owner ? screen.owner.forYouOffer : ({})
@@ -5890,14 +6130,9 @@ Item {
                     }
                 }
             }
-            ScrollView {
+            MomentsScrollView {
                 id: momentsScroll
                 visible: !momentsPanel.showingForYou
-                Layout.fillWidth: true
-                Layout.preferredHeight: contentHeight
-                Layout.fillHeight: true
-                contentWidth: availableWidth
-                clip: true
                 ColumnLayout {
                     width: momentsScroll.availableWidth
                     spacing: 10
@@ -5998,7 +6233,7 @@ Item {
                                     const context = momentsPanel.detail.subject_context || {}
                                     const header = [context.artist, context.album, context.track_title]
                                     return [modelData.subject_title, modelData.subject_subtitle]
-                                        .filter((line, index, lines) => !!line && !header.includes(line)
+                                        .filter((line, index, lines) => !!line && line !== modelData.title && !header.includes(line)
                                             && lines.indexOf(line) === index)
                                 }
                                 objectName: "sessionRequestedMoment-" + modelData.type_id
@@ -6077,12 +6312,19 @@ Item {
             }
             GlassButton {
                 objectName: "keepReadingRequestedMoment"
+                property string pressedScope: ""
                 visible: !momentsPanel.showingForYou && momentsPanel.resultId.length > 0
                 checked: momentsPanel.manualReadingHeld
                 text: screen.tr(checked ? "ask_moments_release_reading" : "ask_moments_keep_reading")
                 wrapText: true
                 Layout.fillWidth: true
-                onClicked: momentsPanel.manuallyHeldResult = checked ? "" : momentsPanel.resultId
+                onPressed: pressedScope = momentsPanel.readingScope
+                onCanceled: pressedScope = ""
+                onClicked: {
+                    if (pressedScope && pressedScope === momentsPanel.readingScope)
+                        momentsPanel.manuallyHeldScope = checked ? "" : pressedScope
+                    pressedScope = ""
+                }
             }
             GlassButton {
                 objectName: "refreshRequestedMomentChoices"
@@ -6112,11 +6354,33 @@ Item {
             }
         }
     }
-    GlassPopup {
+    Loader {
+        id: composerLoader
+        objectName: "sessionComposerLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        property bool keyboardShifted: false
+        property bool keyboardNumbers: false
+        property bool keyboardAccents: false
+        property var draftCursor: null
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionComposerPopup { parent: screen }
+
+        function open() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionComposerPopup: GlassPopup {
         id: composerPanel
         objectName: "sessionComposerPanel"
         property bool keyboardVisible: true
         property bool examplesOpen: false
+        function clearInput() { composeInput.clear() }
         function closeExamples() {
             if (!examplesOpen) return
             examplesOpen = false
@@ -6132,8 +6396,20 @@ Item {
             keyboardVisible = true
             composeInput.text = screen.draft
             composeInput.forceActiveFocus()
+            const cursor = composerLoader.draftCursor
+            if (cursor && cursor.revision === screen.draftEditRevision)
+                composeInput.cursorPosition = cursor.position
         }
-        onClosed: closeExamples()
+        onClosed: {
+            closeExamples()
+            composerLoader.draftCursor = {
+                revision: screen.draftEditRevision,
+                position: composeInput.cursorPosition
+            }
+            Qt.callLater(() => {
+                if (!composerLoader.panelVisible) composerLoader.requested = false
+            })
+        }
         Connections {
             target: screen.backend
             function onAskDjHelpSelected(text, placeholder, revision) {
@@ -6187,25 +6463,29 @@ Item {
                     }
                 }
             }
-            AskDjExamples {
-                objectName: "sessionAskDjHelpPanel"
+            Loader {
                 visible: composerPanel.examplesOpen
-                refreshContext: visible && composerPanel.opened && screen.liveViewOpen && !screen.connectionOffline
-                    && !screen.backend.versionMismatchVisible && screen.state.composer_available && !screen.state.selection.kind
-                    && (screen.backend.demoMode || (screen.backend.backendAvailable && screen.backend.musicBackendAvailable))
-                    ? JSON.stringify([screen.composerContext, screen.backend.language, screen.backend.musicBackendId,
-                        screen.state.playback.item_id, screen.state.playback.state, screen.state.playback.title,
-                        screen.state.playback.artist, screen.state.playback.album, screen.state.playback.source_url,
-                        screen.state.mood, screen.state.persona, screen.state.presence]) : ""
+                active: !screen.lowMemoryProfile || composerPanel.examplesOpen
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(340, screen.height * 0.36)
-                backend: screen.backend
-                canChoose: !screen.owner.busy && !screen.owner.questionBusy
-                    && !screen.state.selection.kind && composeInput.text === ""
-                onRefreshRequested: screen.backend.openSessionAskDjHelp()
-                onCloseRequested: composerPanel.closeExamples()
-                onExampleChosen: entryId => screen.backend.selectAskDjHelp(entryId, screen.draftEditRevision)
-                onSuggestionChosen: entryId => screen.backend.selectAskDjSuggestion(entryId, screen.draftEditRevision)
+                sourceComponent: AskDjExamples {
+                    objectName: "sessionAskDjHelpPanel"
+                    refreshContext: visible && composerPanel.opened && screen.liveViewOpen && !screen.connectionOffline
+                        && !screen.backend.versionMismatchVisible && screen.state.composer_available && !screen.state.selection.kind
+                        && (screen.backend.demoMode || (screen.backend.backendAvailable && screen.backend.musicBackendAvailable))
+                        ? JSON.stringify([screen.composerContext, screen.backend.language, screen.backend.musicBackendId,
+                            screen.state.playback.item_id, screen.state.playback.state, screen.state.playback.title,
+                            screen.state.playback.artist, screen.state.playback.album, screen.state.playback.source_url,
+                            screen.state.mood, screen.state.persona, screen.state.presence]) : ""
+                    backend: screen.backend
+                    canChoose: !screen.owner.busy && !screen.owner.questionBusy
+                        && !screen.state.selection.kind && composeInput.text === ""
+                    onActivity: screen.popupInputActivity()
+                    onRefreshRequested: screen.backend.openSessionAskDjHelp()
+                    onCloseRequested: composerPanel.closeExamples()
+                    onExampleChosen: entryId => screen.backend.selectAskDjHelp(entryId, screen.draftEditRevision)
+                    onSuggestionChosen: entryId => screen.backend.selectAskDjSuggestion(entryId, screen.draftEditRevision)
+                }
             }
             ContributionSelection {
                 visible: !!screen.state.selection.kind
@@ -6213,6 +6493,7 @@ Item {
                 preview: screen.state.selection_preview || ({})
                 previewObjectName: "sessionSelectedContributionPreview"
                 translate: screen.tr
+                onInputActivity: screen.popupInputActivity()
                 onCleared: screen.owner.clearSelection()
             }
             TextField {
@@ -6222,12 +6503,14 @@ Item {
                 placeholderText: screen.tr("session_question_placeholder")
                 Accessible.name: screen.tr("session_question_placeholder")
                 maximumLength: 4000; selectByMouse: true; font.pixelSize: screen.compact ? 22 : 30
-                onTextChanged: {
-                    screen.draft = text
-                    screen.draftEditRevision += 1
-                }
+                onTextChanged: screen.draft = text
                 onAccepted: screen.submitQuestion()
-                TapHandler { onTapped: composerPanel.keyboardVisible = true }
+                TapHandler {
+                    onTapped: {
+                        screen.popupInputActivity()
+                        composerPanel.keyboardVisible = true
+                    }
+                }
                 Keys.onPressed: function(event) {
                     if (inputMethodComposing || (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
                     const modifiers = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier | Qt.ShiftModifier)
@@ -6242,6 +6525,12 @@ Item {
                 id: composerKeyboard
                 objectName: "sessionComposerKeyboard"
                 lazyKeys: screen.lowMemoryProfile
+                shifted: composerLoader.keyboardShifted
+                numbers: composerLoader.keyboardNumbers
+                accents: composerLoader.keyboardAccents
+                onShiftedChanged: composerLoader.keyboardShifted = shifted
+                onNumbersChanged: composerLoader.keyboardNumbers = numbers
+                onAccentsChanged: composerLoader.keyboardAccents = accents
                 visible: composerPanel.keyboardVisible && !composerPanel.examplesOpen
                 docked: true
                 keyHeight: screen.compact ? 44 : Math.max(44, Math.min(88, Math.floor(screen.height / 10)))
@@ -6249,6 +6538,7 @@ Item {
                 keyGap: screen.compact ? 4 : 8
                 Layout.fillWidth: true; target: composeInput; backend: screen.backend
                 submitIcon: "send"; submitLabel: screen.tr("session_send")
+                onActivity: screen.popupInputActivity()
                 onSubmitted: screen.submitQuestion()
                 onDismissed: composerPanel.keyboardVisible = false
             }
@@ -6514,7 +6804,12 @@ Item {
                     Accessible.name: screen.searchLabel
                     selectByMouse: true
                     onTextEdited: searchPanel.editSearch()
-                    TapHandler { onTapped: searchPanel.keyboardVisible = true }
+                    TapHandler {
+                        onTapped: {
+                            searchPanel.keyboardVisible = true
+                            if (!searchPanel.inlineOpen) screen.popupInputActivity()
+                        }
+                    }
                     onAccepted: searchPanel.acceptSearchInput()
                 }
                 GlassButton {
@@ -6603,6 +6898,18 @@ Item {
                 Layout.leftMargin: searchPanel.bodyMargin; Layout.rightMargin: searchPanel.bodyMargin
                 contentWidth: availableWidth; clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                Connections {
+                    target: searchScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                }
                 background: Item {
                     objectName: "sessionSearchEmpty"
                     visible: searchPanel.noMatches
@@ -6751,9 +7058,15 @@ Item {
                 onEdited: searchPanel.editSearch()
                 onSubmitted: searchPanel.acceptSearchInput()
                 onDismissed: searchPanel.keyboardVisible = false
+                onActivity: if (!searchPanel.inlineOpen) screen.popupInputActivity()
             }
     }
-    GlassPopup {
+    Loader {
+        visible: screen.liveViewOpen && !!screen.owner.momentTrackInsight.status
+        active: !screen.lowMemoryProfile || visible
+        sourceComponent: MomentInsightPopup { parent: screen }
+    }
+    component MomentInsightPopup: GlassPopup {
         id: momentInsight
         objectName: "sessionMomentInsight"
         readonly property var detail: screen.owner.momentTrackInsight
@@ -6852,6 +7165,18 @@ Item {
                 Layout.preferredHeight: Math.min(momentInsightContent.implicitHeight, screen.height * 0.58)
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                Connections {
+                    target: momentInsightScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                }
                 Binding {
                     target: momentInsightScroll.contentItem
                     property: "flickableDirection"
@@ -7026,62 +7351,153 @@ Item {
             }
         }
     }
-    GlassPopup {
-        id: sessionDjSettings
-        objectName: "sessionDjSettings"
-        focus: true
-        anchors.centerIn: parent
-        width: Math.min(screen.width - 32, 560)
-        height: Math.min(screen.height - 32, djSettingsEditor.implicitHeight + topPadding + bottomPadding)
-        padding: 20; modal: true; dim: false
-        background: GlassSurface { elevated: true }
-        contentItem: ScrollView {
-            id: djSettingsScroll
-            clip: true; contentWidth: availableWidth; contentHeight: djSettingsEditor.implicitHeight
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            Loader {
-                id: djSettingsEditor
-                active: sessionDjSettings.visible
-                width: djSettingsScroll.availableWidth
-                sourceComponent: SharedSettingsPanel {
-                    backend: screen.backend
-                    fields: ["gender", "announcement_output"]
+    Loader {
+        id: sessionDjSettingsLoader
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function showSettings() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: GlassPopup {
+            id: sessionDjSettings
+            objectName: "sessionDjSettings"
+            parent: screen
+            focus: true
+            anchors.centerIn: parent
+            width: Math.min(screen.width - 32, 560)
+            height: Math.min(screen.height - 32, djSettingsEditor.implicitHeight + topPadding + bottomPadding)
+            padding: 20; modal: true; dim: false
+            background: GlassSurface { elevated: true }
+            onClosed: Qt.callLater(() => {
+                if (!sessionDjSettingsLoader.panelVisible) sessionDjSettingsLoader.requested = false
+            })
+            contentItem: ScrollView {
+                id: djSettingsScroll
+                clip: true; contentWidth: availableWidth; contentHeight: djSettingsEditor.implicitHeight
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                Connections {
+                    target: djSettingsScroll.contentItem
+                    function onDraggingChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                    function onContentYChanged() {
+                        if (target.dragging) screen.popupInputActivity()
+                    }
+                }
+                Loader {
+                    id: djSettingsEditor
+                    active: sessionDjSettings.visible
+                    width: djSettingsScroll.availableWidth
+                    sourceComponent: SharedSettingsPanel {
+                        backend: screen.backend
+                        fields: ["gender", "announcement_output"]
+                    }
                 }
             }
         }
     }
-    GlassPopup {
+    Loader {
         id: moreChoices
-        focus: true
-        x: 20; y: toolbar.y + toolbar.height + 8
-        width: Math.min(screen.width - 40, 420); padding: 16
-        modal: true; dim: false
-        background: GlassSurface { elevated: true }
-        contentItem: ColumnLayout {
-            spacing: 10
-            GlassButton {
-                objectName: "sessionMoreSearch"
-                visible: screen.searchAvailable
-                text: screen.tr("session_search"); iconName: "search"
-                Layout.fillWidth: true
-                onClicked: { moreChoices.close(); screen.showSearch() }
-            }
-            GlassButton {
-                objectName: "sessionMoreMusicCanvas"
-                visible: screen.musicCanvasAvailable
-                iconName: "image"
-                foregroundColor: screen.musicCanvas?.activeOnToolbar ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
-                text: screen.tr("canvas_open"); Layout.fillWidth: true
-                onClicked: { moreChoices.close(); musicCanvasPanel.showCanvas() }
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function showMenu() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: GlassPopup {
+            parent: screen
+            objectName: "sessionMoreChoices"
+            focus: true
+            x: 20; y: toolbar.y + toolbar.height + 8
+            width: Math.min(screen.width - 40, 420); padding: 16
+            modal: true; dim: false
+            background: GlassSurface { elevated: true }
+            onClosed: Qt.callLater(() => {
+                if (!moreChoices.panelVisible) moreChoices.requested = false
+            })
+            contentItem: ColumnLayout {
+                spacing: 10
+                GlassButton {
+                    objectName: "sessionMoreSearch"
+                    visible: screen.searchAvailable
+                    text: screen.tr("session_search"); iconName: "search"
+                    Layout.fillWidth: true
+                    onClicked: { moreChoices.close(); screen.showSearch() }
+                }
+                GlassButton {
+                    objectName: "sessionMoreMusicCanvas"
+                    visible: screen.musicCanvasAvailable
+                    iconName: "image"
+                    foregroundColor: screen.musicCanvas?.activeOnToolbar ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
+                    text: screen.tr("canvas_open"); Layout.fillWidth: true
+                    onClicked: { moreChoices.close(); musicCanvasPanel.showCanvas() }
+                }
             }
         }
     }
-    MusicCanvasPanel {
+    Loader {
         id: musicCanvasPanel
-        controller: screen.musicCanvas
-        translate: screen.tr
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function showCanvas() {
+            if (!screen.musicCanvasAvailable) return
+            requested = true
+            if (item) item.showCanvas()
+            if (!panelVisible) requested = false
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: MusicCanvasPanel {
+            parent: screen
+            controller: screen.musicCanvas
+            translate: screen.tr
+            onActivity: screen.popupInputActivity()
+            onClosed: Qt.callLater(() => {
+                if (!musicCanvasPanel.panelVisible) musicCanvasPanel.requested = false
+            })
+        }
     }
-    ConnectionStatusPopup {
+    Loader {
+        id: connectionInfoLoader
+        objectName: "sessionConnectionInfoLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionConnectionInfo {}
+
+        function open() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionConnectionInfo: ConnectionStatusPopup {
         sourceControl: sessionConnectionButton
         id: connectionInfo
         objectName: "sessionConnectionInfo"
@@ -7095,6 +7511,9 @@ Item {
             stopDemoOnClose = false
             if (recover && screen.visible && screen.pairingRecoveryNeeded) screen.pairingRecoveryRequested()
             if (stopDemo && screen.visible && screen.backend.demoMode) screen.stopDemoRequested()
+            Qt.callLater(() => {
+                if (!connectionInfoLoader.panelVisible) connectionInfoLoader.requested = false
+            })
         }
         contentItem: ColumnLayout {
             ConnectionStatusPopup.Heading {
@@ -7171,7 +7590,24 @@ Item {
             }
         }
     }
-    GlassPopup {
+    Loader {
+        id: toolbarChoice
+        objectName: "sessionToolbarChoiceLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: SessionToolbarChoice {
+            onClosed: Qt.callLater(() => {
+                if (!toolbarChoice.panelVisible) toolbarChoice.requested = false
+            })
+        }
+    }
+    component SessionToolbarChoice: GlassPopup {
         id: choices
         objectName: "sessionToolbarChoice"
         property bool fromTrackInsight: false
@@ -7277,9 +7713,11 @@ Item {
                     && !screen.backend.sharedSettings.operation_unknown))
         y: fromTrackInsight ? trackInsightTop : toolbar.y + toolbar.height + 12
         width: Math.min(screen.width - 24, 560); padding: 22
+        height: field === "voice" ? Math.min(implicitHeight, Math.max(0, screen.height - y - 12)) : implicitHeight
         modal: true; dim: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onAboutToShow: voiceCatalog.contentY = 0
         onOpened: if (!settings.available) checkSettings(false)
         onClosed: {
             settingsAction = ""
@@ -7362,22 +7800,49 @@ Item {
                 color: BrandTheme.colors.text
                 Layout.fillWidth: true
             }
-            Flow {
+            Flickable {
+                id: voiceCatalog
+                objectName: "sessionToolbarVoiceCatalog"
                 visible: !choices.iconPicker
                 Layout.fillWidth: true
-                spacing: 10
-                Repeater {
-                    model: choices.iconPicker ? [] : choices.options
-                    GlassButton {
-                        required property var modelData
-                        text: modelData.label_key ? screen.tr(modelData.label_key) : modelData.label || ""
-                        checked: choices.isSelected(modelData)
-                        enabled: choices.canSubmit && choices.voiceOptionAllowed(modelData)
-                        objectName: "sessionToolbarOption"
-                        onClicked: {
-                            if (!choices.canSubmit || !choices.voiceOptionAllowed(modelData)) return
-                            if (checked) choices.close()
-                            else choices.submit(modelData.value)
+                Layout.fillHeight: true
+                Layout.preferredHeight: contentHeight
+                Layout.maximumHeight: contentHeight
+                clip: true
+                contentWidth: width
+                contentHeight: voiceChoices.implicitHeight
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                onContentYChanged: if (dragging) screen.popupInputActivity()
+                TapHandler {
+                    onPressedChanged: if (pressed) screen.popupInputActivity()
+                }
+                ScrollBar.vertical: ScrollBar {}
+                Flow {
+                    id: voiceChoices
+                    width: voiceCatalog.width
+                    spacing: 10
+                    Repeater {
+                        model: choices.iconPicker ? [] : choices.options
+                        GlassButton {
+                            required property var modelData
+                            text: modelData.label_key ? screen.tr(modelData.label_key) : modelData.label || ""
+                            width: Math.min(implicitWidth, voiceChoices.width)
+                            implicitHeight: Math.max(56, contentItem.implicitHeight + topPadding + bottomPadding)
+                            wrapText: true
+                            checked: choices.isSelected(modelData)
+                            enabled: choices.canSubmit && choices.voiceOptionAllowed(modelData)
+                            objectName: "sessionToolbarOption"
+                            onActiveFocusChanged: {
+                                if (activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason))
+                                    voiceCatalog.contentY = Math.max(y + height - voiceCatalog.height,
+                                                                    Math.min(y, voiceCatalog.contentY))
+                            }
+                            onClicked: {
+                                if (!choices.canSubmit || !choices.voiceOptionAllowed(modelData)) return
+                                if (checked) choices.close()
+                                else choices.submit(modelData.value)
+                            }
                         }
                     }
                 }
@@ -7533,6 +7998,18 @@ Item {
             contentWidth: availableWidth
             contentHeight: vibeCastContent.implicitHeight
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            TapHandler {
+                onPressedChanged: if (pressed) screen.popupInputActivity()
+            }
+            Connections {
+                target: vibeCastFormScroll.contentItem
+                function onDraggingChanged() {
+                    if (target.dragging) screen.popupInputActivity()
+                }
+                function onContentYChanged() {
+                    if (target.dragging) screen.popupInputActivity()
+                }
+            }
             Loader {
                 id: vibeCastContent
                 width: vibeCastFormScroll.availableWidth
@@ -7816,8 +8293,14 @@ Item {
                     Accessible.name: screen.tr("vibescape_dynamics")
                     Component.onCompleted: value = confirmedValue
                     onConfirmedValueChanged: if (!pressed) value = confirmedValue
-                    onPressedChanged: if (!pressed) submit()
-                    onMoved: if (!pressed) submit()
+                    onPressedChanged: {
+                        if (pressed) screen.popupInputActivity()
+                        else submit()
+                    }
+                    onMoved: {
+                        screen.popupInputActivity()
+                        if (!pressed) submit()
+                    }
                     function submit() {
                         const desired = value
                         value = confirmedValue
@@ -7885,7 +8368,25 @@ Item {
         deletion: screen.contentDeletion
         compact: screen.compact
     }
-    GlassPopup {
+    Loader {
+        id: archiveDeleteLoader
+        objectName: "sessionArchiveDeleteLoader"
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        readonly property bool panelOpened: !!item && item.opened
+        active: !screen.lowMemoryProfile || requested
+        sourceComponent: SessionArchiveDeletePopup { parent: screen }
+
+        function open() {
+            requested = true
+            if (item) item.open()
+        }
+
+        function close() {
+            if (panelVisible) item.close()
+        }
+    }
+    component SessionArchiveDeletePopup: GlassPopup {
         id: archiveDeletePanel
         objectName: "sessionDeletePanel"
         readonly property bool bulk: screen.state.archive_delete.kind === "bulk"
@@ -7894,6 +8395,9 @@ Item {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onAboutToHide: screen.owner.cancelHistoryDelete()
+        onClosed: Qt.callLater(() => {
+            if (!archiveDeleteLoader.panelVisible) archiveDeleteLoader.requested = false
+        })
         background: GlassSurface { elevated: true }
         contentItem: ColumnLayout {
             spacing: screen.compact ? 14 : 18
@@ -7932,7 +8436,25 @@ Item {
             GlassButton { objectName: "sessionDeleteCancel"; text: screen.tr((screen.state.archive_delete.status === "reading" && !screen.state.archive_delete.attempted) || screen.state.archive_delete.status === "confirm" ? "cancel" : "close"); Layout.fillWidth: true; onClicked: archiveDeletePanel.close() }
         }
     }
-    GlassPopup {
+    Loader {
+        id: endConfirmationLoader
+        property bool requested: false
+        readonly property bool panelVisible: !!item && item.visible
+        active: !screen.lowMemoryProfile || requested
+
+        function openForCurrentSession() {
+            if (!screen.state.session_id) return
+            requested = true
+            if (item) item.openForCurrentSession()
+        }
+
+        function close() {
+            if (item) item.close()
+        }
+
+        sourceComponent: SessionEndDialog { parent: screen }
+    }
+    component SessionEndDialog: GlassPopup {
         id: endConfirmation
         objectName: "sessionEndConfirmation"
         property string expectedSessionId: ""
@@ -7951,6 +8473,9 @@ Item {
         onClosed: {
             expectedSessionId = ""
             confirmedMood = ""
+            Qt.callLater(() => {
+                if (!endConfirmationLoader.panelVisible) endConfirmationLoader.requested = false
+            })
         }
         contentItem: ColumnLayout {
             spacing: screen.compact ? 14 : 18

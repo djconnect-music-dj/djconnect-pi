@@ -238,6 +238,16 @@ def rounded_cover_case():
         fresh_status(True)
         wait_until(lambda: frame.property("scale") < 0.999, 1200)
         assert frame.property("scale") >= 0.97
+        if width == 720:
+            scales = []
+
+            def sample_scale():
+                scales.append(frame.scale())
+
+            frame.scaleChanged.connect(sample_scale)
+            QTest.qWait(640)
+            frame.scaleChanged.disconnect(sample_scale)
+            assert 0 < len(scales) <= 12, len(scales)
         playback = owner._session["broadcast"]["playback"]
         playback["state"] = "paused"
         owner.changed.emit()
@@ -321,6 +331,15 @@ try:
     backend.playback.is_playing = True
     backend.playingChanged.emit()
     wait_until(lambda: record.property("rotation") > 0, 1000)
+    rotation_updates = []
+
+    def sample_rotation():
+        rotation_updates.append(record.rotation())
+
+    record.rotationChanged.connect(sample_rotation)
+    QTest.qWait(640)
+    record.rotationChanged.disconnect(sample_rotation)
+    assert 0 < len(rotation_updates) <= 23, len(rotation_updates)
     backend.playback.is_playing = False
     backend.playingChanged.emit()
     paused_rotation = record.property("rotation")
@@ -366,7 +385,15 @@ try:
     assert not window.property("trackArtworkControlsOpen")
     assert overlay()
     reveal_controls()
-    observe_control_timeout()
+    QTest.qWait(3100)
+    with patch.object(owner, "playbackCommand", return_value=True) as command:
+        click(window, item("sessionPlaybackNext"))
+        command.assert_called_once()
+        assert command.call_args.args[2] == "next"
+        QTest.qWait(2350)
+        assert controls()
+        wait_until(lambda: not controls(), 4000)
+        assert overlay()
     reveal_controls()
     observe_control_timeout()
     reveal_controls()

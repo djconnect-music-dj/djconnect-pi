@@ -10,10 +10,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .i18n import normalize_language
+from .language import normalize_language
 
 CLIENT_TYPE = "raspberry_pi"
-PROTOCOL_VERSION = "4.1.26"
+PROTOCOL_VERSION = "4.1.27"
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "djconnect-pi" / "config.json"
 DEFAULT_LOG_LEVEL = "OFF"
 DEFAULT_UPDATE_REPO = "djconnect-music-dj/djconnect-pi-releases"
@@ -46,6 +46,7 @@ class Config:
     demo_music_dna_opt_in_seen: bool = False
     return_to_now_seconds: int = 60
     screen_brightness_percent: int = 100
+    reduce_motion: bool = False
     language: str = field(default_factory=lambda: default_language_from_system())
     language_follows_system: bool = False
     log_file: str = str(DEFAULT_LOG_PATH)
@@ -121,6 +122,7 @@ def load_config(path: Path) -> Config:
     cfg.screen_timeout_seconds = max(0, int(cfg.screen_timeout_seconds))
     cfg.return_to_now_seconds = _normalize_return_to_now_seconds(cfg.return_to_now_seconds)
     cfg.screen_brightness_percent = max(10, min(100, int(cfg.screen_brightness_percent)))
+    cfg.reduce_motion = cfg.reduce_motion is True
     cfg.mood = _optional_mood(cfg.mood)
     cfg.dj_announcement_output = normalize_dj_announcement_output(
         cfg.dj_announcement_output,

@@ -1,5 +1,6 @@
 import QtQuick
 import "BrandTheme.js" as BrandTheme
+import "DJSessionMenuDrawing.js" as MenuDrawing
 
 Canvas {
         id: menuIcon
@@ -25,11 +26,6 @@ Canvas {
             }
         }
 
-        DJSessionMenuSymbol {
-            anchors.fill: parent
-            visible: menuIcon.iconName === "session"
-            iconColor: menuIcon.iconColor
-        }
         implicitWidth: 32
         implicitHeight: 32
         onIconNameChanged: requestPaint()
@@ -44,6 +40,10 @@ Canvas {
             var ctx = getContext("2d")
             var w = width
             var h = height
+            if (iconName === "session") {
+                MenuDrawing.draw(ctx, w, h, menuIcon.iconColor, [])
+                return
+            }
             var s = Math.min(w, h)
             var x = (w - s) / 2
             var y = (h - s) / 2

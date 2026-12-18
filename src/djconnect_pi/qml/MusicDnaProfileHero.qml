@@ -9,12 +9,14 @@ GlassCard {
     required property string description
     required property string mood
     required property bool animate
+    readonly property real illustrationBottom: topPadding + illustration.y + illustration.height
     property bool compact: true
     hero: true
     padding: compact ? 14 : 22
     spacing: 10
 
     Item {
+        id: illustration
         Layout.fillWidth: true
         Layout.preferredHeight: heroCard.compact ? 142 : 220
         Accessible.ignored: true
@@ -55,11 +57,24 @@ GlassCard {
             readonly property string startColor: MoodTheme.moodColor(paletteMood, "toastStart")
             readonly property string midColor: MoodTheme.moodColor(paletteMood, "toastMid")
             readonly property string endColor: MoodTheme.moodColor(paletteMood, "toastEnd")
+            readonly property var strands: {
+                const result = []
+                for (let index = 0; index < 28; index++) {
+                    const progress = index / 27
+                    const color = progress < 0.5 ? MoodTheme.mix(startColor, midColor, progress * 2)
+                        : MoodTheme.mix(midColor, endColor, progress * 2 - 1)
+                    result.push({
+                        progress: progress,
+                        connector: BrandTheme.alpha(color, "58"),
+                        left: color,
+                        right: BrandTheme.alpha(color, "A8")
+                    })
+                }
+                return result
+            }
             property real phase: 0
             onPhaseChanged: requestPaint()
-            onStartColorChanged: requestPaint()
-            onMidColorChanged: requestPaint()
-            onEndColorChanged: requestPaint()
+            onStrandsChanged: requestPaint()
             anchors.fill: parent
 
             Timer {
@@ -73,16 +88,13 @@ GlassCard {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
                 const amplitude = Math.min(width * 0.25, height * 1.12)
-                for (let index = 0; index < 28; index++) {
-                    const progress = index / 27
-                    const y = height * (0.10 + progress * 0.80)
-                    const displacement = amplitude * Math.sin(progress * 4 * Math.PI + phase)
+                for (const strand of strands) {
+                    const y = height * (0.10 + strand.progress * 0.80)
+                    const displacement = amplitude * Math.sin(strand.progress * 4 * Math.PI + phase)
                     const left = width / 2 + displacement
                     const right = width / 2 - displacement
-                    const color = progress < 0.5 ? MoodTheme.mix(startColor, midColor, progress * 2)
-                        : MoodTheme.mix(midColor, endColor, progress * 2 - 1)
-                    ctx.strokeStyle = BrandTheme.alpha(color, "58")
-                    ctx.fillStyle = color
+                    ctx.strokeStyle = strand.connector
+                    ctx.fillStyle = strand.left
                     ctx.lineWidth = 1
                     ctx.beginPath()
                     ctx.moveTo(left, y)
@@ -91,7 +103,7 @@ GlassCard {
                     ctx.beginPath()
                     ctx.arc(left, y, 3.8, 0, 2 * Math.PI)
                     ctx.fill()
-                    ctx.fillStyle = BrandTheme.alpha(color, "A8")
+                    ctx.fillStyle = strand.right
                     ctx.beginPath()
                     ctx.arc(right, y, 2.8, 0, 2 * Math.PI)
                     ctx.fill()

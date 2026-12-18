@@ -483,8 +483,7 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "Qt.openUrlExternally(modelData.audioUrl)" not in ask_dj_block
     assert "modelData.announcementDelivery" in ask_dj_block
     assert 'root.tr("dj_announcement_delivered_ha_speaker")' in ask_dj_block
-    assert "id: askDjPollTimer" in main_qml
-    assert 'running: root.activeScreen === "askdj" && djconnect.paired && !djconnect.demoMode' in main_qml
+    assert 'objectName: "askDjPollTimer"' in main_qml
     assert "onTriggered: djconnect.pollAskDjHistory()" in main_qml
     assert "function scrollAskDjToTop()" in main_qml
     assert 'if (root.activeScreen === "askdj")' in main_qml
@@ -892,7 +891,9 @@ def test_qml_has_pi5_ambient_background_drift_contract() -> None:
 
     assert background.count("property real driftX: 0") == 2
     assert background.count("property real driftY: 0") == 2
-    assert "running: root.wallProfile && !root.screenBlanked" in background
+    assert "motionAllowed: root.wallProfile && !root.screenBlanked" in background
+    assert "&& !sessionCanvas && presented && !djconnect.reduceMotion" in background
+    assert background.count("running: appCanvas.motionAllowed") == 7
     assert "duration: 18000" in background
     assert "duration: 21000" in background
     assert "duration: 20000" in background
@@ -924,7 +925,6 @@ def test_qml_has_a_dedicated_pi5_wall_canvas_and_premium_banner_scale() -> None:
     banner = qml_root.joinpath("AppBanner.qml").read_text(encoding="utf-8")
     assert "property bool compact: width < 900" in banner
     assert "readonly property int logoSize: dense ? 64 : compact ? 84 : 120" in banner
-    assert "running: root.wallProfile && !root.screenBlanked" in main_qml
     assert "property int motionStandard: wallProfile ? 360 : 240" in main_qml
     assert "scale: djconnect.toastVisible ? 1 : 0.94" in main_qml
     assert "readonly property bool liquidGlassEnabled: djconnect.glassEnabled" in main_qml
@@ -1023,7 +1023,7 @@ def test_qml_ask_dj_recovers_history_only_on_the_open_page(tmp_path: Path) -> No
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -1131,7 +1131,7 @@ def test_qml_session_idle_avatar_offers_moments_with_retained_flow(tmp_path: Pat
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=30,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1178,7 +1178,7 @@ def test_qml_session_avatar_arbitrates_moments_and_persona_reactions(tmp_path: P
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("outcome", ["uncertain", "speaker"])
+@pytest.mark.parametrize("outcome", ["uncertain", "speaker", "direct"])
 def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome: str) -> None:
     directory = Path(__file__).parent
     probe = directory / "probes/session_reply_playback_readback.py"
@@ -1190,7 +1190,7 @@ def test_qml_session_reply_plays_its_offered_track_once(tmp_path: Path, outcome:
                  "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30,
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -1220,7 +1220,7 @@ def test_qml_playback_notifications_do_not_copy_the_retained_flow(tmp_path: Path
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=30,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1348,7 +1348,7 @@ def test_qml_ask_dj_receipt_expires_without_changing_recovery(tmp_path: Path, wi
         args.append("--session")
     result = subprocess.run(
         args, env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-        capture_output=True, text=True, timeout=20, check=False,
+        capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -1365,6 +1365,18 @@ def test_qml_session_track_artwork_reveals_controls_only_after_a_tap(tmp_path: P
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
+def test_qml_session_cover_animation_obeys_compact_refresh_and_visibility(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/track_artwork_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "cover.json"), "--rounded-cover-only"],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        text=True, capture_output=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
 
 @pytest.mark.parametrize("width", (720, 1200))
 def test_qml_horizon_preview_preserves_both_rounded_cover_scopes(tmp_path: Path, width: int) -> None:

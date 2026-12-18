@@ -3348,7 +3348,7 @@ class SessionController(QObject):
             matches = []
             for record in reversed(self._demo_archives.values()):
                 header = record["session"]
-                if (needle in _archive_search_text(self.formatArchiveTiming(header))
+                if needle and (needle in _archive_search_text(self.formatArchiveTiming(header))
                         or any(needle in _archive_search_text(demo_search_body(row)) for row in record["entries"])):
                     matches.append(header)
             self._archive_search = {"query": query, "sessions": matches, "complete": True}

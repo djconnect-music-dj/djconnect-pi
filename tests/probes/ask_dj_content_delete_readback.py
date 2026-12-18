@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QDeadlineTimer, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QDeadlineTimer, QObject, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -265,6 +265,9 @@ try:
                       "session_turn": {"context": {}}}],
     })
     QTest.qWait(170)
+    feedback_loader = window.findChild(QObject, "askDjFeedbackLoader")
+    assert feedback_loader is not None
+    assert (feedback_loader.property("item") is not None) == (width == 1200)
     open_message_menu(content, right_click=True)
     click(visible_item(content, "sessionFlowContext-feedback"))
     QTest.qWait(150)
@@ -275,6 +278,16 @@ try:
     if close_feedback is not None:
         click(close_feedback)
         QTest.qWait(150)
+    assert not feedback_loader.property("popupVisible")
+    assert (feedback_loader.property("item") is not None) == (width == 1200)
+    open_message_menu(content, right_click=True)
+    click(visible_item(content, "sessionFlowContext-feedback"))
+    QTest.qWait(150)
+    assert feedback_loader.property("popupVisible")
+    backend._set_backend_available(False)
+    QTest.qWait(150)
+    assert not feedback_loader.property("popupVisible")
+    assert (feedback_loader.property("item") is not None) == (width == 1200)
     swipe_back_from_edge()
     assert window.property("activeScreen") == "more"
 finally:

@@ -44,19 +44,27 @@ ColumnLayout {
                 enabled: card.offer.can_choose === true
                 Layout.fillWidth: true
                 id: option
-                Layout.preferredHeight: card.compact ? 48 : 122
+                Layout.preferredHeight: Math.max(card.compact ? 48 : 122,
+                    optionLabel.contentHeight + topPadding + bottomPadding
+                    + (card.compact ? 0 : optionArtwork.Layout.minimumHeight + optionContent.spacing))
                 Layout.preferredWidth: 1
+                Layout.alignment: Qt.AlignTop
                 cornerRadius: 16
                 contentItem: ColumnLayout {
+                    id: optionContent
                     spacing: 6
                     RecipeLandscape {
+                        id: optionArtwork
                         visible: !card.compact
                         direction: option.modelData.direction
                         mood: option.modelData.mood
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumHeight: 68
                     }
                     Text {
+                        id: optionLabel
+                        objectName: "sessionForYouOptionLabel"
                         text: option.text
                         color: option.foregroundColor
                         textFormat: Text.PlainText
@@ -104,8 +112,11 @@ ColumnLayout {
             required property var modelData
             objectName: "sessionForYouOutput-" + modelData.action_id
             text: modelData.label
+            wrapText: true
+            topPadding: 10
+            bottomPadding: 10
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
+            Layout.preferredHeight: Math.max(48, contentItem.implicitHeight + topPadding + bottomPadding)
             onClicked: card.actionRequested("select", modelData.action_id)
         }
     }

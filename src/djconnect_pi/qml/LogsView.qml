@@ -10,6 +10,7 @@ Item {
     property bool confirmationOpen: false
     property bool findShortcutEnabled: true
     signal clearRequested()
+    signal inputActivity()
 
     readonly property bool compact: width < 900
     readonly property int inset: compact ? 14 : 26
@@ -312,6 +313,11 @@ Item {
                 spacing: 3
                 activeFocusOnTab: true
                 keyNavigationEnabled: true
+                onDraggingChanged: if (dragging) view.inputActivity()
+                onContentYChanged: if (dragging) view.inputActivity()
+                TapHandler {
+                    onPressedChanged: if (pressed) view.inputActivity()
+                }
                 onActiveFocusChanged: {
                     if (!activeFocus) return
                     const item = currentItem
@@ -431,6 +437,12 @@ Item {
         onOpened: {
             selectionText.forceActiveFocus()
             selectionText.selectAll()
+            Qt.callLater(() => {
+                if (lineSelection.opened) {
+                    const viewport = selectionScroll.contentItem
+                    viewport.contentY = viewport.originY
+                }
+            })
         }
         onAboutToHide: view.selectedLine = null
         contentItem: ColumnLayout {
@@ -442,16 +454,34 @@ Item {
                 color: BrandTheme.colors.text
             }
             ScrollView {
+                id: selectionScroll
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(64, Math.min(selectionText.implicitHeight, view.height / 2))
                 contentWidth: availableWidth
                 clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: ScrollBar {
+                    objectName: "logsLineSelectionScrollBar"
+                    policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                    orientation: Qt.Vertical
+                    interactive: true
+                    width: 36
+                    height: selectionScroll.availableHeight
+                    minimumSize: Math.min(1, 32 / height)
+                    leftPadding: 13
+                    rightPadding: 13
+                    onPressedChanged: if (pressed) view.inputActivity()
+                    onPositionChanged: if (pressed) view.inputActivity()
+                }
                 TextArea {
                     id: selectionText
                     objectName: "logsLineSelectionText"
+                    width: selectionScroll.availableWidth
+                    rightPadding: Math.max(leftPadding, selectionScroll.effectiveScrollBarWidth)
                     text: view.selectedLine ? view.selectedLine.text : ""
                     textFormat: TextEdit.PlainText
                     readOnly: true
+                    persistentSelection: true
                     selectByMouse: true
                     selectByKeyboard: true
                     wrapMode: TextEdit.Wrap

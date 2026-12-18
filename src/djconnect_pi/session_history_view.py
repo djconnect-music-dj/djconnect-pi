@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from html import escape
 from importlib.resources import files
-from unicodedata import normalize
+from unicodedata import combining, normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
@@ -277,13 +277,26 @@ def flow_contributions(entries, admitted_moments, session_id):
 
 
 def _highlight_spans(body, marks):
-    # The caller supplies validated or locally computed UTF-16 ranges.
+    if not isinstance(marks, list) or not 1 <= len(marks) <= 100:
+        raise SessionError("invalid")
     indices = {0: 0}
     offset = 0
     for index, char in enumerate(body):
-        offset += len(char.encode("utf-16-le")) // 2
+        codepoint = ord(char)
+        if 0xD800 <= codepoint <= 0xDFFF:
+            raise SessionError("invalid")
+        offset += 2 if codepoint > 0xFFFF else 1
         indices[offset] = index + 1
-    return [(indices[mark["start_utf16"]], indices[mark["start_utf16"] + mark["length_utf16"]]) for mark in marks]
+    spans = []
+    for mark in marks:
+        if not isinstance(mark, dict):
+            raise SessionError("invalid")
+        start, length = mark.get("start_utf16"), mark.get("length_utf16")
+        if (type(start) is not int or type(length) is not int or length <= 0
+                or start not in indices or start + length not in indices):
+            raise SessionError("invalid")
+        spans.append((indices[start], indices[start + length]))
+    return spans
 
 
 def _highlighted_playback(body, playback, spans):
@@ -342,12 +355,46 @@ def demo_search_body(row):
     return " · ".join(value for value in (playback.get("title"), playback.get("artist"), playback.get("album")) if value)
 
 
+def _canonical_casefold(value):
+    return normalize("NFD", normalize("NFD", value).casefold())
+
+
+def _demo_search_spans(body, needle):
+    folded = _canonical_casefold(body)
+    start = folded.find(needle)
+    if start < 0:
+        return []
+
+    # Map whole source character boundaries so case folding cannot highlight
+    # half of an expansion or ignore a combining accent at the end of a match.
+    boundaries = {0: 0}
+    source_start = folded_end = 0
+    for source_end in range(1, len(body) + 1):
+        if source_end < len(body) and combining(body[source_end]):
+            continue
+        folded_end += len(_canonical_casefold(body[source_start:source_end]))
+        boundaries[folded_end] = source_end
+        source_start = source_end
+
+    spans = []
+    while start >= 0:
+        end = start + len(needle)
+        if start in boundaries and end in boundaries:
+            spans.append((boundaries[start], boundaries[end]))
+            start = folded.find(needle, end)
+        else:
+            start = folded.find(needle, start + 1)
+    return spans
+
+
 def demo_search_matches(entries, query):
-    pattern = re.compile(re.escape(query), re.IGNORECASE)
+    needle = _canonical_casefold(query)
+    if not needle:
+        return []
     matches = []
     for row in entries:
         body = demo_search_body(row)
-        spans = [match.span() for match in pattern.finditer(body)]
+        spans = _demo_search_spans(body, needle)
         if spans:
             matches.append({**row, "highlighted_text": _render_highlighted_spans(body, spans),
                             "highlighted_playback": _highlighted_playback(body, row.get("historical_playback", {}), spans)})
@@ -357,6 +404,7 @@ def demo_search_matches(entries, query):
 def search_page(response, session_id, query, *, now=None):
     if (not isinstance(response, dict) or response.get("session_id") != session_id
             or response.get("query") != query or not isinstance(response.get("revision"), str)
+            or response.get("normalization") != "NFKC-casefold" or response.get("highlight_units") != "utf16"
             or not response["revision"] or type(response.get("complete")) is not bool):
         raise SessionError("invalid")
     matches = response.get("matches")
@@ -369,27 +417,11 @@ def search_page(response, session_id, query, *, now=None):
     total = response.get("total_count")
     if total is not None and (type(total) is not int or total < len(matches) or not response["complete"]):
         raise SessionError("invalid")
-    for row in matches:
-        marks = row.get("highlights")
-        body = text(row.get("text"))
-        if not isinstance(marks, list) or not 1 <= len(marks) <= 100:
-            raise SessionError("invalid")
-        boundaries = {0}
-        offset = 0
-        for char in body:
-            offset += len(char.encode("utf-16-le")) // 2
-            boundaries.add(offset)
-        for mark in marks:
-            if (not isinstance(mark, dict) or type(mark.get("start_utf16")) is not int
-                    or type(mark.get("length_utf16")) is not int or mark["length_utf16"] <= 0
-                    or mark["start_utf16"] not in boundaries
-                    or mark["start_utf16"] + mark["length_utf16"] not in boundaries):
-                raise SessionError("invalid")
     result = deepcopy(response)
     result["matches"] = presented_history({"entries": matches})["entries"]
     for row in result["matches"]:
-        body = row["text"]
-        spans = _highlight_spans(body, row["highlights"])
+        body = text(row.get("text"))
+        spans = _highlight_spans(body, row.get("highlights"))
         row["highlighted_text"] = _render_highlighted_spans(body, spans)
         row["highlighted_playback"] = _highlighted_playback(body, row.get("historical_playback", {}), spans)
     return result

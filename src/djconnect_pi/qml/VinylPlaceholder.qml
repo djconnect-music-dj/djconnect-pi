@@ -15,13 +15,18 @@ GlassSurface {
         objectName: "vinylRecord"
         width: parent.width * 0.66; height: width
         anchors.centerIn: parent; radius: width / 2
-        NumberAnimation on rotation {
-            from: 0
-            to: 360
-            duration: 12000
-            loops: Animation.Infinite
-            paused: !(card.playing && card.visible && GlassStyle.awake && !GlassStyle.reduceMotion
-                && Qt.application.state === Qt.ApplicationActive)
+        Timer {
+            interval: 33
+            repeat: true
+            running: card.playing && card.visible && GlassStyle.awake && !GlassStyle.reduceMotion
+                && Qt.application.state === Qt.ApplicationActive
+            property double lastFrameAt: 0
+            onRunningChanged: if (running) lastFrameAt = Date.now()
+            onTriggered: {
+                const now = Date.now()
+                record.rotation = (record.rotation + Math.max(0, now - lastFrameAt) * 360 / 12000) % 360
+                lastFrameAt = now
+            }
         }
         gradient: Gradient {
             GradientStop { position: 0; color: "#1F2133" }

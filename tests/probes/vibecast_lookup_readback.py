@@ -18,7 +18,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
@@ -315,6 +315,25 @@ try:
     assert abs(slider.property("value") - 0.4) < 0.001
     publish(busy=False, can_edit_remote=True, remote={**remote, "dynamics": value})
     assert abs(slider.property("value") - value) < 0.001
+    before_drag = len(commands)
+    screen_blanking = QSignalSpy(window.screenBlankedChanged)
+    backend.cfg.screen_timeout_seconds = 1
+    backend.screenTimeoutChanged.emit()
+    assert QMetaObject.invokeMethod(window, "restartIdleTimer")
+    QTest.qWait(430)
+    start = slider.mapToScene(QPointF(slider.width() * 0.7, slider.height() / 2)).toPoint()
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, start)
+    assert slider.property("pressed")
+    for offset in (0.06, 0.12, 0.18):
+        QTest.qWait(260)
+        end = start - QPoint(round(slider.width() * offset), 0)
+        QTest.mouseMove(window, end)
+    assert screen_blanking.count() == 0 and len(commands) == before_drag
+    backend.cfg.screen_timeout_seconds = 0
+    backend.screenTimeoutChanged.emit()
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, end)
+    assert len(commands) == before_drag + 1 and commands[-1][0] == "remote_dynamics"
+    publish(busy=False, can_edit_remote=True, remote={**remote, "dynamics": commands[-1][1]})
     stop = item("sessionVibeCastStop")
     assert stop.isEnabled()
     if width == 720:

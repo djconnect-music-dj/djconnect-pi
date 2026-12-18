@@ -31,6 +31,7 @@ GlassCard {
         && !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy
         && (!settings.error || settings.error === "offline"))
     signal startRequested(string mood)
+    signal advancedSettingsShown(Item panel)
     padding: compact ? 24 : 32 * ipadScale
     spacing: compact ? 18 : 29 * ipadScale
     background: Rectangle {
@@ -78,10 +79,14 @@ GlassCard {
     }
     Component.onCompleted: { if (visible && !backend.demoMode) backend.pollSharedSettings() }
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 16
+        columns: 2
+        columnSpacing: card.compact ? 16 : 36
+        rowSpacing: card.compact ? card.spacing : 16 * card.ipadScale
         Text {
+            Layout.row: 0
+            Layout.column: 0
             text: card.tr("session_welcome")
             textFormat: Text.PlainText
             color: BrandTheme.colors.text
@@ -91,28 +96,39 @@ GlassCard {
             Layout.fillWidth: true
         }
         SessionWelcomeArtwork {
-            Layout.preferredWidth: card.compact ? 76 : 84 * card.ipadScale
-            Layout.preferredHeight: width
+            objectName: "sessionWelcomeArtwork"
+            Layout.row: 0
+            Layout.column: 1
+            Layout.rowSpan: card.compact ? 1 : 3
+            Layout.preferredWidth: card.compact ? 76 : 280
+            Layout.preferredHeight: Layout.preferredWidth
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
         }
-    }
-    Text {
-        objectName: "sessionWelcomeTitle"
-        text: card.tr("session_welcome_title")
-        textFormat: Text.PlainText
-        color: BrandTheme.colors.text
-        font.pixelSize: card.compact ? 37 : 42 * card.ipadScale
-        font.bold: true
-        wrapMode: Text.Wrap
-        Layout.fillWidth: true
-        Accessible.role: Accessible.Heading
-    }
-    Text {
-        text: card.tr("session_welcome_lead")
-        textFormat: Text.PlainText
-        color: BrandTheme.colors.muted
-        font.pixelSize: card.compact ? 19 : 17 * card.ipadScale
-        wrapMode: Text.Wrap
-        Layout.fillWidth: true
+        Text {
+            objectName: "sessionWelcomeTitle"
+            Layout.row: 1
+            Layout.column: 0
+            Layout.columnSpan: card.compact ? 2 : 1
+            text: card.tr("session_welcome_title")
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.text
+            font.pixelSize: card.compact ? 37 : 42 * card.ipadScale
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+            Accessible.role: Accessible.Heading
+        }
+        Text {
+            Layout.row: 2
+            Layout.column: 0
+            Layout.columnSpan: card.compact ? 2 : 1
+            text: card.tr("session_welcome_lead")
+            textFormat: Text.PlainText
+            color: BrandTheme.colors.muted
+            font.pixelSize: card.compact ? 19 : 17 * card.ipadScale
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
     }
     RowLayout {
         Layout.fillWidth: true
@@ -272,10 +288,20 @@ GlassCard {
         onClicked: card.advancedSettingsOpen = !card.advancedSettingsOpen
     }
     Loader {
+        id: advancedSettings
         active: card.visible && card.advancedSettingsOpen && !card.backend.demoMode
             && card.backend.paired && !card.settings.active
         visible: active
         Layout.fillWidth: true
+        onLoaded: revealAfterLayout.restart()
+        Timer {
+            id: revealAfterLayout
+            interval: 32
+            onTriggered: {
+                if (advancedSettings.visible && advancedSettings.item)
+                    card.advancedSettingsShown(advancedSettings.item)
+            }
+        }
         sourceComponent: SharedSettingsPanel {
             backend: card.backend
             fields: ["voice", "gender", "announcement_output"]
