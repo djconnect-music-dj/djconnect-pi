@@ -436,8 +436,9 @@ function itemHtml(item, command) {{
   const art = item.imageUrl ? `<img class="thumb" src="${{escapeHtml(item.imageUrl)}}" alt="">` : `<span class="thumb" aria-hidden="true">♪</span>`;
   const title = escapeHtml(item.title || '-');
   const sub = escapeHtml(item.subtitle || '');
-  const usable = !!item.uri;
-  const encoded = encodeURIComponent(JSON.stringify(item)).replaceAll("'", '%27');
+  const payload = item.uri ? mediaPayload(command, item) : null;
+  const usable = payload !== null;
+  const encoded = usable ? encodeURIComponent(JSON.stringify(payload)).replaceAll("'", '%27') : '';
   const action = usable ? `onclick="playMedia('${{command}}','${{encoded}}')"` : 'disabled';
   const play = usable ? '<span class="play" aria-hidden="true">▶</span>' : '';
   return `<button type="button" class="item" ${{action}}>${{art}}<span><span class="item-title">${{title}}</span><span class="item-sub">${{sub}}</span></span>${{play}}</button>`;
@@ -467,11 +468,8 @@ function mediaPayload(command, item) {{
   }}
   return {{value:value, play:true}};
 }}
-function playMedia(command, encodedItem) {{
-  const item = JSON.parse(decodeURIComponent(encodedItem));
-  const payload = mediaPayload(command, item);
-  if (!payload) return;
-  cmd(command, payload);
+function playMedia(command, encodedPayload) {{
+  cmd(command, JSON.parse(decodeURIComponent(encodedPayload)));
 }}
 const gameDefs = [
   {{id:'pong', key:'game_pong'}}, {{id:'asteroids', key:'game_asteroids'}}, {{id:'fly', key:'game_fly'}}, {{id:'pacman', key:'game_pacman'}}
