@@ -67,6 +67,14 @@ Item {
     readonly property bool savedReplyActionsBusy: replyActionsBusy || (historical && backend.askDjBusy)
     readonly property bool conversationDraftEnabled: liveViewOpen && !showForecast && !vibeScapeActive
         && state.composer_available && !draft.length && !state.selection.kind && !owner.busy && !owner.questionBusy
+    function askAboutHistoryEntry(sessionId, entryId) {
+        if (state.standalone_saved_composer) {
+            askAboutSavedInChat(sessionId, entryId)
+        } else if (owner.selectEntry(sessionId, entryId)) {
+            navigate("session")
+            composerLoader.open()
+        }
+    }
     function openConversationDraft(prompt) {
         if (!conversationDraftEnabled || !prompt) return
         draft = prompt
@@ -4428,10 +4436,7 @@ Item {
                         && (screen.state.contribution_exploration || screen.state.standalone_exploration)
                     deletionAvailable: screen.canDeleteUnrelatedContent
                     onDeleteEntry: (sessionId, entryId) => screen.deleteContent("entry", sessionId, entryId)
-                    onAskAbout: (sessionId, entryId) => {
-                        if (screen.state.standalone_saved_composer) screen.askAboutSavedInChat(sessionId, entryId)
-                        else if (screen.owner.selectEntry(sessionId, entryId)) { screen.navigate("session"); composerLoader.open() }
-                    }
+                    onAskAbout: (sessionId, entryId) => screen.askAboutHistoryEntry(sessionId, entryId)
                     onTellMore: (sessionId, entryId) => {
                         if (!screen.historyViewOpen) return
                         if (screen.state.standalone_exploration) {
