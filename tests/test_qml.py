@@ -333,7 +333,6 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "wrapMode: Text.Wrap" in logs_qml
     assert 'text: view.tr("log") + ": " + view.backend.logFile' in logs_qml
     assert "djconnect.cachedImageUrl(modelData.imageUrl)" not in main_qml
-    assert "source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : \"\"" in main_qml
     assert "sourceSize.width: 68" in main_qml
     assert "sourceSize.height: 68" in main_qml
     assert "sourceSize.width: width" in main_qml
@@ -497,7 +496,9 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "modelData.isOutput" in ask_dj_block
     assert "modelData.items || []" in ask_dj_block
     assert "modelData.time ||" in ask_dj_block
-    assert 'source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""' in ask_dj_block
+    artwork_source = 'source: djconnect.askDjArtworkUrl(modelData.imageUrl || "", djconnect.haUrl)'
+    assert ask_dj_block.count(artwork_source) == 2
+    assert 'source: djconnect.askDjArtworkUrl(attachmentCard.modelData.url || "", djconnect.haUrl)' in ask_dj_block
     assert 'text: modelData.isOutput ? root.tr(modelData.outputActive ? "ask_dj_output_active" : "activate")' in ask_dj_block
     assert 'modelData.isMedia ? root.tr("play_now")' in ask_dj_block
     assert "onClicked: activateAction()" in ask_dj_block
