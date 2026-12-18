@@ -523,13 +523,14 @@ def _first_present(data: dict[str, object], keys: tuple[str, ...]) -> object:
 
 
 def _read_tail_text(path: Path, max_bytes: int) -> str:
-    if not path.exists():
+    try:
+        with path.open("rb") as handle:
+            end = handle.seek(0, 2)
+            start = max(0, end - max_bytes)
+            handle.seek(start)
+            data = handle.read(end - start)
+    except FileNotFoundError:
         return ""
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        if size > max_bytes:
-            handle.seek(-max_bytes, 2)
-        data = handle.read()
     return data.decode("utf-8", errors="replace")
 
 

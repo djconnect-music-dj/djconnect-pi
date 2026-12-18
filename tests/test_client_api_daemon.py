@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
@@ -298,6 +299,30 @@ def test_portal_logs_are_local_even_when_paired(tmp_path, monkeypatch):
     save_config(path, Config(log_file=str(log), log_level="OFF"))
     assert daemon._portal_logs() == {"success": True, "enabled": False, "logs": ""}
     client.assert_not_called()
+
+
+def test_portal_log_tail_keeps_its_size_when_records_are_appended(tmp_path, monkeypatch):
+    log = tmp_path / "client.log"
+    original = b"old line\nlast line\n"
+    log.write_bytes(original)
+
+    class GrowingLog(BytesIO):
+        def read(self, size=-1):
+            position = self.tell()
+            self.seek(0, 2)
+            self.write(b"more records\n")
+            self.seek(position)
+            return super().read(size)
+
+    monkeypatch.setattr(Path, "open", lambda *_args, **_kwargs: GrowingLog(original))
+    assert client_api_daemon._read_tail_text(log, len(b"last line\n")) == "last line\n"
+
+
+def test_portal_log_tail_handles_rotation_before_open(tmp_path, monkeypatch):
+    log = tmp_path / "client.log"
+    log.write_text("before rotation", encoding="utf-8")
+    monkeypatch.setattr(Path, "open", Mock(side_effect=FileNotFoundError))
+    assert client_api_daemon._read_tail_text(log, 16) == ""
 
 
 def test_client_api_daemon_portal_state_includes_diagnostics(tmp_path: Path, monkeypatch) -> None:
