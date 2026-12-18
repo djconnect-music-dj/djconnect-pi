@@ -1260,9 +1260,10 @@ BrandWindow {
         readonly property var searchableItems: searching
             ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
         readonly property var matches: {
+            if (!query) return visibleItems
             const term = searchText(query)
             return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
-                : visibleItems
+                : []
         }
         signal refreshRequested()
         signal profileReloadRequested()

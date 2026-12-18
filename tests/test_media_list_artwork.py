@@ -21,7 +21,7 @@ def test_media_list_artwork_rounds_visible_tiles_only(tmp_path, width):
 def probe(width, path):
     from unittest.mock import Mock, patch
 
-    from PySide6.QtCore import QTimer, QUrl, Slot
+    from PySide6.QtCore import Qt, QTimer, QUrl, Slot
     from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QImage
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
@@ -165,6 +165,15 @@ def probe(width, path):
             assert not tile.property("roundedSource").toString()
             assert wait_for(lambda tile=tile: find(tile, "mediaArtworkFallback"))
             assert not find(tile, "mediaArtworkRounded")
+            search = find(window.contentItem(), "mediaSearchOpen")
+            point = search.mapToScene(search.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+            field = wait_for(lambda: find(window.contentItem(), "mediaSearchInput"))
+            field.setProperty("text", "\u0301")
+            count = wait_for(lambda: find(window.contentItem(), "mediaSearchMatchCount"))
+            assert count.property("text") == "0"
+            field.setProperty("text", "Fíxture 1")
+            assert count.property("text") == "1 / 11"
         assert app is not None
     finally:
         delete(window)
