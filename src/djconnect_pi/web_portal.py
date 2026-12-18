@@ -299,11 +299,15 @@ let settingsTimer = 0;
 let toastTimer = 0;
 let nextStateRead = 0;
 let appliedStateRead = 0;
+let translatedLanguage = '';
 const I18N = {portal_i18n_json};
 function currentLanguage() {{ return state.settings?.language || 'en'; }}
 function t(key) {{ const lang = currentLanguage(); return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }}
 function translateStatic() {{
-  document.documentElement.lang = currentLanguage();
+  const language = currentLanguage();
+  if (language === translatedLanguage) return;
+  translatedLanguage = language;
+  document.documentElement.lang = language;
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   renderGameShell();
 }}
