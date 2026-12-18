@@ -472,7 +472,21 @@ function playMedia(command, encodedItem) {{
 const gameDefs = [
   {{id:'pong', key:'game_pong'}}, {{id:'asteroids', key:'game_asteroids'}}, {{id:'fly', key:'game_fly'}}, {{id:'pacman', key:'game_pacman'}}
 ];
-let game = {{id:'pong', score:0, high:JSON.parse(localStorage.getItem('djconnect-pi-game-high')||'{{}}'), playing:false, t:0, pause:0, flash:0, ex:[]}};
+const gameHighScoreKey = 'djconnect-pi-game-high';
+function loadGameHighScores() {{
+  try {{
+    const saved = JSON.parse(localStorage.getItem(gameHighScoreKey) || '{{}}');
+    const high = {{}};
+    for (const {{id}} of gameDefs) {{
+      const score = saved?.[id];
+      if (Number.isSafeInteger(score) && score >= 0) high[id] = score;
+    }}
+    return high;
+  }} catch (_) {{
+    return {{}};
+  }}
+}}
+let game = {{id:'pong', score:0, high:loadGameHighScores(), playing:false, t:0, pause:0, flash:0, ex:[]}};
 function sfx(kind) {{
   try {{
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -491,7 +505,11 @@ function gameSetScore(v) {{
   game.score = v;
   if ((game.high[game.id] || 0) < v) {{
     game.high[game.id] = v;
-    localStorage.setItem('djconnect-pi-game-high', JSON.stringify(game.high));
+    try {{
+      localStorage.setItem(gameHighScoreKey, JSON.stringify(game.high));
+    }} catch (_) {{
+      /* Keep the current round available when browser storage is disabled. */
+    }}
   }}
 }}
 function gameReset(playing = game.playing) {{
