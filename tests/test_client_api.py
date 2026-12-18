@@ -191,7 +191,7 @@ def test_web_portal_media_buttons_and_refresh_are_clickable() -> None:
     assert "none.textContent=t('none')" in html
     assert "setBusy('refreshButton',true,t('refreshing'))" in html
     assert "refreshAll(true)" in html
-    assert "scrollLogsToBottom()" in html
+    assert "renderLogs(data.logs || '',true)" in html
     assert "setBusy('logsRefreshButton',true,t('refreshing'))" in html
 
 

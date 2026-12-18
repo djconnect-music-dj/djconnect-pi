@@ -419,9 +419,17 @@ function setBusy(id, busy, label) {{
     el.disabled = false;
   }}
 }}
-function scrollLogsToBottom() {{
+function renderLogs(text, reset=false) {{
   const logs = document.getElementById('logs');
-  logs.scrollTop = logs.scrollHeight;
+  if (logs.textContent === text) {{
+    if (reset) logs.scrollTop = logs.scrollHeight;
+    return;
+  }}
+  const selection = window.getSelection();
+  if (!reset && selection && !selection.isCollapsed && selection.containsNode(logs, true)) return;
+  const followTail = reset || logs.scrollHeight - logs.clientHeight - logs.scrollTop <= 2;
+  logs.textContent = text;
+  if (followTail) logs.scrollTop = logs.scrollHeight;
 }}
 function settingsPayload() {{
   return {{
@@ -771,7 +779,7 @@ function render(data) {{
   document.getElementById('diagnostics').innerHTML = (data.diagnostics || []).length ? data.diagnostics.map(diagnosticsHtml).join('') : `<div class="sub">${{t('no_diagnostics')}}</div>`;
   const logsOff = document.getElementById('logLevel').value === 'OFF';
   document.getElementById('logSection').hidden = logsOff;
-  document.getElementById('logs').textContent = logsOff ? '' : (data.logs || '');
+  renderLogs(logsOff ? '' : (data.logs || ''), logsOff);
 }}
 function renderOutputs(playback) {{
   const outputs = outputSelector;
@@ -804,7 +812,6 @@ async function refreshAll(showBusy=false) {{
   if (showBusy) setBusy('refreshButton', true, t('refreshing'));
   try {{
     await readPortalState(state.settings?.log_level === 'OFF' ? '' : 'logs');
-    if (!document.getElementById('logSection').hidden) scrollLogsToBottom();
     if (state.paired && state.backend_available) {{
       const results = await Promise.allSettled([refreshMedia('queue'), refreshMedia('playlists')]);
       if (showBusy) {{
@@ -822,8 +829,7 @@ async function refreshLogs(showBusy=false) {{
   try {{
     const data = await api('/api/portal/logs');
     if (state.settings?.log_level === 'OFF' || !data.enabled) return;
-    document.getElementById('logs').textContent = data.logs || '';
-    scrollLogsToBottom();
+    renderLogs(data.logs || '', true);
     if (showBusy) toast(t('logs_refreshed'));
   }}
   catch (err) {{ toast(`${{t('logs_failed')}}: ${{err.message}}`); }}
@@ -833,16 +839,25 @@ async function copyLogs() {{
   if (state.settings?.log_level === 'OFF') return;
   const logs = document.getElementById('logs');
   const text = logs.textContent || '';
-  const range = document.createRange();
-  range.selectNodeContents(logs);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
   try {{
     if (navigator.clipboard && window.isSecureContext) {{
       await navigator.clipboard.writeText(text);
     }} else {{
-      document.execCommand('copy');
+      const selection = window.getSelection();
+      const anchor = selection.anchorNode;
+      const anchorOffset = selection.anchorOffset;
+      const focus = selection.focusNode;
+      const focusOffset = selection.focusOffset;
+      const range = document.createRange();
+      range.selectNodeContents(logs);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try {{
+        if (!document.execCommand('copy')) throw new Error(t('copy_failed'));
+      }} finally {{
+        selection.removeAllRanges();
+        if (anchor && focus) selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
+      }}
     }}
     toast(t('copied'));
   }} catch (err) {{
