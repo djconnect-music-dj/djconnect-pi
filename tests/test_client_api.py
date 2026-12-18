@@ -194,6 +194,10 @@ def test_web_portal_has_local_games_with_sound_hooks() -> None:
     assert '"game_help_asteroids":"Move left and right. Fire to hit meteors."' in html
     assert "power:[0,7,24,31]" in html
     assert "setInterval(gameTick,33)" in html
+    assert "gameVisibility.observe(gameSurface)" in html
+    assert "document.addEventListener('visibilitychange',updateGameTimer)" in html
+    assert "clearInterval(gameTimer)" in html
+    assert "gameReset(false)" in html
     assert "const I18N" in html
     assert 'data-i18n="settings"' in html
     assert '<option value="de">Deutsch</option>' in html

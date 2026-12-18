@@ -488,11 +488,12 @@ function gameSetScore(v) {{
     localStorage.setItem('djconnect-pi-game-high', JSON.stringify(game.high));
   }}
 }}
-function gameReset() {{
+function gameReset(playSound = true) {{
   Object.assign(game, {{score:0, playing:true, t:0, pause:0, flash:0, ex:[], stars:Array.from({{length:34}},()=>({{x:Math.random()*320,y:25+Math.random()*135,s:.4+Math.random()*2,p:Math.random()*6}})),
     paddleY:85, ballX:160, ballY:85, ballVX:3, ballVY:2, shipX:160, bullet:false, bulletY:120, planeY:85, shot:false, shotX:58,
     pacX:46, pacY:86, pacDX:1, pacDY:0, ghostX:250, ghostY:86, vuln:0, death:0, pellets:Array.from({{length:32}},(_,i)=>i), power:[0,7,24,31] }});
-  resetMeteor(); resetObstacle(); renderGameShell(); sfx('start');
+  resetMeteor(); resetObstacle(); renderGameShell();
+  if (playSound) sfx('start');
 }}
 function resetMeteor() {{ game.metX=40+Math.random()*240; game.metY=30; game.metSize=6+Math.random()*7; game.metSpeed=.9+Math.random()*1.3+Math.min(game.score/35,1.4); game.metShape=Math.floor(Math.random()*3); }}
 function resetObstacle() {{ game.obsX=310; game.obsY=48+Math.random()*92; game.obsShape=Math.floor(Math.random()*4); game.obsColor=['#9a6b3f','#e879f9','#38bdf8','#facc15'][game.obsShape]; }}
@@ -556,6 +557,21 @@ function renderGameShell() {{
   drawGame();
 }}
 const gameSurface = document.getElementById('gameCanvas');
+let gameTimer = null;
+let gameInView = false;
+function updateGameTimer() {{
+  if (gameInView && !document.hidden) {{
+    if (gameTimer === null) gameTimer = setInterval(gameTick, 33);
+  }} else if (gameTimer !== null) {{
+    clearInterval(gameTimer);
+    gameTimer = null;
+  }}
+}}
+const gameVisibility = new IntersectionObserver(([entry]) => {{
+  gameInView = entry.isIntersecting;
+  updateGameTimer();
+}});
+document.addEventListener('visibilitychange', updateGameTimer);
 gameSurface.addEventListener('keydown', event => {{
   if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
   const key = event.key;
@@ -764,8 +780,8 @@ async function copyLogs() {{
   }}
 }}
 refreshAll();
-gameReset();
-setInterval(gameTick, 33);
+gameReset(false);
+gameVisibility.observe(gameSurface);
 setInterval(refreshAll, 15000);
 </script>
 </body>
