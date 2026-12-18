@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.29
+
+- Keep queue, playlist and Discover artwork stable while Qt samples its colors.
+- Preserve the Flow reading position after VibeScape on the 10-inch display.
+- Display Home Assistant artwork in Ask DJ results, attachments and recommendations.
+- Align wide Settings labels with iPad and close outdated Music DNA consent prompts safely.
+- Speed up loading the local web portal by minifying HTML before embedding its images.
+
 ## 4.1.28
 
 - Change the Games PIN on the touchscreen.
