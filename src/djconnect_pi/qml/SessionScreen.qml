@@ -3024,6 +3024,20 @@ Item {
         Timer {
             id: retainedCoverVisibility
             interval: 60
+            function firstArtworkRow(rows, top) {
+                const first = rows.itemAt(0)
+                if (!first || first.y + first.height > top) return 0
+                let low = 1
+                let high = rows.count
+                while (low < high) {
+                    const middle = Math.floor((low + high) / 2)
+                    const row = rows.itemAt(middle)
+                    if (!row) return 0
+                    if (row.y + row.height <= top) low = middle + 1
+                    else high = middle
+                }
+                return low
+            }
             onTriggered: {
                 if (!screen.owner) return
                 const timeline = screen.historyViewOpen
@@ -3037,7 +3051,8 @@ Item {
                 // their QVariant metadata or mapping individual card positions.
                 const top = flick && rows.count ? historyContent.mapFromItem(flick, 0, 0).y : 0
                 const bottom = top + (flick ? flick.height : 0)
-                for (let i = 0; flick && i < rows.count; ++i) {
+                const first = flick && rows.count ? firstArtworkRow(rows, top) : 0
+                for (let i = first; flick && i < rows.count; ++i) {
                     const delegate = rows.itemAt(i)
                     if (!delegate) continue
                     // This ColumnLayout places each successive row below the last.
