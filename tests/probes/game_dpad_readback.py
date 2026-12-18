@@ -122,7 +122,7 @@ try:
     prompt = find(content, "gamePinPrompt")
     assert prompt.isVisible() and prompt.property("text") == backend.t("games_pin_prompt")
     for _ in range(4):
-        QTest.keyClick(window, Qt.Key.Key_0)
+        QTest.keyClick(window, Qt.Key.Key_1)
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert find(content, "gamePinError").isVisible() and not game.isVisible()
     click(window, center(find(content, "gamePinCancel")))
@@ -139,8 +139,8 @@ try:
     backend.cfg.screen_timeout_seconds = 2
     backend.screenTimeoutChanged.emit()
     assert QMetaObject.invokeMethod(window, "restartIdleTimer")
-    for _ in range(4):
-        click(window, center(find(content, "gamePinDigit-1")))
+    for digit in "1234":
+        click(window, center(find(content, f"gamePinDigit-{digit}")))
         QTest.qWait(640)
         assert not window.property("screenBlanked")
     backend.cfg.screen_timeout_seconds = 30

@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.28
+
+- Change the Games PIN on the touchscreen.
+- Load the web portal playback status, queue and playlists separately so a slow request leaves the other controls responsive.
+- Keep portal games usable during background refresh and preserve log selection while new lines arrive.
+- Open Ask DJ from saved contributions and restore the Flow reading position after VibeScape.
+- Reuse current Track Insight data and reduce offscreen work on compact displays.
+- Improve Unicode search and clarify when Music Canvas artwork is no longer current.
+
 ## 4.1.27
 
 - Bring DJ Session, Ask DJ, Track Insight, Discover and Music Canvas controls closer to iPad.
