@@ -60,8 +60,12 @@ def named(name):
 def click(item, button=Qt.MouseButton.LeftButton):
     assert item is not None, "control absent"
     center = QPointF(item.width() / 2, item.height() / 2)
-    QTest.mouseClick(window, button, Qt.KeyboardModifier.NoModifier,
-                     item.mapToScene(center).toPoint())
+    point = item.mapToScene(center).toPoint()
+    QTest.mouseMove(window, point)
+    QTest.qWait(40)
+    QTest.mousePress(window, button, Qt.KeyboardModifier.NoModifier, point)
+    QTest.qWait(40)
+    QTest.mouseRelease(window, button, Qt.KeyboardModifier.NoModifier, point)
 
 
 def open_logs_from_more():
@@ -84,17 +88,19 @@ def evaluate(object_, script):
 
 
 try:
-    QTest.qWait(420)
+    for _ in range(120):
+        if window.isActive() and named("launchSplash") is None:
+            break
+        QTest.qWait(30)
+    else:
+        raise AssertionError("Logs test window did not become ready")
     panel = evaluate(window, "logsPanel")
     assert panel is not None and not panel.property("visible")
     closed_count = len(panel.findChildren(QObject))
     assert (closed_count < 75) if width < 900 else closed_count > 900
     assert (window.findChild(QObject, "logsView") is None) == (width < 900)
 
-    if width < 900:
-        click(named("appTab-more"))
-    else:
-        window.setProperty("activeScreen", "more")
+    click(named("appTab-more"))
     QTest.qWait(100)
     assert window.property("activeScreen") == "more"
     open_logs_from_more()
