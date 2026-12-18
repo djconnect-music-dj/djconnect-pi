@@ -173,6 +173,7 @@ from .track_insight_clip import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_PUBLIC_IMAGE_PROXY_PATH = re.compile(r"/api/djconnect(?:/v1)?/image_proxy/(?!disc-)[A-Za-z0-9_-]{1,128}")
 LOCAL_TERMINAL_UNIT = Path("/etc/systemd/system/djconnect-local-terminal.service")
 LOG_LINE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}\s+(?P<time>\d{2}:\d{2}:\d{2})(?:[,.]\d+)?\s+(?P<level>[A-Z]+)\s+(?P<rest>.*)$"
@@ -980,7 +981,7 @@ class DJConnectBackend(QObject):
             return reference
         # Public artwork tokens are relative to the paired Home Assistant.
         # Scoped Discover artwork uses its own admission and expiry path.
-        if not re.fullmatch(r"/api/djconnect(?:/v1)?/image_proxy/(?!disc-)[A-Za-z0-9_-]{1,128}", reference):
+        if not _PUBLIC_IMAGE_PROXY_PATH.fullmatch(reference):
             return ""
         try:
             origin = urlsplit(ha_url)
@@ -8998,7 +8999,7 @@ def _ask_dj_images(value: object) -> list[dict[str, object]]:
     for item in value:
         if not isinstance(item, dict):
             continue
-        url = _image_url_from(item)
+        url = _image_url_from(item, allow_public_proxy=True)
         if url:
             image = {"url": cached_image_url(url), "title": str(item.get("title") or item.get("alt") or "")}
             subtitle = item.get("subtitle")
@@ -9101,7 +9102,7 @@ def _ask_dj_items(*values: object, actions: list[dict[str, object]], raw_actions
             item_kind = str(item.get("kind") or item.get("type") or "").strip()
             subtitle = str(item.get("subtitle") or item.get("artist") or item.get("album") or item.get("description") or "").strip()
             when = str(item.get("played_at") or item.get("time") or item.get("timestamp") or item.get("created_at") or "").strip()
-            image_url = _image_url_from(item)
+            image_url = _image_url_from(item, allow_public_proxy=True)
             if title or subtitle or image_url:
                 action_index = _ask_dj_item_action_index(item, item_kind.lower(), candidates)
                 has_action = action_index is not None and action_index < len(actions) and actions[action_index].get("isMedia")
@@ -9288,7 +9289,7 @@ def _ask_dj_action(item: dict[str, object]) -> dict[str, object]:
              if isinstance(value := item.get(key), str) and value.strip()),
             "",
         )
-    image_url = _image_url_from(item)
+    image_url = _image_url_from(item, allow_public_proxy=True)
     label = str(item.get("button_label") or item.get("label") or item.get("title") or item.get("name") or "").strip()
     return {
         "title": label or _ask_dj_action_fallback_title(item, is_confirmation, is_favorite),
@@ -9343,7 +9344,7 @@ def _ask_dj_action_fallback_title(item: dict[str, object], is_confirmation: bool
     return translate("en", "play_now")
 
 
-def _image_url_from(item: dict[str, object]) -> str:
+def _image_url_from(item: dict[str, object], *, allow_public_proxy: bool = False) -> str:
     for key in (
         "image_url",
         "imageUrl",
@@ -9372,13 +9373,13 @@ def _image_url_from(item: dict[str, object]) -> str:
         "url",
     ):
         value = item.get(key)
-        url = _image_url_value(value)
+        url = _image_url_value(value, allow_public_proxy=allow_public_proxy)
         if url:
             return url
     for key in ("album", "track", "playlist", "show", "episode", "item", "metadata"):
         nested = item.get(key)
         if isinstance(nested, dict):
-            url = _image_url_from(nested)
+            url = _image_url_from(nested, allow_public_proxy=allow_public_proxy)
             if url:
                 return url
     return ""
@@ -9396,24 +9397,26 @@ def _queue_image_url_from(item: dict[str, object]) -> str:
     return _image_url_from(item)
 
 
-def _image_url_value(value: object) -> str:
+def _image_url_value(value: object, *, allow_public_proxy: bool = False) -> str:
     if isinstance(value, str):
         text = value.strip()
         if text.startswith(("http://", "https://", "file://")):
             return text
+        if allow_public_proxy and _PUBLIC_IMAGE_PROXY_PATH.fullmatch(text):
+            return text
         return ""
     if isinstance(value, dict):
-        return _image_url_from(value)
+        return _image_url_from(value, allow_public_proxy=allow_public_proxy)
     if isinstance(value, list):
         candidates: list[dict[str, object]] = [item for item in value if isinstance(item, dict)]
         if candidates:
             candidates.sort(key=lambda item: int(item.get("width") or item.get("height") or 0), reverse=True)
             for candidate in candidates:
-                url = _image_url_from(candidate)
+                url = _image_url_from(candidate, allow_public_proxy=allow_public_proxy)
                 if url:
                     return url
         for item in value:
-            url = _image_url_value(item)
+            url = _image_url_value(item, allow_public_proxy=allow_public_proxy)
             if url:
                 return url
     return ""

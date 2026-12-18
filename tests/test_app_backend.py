@@ -2420,6 +2420,22 @@ def test_ask_dj_parser_accepts_history_rich_messages(monkeypatch) -> None:
     assert messages[2]["text"] == "Ask DJ denkt na"
 
 
+def test_ask_dj_parser_keeps_public_proxy_artwork_in_rich_messages() -> None:
+    attachment = "/api/djconnect/v1/image_proxy/attachment"
+    track = "/api/djconnect/v1/image_proxy/track"
+    action = "/api/djconnect/image_proxy/action"
+    [message] = parse_ask_dj_messages({"messages": [{
+        "role": "assistant", "text": "Results",
+        "images": [{"url": attachment}, {"url": "/api/djconnect/v1/image_proxy/disc-private"}],
+        "items": [{"title": "Track", "album": {"images": [{"url": track, "width": 300}]}}],
+        "playback_actions": [{"kind": "album", "uri": "spotify:album:fixture", "image_url": action}],
+    }]})
+
+    assert [image["url"] for image in message["images"]] == [attachment]
+    assert message["items"][0]["imageUrl"] == track
+    assert message["actions"][0]["imageUrl"] == action
+
+
 def test_ask_dj_output_actions_render_as_rows_without_duplicate_bullets() -> None:
     messages = parse_ask_dj_messages(
         {
