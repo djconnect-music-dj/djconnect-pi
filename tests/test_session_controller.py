@@ -2380,7 +2380,7 @@ def test_archive_search_keeps_the_session_lookup_bounded_and_skips_live_headers(
         number = int(cursor) if cursor else 0
         return {"success": True, "schema_version": 2, "history_contract_version": 2, "session_id": sid,
                 "query": query, "revision": "fixture-search", "complete": False, "next_cursor": str(number + 1),
-                "matches": [], "returned_count": 0}
+                "matches": [], "returned_count": 0, "normalization": "NFKC-casefold", "highlight_units": "utf16"}
     owner.transport.search = Mock(side_effect=page)
     binding = owner.transport.binding()
     result = owner._read_archive_search(binding, "contribution", owner._view_epoch)

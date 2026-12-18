@@ -357,6 +357,7 @@ def demo_search_matches(entries, query):
 def search_page(response, session_id, query, *, now=None):
     if (not isinstance(response, dict) or response.get("session_id") != session_id
             or response.get("query") != query or not isinstance(response.get("revision"), str)
+            or response.get("normalization") != "NFKC-casefold" or response.get("highlight_units") != "utf16"
             or not response["revision"] or type(response.get("complete")) is not bool):
         raise SessionError("invalid")
     matches = response.get("matches")

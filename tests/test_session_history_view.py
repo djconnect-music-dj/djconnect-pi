@@ -40,7 +40,8 @@ def test_saved_announcement_search_preserves_validated_category_source_and_highl
     now = timestamp(row["retained_until"]) - 1
     response = {"success": True, "schema_version": 2, "history_contract_version": 2,
                 "session_id": sid, "query": query, "revision": page["revision"], "matches": [row],
-                "returned_count": 1, "total_count": 1, "complete": True, "next_cursor": None}
+                "returned_count": 1, "total_count": 1, "complete": True, "next_cursor": None,
+                "normalization": "NFKC-casefold", "highlight_units": "utf16"}
     match, = search_page(response, sid, query, now=now)["matches"]
     assert match.get("music_announcement_display", False) is (kind == "music_announcement")
     assert match["text"] == row["text"] and match["highlighted_text"].startswith(f"<b><u>{query}</u></b>")
@@ -279,6 +280,10 @@ def test_search_decodes_exact_session_query_and_retained_entry_not_live_permissi
     lambda s: s.update(returned_count=8),
     lambda s: s.update(complete=False),
     lambda s: s.update(next_cursor=[]),
+    lambda s: s.pop("normalization"),
+    lambda s: s.update(normalization="NFC"),
+    lambda s: s.pop("highlight_units"),
+    lambda s: s.update(highlight_units="utf8"),
     lambda s: s['matches'][0].update(entry_id=[]),
     lambda s: s['matches'][0].update(highlights=[{'start_utf16':0,'length_utf16':999999}]),
     lambda s: s['matches'][0].update(highlights=[{'start_utf16':True,'length_utf16':1}]),
