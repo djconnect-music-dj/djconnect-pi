@@ -69,6 +69,7 @@ def probe(width, path):
         rows = [{"title": f"Fixture {index}", "uri": f"spotify:{kind}:{index:022}",
                  "artist": "Fixture Artist" if kind == "track" and index == 0 else "",
                  "imageUrl": url if index == 0 else "", "index": index} for index in range(32)]
+        rows[-1]["title"] = "Straße"
         backend._mediaListReady.emit(route, rows, backend._private_read_context())
 
     publish("queue", green)
@@ -174,6 +175,8 @@ def probe(width, path):
             assert count.property("text") == "0"
             field.setProperty("text", "Fíxture 1")
             assert count.property("text") == "1 / 11"
+            field.setProperty("text", "STRASSE")
+            assert count.property("text") == "1 / 1"
         assert app is not None
     finally:
         delete(window)

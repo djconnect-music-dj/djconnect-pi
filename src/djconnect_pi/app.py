@@ -23,6 +23,7 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
+from unicodedata import normalize
 from urllib.parse import urlencode, urlparse, urlsplit
 from uuid import uuid4
 
@@ -5393,6 +5394,12 @@ class DJConnectBackend(QObject):
         _LOGGER.info("User requested play_uri from touch UI")
         self.showToastForContext(self.tr_key("play"), "playback")
         self.command("play_uri", uri=uri)
+
+    @Slot(str, result=str)
+    def mediaSearchKey(self, value: str) -> str:
+        if value.isascii():
+            return value.lower()
+        return re.sub(r"[\u0300-\u036f]", "", normalize("NFD", value)).casefold()
 
     @Slot()
     @Slot(bool)

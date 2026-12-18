@@ -1315,7 +1315,7 @@ BrandWindow {
             return values.map(value => searchText(value || ""))
         }
         function searchText(value) {
-            return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+            return djconnect.mediaSearchKey(String(value))
         }
         function moveMatch(delta) {
             if (!matches.length || !query) return false
