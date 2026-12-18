@@ -10,7 +10,7 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from threading import Event, Thread
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import ANY, Mock, call, patch
 
 import pytest
@@ -54,6 +54,8 @@ from djconnect_pi.ask_dj_help import (
     project_help,
     select_suggestions,
 )
+from djconnect_pi.client_api import ClientAPIHandler
+from djconnect_pi.client_api_daemon import ClientAPIDaemon
 from djconnect_pi.config import Config, load_config, save_config
 from djconnect_pi.expiry_clock import elapsed_time
 from djconnect_pi.ha import (
@@ -5511,6 +5513,56 @@ def test_backend_plays_portal_queue_event_with_original_context(tmp_path: Path, 
         assert backend.client.command.call_args.kwargs["value"] == track
         assert backend.client.command.call_args.kwargs["play"] is True
         assert not event_file.exists()
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(("provider", "value", "portal", "wire"), [
+    ("music_assistant", 1, True, 0.01),
+    ("music_assistant", 60, True, 0.60),
+    ("spotify_direct", 1, True, 1),
+    ("spotify_direct", 0, True, 0),
+    ("music_assistant", True, True, None),
+    ("music_assistant", 61, True, None),
+    ("music_assistant", 0.5, True, None),
+    ("", 1, True, None),
+    ("music_assistant", 0.37, False, 0.37),
+])
+def test_backend_encodes_portal_volume_percent_for_the_provider(tmp_path: Path, provider, value, portal, wire) -> None:
+    ensure_app()
+    event_file = tmp_path / "command-event.json"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture-token", music_backend=provider,
+                                    command_event_file=str(event_file)))
+    daemon = ClientAPIDaemon(config_path)
+    state = SimpleNamespace(cfg=daemon.cfg, command_handler=daemon._command)
+    handler = SimpleNamespace(server=SimpleNamespace(state=state))
+    backend = DJConnectBackend(config_path)
+    backend._executor.submit = Mock()
+    backend.client.command = Mock(return_value={"success": False})
+
+    try:
+        if portal:
+            result = ClientAPIHandler._portal_command(handler, "set_volume", {"value": value})
+        else:
+            result = daemon._command("set_volume", {"value": value})
+        if portal and (type(value) is not int or not 0 <= value <= 60):
+            assert result["error"] == "invalid_volume"
+            assert not event_file.exists()
+            return
+
+        assert result["queued"] is True
+        backend._poll_command_event()
+        backend._executor.submit.assert_called_once()
+        backend._executor.submit.call_args.args[0]()
+        if wire is None:
+            backend.client.command.assert_not_called()
+        else:
+            backend.client.command.assert_called_once()
+            sent = backend.client.command.call_args.kwargs
+            assert backend.client.command.call_args.args == ("set_volume",)
+            assert "volume_percent" not in sent
+            assert type(sent["value"]) is type(wire) and sent["value"] == wire
     finally:
         backend.shutdown()
 

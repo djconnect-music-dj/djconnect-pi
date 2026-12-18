@@ -155,6 +155,14 @@ def _reply_choice_failure(binding, method, route, body, status, reply):
     return ""
 
 
+def playback_volume_value(percent: object, backend: str) -> int | float:
+    if (type(percent) is not int or not 0 <= percent <= 60
+            or not isinstance(backend, str) or backend not in {"spotify_direct", "music_assistant"}):
+        raise SessionError("invalid")
+    # Music Assistant accepts fractions. Integer 1 would mean 100%.
+    return percent / 100 if backend == "music_assistant" else percent
+
+
 def session_profile_id(cfg) -> str:
     """Use the server-resolved device mapping without a second client selection.
 
@@ -824,12 +832,7 @@ class SessionTransport:
             "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)
 
     def playback_volume(self, binding, value: int, backend: str, *, scope_current=None):
-        if (type(value) is not int or not 0 <= value <= 60
-                or not isinstance(backend, str) or backend not in {"spotify_direct", "music_assistant"}):
-            raise SessionError("invalid")
-        # The released MA adapter accepts a fraction; integer1 means100% there.
-        # Spotify accepts integer percentages. Keep this consumer's0..60 limit.
-        wire_value = value / 100 if backend == "music_assistant" else value
+        wire_value = playback_volume_value(value, backend)
         return self._request(binding, "POST", "command", {
             "command": "set_volume", "value": wire_value,
             "request_source": "device_command", "app_version": PROTOCOL_VERSION}, isolated=True, scope_current=scope_current)

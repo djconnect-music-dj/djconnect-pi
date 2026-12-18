@@ -160,6 +160,7 @@ from .session_transport import (
     SessionBinding,
     SessionError,
     deletion_identifier,
+    playback_volume_value,
     session_profile_id,
 )
 from .shared_settings import MOOD_VALUES, SettingsError
@@ -5601,6 +5602,12 @@ class DJConnectBackend(QObject):
 
         if not scope_current():
             return
+        if command == "set_volume" and "volume_percent" in payload:
+            try:
+                payload = {"value": playback_volume_value(payload["volume_percent"], scope.backend)}
+            except SessionError:
+                self._toastReady.emit(self.tr_key("session_volume_unavailable"), 3500, "playback")
+                return
         started = time.monotonic()
         _LOGGER.info("Sending playback command: %s", command)
         try:

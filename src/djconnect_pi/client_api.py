@@ -300,12 +300,19 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
             if self.server.state.mdns_refresh_handler is not None:
                 self.server.state.mdns_refresh_handler()
             return {"success": True, "command": command}
+        if command == "set_volume":
+            percent = payload.get("value")
+            if type(percent) is not int or not 0 <= percent <= 60:
+                return {
+                    "success": False, "error": "invalid_volume",
+                    "message": translate(self.server.state.cfg.language, "session_volume_unavailable"),
+                }
+            return self.server.state.command_handler(command, {"volume_percent": percent})
         allowed = {
             "play",
             "pause",
             "next",
             "previous",
-            "set_volume",
             "set_shuffle",
             "set_repeat",
             "set_output",
