@@ -6929,6 +6929,7 @@ BrandWindow {
             translate: root.tr
             deletion: askDjPanel.contentDeletion
             compact: root.width < 900
+            deferContent: root.lowMemoryProfile
         }
         readonly property var feedbackAnswer: feedbackMessageId && !historyOffline ? djconnect.askDjMessages.find(message =>
             message.id === feedbackMessageId && message.role === "assistant" && message.text) : null

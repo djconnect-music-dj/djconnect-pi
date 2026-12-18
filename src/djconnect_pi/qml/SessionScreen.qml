@@ -8395,6 +8395,7 @@ Item {
         translate: screen.tr
         deletion: screen.contentDeletion
         compact: screen.compact
+        deferContent: screen.lowMemoryProfile
     }
     Loader {
         id: archiveDeleteLoader
