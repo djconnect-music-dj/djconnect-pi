@@ -1,6 +1,5 @@
 from io import BytesIO
 from unittest.mock import Mock
-from urllib.error import HTTPError
 
 import pytest
 
@@ -12,18 +11,21 @@ from djconnect_pi import health_watchdog
     (200, b'{"success": true, "client_type": "apple"}', False),
     (200, b'{"success": false, "client_type": "raspberry_pi"}', False),
     (201, b'{"success": true, "client_type": "raspberry_pi"}', False),
+    (302, b'{"success": true, "client_type": "raspberry_pi"}', False),
     (503, b'{"success": true, "client_type": "raspberry_pi"}', False),
 ])
 def test_watchdog_api_probe_requires_a_healthy_pi_response(monkeypatch, status, body, healthy):
     with BytesIO(body) as response:
         response.status = status
-        urlopen = Mock(return_value=response)
-        if status >= 400:
-            urlopen.side_effect = HTTPError("http://localhost/api/device/info", status, "", {}, response)
-        monkeypatch.setattr(health_watchdog, "urlopen", urlopen)
+        connection = Mock()
+        connection.getresponse.return_value = response
+        http_connection = Mock(return_value=connection)
+        monkeypatch.setattr(health_watchdog, "HTTPConnection", http_connection)
 
-        assert health_watchdog.api_healthy("http://localhost/", 4) is healthy
-        urlopen.assert_called_once_with("http://localhost/api/device/info", timeout=4)
+        assert health_watchdog.api_healthy("http://localhost:18080/", 4) is healthy
+        http_connection.assert_called_once_with("localhost", 18080, timeout=4)
+        connection.request.assert_called_once_with("GET", "/api/device/info")
+        connection.close.assert_called_once()
         assert response.closed
 
 
