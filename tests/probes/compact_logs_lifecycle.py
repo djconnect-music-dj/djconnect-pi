@@ -18,7 +18,7 @@ QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width, config_path = int(sys.argv[1]), Path(sys.argv[2])
 log = config_path.with_name("synthetic.log")
-data = "First fixture line.\nLatest fixture track.\n"
+data = "First fixture line 🎧 Straße & Café.\nLatest fixture track.\n"
 log.write_text(data)
 save_config(config_path, Config(
     log_level="INFO", log_file=str(log),
@@ -116,6 +116,13 @@ try:
     QTest.qWait(60)
     assert evaluate(view, "matches.length") == 1
     assert named("logsSearchMatchCount").isVisible()
+    search.setProperty("text", "STRASSE")
+    assert evaluate(view, "matches.length") == 1
+    highlighted = evaluate(view, "lineText(1, lines[1])")
+    assert "🎧 <b><font" in highlighted and ">Straße</font></b> &amp; Café." in highlighted
+    search.setProperty("text", "cafe")
+    assert evaluate(view, "matches.length") == 1
+    assert ">Café</font></b>." in evaluate(view, "lineText(1, lines[1])")
     click(named("logsSearchClose"))
     QTest.qWait(80)
     assert not view.property("searching")

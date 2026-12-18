@@ -21,51 +21,51 @@ Item {
     property int matchIndex: -1
     property string matchQuery: ""
     readonly property string query: searchInput.text.trim()
-    readonly property var searchMatches: findMatches(lines, query)
+    readonly property var searchableLines: searching ? lines.map(searchableLine) : []
+    readonly property var searchMatches: findMatches(searchableLines, query)
     readonly property var matches: searchMatches.ordered
     readonly property var currentMatch: matches[matchIndex] || null
     property var selectedLine: null
 
     function tr(key) { backend.translationVersion; return backend.t(key) }
-    function foldAccents(text) {
-        const decomposed = text.normalize("NFD")
-        const plain = decomposed.replace(/[\u0300-\u036f]/g, "")
-        return plain === decomposed ? text : plain.normalize("NFC")
-    }
     function searchableLine(line) {
-        if (foldAccents(line) === line) return {text: line, offsets: null}
-        // Keep offsets into the original text, including combining accents.
+        const ascii = /^[\x00-\x7f]*$/.test(line)
+        return {original: line, ascii: ascii, key: ascii ? line.toLowerCase() : backend.localSearchKey(line)}
+    }
+    function sourceOffsets(line) {
+        // Qt uses UTF-16 offsets. Keep each whole source cluster when its key expands.
         const clusters = /[\s\S][\u0300-\u036f]*/gu
         const offsets = []
-        var text = ""
         var cluster
         while ((cluster = clusters.exec(line)) !== null) {
-            const folded = foldAccents(cluster[0])
-            for (var offset = 0; offset < folded.length; offset++)
+            const text = cluster[0]
+            const length = text.length === 1 && text.charCodeAt(0) < 128 ? 1 : backend.localSearchKey(text).length
+            for (let offset = 0; offset < length; offset++)
                 offsets.push({start: cluster.index, end: clusters.lastIndex})
-            text += folded
         }
-        return {text: text, offsets: offsets}
+        return offsets
     }
     function findMatches(rows, query) {
         const result = {ordered: [], byRow: {}}
-        const needle = searchableLine(query).text
+        const needle = backend.localSearchKey(query)
         if (!needle) return result
-        const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
-        for (var row = 0; row < rows.length; row++) {
-            const line = searchableLine(rows[row])
-            pattern.lastIndex = 0
-            var hit
-            while ((hit = pattern.exec(line.text)) !== null) {
-                const end = pattern.lastIndex
-                const match = {start: line.offsets ? line.offsets[hit.index].start : hit.index,
-                    end: line.offsets ? line.offsets[end - 1].end : end}
-                if (!result.byRow[row]) {
-                    result.byRow[row] = []
-                    result.ordered.push({row: row})
-                }
-                result.byRow[row].push(match)
+        for (let row = 0; row < rows.length; row++) {
+            const line = rows[row]
+            let start = line.key.indexOf(needle)
+            if (start < 0) continue
+            const offsets = line.ascii ? null : sourceOffsets(line.original)
+            const hits = []
+            while (start >= 0) {
+                const end = start + needle.length
+                const match = {start: offsets ? offsets[start].start : start,
+                    end: offsets ? offsets[end - 1].end : end}
+                const previous = hits[hits.length - 1]
+                if (previous && match.start < previous.end) previous.end = match.end
+                else hits.push(match)
+                start = line.key.indexOf(needle, end)
             }
+            result.ordered.push({row: row})
+            result.byRow[row] = hits
         }
         return result
     }
