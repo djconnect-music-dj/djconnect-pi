@@ -115,7 +115,8 @@ def moments_catalogue():
             {"type_id": kind, "moment_type": kind, "order": index, "available": available,
              "label": {lang: label for lang in ("en", "nl", "de", "fr", "es")},
              "subject": {**subject, "title": "Synthetic guest", "subtitle": "Synthetic guest"} if kind == "artist" else subject,
-             "reason": "temporarily_unavailable" if not available else ""}
+             "reason": "temporarily_unavailable" if not available else "",
+             "reason_text": "Tijdelijk geen verhaal over dit nummer" if not available else None}
             for index, (kind, label, available) in enumerate((
                 ("album", "Over het album", True),
                 ("artist", "Over de artiest", True),
@@ -292,6 +293,7 @@ try:
     assert album is not None and album.isEnabled() and album.property("text") == "Over het album"
     assert artist is not None and artist.isEnabled()
     assert unavailable is not None and not unavailable.isEnabled()
+    assert unavailable.property("reason") == "Tijdelijk geen verhaal over dit nummer"
     assert find_item(window.contentItem(), "requestedMomentSubject-track_title").property("text") == "Synthetic track"
     for choice, expected in ((album, ""), (artist, "Synthetic guest")):
         details = QQmlExpression(QQmlEngine.contextForObject(choice), choice, "subjectDetails.join('|')")
