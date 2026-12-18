@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, QPoint, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QTimer, qInstallMessageHandler
 from PySide6.QtGui import (
     QAccessible,
     QAccessibleActionInterface,
@@ -636,8 +636,12 @@ with (
                         break
                     QTest.qWait(20)
                 assert not restore.property("running")
-                after = json.loads(anchor.evaluate()[0])
-                assert after["id"] == before["id"] and abs(after["offset"] - before["offset"]) <= 1, (before, after)
+                target = QQmlExpression(QQmlEngine.contextForObject(screen), screen,
+                                        f"flowTarget({json.dumps(before)})")
+                restored = target.evaluate()[0]
+                assert not target.hasError() and restored is not None
+                restored_offset = restored.mapToItem(reader, QPointF()).y()
+                assert abs(restored_offset - before["offset"]) <= 1, (before, restored_offset)
                 owner._retained_flow = owner._retained_flow[:-1]
                 owner._notify_flow_rows()
                 QTest.qWait(120)
