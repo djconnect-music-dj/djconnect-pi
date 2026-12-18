@@ -23,7 +23,6 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
-from unicodedata import normalize
 from urllib.parse import urlencode, urlparse, urlsplit
 from uuid import uuid4
 
@@ -128,6 +127,7 @@ from .session_history_view import (
     contribution_question,
     conversation_entries,
     local_highlighted_text,
+    local_search_key,
     presented_history,
     retained_contribution_preview,
 )
@@ -5396,10 +5396,8 @@ class DJConnectBackend(QObject):
         self.command("play_uri", uri=uri)
 
     @Slot(str, result=str)
-    def mediaSearchKey(self, value: str) -> str:
-        if value.isascii():
-            return value.lower()
-        return re.sub(r"[\u0300-\u036f]", "", normalize("NFD", value)).casefold()
+    def localSearchKey(self, value: str) -> str:
+        return local_search_key(value)
 
     @Slot()
     @Slot(bool)

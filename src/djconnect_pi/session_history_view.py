@@ -331,17 +331,20 @@ def _render_highlighted_spans(body, spans):
     return "".join(fragments).replace("\n", "<br>")
 
 
-def local_highlighted_text(body, query):
-    def fold(value):
-        return re.sub("[\u0300-\u036f]", "", normalize("NFD", value)).lower()
+def local_search_key(value: str) -> str:
+    if value.isascii():
+        return value.lower()
+    return re.sub(r"[\u0300-\u036f]", "", normalize("NFD", value)).casefold()
 
-    needle = fold(query.strip())
-    folded = fold(body)
+
+def local_highlighted_text(body, query):
+    needle = local_search_key(query.strip())
+    folded = local_search_key(body)
     if not needle or needle not in folded:
         return ""
     offsets = []
     for cluster in re.finditer(r".[\u0300-\u036f]*", body, re.DOTALL):
-        offsets.extend([cluster.span()] * len(fold(cluster[0])))
+        offsets.extend([cluster.span()] * len(local_search_key(cluster[0])))
     return _render_highlighted_spans(
         body, [(offsets[match.start()][0], offsets[match.end() - 1][1])
                for match in re.finditer(re.escape(needle), folded)]

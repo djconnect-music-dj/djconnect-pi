@@ -1261,7 +1261,7 @@ BrandWindow {
             ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
         readonly property var matches: {
             if (!query) return visibleItems
-            const term = searchText(query)
+            const term = djconnect.localSearchKey(query)
             return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
                 : []
         }
@@ -1312,10 +1312,7 @@ BrandWindow {
                 if (item.title && artist) values.push(item.title + " - " + artist)
                 values.push(queueSubtitle(item))
             }
-            return values.map(value => searchText(value || ""))
-        }
-        function searchText(value) {
-            return djconnect.mediaSearchKey(String(value))
+            return values.map(value => djconnect.localSearchKey(String(value || "")))
         }
         function moveMatch(delta) {
             if (!matches.length || !query) return false
@@ -7201,13 +7198,13 @@ BrandWindow {
             for (let row = 0; row < displayedMessages.length; row++) {
                 const message = displayedMessages[row]
                 if (!message.privateCatalogue) {
-                    results.push({row: row, messageId: message.id || "", text: searchText(plainMessageText(message))})
+                    results.push({row: row, messageId: message.id || "", text: djconnect.localSearchKey(plainMessageText(message))})
                 }
             }
             return results
         }
         readonly property var matches: {
-            const query = searchText(searchQuery)
+            const query = djconnect.localSearchKey(searchQuery)
             return query ? searchableMessages.filter(message => message.text.includes(query)) : []
         }
         readonly property int selectedRow: matches[selectedMatch] ? matches[selectedMatch].row : -1
@@ -7326,10 +7323,6 @@ BrandWindow {
             const row = view.itemAtIndex(index)
             if (row) view.contentY = row.y + anchor.offset
             view.returnToBounds()
-        }
-
-        function searchText(value) {
-            return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
         }
 
         function openSearch(showKeyboard) {

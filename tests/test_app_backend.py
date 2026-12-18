@@ -2356,6 +2356,10 @@ def test_ask_dj_format_answer_preserves_highlighting_and_escapes_text(tmp_path):
             "•&nbsp;<b><u>Café</u></b> &lt;img src=&#x27;unsafe&#x27;&gt;<br><br>Ordinary text"
         )
         assert backend.formatAskDjAnswer("Plain <b>text</b>", "") == ""
+        assert backend.localSearchKey("Straße") == backend.localSearchKey("STRASSE")
+        assert backend.formatAskDjAnswer("- Straße & café", "STRASSE") == (
+            "•&nbsp;<b><u>Straße</u></b> &amp; café"
+        )
     finally:
         backend.shutdown()
 
