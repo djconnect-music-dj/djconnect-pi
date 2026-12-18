@@ -78,7 +78,8 @@ try:
     assert isValid(card) == (width >= 900)
     assert isValid(canvas) == (width >= 900)
     after = len(splash.findChildren(QObject))
-    assert after < 10 if width < 900 else after >= before - 1
+    if width < 900:
+        assert after < 10
     click(nav)
     assert window.property("activeScreen") == "more", "normal navigation resumes after fade"
 
@@ -87,6 +88,8 @@ try:
     restored = window.findChild(QObject, "launchCard")
     restored_canvas = window.findChild(QObject, "launchVinylArtwork")
     assert splash.isVisible() and restored.isVisible() and restored_canvas.isVisible()
+    if width >= 900:
+        assert restored is card and restored_canvas is canvas
     assert (restored.width(), restored.height(), restored_canvas.width()) == original_shape
     print(f"{width}: splash descendant QObjects {before}→{after}; blocker and normal navigation verified.")
 finally:

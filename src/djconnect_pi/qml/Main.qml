@@ -1323,7 +1323,7 @@ BrandWindow {
             return true
         }
         function centerMatch() {
-            if (!visible || !query || !matches.length) return
+            if (!visible || !query || !matches.length || modelUpdatePending) return
             rememberMatch(matches[selectedMatchIndex])
             mediaRows.positionViewAtIndex(selectedMatchIndex, ListView.Center)
         }
@@ -1435,6 +1435,11 @@ BrandWindow {
             }
         }
         function updateMediaRows() {
+            // Keep the delegate alive until Qt finishes reading its artwork from the scene graph.
+            if (GlassStyle.paletteOwner?.objectName === "mediaArtworkTile") {
+                modelUpdatePending = true
+                return
+            }
             if (visible && !query && !renderingSearch && matches.length && mediaRows.moving) {
                 modelUpdatePending = true
                 return
@@ -1461,6 +1466,12 @@ BrandWindow {
             selectedMatchIndex = 0
             selectedMediaMatch = null
             if (query) Qt.callLater(centerMatch)
+        }
+        Connections {
+            target: GlassStyle
+            function onPaletteOwnerChanged() {
+                if (!GlassStyle.paletteOwner && panel.modelUpdatePending) Qt.callLater(panel.updateMediaRows)
+            }
         }
         Connections {
             target: djconnect
@@ -3101,7 +3112,8 @@ BrandWindow {
         textFormat: Text.PlainText
         horizontalAlignment: stacked ? Text.AlignLeft : Text.AlignRight
         Layout.fillWidth: stacked
-        Layout.preferredWidth: stacked ? -1 : 260
+        Layout.alignment: stacked ? Qt.AlignLeft : Qt.AlignRight
+        Layout.preferredWidth: stacked ? -1 : Math.max(260, Math.ceil(implicitWidth))
         Layout.topMargin: stacked ? 6 : 0
         wrapMode: Text.Wrap
     }
@@ -3524,8 +3536,10 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsClear"
+                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "trash"
-                        text: root.tr("profile_clear_listening_action")
+                        text: root.tr("settings_clear")
+                        Accessible.name: root.tr("profile_clear_listening_action")
                         visible: settingsPanel.musicDnaConsentAvailable && djconnect.musicDnaEnabled
                         enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
                         destructive: true
@@ -3536,8 +3550,10 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "profileExportButton"
+                        fieldLabel: root.tr("profile_export")
                         iconName: "share"
-                        text: root.tr("profile_export_action")
+                        text: root.tr("settings_export")
+                        Accessible.name: root.tr("profile_export_action")
                         enabled: settingsPanel.canExportProfile
                         onClicked: profileExportPreview.review()
                     }
@@ -5490,11 +5506,19 @@ BrandWindow {
         // A metadata-only read updates the existing tiles without remounting artwork.
         property var shelfLayout: []
         property string shelfLayoutKey: ""
+        property bool shelfLayoutPending: false
         function recommendationKey(recommendation) {
             return JSON.stringify([recommendation.kind, recommendation._media_key
                 || [recommendation.id, recommendation.title, recommendation.subtitle]])
         }
         function syncShelfLayout() {
+            // Recommendation data still follows sections immediately. Keep the old
+            // delegate mounted until Qt finishes reading any artwork from it.
+            if (GlassStyle.paletteOwner) {
+                shelfLayoutPending = true
+                return
+            }
+            shelfLayoutPending = false
             const next = sections.map(section => ({id: section.id, items: section.items.map(item => ({
                 discoveryItemId: item.discoveryItemId, key: musicDiscoveryPanel.recommendationKey(item)
             }))}))
@@ -5508,6 +5532,13 @@ BrandWindow {
             if (feedReading && feedReadingRestore) feedReadingRestore.restart()
         }
         onSectionsChanged: syncShelfLayout()
+        Connections {
+            target: GlassStyle
+            function onPaletteOwnerChanged() {
+                if (!GlassStyle.paletteOwner && musicDiscoveryPanel.shelfLayoutPending)
+                    Qt.callLater(musicDiscoveryPanel.syncShelfLayout)
+            }
+        }
 
         function clearDiscoveryReading() {
             shelfReading.clear()
@@ -8028,7 +8059,7 @@ BrandWindow {
                                                     Image {
                                                         id: attachedImage
                                                         anchors.fill: parent
-                                                        source: attachmentCard.modelData.url || ""
+                                                        source: djconnect.askDjArtworkUrl(attachmentCard.modelData.url || "", djconnect.haUrl)
                                                         fillMode: Image.PreserveAspectCrop
                                                         sourceSize.width: 112
                                                         sourceSize.height: 112
@@ -8330,9 +8361,10 @@ BrandWindow {
 
                                                     Image {
                                                         id: itemArtwork
+                                                        objectName: "askDjItemArtwork"
                                                         visible: status === Image.Ready
                                                         anchors.fill: parent
-                                                        source: modelData.imageUrl || ""
+                                                        source: djconnect.askDjArtworkUrl(modelData.imageUrl || "", djconnect.haUrl)
                                                         fillMode: Image.PreserveAspectCrop
                                                         sourceSize.width: 54
                                                         sourceSize.height: 54
@@ -8609,7 +8641,7 @@ BrandWindow {
                                                         id: askDjActionArtwork
                                                         visible: modelData.isMedia && status === Image.Ready
                                                         anchors.fill: parent
-                                                        source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""
+                                                        source: djconnect.askDjArtworkUrl(modelData.imageUrl || "", djconnect.haUrl)
                                                         fillMode: Image.PreserveAspectCrop
                                                         sourceSize.width: 68
                                                         sourceSize.height: 68
@@ -9940,11 +9972,15 @@ BrandWindow {
         property string activationError: ""
         z: 86
         onRequestBusyChanged: finishActivation()
-        onCurrentProfileChanged: if (!currentProfile && visible) close()
+        onCurrentProfileChanged: if (!currentProfile && visible) Qt.callLater(closeIfStale)
         onClosed: {
             profileRevision = -1
             activationPending = false
             activationError = ""
+        }
+
+        function closeIfStale() {
+            if (!currentProfile && visible) close()
         }
 
         function finishActivation() {

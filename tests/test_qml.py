@@ -1056,7 +1056,7 @@ def test_qml_ask_dj_deletes_only_after_confirming_the_exchange(tmp_path: Path) -
         assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("width,language", [(720, "nl"), (720, "de"), (1200, "nl")])
+@pytest.mark.parametrize("width,language", [(720, "nl"), (720, "de"), (1200, "nl"), (1200, "fr")])
 def test_qml_settings_groups_preserve_controls_and_confirmations(tmp_path: Path, width: int, language: str) -> None:
     probe = Path(__file__).parent / "probes/settings_layout_readback.py"
     result = subprocess.run(

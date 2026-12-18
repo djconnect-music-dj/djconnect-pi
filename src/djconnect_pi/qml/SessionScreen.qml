@@ -1265,7 +1265,7 @@ Item {
         return saved
     }
     function keepFlowPositionForVibeScape() {
-        if (lowMemoryProfile && !showForecast) flowBeforeVibeScape = captureFlowPosition()
+        if (!showForecast) flowBeforeVibeScape = captureFlowPosition()
     }
     function restoreFlowAfterVibeScape() {
         if (vibeScapeActive) return

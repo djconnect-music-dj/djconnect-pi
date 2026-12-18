@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer, qInstallMessageHandler
 from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -116,7 +116,9 @@ def verify_consent_sheet():
 
     def verify_closed():
         for _ in range(50):
-            if not loader.property("panelVisible") and (loader.property("item") is not None) == (width == 1200):
+            sheet = loader.property("item")
+            ready = sheet is None if width < 900 else sheet is not None and sheet.property("profileRevision") == -1
+            if not loader.property("panelVisible") and ready:
                 return
             QTest.qWait(20)
         raise AssertionError("Consent sheet did not close and restore its idle lifecycle")
@@ -127,11 +129,20 @@ def verify_consent_sheet():
     assert backend.cfg.music_dna_opt_in_seen
 
     open_prompt(True)
-    backend._music_dna_context_revision += 1
-    backend.musicDnaChanged.emit()
-    verify_closed()
+    warnings = []
+    previous_handler = qInstallMessageHandler(lambda _kind, _context, message: warnings.append(message))
+    try:
+        backend._music_dna_context_revision += 1
+        backend.musicDnaChanged.emit()
+        verify_closed()
+    finally:
+        qInstallMessageHandler(previous_handler)
+    assert not any('Binding loop detected for property "currentProfile"' in warning for warning in warnings), warnings
     assert not backend._music_discovery_consent_rejected
 
+    # The fixture does not run the new profile's queued read either.
+    backend._music_dna_busy = False
+    backend.musicDnaChanged.emit()
     decline = open_prompt(True)
     assert QMetaObject.invokeMethod(decline, "click")
     verify_closed()

@@ -67,6 +67,15 @@ def find_item(parent, name):
     return None
 
 
+def wait_for_reaction_item(name):
+    deadline = monotonic() + 2
+    while monotonic() < deadline:
+        if item := find_item(window.contentItem(), name):
+            return item
+        QTest.qWait(20)
+    raise AssertionError(f"Reaction item did not appear: {name}")
+
+
 calls = []
 
 
@@ -268,7 +277,7 @@ try:
     QTest.qWait(150)
     tap(find_item(window.contentItem(), "sessionAvatarPlayfulReaction"))
     assert calls == ["playful"] and not menu.property("visible")
-    tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+    tap(wait_for_reaction_item("sessionPersonaReactionDismiss"))
     calls.clear()
 
     owner.transport.moments_context = Mock(return_value={
@@ -399,8 +408,8 @@ try:
 
     tap(avatar, 2)
     assert calls == ["playful"] and not moments.property("panelVisible")
-    text = find_item(window.contentItem(), "sessionPersonaReactionText")
-    assert text is not None and text.property("text") == "Laat die plaat maar draaien."
+    text = wait_for_reaction_item("sessionPersonaReactionText")
+    assert text.property("text") == "Laat die plaat maar draaien."
     assert text.mapToScene(QPointF()).y() < window.height()
     tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
     assert find_item(window.contentItem(), "sessionPersonaReactionCard") is None
@@ -410,7 +419,7 @@ try:
     backend.sharedSettingsChanged.emit()
     tap(avatar, 3)
     assert calls == ["playful", "easter_egg"] and not moments.property("panelVisible")
-    assert find_item(window.contentItem(), "sessionPersonaReactionCard") is not None
+    wait_for_reaction_item("sessionPersonaReactionCard")
     backend._shared_settings_state["available"] = False
     backend.sharedSettingsChanged.emit()
     QTest.qWait(80)
@@ -505,7 +514,7 @@ try:
                 QTest.qWait(330)
         QTest.qWait(waiting.property("reactionTapInterval") + 100)
         assert calls[before:] == [expected], (width, point, calls[before:])
-        tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+        tap(wait_for_reaction_item("sessionPersonaReactionDismiss"))
 
     print(f"{width}: paused avatar fixed-cadence gestures confirmed")
 
@@ -542,7 +551,7 @@ try:
     before = len(calls)
     tap(current_avatar, 2)
     assert calls[before:] == ["playful"]
-    tap(find_item(window.contentItem(), "sessionPersonaReactionDismiss"))
+    tap(wait_for_reaction_item("sessionPersonaReactionDismiss"))
 finally:
     owner.dismissPersonaReaction()
     window.close()

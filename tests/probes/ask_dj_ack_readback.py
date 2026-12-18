@@ -21,7 +21,7 @@ app = QGuiApplication([])
 width = int(sys.argv[1])
 config_path = Path(sys.argv[2])
 save_config(config_path, Config(
-    language="nl", paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+    language="nl", paired=True, device_token="fixture", ha_url="http://127.0.0.1:1",
     active_profile_id="fixture", explicit_profile_id="fixture", active_profile_type="personal",
     active_profile_privacy_mode="private", screen_timeout_seconds=30,
     release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
@@ -163,6 +163,15 @@ try:
     window.requestActivate()
     QTest.qWait(150)
     assert window.isActive() and "Het antwoord." in current_names() and not status()
+    if backend.askDjDestinationLoading:
+        # A platform activation can schedule a fresh history and destination
+        # read. Complete both mocked callbacks before starting the next turn.
+        assert not backend.sendAskDjQuestion("Een nieuwe vraag")
+        current_request = backend._ask_dj_context_request
+        assert current_request is not None and current_request is not request
+        backend._apply_ask_dj_context_rows(ticket, current_request, ("", [], ""))
+        backend._ask_dj_history_loading = False
+        backend._set_ask_dj_busy(False)
     backend._apply_ask_dj_delivery(ticket, ACK, "older-receipt")
     assert backend.sendAskDjQuestion("Een nieuwe vraag")
     window.setProperty("askDjPendingQuestion", "Een nieuwe vraag")
@@ -187,7 +196,10 @@ try:
     QTest.qWait(120)
     assert "Bella · Finnebassen · 11:50" in current_names()
     assert visible_item(content, "askDjInlineMediaAction") is None
-    assert visible_item(content, "askDjItemArtworkFallback") is not None
+    fallback = visible_item(content, "askDjItemArtworkFallback")
+    assert fallback is not None
+    artwork = next(item for item in fallback.parentItem().childItems() if item.objectName() == "askDjItemArtwork")
+    assert artwork.property("source").toString() == "http://127.0.0.1:1/api/djconnect/v1/image_proxy/example"
 
     messages = [{"id": str(index), "role": "assistant", "text": f"Antwoord {index}. " * 12}
                 for index in range(40)]

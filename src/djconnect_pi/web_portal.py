@@ -90,12 +90,6 @@ PORTAL_I18N_KEYS = (
 
 
 def index_html(version: str) -> bytes:
-    def asset(name: str) -> str:
-        return "data:image/png;base64," + base64.b64encode(files("djconnect_pi.qml").joinpath(name).read_bytes()).decode("ascii")
-
-    favicon = asset("brand-mark-32.png")
-    compact = asset("brand-wordmark-compact-dark.png")
-    primary = asset("brand-wordmark-primary-dark.png")
     theme = colors()
     theme_css = ";".join(f"--brand-{key}:{css_color(value)}" for key, value in theme.items())
     version_text = escape(version)
@@ -116,7 +110,7 @@ def index_html(version: str) -> bytes:
   <meta name="theme-color" content="{theme['background']}">
   <meta name="application-name" content="DJConnect">
   <title>DJConnect</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="{favicon}">
+  <link rel="icon" type="image/png" sizes="32x32" href="brand-mark-32.png">
   <style>
     :root {{
       color-scheme: dark;
@@ -209,8 +203,8 @@ def index_html(version: str) -> bytes:
 </head>
 <body>
   <header>
-    <h1><picture><source media="(min-width:548px)" srcset="{primary}">
-      <img class="brand-lockup" src="{compact}" alt="DJConnect"></picture></h1>
+    <h1><picture><source media="(min-width:548px)" srcset="brand-wordmark-primary-dark.png">
+      <img class="brand-lockup" src="brand-wordmark-compact-dark.png" alt="DJConnect"></picture></h1>
     <div class="sub">Raspberry Pi web portal · v{version_text} · <a style="color:white" href="https://djconnect.dev">djconnect.dev</a></div>
   </header>
   <main>
@@ -882,7 +876,13 @@ updatePortalRefresh();
 </body>
 </html>
 """
-    return _minify_html(html).encode("utf-8")
+    # Minify the markup before expanding the embedded PNGs into base64.
+    page = _minify_html(html).encode("utf-8")
+    assets = files("djconnect_pi.qml")
+    for name in ("brand-mark-32.png", "brand-wordmark-primary-dark.png", "brand-wordmark-compact-dark.png"):
+        image = base64.b64encode(assets.joinpath(name).read_bytes())
+        page = page.replace(f'="{name}"'.encode("ascii"), b'="data:image/png;base64,' + image + b'"')
+    return page
 
 
 def _minify_html(html: str) -> str:
