@@ -73,6 +73,7 @@ PORTAL_I18N_KEYS = (
     "game_asteroids",
     "game_fly",
     "game_pacman",
+    "tap_to_play",
     "up",
     "down",
     "left",
@@ -176,7 +177,9 @@ def index_html(version: str) -> bytes:
     .game-wrap {{ display:grid; gap:10px; }}
     .game-tabs {{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }}
     .game-tabs button.active {{ border-color:var(--brand-focus); background:linear-gradient(135deg,var(--brand-gradient-start),var(--brand-gradient-end)); }}
-    #gameCanvas {{ width:100%; aspect-ratio:320/170; border:1px solid var(--line); border-radius:8px; background:#05080a; touch-action:none; image-rendering:pixelated; }}
+    .game-board {{ position:relative; }}
+    #gameCanvas {{ display:block; width:100%; aspect-ratio:320/170; border:1px solid var(--line); border-radius:8px; background:#05080a; touch-action:none; image-rendering:pixelated; }}
+    #gameStart {{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); }}
     .game-hud {{ display:flex; justify-content:space-between; gap:10px; color:var(--muted); font-weight:800; }}
     .game-controls {{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }}
     .game-controls button {{ min-height:54px; padding:6px; }}
@@ -247,7 +250,10 @@ def index_html(version: str) -> bytes:
       <div class="game-wrap">
         <div id="gameTabs" class="game-tabs"></div>
         <div class="game-hud"><span id="gameName">Paddle Rally</span><span><span data-i18n="score">Score</span> <span id="gameScore">0</span> · <span data-i18n="high">Beste</span> <span id="gameHigh">0</span></span></div>
-        <canvas id="gameCanvas" width="320" height="170" tabindex="0"></canvas>
+        <div class="game-board">
+          <canvas id="gameCanvas" width="320" height="170" tabindex="0"></canvas>
+          <button type="button" id="gameStart" onclick="startGame()" data-i18n="tap_to_play">Tap to play</button>
+        </div>
         <div id="gameControls" class="game-controls"></div>
         <div id="gameHelp" class="sub"></div>
       </div>
@@ -466,7 +472,7 @@ function playMedia(command, encodedItem) {{
 const gameDefs = [
   {{id:'pong', key:'game_pong'}}, {{id:'asteroids', key:'game_asteroids'}}, {{id:'fly', key:'game_fly'}}, {{id:'pacman', key:'game_pacman'}}
 ];
-let game = {{id:'pong', score:0, high:JSON.parse(localStorage.getItem('djconnect-pi-game-high')||'{{}}'), playing:true, t:0, pause:0, flash:0, ex:[]}};
+let game = {{id:'pong', score:0, high:JSON.parse(localStorage.getItem('djconnect-pi-game-high')||'{{}}'), playing:false, t:0, pause:0, flash:0, ex:[]}};
 function sfx(kind) {{
   try {{
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -488,24 +494,35 @@ function gameSetScore(v) {{
     localStorage.setItem('djconnect-pi-game-high', JSON.stringify(game.high));
   }}
 }}
-function gameReset(playSound = true) {{
-  Object.assign(game, {{score:0, playing:true, t:0, pause:0, flash:0, ex:[], stars:Array.from({{length:34}},()=>({{x:Math.random()*320,y:25+Math.random()*135,s:.4+Math.random()*2,p:Math.random()*6}})),
+function gameReset(playing = game.playing) {{
+  Object.assign(game, {{score:0, playing, t:0, pause:0, flash:0, ex:[], stars:Array.from({{length:34}},()=>({{x:Math.random()*320,y:25+Math.random()*135,s:.4+Math.random()*2,p:Math.random()*6}})),
     paddleY:85, ballX:160, ballY:85, ballVX:3, ballVY:2, shipX:160, bullet:false, bulletY:120, planeY:85, shot:false, shotX:58,
     pacX:46, pacY:86, pacDX:1, pacDY:0, ghostX:250, ghostY:86, vuln:0, death:0, pellets:Array.from({{length:32}},(_,i)=>i), power:[0,7,24,31] }});
   resetMeteor(); resetObstacle(); renderGameShell();
-  if (playSound) sfx('start');
+  gameStartButton.hidden = playing;
+  updateGameTimer();
+  if (playing) sfx('start');
 }}
 function resetMeteor() {{ game.metX=40+Math.random()*240; game.metY=30; game.metSize=6+Math.random()*7; game.metSpeed=.9+Math.random()*1.3+Math.min(game.score/35,1.4); game.metShape=Math.floor(Math.random()*3); }}
 function resetObstacle() {{ game.obsX=310; game.obsY=48+Math.random()*92; game.obsShape=Math.floor(Math.random()*4); game.obsColor=['#9a6b3f','#e879f9','#38bdf8','#facc15'][game.obsShape]; }}
-function selectGame(id) {{ game.id=id; gameReset(); }}
+function selectGame(id) {{ game.id=id; gameReset(false); }}
+function startGame() {{
+  if (game.playing) return;
+  game.playing = true;
+  if (document.activeElement === gameStartButton) gameSurface.focus({{preventScroll:true}});
+  gameStartButton.hidden = true;
+  updateGameTimer();
+  sfx('start');
+}}
 function gameMove(dx,dy) {{
+  startGame();
   sfx('move');
   if (game.id==='pong') game.paddleY=Math.max(42,Math.min(126,game.paddleY+dy*13));
   else if (game.id==='asteroids') game.shipX=Math.max(24,Math.min(296,game.shipX+dx*15));
   else if (game.id==='fly') game.planeY=Math.max(52,Math.min(138,game.planeY+dy*13));
   else {{ if (dx) {{game.pacDX=dx; game.pacDY=0;}} if (dy) {{game.pacDY=dy; game.pacDX=0;}} }}
 }}
-function gameFire() {{ if (game.id==='asteroids'&&!game.bullet){{game.bullet=true;game.bulletY=120;sfx('fire');}} if(game.id==='fly'&&!game.shot){{game.shot=true;game.shotX=58;sfx('fire');}} }}
+function gameFire() {{ startGame(); if (game.id==='asteroids'&&!game.bullet){{game.bullet=true;game.bulletY=120;sfx('fire');}} if(game.id==='fly'&&!game.shot){{game.shot=true;game.shotX=58;sfx('fire');}} }}
 function gameBoom(x,y,c) {{ game.ex.push({{x,y,c,a:0}}); }}
 function gameOver(kind) {{ game.flash=12; gameSetScore(0); sfx(kind||'gameover'); }}
 function gameTick() {{
@@ -557,10 +574,11 @@ function renderGameShell() {{
   drawGame();
 }}
 const gameSurface = document.getElementById('gameCanvas');
+const gameStartButton = document.getElementById('gameStart');
 let gameTimer = null;
 let gameInView = false;
 function updateGameTimer() {{
-  if (gameInView && !document.hidden) {{
+  if (game.playing && gameInView && !document.hidden) {{
     if (gameTimer === null) gameTimer = setInterval(gameTick, 33);
   }} else if (gameTimer !== null) {{
     clearInterval(gameTimer);
@@ -588,6 +606,7 @@ gameSurface.addEventListener('keydown', event => {{
 }});
 gameSurface.addEventListener('pointerdown', event => {{
   gameSurface.focus({{preventScroll: true}});
+  startGame();
   const rect = gameSurface.getBoundingClientRect();
   const x = (event.clientX - rect.left) / rect.width * 320;
   const y = (event.clientY - rect.top) / rect.height * 170;
@@ -780,7 +799,7 @@ async function copyLogs() {{
   }}
 }}
 refreshAll();
-gameReset(false);
+gameReset();
 gameVisibility.observe(gameSurface);
 setInterval(refreshAll, 15000);
 </script>

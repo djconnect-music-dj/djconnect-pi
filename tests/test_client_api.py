@@ -198,6 +198,8 @@ def test_web_portal_has_local_games_with_sound_hooks() -> None:
     assert "document.addEventListener('visibilitychange',updateGameTimer)" in html
     assert "clearInterval(gameTimer)" in html
     assert "gameReset(false)" in html
+    assert 'id="gameStart" onclick="startGame()" data-i18n="tap_to_play"' in html
+    assert "game.playing && gameInView && !document.hidden" in html
     assert "const I18N" in html
     assert 'data-i18n="settings"' in html
     assert '<option value="de">Deutsch</option>' in html
