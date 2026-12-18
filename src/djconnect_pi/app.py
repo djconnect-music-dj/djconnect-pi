@@ -974,6 +974,23 @@ class DJConnectBackend(QObject):
             for message in self._ask_dj_messages
         ]
 
+    @Slot(str, str, result=str)
+    def askDjArtworkUrl(self, reference: str, ha_url: str) -> str:
+        if not reference.startswith("/"):
+            return reference
+        # Public artwork tokens are relative to the paired Home Assistant.
+        # Scoped Discover artwork uses its own admission and expiry path.
+        if not re.fullmatch(r"/api/djconnect(?:/v1)?/image_proxy/(?!disc-)[A-Za-z0-9_-]{1,128}", reference):
+            return ""
+        try:
+            origin = urlsplit(ha_url)
+            if (origin.scheme in {"http", "https"} and origin.hostname and origin.username is None and origin.password is None
+                    and origin.path in {"", "/"} and not origin.query and not origin.fragment):
+                return f"{origin.scheme}://{origin.netloc}{reference}"
+        except ValueError:
+            pass
+        return ""
+
     def _current_ask_dj_catalogue_reply(self):
         receipt = self._ask_dj_catalogue_reply
         if receipt and self._application_foreground and self._backend_available:

@@ -8059,7 +8059,7 @@ BrandWindow {
                                                     Image {
                                                         id: attachedImage
                                                         anchors.fill: parent
-                                                        source: attachmentCard.modelData.url || ""
+                                                        source: djconnect.askDjArtworkUrl(attachmentCard.modelData.url || "", djconnect.haUrl)
                                                         fillMode: Image.PreserveAspectCrop
                                                         sourceSize.width: 112
                                                         sourceSize.height: 112
@@ -8361,9 +8361,10 @@ BrandWindow {
 
                                                     Image {
                                                         id: itemArtwork
+                                                        objectName: "askDjItemArtwork"
                                                         visible: status === Image.Ready
                                                         anchors.fill: parent
-                                                        source: modelData.imageUrl || ""
+                                                        source: djconnect.askDjArtworkUrl(modelData.imageUrl || "", djconnect.haUrl)
                                                         fillMode: Image.PreserveAspectCrop
                                                         sourceSize.width: 54
                                                         sourceSize.height: 54
@@ -8640,7 +8641,7 @@ BrandWindow {
                                                         id: askDjActionArtwork
                                                         visible: modelData.isMedia && status === Image.Ready
                                                         anchors.fill: parent
-                                                        source: modelData.imageUrl && modelData.imageUrl.length > 0 ? modelData.imageUrl : ""
+                                                        source: djconnect.askDjArtworkUrl(modelData.imageUrl || "", djconnect.haUrl)
                                                         fillMode: Image.PreserveAspectCrop
                                                         sourceSize.width: 68
                                                         sourceSize.height: 68
