@@ -21,7 +21,7 @@ def test_media_list_artwork_rounds_visible_tiles_only(tmp_path, width):
 def probe(width, path):
     from unittest.mock import Mock, patch
 
-    from PySide6.QtCore import Qt, QTimer, QUrl, Slot
+    from PySide6.QtCore import QMetaObject, Qt, QTimer, QUrl, Slot
     from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QImage
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
@@ -149,7 +149,12 @@ def probe(width, path):
             model_changed.assert_not_called()
             assert first_tile() is tile and view.property("contentY") == old_y
             old_pixels = tile.property("roundedSource")
+            tile.setProperty("attemptedGeneration", -1)
+            assert QMetaObject.invokeMethod(tile, "cropVisibleThumbnail", Qt.ConnectionType.DirectConnection)
+            assert tile.property("cropPending")
             publish(route, blue)
+            assert isValid(tile) and first_tile() is tile
+            model_changed.assert_not_called()
             tile = wait_for(lambda: tile_for_url(blue))
             assert tile.property("roundedSource") != old_pixels
             pixels(tile, "#2780cf")

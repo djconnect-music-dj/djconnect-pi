@@ -1323,7 +1323,7 @@ BrandWindow {
             return true
         }
         function centerMatch() {
-            if (!visible || !query || !matches.length) return
+            if (!visible || !query || !matches.length || modelUpdatePending) return
             rememberMatch(matches[selectedMatchIndex])
             mediaRows.positionViewAtIndex(selectedMatchIndex, ListView.Center)
         }
@@ -1435,6 +1435,11 @@ BrandWindow {
             }
         }
         function updateMediaRows() {
+            // Keep the delegate alive until Qt finishes reading its artwork from the scene graph.
+            if (GlassStyle.paletteOwner?.objectName === "mediaArtworkTile") {
+                modelUpdatePending = true
+                return
+            }
             if (visible && !query && !renderingSearch && matches.length && mediaRows.moving) {
                 modelUpdatePending = true
                 return
@@ -1461,6 +1466,12 @@ BrandWindow {
             selectedMatchIndex = 0
             selectedMediaMatch = null
             if (query) Qt.callLater(centerMatch)
+        }
+        Connections {
+            target: GlassStyle
+            function onPaletteOwnerChanged() {
+                if (!GlassStyle.paletteOwner && panel.modelUpdatePending) Qt.callLater(panel.updateMediaRows)
+            }
         }
         Connections {
             target: djconnect
