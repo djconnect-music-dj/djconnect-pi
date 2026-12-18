@@ -3112,7 +3112,8 @@ BrandWindow {
         textFormat: Text.PlainText
         horizontalAlignment: stacked ? Text.AlignLeft : Text.AlignRight
         Layout.fillWidth: stacked
-        Layout.preferredWidth: stacked ? -1 : 260
+        Layout.alignment: stacked ? Qt.AlignLeft : Qt.AlignRight
+        Layout.preferredWidth: stacked ? -1 : Math.max(260, Math.ceil(implicitWidth))
         Layout.topMargin: stacked ? 6 : 0
         wrapMode: Text.Wrap
     }

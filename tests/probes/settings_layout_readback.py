@@ -363,6 +363,8 @@ try:
         labels = [child for child in descendants(card) if child.property("stacked") is False]
         assert len(labels) == 4
         assert all(label.property("lineCount") == 1 for label in labels), [(label.property("text"), label.property("lineCount")) for label in labels]
+        right_edges = [label.mapToScene(QPointF(label.width(), 0)).x() for label in labels]
+        assert max(right_edges) - min(right_edges) <= 1, right_edges
     portal = item("aboutWebPortal")
     portal_label, = (child for child in descendants(about) if child.property("text") == backend.t("web_address"))
     assert not portal.isVisible() and not portal_label.isVisible()
