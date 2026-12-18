@@ -3651,7 +3651,7 @@ Item {
                                 if (!screen.backend.canOpenSessionTrackInsight(screen.state.session_id, screen.state.playback.item_id))
                                     return
                                 screen.navigate("trackinsight")
-                                if (!screen.backend.playing) screen.backend.refreshTrackInsight()
+                                if (!screen.backend.playing) screen.backend.openTrackInsight(true)
                             }
                             contentItem: Item {
                                 Row {
