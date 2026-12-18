@@ -127,6 +127,7 @@ from .session_history_view import (
     contribution_question,
     conversation_entries,
     local_highlighted_text,
+    local_search_index,
     local_search_key,
     presented_history,
     retained_contribution_preview,
@@ -5398,6 +5399,10 @@ class DJConnectBackend(QObject):
     @Slot(str, result=str)
     def localSearchKey(self, value: str) -> str:
         return local_search_key(value)
+
+    @Slot(str, result="QVariantMap")
+    def localSearchIndex(self, value: str) -> dict:
+        return local_search_index(value)
 
     @Slot()
     @Slot(bool)

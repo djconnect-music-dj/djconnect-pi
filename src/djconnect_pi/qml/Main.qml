@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
+import "LocalSearch.js" as LocalSearch
 import "MoodTheme.js" as MoodTheme
 
 BrandWindow {
@@ -1262,7 +1263,7 @@ BrandWindow {
         readonly property var matches: {
             if (!query) return visibleItems
             const term = djconnect.localSearchKey(query)
-            return term ? searchableItems.filter(row => row.fields.some(field => field.includes(term))).map(row => row.item)
+            return term ? searchableItems.filter(row => row.fields.some(field => LocalSearch.find(field, term, 0) >= 0)).map(row => row.item)
                 : []
         }
         signal refreshRequested()
@@ -1312,7 +1313,7 @@ BrandWindow {
                 if (item.title && artist) values.push(item.title + " - " + artist)
                 values.push(queueSubtitle(item))
             }
-            return values.map(value => djconnect.localSearchKey(String(value || "")))
+            return values.map(value => djconnect.localSearchIndex(String(value || "")))
         }
         function moveMatch(delta) {
             if (!matches.length || !query) return false
@@ -7198,14 +7199,14 @@ BrandWindow {
             for (let row = 0; row < displayedMessages.length; row++) {
                 const message = displayedMessages[row]
                 if (!message.privateCatalogue) {
-                    results.push({row: row, messageId: message.id || "", text: djconnect.localSearchKey(plainMessageText(message))})
+                    results.push({row: row, messageId: message.id || "", search: djconnect.localSearchIndex(plainMessageText(message))})
                 }
             }
             return results
         }
         readonly property var matches: {
             const query = djconnect.localSearchKey(searchQuery)
-            return query ? searchableMessages.filter(message => message.text.includes(query)) : []
+            return query ? searchableMessages.filter(message => LocalSearch.find(message.search, query, 0) >= 0) : []
         }
         readonly property int selectedRow: matches[selectedMatch] ? matches[selectedMatch].row : -1
 

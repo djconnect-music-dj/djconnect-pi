@@ -18,7 +18,7 @@ QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width, config_path = int(sys.argv[1]), Path(sys.argv[2])
 log = config_path.with_name("synthetic.log")
-data = "First fixture line 🎧 Straße & Café.\nLatest fixture track.\n"
+data = "First fixture line 🎧 Straße & Café. ﬃ\nLatest fixture track.\n"
 log.write_text(data)
 save_config(config_path, Config(
     log_level="INFO", log_file=str(log),
@@ -123,6 +123,10 @@ try:
     search.setProperty("text", "cafe")
     assert evaluate(view, "matches.length") == 1
     assert ">Café</font></b>." in evaluate(view, "lineText(1, lines[1])")
+    search.setProperty("text", "FF")
+    assert evaluate(view, "matches.length") == 0
+    search.setProperty("text", "FFI")
+    assert evaluate(view, "matches.length") == 1
     click(named("logsSearchClose"))
     QTest.qWait(80)
     assert not view.property("searching")

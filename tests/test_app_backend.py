@@ -2360,6 +2360,9 @@ def test_ask_dj_format_answer_preserves_highlighting_and_escapes_text(tmp_path):
         assert backend.formatAskDjAnswer("- Straße & café", "STRASSE") == (
             "•&nbsp;<b><u>Straße</u></b> &amp; café"
         )
+        assert backend.highlightAskDjMessage("🎧 ß und ﬃ", "S") == ""
+        assert backend.highlightAskDjMessage("🎧 ß und ﬃ", "FF") == ""
+        assert backend.highlightAskDjMessage("Sß", "SS") == "S<b><u>ß</u></b>"
     finally:
         backend.shutdown()
 

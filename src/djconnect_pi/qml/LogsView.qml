@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "BrandTheme.js" as BrandTheme
+import "LocalSearch.js" as LocalSearch
 
 Item {
     id: view
@@ -30,7 +31,8 @@ Item {
     function tr(key) { backend.translationVersion; return backend.t(key) }
     function searchableLine(line) {
         const ascii = /^[\x00-\x7f]*$/.test(line)
-        return {original: line, ascii: ascii, key: ascii ? line.toLowerCase() : backend.localSearchKey(line)}
+        const search = ascii ? {key: line.toLowerCase(), splits: []} : backend.localSearchIndex(line)
+        return {original: line, ascii: ascii, search: search}
     }
     function sourceOffsets(line) {
         // Qt uses UTF-16 offsets. Keep each whole source cluster when its key expands.
@@ -51,7 +53,7 @@ Item {
         if (!needle) return result
         for (let row = 0; row < rows.length; row++) {
             const line = rows[row]
-            let start = line.key.indexOf(needle)
+            let start = LocalSearch.find(line.search, needle, 0)
             if (start < 0) continue
             const offsets = line.ascii ? null : sourceOffsets(line.original)
             const hits = []
@@ -62,7 +64,7 @@ Item {
                 const previous = hits[hits.length - 1]
                 if (previous && match.start < previous.end) previous.end = match.end
                 else hits.push(match)
-                start = line.key.indexOf(needle, end)
+                start = LocalSearch.find(line.search, needle, end)
             }
             result.ordered.push({row: row})
             result.byRow[row] = hits

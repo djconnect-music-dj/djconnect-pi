@@ -331,10 +331,27 @@ def _render_highlighted_spans(body, spans):
     return "".join(fragments).replace("\n", "<br>")
 
 
+def _unaccented_search_text(value: str) -> str:
+    return value if value.isascii() else re.sub(r"[\u0300-\u036f]", "", normalize("NFD", value))
+
+
 def local_search_key(value: str) -> str:
-    if value.isascii():
-        return value.lower()
-    return re.sub(r"[\u0300-\u036f]", "", normalize("NFD", value)).casefold()
+    return _unaccented_search_text(value).casefold()
+
+
+def local_search_index(value: str) -> dict:
+    unaccented = _unaccented_search_text(value)
+    key = unaccented.casefold()
+    splits = []
+    if len(key) != len(unaccented):
+        offset = 0
+        for character in unaccented:
+            part = character.casefold()
+            length = len(part) + sum(ord(point) > 0xFFFF for point in part)
+            if len(part) > 1:
+                splits.extend(range(offset + 1, offset + length))
+            offset += length
+    return {"key": key, "splits": splits}
 
 
 def local_highlighted_text(body, query):
@@ -345,10 +362,17 @@ def local_highlighted_text(body, query):
     offsets = []
     for cluster in re.finditer(r".[\u0300-\u036f]*", body, re.DOTALL):
         offsets.extend([cluster.span()] * len(local_search_key(cluster[0])))
-    return _render_highlighted_spans(
-        body, [(offsets[match.start()][0], offsets[match.end() - 1][1])
-               for match in re.finditer(re.escape(needle), folded)]
-    )
+    spans = []
+    start = folded.find(needle)
+    while start >= 0:
+        end = start + len(needle)
+        if ((start == 0 or offsets[start - 1] != offsets[start])
+                and (end == len(offsets) or offsets[end - 1] != offsets[end])):
+            spans.append((offsets[start][0], offsets[end - 1][1]))
+            start = folded.find(needle, end)
+        else:
+            start = folded.find(needle, start + 1)
+    return _render_highlighted_spans(body, spans) if spans else ""
 
 
 def demo_search_body(row):
