@@ -601,7 +601,10 @@ with (
                     assert card.property("impressionExpanded")
                 click(w, find(w.contentItem(), "sessionVibeScapeMode"))
                 if not forecast:
-                    assert isValid(card) and card.property("impressionExpanded")
+                    if profile == "pi-zero-2w-arm64":
+                        assert flow_rows.property("count") == 0 and not isValid(card)
+                    else:
+                        assert isValid(card) and card.property("impressionExpanded")
                 assert find(w.contentItem(), "vibeScapeVisit").property("activeFocus")
                 QTest.keyClick(w, Qt.Key_Escape)
                 QTest.qWait(80)
@@ -610,6 +613,13 @@ with (
                 assert button.hasActiveFocus(), w.activeFocusItem().objectName()
                 assert find(screen, return_to).property("contentItem") is reader
                 assert abs(reader.property("contentY") - offset) <= 1, (return_to, offset, reader.property("contentY"), end)
+                if not forecast and profile == "pi-zero-2w-arm64":
+                    assert flow_rows.property("count") == 12
+                    restored = find(screen, "sessionRetainedImpressionExpand")
+                    assert restored is not None
+                    while restored.objectName() != "sessionConversationCard":
+                        restored = restored.parentItem()
+                    assert restored.property("impressionExpanded")
             # Local gestures never send actions. Foreground recovery and returning
             # to Flow or Horizon can restart their independent read-only work.
             jobs = [
