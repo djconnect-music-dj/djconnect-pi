@@ -1899,6 +1899,10 @@ _KEYBOARD_TRANSLATIONS = {
     "settings_maintenance_group": ("Maintenance", "Onderhoud", "Wartung", "Maintenance", "Mantenimiento"),
     "settings_device_group": ("Device actions", "Apparaatacties", "Geräteaktionen", "Actions de l’appareil", "Acciones del dispositivo"),
     "settings_clear_listening_profile": ("Clear listening profile", "Luisterprofiel wissen", "Hörprofil löschen", "Effacer le profil d’écoute", "Borrar el perfil de escucha"),
+    "profile_export": ('Full profile (ZIP)', 'Volledig profiel (ZIP)', 'Gesamtes Profil (ZIP)', 'Profil complet (ZIP)', 'Perfil completo (ZIP)'),
+    "profile_export_review": ('Keep this ZIP private. It includes your chats, sessions and preferences.', 'Bewaar deze ZIP privé. Hij bevat je chats, sessies en voorkeuren.', 'Diese ZIP enthält Chats, Sitzungen und Einstellungen. Bewahre sie sicher auf.', 'Gardez ce ZIP privé. Il contient vos discussions, sessions et préférences.', 'Guarda este ZIP en privado. Contiene chats, sesiones y preferencias.'),
+    "profile_export_saved": ('Profile saved', 'Profiel opgeslagen', 'Profil gespeichert', 'Profil enregistré', 'Perfil guardado'),
+    "profile_export_failed": ('Could not save profile', 'Opslaan van profiel mislukt', 'Profil konnte nicht gespeichert werden', 'Échec de l’enregistrement du profil', 'No se pudo guardar el perfil'),
     "ask_dj_export": ("Export Ask DJ history", "Ask DJ-geschiedenis exporteren", "Ask-DJ-Verlauf exportieren", "Exporter l’historique Ask DJ", "Exportar el historial de Ask DJ"),
     "ask_dj_export_saved": ("Ask DJ history saved", "Ask DJ-geschiedenis opgeslagen", "Ask-DJ-Verlauf gespeichert", "Historique Ask DJ enregistré", "Historial de Ask DJ guardado"),
     "ask_dj_export_empty": (
@@ -1910,8 +1914,8 @@ _KEYBOARD_TRANSLATIONS = {
     ),
     "ask_dj_export_review": ("Save your personal Ask DJ conversation history as a JSON file.", "Sla je persoonlijke Ask DJ-gespreksgeschiedenis op als JSON-bestand.", "Speichere deinen persönlichen Ask-DJ-Verlauf als JSON-Datei.", "Enregistrez votre historique personnel Ask DJ dans un fichier JSON.", "Guarda tu historial personal de Ask DJ en un archivo JSON."),
     "music_dna_export_review": ("Save a JSON backup of your personal Music DNA profile.", "Sla een JSON-back-up van je persoonlijke Music DNA-profiel op.", "Speichere eine JSON-Sicherung deines persönlichen Music-DNA-Profils.", "Enregistrez une sauvegarde JSON de votre profil Music DNA personnel.", "Guarda una copia JSON de tu perfil personal de Music DNA."),
-    "profile_export_choose_file": ("Choose where to save JSON", "Kies waar je het JSON-bestand opslaat", "Speicherort für JSON-Datei wählen", "Choisir où enregistrer le fichier JSON", "Elegir dónde guardar el archivo JSON"),
-    "profile_export_saving": ("Saving JSON…", "JSON-bestand wordt opgeslagen…", "JSON-Datei wird gespeichert…", "Enregistrement du fichier JSON…", "Guardando el archivo JSON…"),
+    "profile_export_choose_file": ("Choose where to save ZIP", "Kies waar je het ZIP-bestand opslaat", "Speicherort für ZIP-Datei wählen", "Choisir où enregistrer le fichier ZIP", "Elegir dónde guardar el archivo ZIP"),
+    "profile_export_saving": ("Saving ZIP…", "ZIP-bestand wordt opgeslagen…", "ZIP-Datei wird gespeichert…", "Enregistrement du fichier ZIP…", "Guardando el archivo ZIP…"),
     "profile_export_read_failed": (
         "Could not retrieve the export from Home Assistant.",
         "De export kon niet worden opgehaald uit Home Assistant.",

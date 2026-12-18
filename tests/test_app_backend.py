@@ -34,7 +34,6 @@ from djconnect_pi.app import (
     _format_duration,
     _format_logs_for_display,
     _game_sound_pcm,
-    _read_music_dna_import,
     _read_tail_text,
     _track_insight_analysis,
     cached_image_url,
@@ -7039,12 +7038,12 @@ def test_profile_reload_rejects_an_export_picker_from_the_previous_profile(tmp_p
     backend._set_backend_available(True)
     backend._executor.submit = Mock()
     revision = backend.musicDnaContextRevision
-    destination = tmp_path / "history.json"
+    destination = tmp_path / "profile.zip"
 
     config.active_profile_id = "replacement"
     save_config(config_path, config)
     backend._sync_config_from_disk()
-    backend.exportAskDjHistory(QUrl.fromLocalFile(str(destination)), revision)
+    backend.exportProfile(QUrl.fromLocalFile(str(destination)), revision)
 
     assert backend.personalProfileExportAllowed
     assert backend.musicDnaContextRevision != revision
@@ -7053,9 +7052,9 @@ def test_profile_reload_rejects_an_export_picker_from_the_previous_profile(tmp_p
     backend.shutdown()
 
 
-@pytest.mark.parametrize(("profile_changes", "empty"), [(False, False), (True, False), (False, True)])
-def test_export_ask_dj_history_only_saves_nonempty_history_for_the_original_profile(
-    tmp_path: Path, profile_changes: bool, empty: bool,
+@pytest.mark.parametrize(("profile_changes", "failed"), [(False, False), (True, False), (False, True)])
+def test_profile_zip_only_saves_for_original_profile(
+    tmp_path: Path, profile_changes: bool, failed: bool,
 ) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"
@@ -7064,40 +7063,43 @@ def test_export_ask_dj_history_only_saves_nonempty_history_for_the_original_prof
     backend = DJConnectBackend(config_path)
     backend._set_backend_available(True)
     backend._executor.submit = Mock()
-    destination = tmp_path / "history.json"
-    export = {"messages": [] if empty else [{"text": "Een testvraag"}]}
-    if empty:
+    destination = tmp_path / "profile.zip"
+    export = b"PK\x03\x04archive"
+    if failed:
         destination.write_text("Existing export", encoding="utf-8")
 
-    def read_export():
+    def read_export(*, scope_current):
+        assert scope_current()
+        if failed:
+            raise DJConnectError("invalid_archive")
         if profile_changes:
             backend.cfg.active_profile_id = "another"
         return export
 
-    backend.client.ask_dj_history_export = Mock(side_effect=read_export)
+    backend.client.profile_archive = Mock(side_effect=read_export)
     progress = []
-    backend.profileExportProgress.connect(lambda _, music_dna, state: progress.append((music_dna, state)))
+    backend.profileExportProgress.connect(lambda _, state: progress.append(state))
     url = QUrl.fromLocalFile(str(destination))
-    backend.exportAskDjHistory(url, backend.musicDnaContextRevision - 1)
+    backend.exportProfile(url, backend.musicDnaContextRevision - 1)
     backend._executor.submit.assert_not_called()
 
-    backend.exportAskDjHistory(url, backend.musicDnaContextRevision)
-    assert progress == [(False, "saving")]
+    backend.exportProfile(url, backend.musicDnaContextRevision)
+    assert progress == ['saving']
     backend._executor.submit.call_args.args[0]()
-    backend.client.ask_dj_history_export.assert_called_once_with()
+    backend.client.profile_archive.assert_called_once()
     assert not backend.askDjBusy
     if profile_changes:
-        assert progress[-1] == (False, "")
+        assert progress[-1] == ''
         assert not destination.exists()
-    elif empty:
-        assert progress[-1] == (False, "empty")
+    elif failed:
+        assert progress[-1] == 'read_failed'
         assert destination.read_text(encoding="utf-8") == "Existing export"
-        assert backend.toastText == backend.t("ask_dj_export_empty")
+        assert backend.toastText == backend.t("profile_export_read_failed")
     else:
-        assert progress[-1] == (False, "saved")
-        assert json.loads(destination.read_text()) == export
+        assert progress[-1] == 'saved'
+        assert destination.read_bytes() == export
         assert destination.stat().st_mode & 0o077 == 0
-        assert backend.toastText == backend.t("ask_dj_export_saved")
+        assert backend.toastText == backend.t("profile_export_saved")
 
 
 def test_backend_displays_package_version_separately_from_protocol_version(tmp_path: Path) -> None:
@@ -7107,50 +7109,6 @@ def test_backend_displays_package_version_separately_from_protocol_version(tmp_p
 
     assert backend.version == __version__
     assert backend.protocolVersion == "99.0.0"
-
-
-@pytest.mark.parametrize(("envelope", "client_type", "client_label"), [
-    (False, "ios", None),
-    (True, "ios", "music_dna_origin_ios"),
-    (True, "raspberry_pi", "music_dna_origin_raspberry_pi"),
-    (True, "<b>unknown</b>", None),
-    (True, ["ios"], None),
-])
-def test_read_music_dna_import_keeps_profile_data_separate_from_source_identity(
-    tmp_path: Path, envelope: bool, client_type: object, client_label: str | None,
-) -> None:
-    path = tmp_path / "music-dna.json"
-    profile = {"success": True, "enabled": True, "music_dna_key": "source-only",
-               "generation": 7, "profile": {"summary": "Test Music DNA", "track_count": 1200,
-                                            "artist_count": 0, "genre_count": True}}
-    exported_at = "2026-10-19T14:10:00Z"
-    metadata = {"exported_at": exported_at, "exported_by_client_type": client_type}
-    document = ({"success": True, "format": "djconnect.music_dna.export", "schema_version": 1,
-                 **metadata, "profile": profile} if envelope else {**profile, **metadata})
-    path.write_text(json.dumps(document))
-
-    payload, preview = _read_music_dna_import(path)
-
-    assert payload == {"success": True, "enabled": True, "profile": profile["profile"]}
-    assert preview["generation"] == 7 and preview["filename"] == path.name
-    assert preview["counts"] == [
-        {"label": "music_dna_card_tracks", "value": 1200},
-        {"label": "music_dna_card_artists", "value": 0},
-    ]
-    assert preview.get("updatedAt") == (exported_at if envelope else None)
-    assert preview.get("exportedAt") == (exported_at if envelope else None)
-    assert preview.get("exportClientLabel") == client_label
-
-
-def test_read_music_dna_import_rejects_unknown_format_and_nonfinite_json(tmp_path: Path) -> None:
-    path = tmp_path / "music-dna.json"
-    for document in (
-        {"format": "other", "success": True, "enabled": True, "profile": {}},
-        {"success": True, "enabled": True, "profile": {"value": float("nan")}},
-    ):
-        path.write_text(json.dumps(document))
-        with pytest.raises(ValueError):
-            _read_music_dna_import(path)
 
 
 def test_current_track_insight_proof_uses_exact_recording_and_the_original_shorter_expiry() -> None:
@@ -7321,75 +7279,6 @@ def test_confirmed_session_style_changes_reject_a_late_track_insight_result(tmp_
 
     backend._apply_track_insight_data(queued[0])
     assert not backend.trackInsightTitle
-
-
-@pytest.mark.parametrize("confirm_first", [False, True])
-def test_music_dna_import_does_not_upload_after_profile_changes(tmp_path: Path, confirm_first: bool) -> None:
-    ensure_app()
-    config_path = tmp_path / "config.json"
-    save_config(config_path, Config(paired=True, device_token="fixture-token", active_profile_id="original",
-                                    active_profile_type="personal", music_dna_key="profile:original"))
-    backend = DJConnectBackend(config_path)
-    backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {"summary": "Original profile"}})
-    backend._executor.submit = Mock()
-    document = tmp_path / "music-dna.json"
-    document.write_text(json.dumps({"success": True, "enabled": True, "profile": {"summary": "Imported profile"}}))
-    backend.prepareMusicDnaImport(QUrl.fromLocalFile(str(document)), backend.musicDnaContextRevision)
-    backend._executor.submit.call_args.args[0]()
-    assert backend.musicDnaImportPreview["filename"] == document.name
-
-    with patch("djconnect_pi.app.HAClient.music_dna_import") as upload:
-        if confirm_first:
-            backend.confirmMusicDnaImport()
-            assert backend.musicDnaBusy
-        changed = load_config(config_path)
-        changed.active_profile_id = "another"
-        save_config(config_path, changed)
-        backend._sync_config_from_disk()
-        if confirm_first:
-            backend._executor.submit.call_args.args[0]()
-        else:
-            backend.confirmMusicDnaImport()
-        upload.assert_not_called()
-    assert not backend.musicDnaImportPreview
-
-
-@pytest.mark.parametrize(("contents", "failure"), [
-    ('{"format": "unknown"}', "music_dna_import_invalid"),
-    (None, "music_dna_import_read_failed"),
-])
-def test_music_dna_file_error_can_be_replaced_by_a_new_preview(
-    tmp_path: Path, contents: str | None, failure: str,
-) -> None:
-    ensure_app()
-    config_path = tmp_path / "config.json"
-    save_config(config_path, Config(paired=True, device_token="fixture", active_profile_id="owner",
-                                    active_profile_type="personal", music_dna_key="profile:owner"))
-    backend = DJConnectBackend(config_path)
-    backend._apply_music_dna_data({"success": True, "enabled": True, "profile": {}})
-    backend._executor.submit = Mock()
-    source = tmp_path / "music-dna.json"
-    if contents is not None:
-        source.write_text(contents, encoding="utf-8")
-    url = QUrl.fromLocalFile(str(source))
-
-    backend.prepareMusicDnaImport(url, backend.musicDnaContextRevision)
-    backend._executor.submit.call_args.args[0]()
-    assert backend.musicDnaImportFailureKey == failure
-    assert not backend.musicDnaImportPreview
-    backend.confirmMusicDnaImport()
-    backend._executor.submit.assert_called_once()
-
-    source.write_text('{"success": true, "enabled": true, "profile": {}}', encoding="utf-8")
-    backend.prepareMusicDnaImport(url, backend.musicDnaContextRevision)
-    backend._executor.submit.call_args.args[0]()
-    assert not backend.musicDnaImportFailureKey
-    assert backend.musicDnaImportPreview["filename"] == source.name
-    backend.cancelMusicDnaImport()
-    backend.confirmMusicDnaImport()
-    assert not backend.musicDnaImportPreview
-    assert backend._executor.submit.call_count == 2
-    backend.shutdown()
 
 
 def test_log_selection_can_only_copy_from_the_current_visible_snapshot(tmp_path, monkeypatch):
@@ -9070,7 +8959,7 @@ def test_music_dna_ignores_actual_https_reply_from_old_profile(tmp_path: Path, m
         backend._music_discovery_accept_worker()
     else:
         backend._music_dna_loaded = backend._music_dna_enabled = True
-        backend.exportMusicDna(QUrl.fromLocalFile(str(destination)), backend.musicDnaContextRevision)
+        backend.exportProfile(QUrl.fromLocalFile(str(destination)), backend.musicDnaContextRevision)
         backend._executor.submit.call_args.args[0]()
 
     post.assert_called_once()

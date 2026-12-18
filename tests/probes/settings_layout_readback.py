@@ -95,8 +95,7 @@ try:
     assert all(scene_position(left).y() + left.height() <= scene_position(right).y()
                for left, right in itertools.pairwise(cards))
     for control_name, label_key in (("settingsPairAgain", "settings_pairing"),
-                                    ("askDjExportButton", "settings_chat_history"),
-                                    ("musicDnaImportButton", "settings_listening_profile")):
+                                    ("profileExportButton", "profile_export")):
         action = item(control_name)
         field = next(part for part in descendants(action) if part.property("text") == backend.t(label_key))
         value = next(part for part in descendants(action) if part != action and part.property("text") == action.property("text"))
@@ -106,12 +105,13 @@ try:
         assert scene_position(field).x() + field.width() <= scene_position(surface).x()
         right = value.mapToScene(QPointF(value.width(), 0)).x()
         assert abs(surface.mapToScene(QPointF(surface.width(), 0)).x() - right) <= 1, control_name
-    assert scene_position(item("musicDnaSettingsClear")).y() < scene_position(item("musicDnaExportButton")).y()
+    assert not any(child.objectName() in {"askDjExportButton"}
+                   for child in descendants(window.contentItem()))
     assert scroll.property("contentHeight") > cards[-1].height()
     for control_name in (
         "settingsLanguage", "glassAppearanceToggle", "settingsScreenTimeout", "settingsBrightness",
-        "settingsWebSocketFastPath", "sessionRefreshInterval", "askDjExportButton",
-        "musicDnaSettingsToggle", "musicDnaExportButton", "musicDnaImportButton", "musicDnaSettingsClear",
+        "settingsWebSocketFastPath", "sessionRefreshInterval", "profileExportButton",
+        "musicDnaSettingsToggle", "musicDnaSettingsClear",
         "settingsUpdateChannel", "settingsCheckUpdates", "settingsLogLevel", "settingsOpenLocalTerminal",
         "settingsDemoMode", "settingsPairAgain", "settingsRebootDevice", "settingsShutdownDevice",
     ):
@@ -133,11 +133,11 @@ try:
     # Complete the synthetic on-open profile read without a real request.
     backend._music_dna_busy = False
     backend.musicDnaChanged.emit()
-    export_actions = [item("musicDnaExportButton"), item("musicDnaImportButton")]
+    export_actions = [item("profileExportButton")]
     assert all(action.isEnabled() for action in export_actions), (
         backend.paired, backend.personalProfileExportAllowed, backend.backendAvailable,
         backend.musicDnaLoaded, backend.musicDnaEnabled, backend.musicDnaBusy,
-        item("settingsPanel").property("canTransferMusicDna"),
+        item("settingsPanel").property("canExportProfile"),
     )
     assert item("musicDnaSettingsClear").property("destructive")
     assert item("settingsRebootDevice").property("caution")
@@ -151,7 +151,7 @@ try:
 
     backend._music_dna_busy = True
     backend.musicDnaChanged.emit()
-    wait_for(lambda: not any(action.isEnabled() for action in export_actions))
+    wait_for(lambda: all(action.isEnabled() for action in export_actions))
     assert not item("musicDnaSettingsToggle").isEnabled()
     assert not item("musicDnaSettingsClear").isEnabled()
     backend._music_dna_busy = False
@@ -191,7 +191,7 @@ try:
     backend._music_dna_enabled = False
     backend.musicDnaChanged.emit()
     wait_for(lambda: not item("musicDnaSettingsClear").isVisible())
-    assert not any(action.isEnabled() for action in export_actions)
+    assert all(action.isEnabled() for action in export_actions)
     assert item("musicDnaSettingsToggle").isEnabled()
 
     language_picker = item("settingsLanguage")
@@ -216,7 +216,7 @@ try:
     backend._music_dna_error = ""
     backend.musicDnaChanged.emit()
     wait_for(lambda: dna_status.property("text") == backend.t("music_dna_loading_profile"))
-    assert not any(action.isEnabled() for action in export_actions)
+    assert all(action.isEnabled() for action in export_actions)
     backend._music_dna_busy = False
     backend.musicDnaChanged.emit()
     wait_for(lambda: dna_status.property("text") == backend.t("music_dna_profile_unavailable"))

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.27
+
+- Bring DJ Session, Ask DJ, Track Insight, Discover and Music Canvas controls closer to iPad.
+- Reduce memory and animation work on the compact display by loading controls when needed.
+- Preserve the current pairing and profile when late responses or older export dialogs are still open.
+- Download the versioned profile ZIP from Settings and improve Unicode matching in Demo session search.
+- Keep full-screen artwork controls hidden until tapped and make the Games directional pad retain the active game.
+
 ## 4.1.26
 
 - Keep page headings clear during scrolling and align landscape content with iPad.

@@ -1762,51 +1762,23 @@ def test_music_dna_settings_and_clear_websocket_use_advertised_fast_path() -> No
     assert sockets[2].sent[1]["type"] == "djconnect/music_dna/clear"
 
 
-def test_music_dna_export_import_remain_http_only_when_websocket_routes_advertised() -> None:
-    cfg = Config(ha_url="http://ha.local:8123", device_id="djconnect-raspberry-pi-ABCDEF123456", device_token="token-1", websocket_fast_path_enabled=True, music_dna_key="dna-1")
-    client = HAClient(cfg)
-    captured: list[tuple[str, dict[str, Any]]] = []
-
-    def fake_post(url: str, **kwargs: Any) -> FakeResponse:
-        captured.append((url, kwargs["json"]))
-        return FakeResponse(200, {"success": True, "music_dna_key": "dna-1"})
-
-    with (
-        patch("djconnect_pi.ha_websocket._websocket_create_connection") as connect,
-        patch("djconnect_pi.ha.requests.post", side_effect=fake_post),
-    ):
-        client.music_dna_export()
-        client.music_dna_import({"summary": "Imported"})
-
-    assert connect.call_count == 0
-    assert [url for url, _ in captured] == [
-        "http://ha.local:8123/api/djconnect/v1/music_dna/export",
-        "http://ha.local:8123/api/djconnect/v1/music_dna/import",
-    ]
-    assert captured[0][1]["music_dna_key"] == "dna-1"
-    assert captured[1][1]["profile"] == {"summary": "Imported"}
-
-
-def test_ask_dj_history_export_requests_the_profile_export_route() -> None:
+def test_profile_archive_http_only():
+    from types import SimpleNamespace
     cfg = Config(ha_url="http://ha.local:8123", device_id="fixture", device_token="fixture-token", paired=True,
                  active_profile_id="profile-fixture")
     client = HAClient(cfg)
-    export = {"success": True, "format": "djconnect.ask_dj.history.export", "schema_version": 1,
-              "history_scope": "profile", "owner_profile_id": "profile-fixture", "messages": []}
-
-    with patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(200, export)) as post:
-        assert client.ask_dj_history_export() == export
-
-    assert post.call_args.args == ("http://ha.local:8123/api/djconnect/v1/ask_dj/history/export",)
-    assert post.call_args.kwargs["json"]["conversation_scope"] == "profile"
-    assert post.call_args.kwargs["json"]["identity"]["device_id"] == cfg.device_id
-
-    for invalid in ({"schema_version": True}, {"owner_profile_id": "another-profile"}):
-        with (
-            patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(200, {**export, **invalid})),
-            pytest.raises(DJConnectError, match="invalid_ask_dj_history_export"),
-        ):
-            client.ask_dj_history_export()
+    reply = SimpleNamespace(status_code=200, headers={"Content-Type": "application/zip"}, content=b"PK\x03\x04archive")
+    with patch("djconnect_pi.ha.requests.post", return_value=reply) as post:
+        assert client.profile_archive(scope_current=lambda: True) == reply.content
+        assert post.call_args.args == ("http://ha.local:8123/api/djconnect/v1/profile/export",)
+        assert not post.call_args.kwargs["allow_redirects"]
+        assert post.call_args.kwargs["json"]["archive_version"] == 1
+        assert post.call_args.kwargs["json"]["profile_id"] == cfg.active_profile_id
+        assert post.call_args.kwargs["json"]["device_id"] == cfg.device_id
+        reply.content = b"{}"
+        with pytest.raises(DJConnectError, match="invalid_archive"):
+            client.profile_archive(scope_current=lambda: True)
+    assert not hasattr(client, "music_dna_import")
 
 
 def test_music_dna_uses_advertised_http_fallback_path_when_websocket_command_missing() -> None:
