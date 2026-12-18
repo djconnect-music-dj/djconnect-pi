@@ -1897,7 +1897,7 @@ _KEYBOARD_TRANSLATIONS = {
     "settings_maintenance_group": ("Maintenance", "Onderhoud", "Wartung", "Maintenance", "Mantenimiento"),
     "settings_device_group": ("Device actions", "Apparaatacties", "Geräteaktionen", "Actions de l’appareil", "Acciones del dispositivo"),
     "settings_clear_listening_profile": ("Clear listening profile", "Luisterprofiel wissen", "Hörprofil löschen", "Effacer le profil d’écoute", "Borrar el perfil de escucha"),
-    "profile_export": ('Full profile (ZIP)', 'Volledig profiel (ZIP)', 'Gesamtes Profil (ZIP)', 'Profil complet (ZIP)', 'Perfil completo (ZIP)'),
+    "profile_export": ('Full profile (ZIP)', 'Volledig profiel (ZIP)', 'Vollständiges Profil (ZIP)', 'Profil complet (ZIP)', 'Perfil completo (ZIP)'),
     "profile_export_action": ("Export profile", "Profiel exporteren", "Profil exportieren", "Exporter le profil", "Exportar el perfil"),
     "profile_clear_listening_action": ("Clear listening profile", "Luisterprofiel wissen", "Hörprofil löschen", "Effacer le profil d’écoute", "Borrar el perfil de escucha"),
     "profile_export_review": ('Keep this ZIP private. It includes your chats, sessions and preferences.', 'Bewaar deze ZIP privé. Hij bevat je chats, sessies en voorkeuren.', 'Diese ZIP enthält Chats, Sitzungen und Einstellungen. Bewahre sie sicher auf.', 'Gardez ce ZIP privé. Il contient vos discussions, sessions et préférences.', 'Guarda este ZIP en privado. Contiene chats, sesiones y preferencias.'),

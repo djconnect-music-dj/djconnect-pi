@@ -145,8 +145,13 @@ try:
     assert all(control in profile_children for control in (dna, clear_dna, export_profile))
     assert scene_position(dna).y() < scene_position(clear_dna).y() < scene_position(export_profile).y()
     assert dna.property("fieldDescription") == backend.t("music_dna_settings_enabled_description")
-    assert clear_dna.property("text") == backend.t("profile_clear_listening_action")
-    assert export_profile.property("text") == backend.t("profile_export_action")
+    for action, field, label, name in (
+        (clear_dna, "settings_listening_profile", "settings_clear", "profile_clear_listening_action"),
+        (export_profile, "profile_export", "settings_export", "profile_export_action"),
+    ):
+        assert action.property("fieldLabel") == backend.t(field)
+        assert action.property("text") == backend.t(label)
+        assert QAccessible.queryAccessibleInterface(action).text(QAccessible.Text.Name) == backend.t(name)
     assert item("musicDnaSettingsClear").property("destructive")
     assert item("settingsRebootDevice").property("caution")
     assert all(item(name).property("destructive") for name in ("settingsPairAgain", "settingsShutdownDevice"))

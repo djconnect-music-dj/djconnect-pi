@@ -3536,8 +3536,10 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsClear"
+                        fieldLabel: root.tr("settings_listening_profile")
                         iconName: "trash"
-                        text: root.tr("profile_clear_listening_action")
+                        text: root.tr("settings_clear")
+                        Accessible.name: root.tr("profile_clear_listening_action")
                         visible: settingsPanel.musicDnaConsentAvailable && djconnect.musicDnaEnabled
                         enabled: djconnect.musicDnaEnabled && settingsPanel.canChangeMusicDna
                         destructive: true
@@ -3548,8 +3550,10 @@ BrandWindow {
                     }
                     SettingsActionRow {
                         objectName: "profileExportButton"
+                        fieldLabel: root.tr("profile_export")
                         iconName: "share"
-                        text: root.tr("profile_export_action")
+                        text: root.tr("settings_export")
+                        Accessible.name: root.tr("profile_export_action")
                         enabled: settingsPanel.canExportProfile
                         onClicked: profileExportPreview.review()
                     }
