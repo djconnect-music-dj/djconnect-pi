@@ -9966,11 +9966,15 @@ BrandWindow {
         property string activationError: ""
         z: 86
         onRequestBusyChanged: finishActivation()
-        onCurrentProfileChanged: if (!currentProfile && visible) close()
+        onCurrentProfileChanged: if (!currentProfile && visible) Qt.callLater(closeIfStale)
         onClosed: {
             profileRevision = -1
             activationPending = false
             activationError = ""
+        }
+
+        function closeIfStale() {
+            if (!currentProfile && visible) close()
         }
 
         function finishActivation() {
