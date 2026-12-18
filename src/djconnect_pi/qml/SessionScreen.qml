@@ -332,6 +332,7 @@ Item {
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
     readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
+    property bool paceFlowOpening: false
     readonly property alias displayedFlow: flowSlots.displayed
     onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)
     onArchiveSessionsChanged: syncRowSlots(archiveSlots, archiveSessions)
@@ -369,7 +370,19 @@ Item {
     }
     // Replace only the changed interval. Keep the original QVariant payloads
     // outside the roles (ListModel would convert nested arrays to models).
-    ListModel { id: flowSlots; property var displayed: [] }
+    ListModel {
+        id: flowSlots
+        property var displayed: []
+        property int admittedCards: 0
+    }
+    // Let compact hardware paint the session header before building the rest
+    // of the Flow cards. A hidden reader does not keep its card delegates.
+    Timer {
+        interval: 16
+        repeat: true
+        running: screen.lowMemoryProfile && screen.flowProjectionVisible && flowSlots.admittedCards < flowSlots.count
+        onTriggered: flowSlots.admittedCards = Math.min(flowSlots.count, flowSlots.admittedCards + 3)
+    }
     ListModel { id: archiveSlots; property var displayed: [] }
     ListModel { id: timelineSlots; property var displayed: [] }
     // A bounded window can lose one end as it gains rows at the other.
@@ -386,6 +399,14 @@ Item {
     function syncRowSlots(rowSlots, rows) {
         if (!rowSlots || !rows) return
         const previous = rowSlots.displayed
+        if (rowSlots === flowSlots && screen.lowMemoryProfile && rows.length) {
+            if (!previous.length) {
+                flowSlots.admittedCards = screen.paceFlowOpening ? Math.min(2, rows.length) : rows.length
+                screen.paceFlowOpening = false
+            } else if (flowSlots.admittedCards >= previous.length) {
+                flowSlots.admittedCards = rows.length
+            }
+        }
         const limit = Math.min(previous.length, rows.length)
         let first = 0
         while (first < limit && sameFlowValue(previous[first], rows[first], 0)) ++first
@@ -1768,6 +1789,7 @@ Item {
     onVisibleChanged: syncMediaVisibility()
     onRouteOpenChanged: {
         if (routeOpen) return
+        paceFlowOpening = true
         returnToAskDj = false
         cancelArchiveRead()
         if (owner) owner.clearArchive()
@@ -4150,6 +4172,7 @@ Item {
                 Loader {
                     id: flowRow
                     required property int index
+                    active: !screen.lowMemoryProfile || index < flowSlots.admittedCards
                     // Snapshot once. Index shifts must not rebind a surviving card.
                     property var modelData
                     Component.onCompleted: modelData = screen.displayedFlow[index]
