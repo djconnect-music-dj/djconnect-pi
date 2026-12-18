@@ -47,7 +47,7 @@ def visible_item(parent, name):
     if not parent.isVisible():
         return None
     if parent.objectName() == name:
-        return parent
+        return parent if parent.width() > 0 and parent.height() > 0 else None
     return next((found for child in parent.childItems() if (found := visible_item(child, name))), None)
 
 def visible(name):
