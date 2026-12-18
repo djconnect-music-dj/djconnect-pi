@@ -336,8 +336,10 @@ async function readPortalState(include) {{
   if (read < appliedStateRead) return;
   appliedStateRead = read;
   const connected = data.paired && data.backend_available;
+  const sameOutput = volumeOutputKey(data.playback) === volumeOutputKey(state.playback);
   if (!connected) mediaReads.clear();
-  render({{...data, queue:connected ? state.queue : [], playlists:connected ? state.playlists : [],
+  else if (!sameOutput) mediaReads.delete('queue');
+  render({{...data, queue:connected && sameOutput ? state.queue : [], playlists:connected ? state.playlists : [],
     logs:include === 'logs' ? data.logs : state.logs}});
 }}
 function refreshMedia(kind) {{
@@ -389,6 +391,7 @@ async function selectOutput(value) {{
       await new Promise(resolve => setTimeout(resolve, delay));
       await readPortalState('settings');
       if (state.backend_available !== false && outputSelector.dataset.confirmedOutput === value) {{
+        refreshMedia('queue').catch(() => toast(t('queue_update_failed')));
         toast(t('command_sent'));
         return;
       }}
