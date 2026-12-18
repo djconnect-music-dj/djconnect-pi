@@ -5479,6 +5479,42 @@ def test_backend_executes_local_command_event_file(tmp_path: Path, event_format:
     assert not event_file.exists()
 
 
+@pytest.mark.parametrize("nested", (False, True))
+def test_backend_plays_portal_queue_event_with_original_context(tmp_path: Path, nested: bool) -> None:
+    ensure_app()
+    event_file = tmp_path / "command-event.json"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture-token", command_event_file=str(event_file)))
+    backend = DJConnectBackend(config_path)
+    backend._executor.submit = Mock()
+    backend.client.command = Mock(return_value={"success": True})
+    track = {
+        "uri": "spotify:track:fixture",
+        "title": "Fixture track",
+        "artist": "Fixture artist",
+        "index": 14,
+        "context_uri": "spotify:playlist:fixture",
+        "offset_uri": "spotify:track:fixture",
+    }
+    payload = {"value": track, "play": True} if nested else track
+    event_file.write_text(json.dumps({
+        "events": [{"command": "play_context_at", "payload": payload}],
+    }), encoding="utf-8")
+
+    try:
+        backend._poll_command_event()
+        backend._executor.submit.assert_called_once()
+        backend._executor.submit.call_args.args[0]()
+        backend.client.command.assert_called_once()
+
+        assert backend.client.command.call_args.args == ("play_context_at",)
+        assert backend.client.command.call_args.kwargs["value"] == track
+        assert backend.client.command.call_args.kwargs["play"] is True
+        assert not event_file.exists()
+    finally:
+        backend.shutdown()
+
+
 def test_backend_debug_screen_event_emits_qml_signal(tmp_path: Path) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"

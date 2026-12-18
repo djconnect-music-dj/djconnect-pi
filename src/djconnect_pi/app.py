@@ -5032,7 +5032,7 @@ class DJConnectBackend(QObject):
 
     @Slot(str, str)
     @Slot(str, str, bool)
-    def playMediaItem(self, command: str, item: str, from_list: bool = False) -> None:
+    def playMediaItem(self, command: str, item: str | dict[str, object], from_list: bool = False) -> None:
         if self._media_playback_busy:
             return
         command = command.strip()
@@ -7778,12 +7778,8 @@ class DJConnectBackend(QObject):
                 self.checkForUpdates()
                 continue
             if command in {"play_context_at", "start_playlist"}:
-                item_payload = media_item_payload(command, payload)
-                if not item_payload:
-                    _LOGGER.info("Ignoring local media item request without usable URI: %s", command)
-                    continue
                 _LOGGER.info("Executing local web portal media item request: %s", command)
-                self.playMediaItem(command, item_payload)
+                self.playMediaItem(command, payload)
                 continue
             _LOGGER.info("Executing Client API command event from Home Assistant: %s", command)
             if command in {"previous", "next"}:
@@ -8139,21 +8135,17 @@ def media_item_payload(command: str, item: object) -> dict[str, object]:
         text = item.strip()
         if text.startswith("{"):
             try:
-                parsed = json.loads(text)
+                item = json.loads(text)
             except json.JSONDecodeError:
                 return {}
-            if not isinstance(parsed, dict):
-                return {}
-            item_data = parsed
-            uri = str(item_data.get("uri") or item_data.get("value") or "").strip()
         else:
-            uri = text
-            item_data = {"uri": uri}
-    elif isinstance(item, dict):
-        item_data = item
-        uri = str(item_data.get("uri") or item_data.get("value") or "").strip()
-    else:
+            item = {"uri": text}
+    if not isinstance(item, dict):
         return {}
+    nested = item.get("value")
+    item_data = nested if command == "play_context_at" and isinstance(nested, dict) else item
+    raw_uri = item_data.get("uri") or item_data.get("value")
+    uri = raw_uri.strip() if isinstance(raw_uri, str) else ""
     if not uri:
         return {}
     if command == "start_playlist":
