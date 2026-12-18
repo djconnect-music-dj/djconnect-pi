@@ -93,9 +93,15 @@ def test_portal_media_reads_only_the_requested_list(tmp_path, monkeypatch):
 ])
 def test_portal_media_discards_results_when_read_scope_changes(tmp_path, monkeypatch, updated):
     path = tmp_path / "config.json"
-    settings = dict(ha_url="https://fixture.invalid", paired=True, device_token="old",
-                    active_profile_id="owner", explicit_profile_id="owner",
-                    music_backend="spotify_direct", music_backend_revision=1)
+    settings = {
+        "ha_url": "https://fixture.invalid",
+        "paired": True,
+        "device_token": "old",
+        "active_profile_id": "owner",
+        "explicit_profile_id": "owner",
+        "music_backend": "spotify_direct",
+        "music_backend_revision": 1,
+    }
     save_config(path, Config(**settings))
     client = Mock(spec=HAClient)
 
