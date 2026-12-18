@@ -329,7 +329,7 @@ try:
     assert evaluate("projectedFlow.length") == (0 if compact else count), "hidden compact Horizon retained projected payload"
     assert evaluate("displayedFlow.length") == (0 if compact else count)
     assert len(owner.flowRows) == count
-    assert evaluate("flowBeforeForecast.anchor.id") == anchor_id
+    assert evaluate("flowBeforeMode.anchor.id") == anchor_id
     assert screen.findChild(QObject, "sessionModeStrip") is selector
     assert horizon_mode.property("checked") and not flow_mode.property("checked")
     forecast_view = screen.findChild(QObject, "sessionForecastScroll")
@@ -359,12 +359,25 @@ try:
     if compact:
         assert evaluate("findFlowCard('entry_id', 'entry-0', row => true).impressionExpanded") is True
         assert evaluate("findFlowCard('entry_id', 'entry-1', row => true).impressionExpanded") is False
-        assert evaluate("flowImpressionsBeforeForecast === null") is True
+        assert evaluate("flowImpressionsBeforeMode === null") is True
     assert abs(flick.property("contentY") - before_y) <= 1, (flick.property("contentY"), before_y)
     evaluate("rememberFlow(); true")
     assert evaluate("flowReturn.id") == anchor_id
     print(f"{width}: {count} initial/restored delegates, {len(removed)} removed, "
           f"same anchor and offset {flick.property('contentY'):.1f}")
+    if compact:
+        evaluate("rememberFlowBeforeMode(); true")
+        screen.setProperty("vibeScapeActive", True)
+        assert screen.property("routeOpen") and rows.property("count") == 0
+        assert not evaluate("projectedFlow.length") and len(owner.flowRows) == count
+        flick.setProperty("contentY", flick.property("originY") - flick.property("topMargin"))
+        screen.setProperty("vibeScapeActive", False)
+        QTest.qWait(500)
+        assert rows.property("count") == count
+        assert abs(flick.property("contentY") - before_y) <= 1
+        assert evaluate("findFlowCard('entry_id', 'entry-0', row => true).impressionExpanded") is True
+        evaluate("rememberFlow(); true")
+        assert evaluate("flowReturn.id") == anchor_id
     flick.setProperty("contentY", flick.property("originY") - flick.property("topMargin"))
     QTest.qWait(120)
     click("sessionForecastMode")
@@ -383,7 +396,7 @@ try:
         owner.changed.emit()
         QTest.qWait(200)
         assert screen.property("showForecast") is False
-        assert evaluate("flowImpressionsBeforeForecast === null") is True
+        assert evaluate("flowImpressionsBeforeMode === null") is True
         assert evaluate("findFlowCard('entry_id', 'entry-0', row => true).impressionExpanded") is False
         print("Unchanged entry restored its preference, changed narrative and switched owner epoch did not.")
     # The real route keeps the Session shell, but hides its parent. Isolate that

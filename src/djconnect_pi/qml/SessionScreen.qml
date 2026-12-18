@@ -15,6 +15,7 @@ Item {
     property bool pollingAllowed: true
     readonly property alias connectionControl: sessionConnectionButton
     property bool vibeScapeActive: false
+    onVibeScapeActiveChanged: if (!vibeScapeActive && lowMemoryProfile) Qt.callLater(restoreFlowAfterMode)
     property bool vibeScapeAvailable: false
     property bool trackArtworkOverlayOpen: false
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
@@ -229,6 +230,7 @@ Item {
     onLiveViewOpenChanged: {
         syncSessionVisibility()
         syncSavedImpressionView()
+        if (liveViewOpen && flowBeforeMode) Qt.callLater(restoreFlowAfterMode)
         if (!liveViewOpen) {
             if (sessionIntroduction) sessionIntroduction.close()
             stopSubmittedQuestionFollowing()
@@ -333,9 +335,9 @@ Item {
             toolbarChoice.close()
     }
     // Keep the canonical rows in the controller, but do not marshal or retain
-    // their presentation copy when the low-memory profile is showing Horizon.
+    // their presentation copy behind Horizon or fullscreen VibeScape on the low-memory profile.
     readonly property bool flowProjectionVisible: routeOpen && !historical
-        && (!lowMemoryProfile || !showForecast)
+        && (!lowMemoryProfile || (!showForecast && !vibeScapeActive))
     readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
@@ -1015,9 +1017,9 @@ Item {
         if (outputPopup && !keepOutputs) outputPopup.close()
     }
     property bool forecastMode: false
-    property var flowBeforeForecast: null
+    property var flowBeforeMode: null
     // One return only: retain IDs and fingerprints, never hidden cards or their prose.
-    property var flowImpressionsBeforeForecast: null
+    property var flowImpressionsBeforeMode: null
     function flowImpressionRevision(row) {
         const impression = row.live_impression_display || {}
         if (row.state === "source_withdrawn" || !impression.lead) return ""
@@ -1034,10 +1036,10 @@ Item {
             const revision = flowImpressionRevision(row)
             if (id && revision) rows[(row.entry_id ? "entry:" : "moment:") + id] = revision
         }
-        flowImpressionsBeforeForecast = {context: composerContext, rows: rows}
+        flowImpressionsBeforeMode = {context: composerContext, rows: rows}
     }
     function restoreFlowImpressionExpansion(card) {
-        const saved = flowImpressionsBeforeForecast
+        const saved = flowImpressionsBeforeMode
         if (!saved || saved.context !== composerContext || !card) return
         const row = card.modelData
         const id = row.entry_id || row.moment_id
@@ -1120,12 +1122,9 @@ Item {
             stopSubmittedQuestionFollowing()
             closePlaybackPanels()
         }
-        else {
+        else if (!vibeScapeActive) {
             if (forecastScroll && forecastScroll.contentItem) forecastScroll.contentItem.cancelFlick()
-            restoreFlowAfterForecast()
-            if (flowImpressionsBeforeForecast) Qt.callLater(function() {
-                if (!screen.showForecast) screen.flowImpressionsBeforeForecast = null
-            })
+            restoreFlowAfterMode()
         }
         syncMediaVisibility()
         syncSavedImpressionView()
@@ -1151,8 +1150,8 @@ Item {
     onComposerContextChanged: {
         if (searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false)
         clearFlowReturn()
-        flowBeforeForecast = null
-        flowImpressionsBeforeForecast = null
+        flowBeforeMode = null
+        flowImpressionsBeforeMode = null
         if (forecastScroll && forecastScroll.contentItem)
             forecastScroll.insetBounds.rewind()
         forecastMode = false
@@ -1252,10 +1251,23 @@ Item {
         flowReturnRestore.fallbackOffset = null
         flowReturn = null
     }
-    function restoreFlowAfterForecast() {
-        const saved = flowBeforeForecast
-        flowBeforeForecast = null
-        if (!saved || !liveViewOpen || saved.context !== composerContext) return
+    function rememberFlowBeforeMode() {
+        const flick = historyScroll.contentItem
+        flick.cancelFlick()
+        if (!flick.atYBeginning) rememberFlow()
+        flowBeforeMode = {context: composerContext,
+            anchor: flick.atYBeginning ? null : flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
+        clearFlowReturn()
+        rememberFlowImpressionExpansion()
+    }
+    function restoreFlowAfterMode() {
+        if (!liveViewOpen || showForecast || vibeScapeActive) return
+        const saved = flowBeforeMode
+        flowBeforeMode = null
+        if (flowImpressionsBeforeMode) Qt.callLater(function() {
+            if (!screen.showForecast && !screen.vibeScapeActive) screen.flowImpressionsBeforeMode = null
+        })
+        if (!saved || saved.context !== composerContext) return
         clearFlowReturn()
         flowReturn = saved.anchor
         flowReturnRestore.fallbackOffset = saved.offset
@@ -1801,8 +1813,8 @@ Item {
         returnToAskDj = false
         cancelArchiveRead()
         if (owner) owner.clearArchive()
-        flowBeforeForecast = null
-        flowImpressionsBeforeForecast = null
+        flowBeforeMode = null
+        flowImpressionsBeforeMode = null
         clearFlowReturn()
         historyRead.stop()
         historyReadProfile = ""
@@ -2451,13 +2463,7 @@ Item {
         onFlowRequested: screen.forecastMode = false
         onForecastRequested: {
             if (screen.showForecast) return
-            const flick = historyScroll.contentItem
-            flick.cancelFlick()
-            if (!flick.atYBeginning) screen.rememberFlow()
-            screen.flowBeforeForecast = {context: screen.composerContext,
-                anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
-            screen.clearFlowReturn()
-            screen.rememberFlowImpressionExpansion()
+            screen.rememberFlowBeforeMode()
             screen.forecastMode = true
         }
         onVibeScapeRequested: screen.openVibeScape(modeSwitch.mapToItem(null, 0, 0).y)
