@@ -3724,6 +3724,20 @@ _MUSIC_CANVAS_TRANSLATIONS = {
         "En attente de l’écran",
         "Esperando pantalla",
     ),
+    "canvas_state_canvas_context_changed": (
+        "Artwork is out of date",
+        "Kunstwerk niet meer actueel",
+        "Kunstwerk nicht mehr aktuell",
+        "Œuvre à actualiser",
+        "Obra desactualizada",
+    ),
+    "canvas_state_canvas_context_changed_help": (
+        "The music, screen, or settings changed while the artwork was being prepared or sent.",
+        "De muziek, het scherm of de instellingen zijn gewijzigd terwijl het kunstwerk werd voorbereid of verstuurd.",
+        "Die Musik, der Bildschirm oder die Einstellungen haben sich geändert, während das Kunstwerk vorbereitet oder übertragen wurde.",
+        "La musique, l’écran ou les réglages ont changé pendant la préparation ou l’envoi de l’œuvre.",
+        "La música, la pantalla o los ajustes cambiaron mientras se preparaba o enviaba la obra.",
+    ),
     "canvas_state_canvas_public_asset_required": (
         "Set up secure temporary image access for your frame in Home Assistant.",
         "Stel in Home Assistant veilige tijdelijke beeldtoegang voor je frame in.",
