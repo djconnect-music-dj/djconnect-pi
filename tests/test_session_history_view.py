@@ -360,6 +360,13 @@ def test_search_rejects_highlight_that_splits_emoji_surrogate_pair():
         search_page(data, data['session_id'], data['query'])
 
 
+def test_search_reports_invalid_text_with_unpaired_surrogate():
+    data = search_fixture()
+    data["matches"][0]["text"] = "Invalid \ud800 text"
+    with pytest.raises(SessionError, match="invalid"):
+        search_page(data, data["session_id"], data["query"])
+
+
 def test_emphasis_follows_server_range_without_local_query_matching():
     data = search_fixture()
     data['matches'][0]['text'] = 'before 😀 after'

@@ -277,13 +277,26 @@ def flow_contributions(entries, admitted_moments, session_id):
 
 
 def _highlight_spans(body, marks):
-    # The caller supplies validated or locally computed UTF-16 ranges.
+    if not isinstance(marks, list) or not 1 <= len(marks) <= 100:
+        raise SessionError("invalid")
     indices = {0: 0}
     offset = 0
     for index, char in enumerate(body):
-        offset += len(char.encode("utf-16-le")) // 2
+        codepoint = ord(char)
+        if 0xD800 <= codepoint <= 0xDFFF:
+            raise SessionError("invalid")
+        offset += 2 if codepoint > 0xFFFF else 1
         indices[offset] = index + 1
-    return [(indices[mark["start_utf16"]], indices[mark["start_utf16"] + mark["length_utf16"]]) for mark in marks]
+    spans = []
+    for mark in marks:
+        if not isinstance(mark, dict):
+            raise SessionError("invalid")
+        start, length = mark.get("start_utf16"), mark.get("length_utf16")
+        if (type(start) is not int or type(length) is not int or length <= 0
+                or start not in indices or start + length not in indices):
+            raise SessionError("invalid")
+        spans.append((indices[start], indices[start + length]))
+    return spans
 
 
 def _highlighted_playback(body, playback, spans):
@@ -370,27 +383,11 @@ def search_page(response, session_id, query, *, now=None):
     total = response.get("total_count")
     if total is not None and (type(total) is not int or total < len(matches) or not response["complete"]):
         raise SessionError("invalid")
-    for row in matches:
-        marks = row.get("highlights")
-        body = text(row.get("text"))
-        if not isinstance(marks, list) or not 1 <= len(marks) <= 100:
-            raise SessionError("invalid")
-        boundaries = {0}
-        offset = 0
-        for char in body:
-            offset += len(char.encode("utf-16-le")) // 2
-            boundaries.add(offset)
-        for mark in marks:
-            if (not isinstance(mark, dict) or type(mark.get("start_utf16")) is not int
-                    or type(mark.get("length_utf16")) is not int or mark["length_utf16"] <= 0
-                    or mark["start_utf16"] not in boundaries
-                    or mark["start_utf16"] + mark["length_utf16"] not in boundaries):
-                raise SessionError("invalid")
     result = deepcopy(response)
     result["matches"] = presented_history({"entries": matches})["entries"]
     for row in result["matches"]:
-        body = row["text"]
-        spans = _highlight_spans(body, row["highlights"])
+        body = text(row.get("text"))
+        spans = _highlight_spans(body, row.get("highlights"))
         row["highlighted_text"] = _render_highlighted_spans(body, spans)
         row["highlighted_playback"] = _highlighted_playback(body, row.get("historical_playback", {}), spans)
     return result
