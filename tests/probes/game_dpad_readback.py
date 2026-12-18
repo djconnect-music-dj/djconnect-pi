@@ -579,8 +579,8 @@ try:
     game = find(content, "gamesPanel")
     start = find(game, "gameStart")
     assert not game.isVisible() and find(content, "gamePinInput").hasActiveFocus()
-    for _ in range(4):
-        QTest.keyClick(window, Qt.Key.Key_1)
+    for key in (Qt.Key.Key_1, Qt.Key.Key_2, Qt.Key.Key_3, Qt.Key.Key_4):
+        QTest.keyClick(window, key)
     QTest.keyClick(window, Qt.Key.Key_Return)
     QTest.qWait(120)
     assert game.isVisible() and game.property("gameplayActive")
