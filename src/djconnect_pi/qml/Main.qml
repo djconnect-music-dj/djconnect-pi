@@ -5501,11 +5501,19 @@ BrandWindow {
         // A metadata-only read updates the existing tiles without remounting artwork.
         property var shelfLayout: []
         property string shelfLayoutKey: ""
+        property bool shelfLayoutPending: false
         function recommendationKey(recommendation) {
             return JSON.stringify([recommendation.kind, recommendation._media_key
                 || [recommendation.id, recommendation.title, recommendation.subtitle]])
         }
         function syncShelfLayout() {
+            // Recommendation data still follows sections immediately. Keep the old
+            // delegate mounted until Qt finishes reading any artwork from it.
+            if (GlassStyle.paletteOwner) {
+                shelfLayoutPending = true
+                return
+            }
+            shelfLayoutPending = false
             const next = sections.map(section => ({id: section.id, items: section.items.map(item => ({
                 discoveryItemId: item.discoveryItemId, key: musicDiscoveryPanel.recommendationKey(item)
             }))}))
@@ -5519,6 +5527,13 @@ BrandWindow {
             if (feedReading && feedReadingRestore) feedReadingRestore.restart()
         }
         onSectionsChanged: syncShelfLayout()
+        Connections {
+            target: GlassStyle
+            function onPaletteOwnerChanged() {
+                if (!GlassStyle.paletteOwner && musicDiscoveryPanel.shelfLayoutPending)
+                    Qt.callLater(musicDiscoveryPanel.syncShelfLayout)
+            }
+        }
 
         function clearDiscoveryReading() {
             shelfReading.clear()

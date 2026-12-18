@@ -32,7 +32,7 @@ def probe(width, path, kind):
 
     from PySide6.QtCore import QMetaObject, Qt, QTimer, QUrl
     from PySide6.QtGui import QColor, QGuiApplication, QImage
-    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQml import QJSValue, QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     from PySide6.QtTest import QTest
     from shiboken6 import delete
@@ -102,7 +102,8 @@ def probe(width, path, kind):
         raise AssertionError("Discover artwork did not reach expected state")
 
     def open_detail(use_pointer=True):
-        target = wait_for(lambda: item("discoveryRecommendation"))
+        target = wait_for(lambda: button if (button := item("discoveryRecommendation")) is not None
+                          and button.isEnabled() else None)
         if use_pointer:
             QTest.mouseClick(window, Qt.LeftButton,
                              pos=target.mapToScene(target.boundingRect().center()).toPoint())
@@ -166,9 +167,22 @@ def probe(width, path, kind):
 
         publish()
         wait_for(lambda: detail.property("roundedSource").toString())
+        def start_rounding():
+            detail.setProperty("attemptedRound", -1)
+            assert QMetaObject.invokeMethod(detail, "tryRounding", Qt.DirectConnection)
+            return detail.property("rounding")
+
+        wait_for(start_rounding)
         publish(discoveryItemId="replacement")
         assert not detail.property("roundedSource").toString()
+        assert item("discoveryCardArtwork") is shelf_artwork
+        withdrawn = shelf_artwork.property("recommendation")
+        if isinstance(withdrawn, QJSValue):
+            withdrawn = withdrawn.toVariant()
+        assert not withdrawn.get("discoveryItemId")
         wait_for(lambda: item("discoveryDetailArtwork") is None)
+        wait_for(lambda: (artwork := item("discoveryCardArtwork")) is not None
+                 and artwork is not shelf_artwork and artwork.property("recommendation")["discoveryItemId"] == "replacement")
 
         publish()
         detail, _ = open_detail(use_pointer=False)
