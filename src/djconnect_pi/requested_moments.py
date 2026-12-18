@@ -70,7 +70,8 @@ def catalogue(data, session, language):
             raise SessionError("invalid")
         reference = row.get("subject")
         labels = row.get("label")
-        reason = row.get("reason_labels")
+        reason_labels = row.get("reason_labels")
+        localized_reason = text(reason_labels.get(language), 512) if isinstance(reason_labels, dict) else ""
         kind = identifier(row.get("type_id"))
         if (kind in choices or type(row.get("available")) is not bool or not isinstance(reference, dict)
                 or not isinstance(labels, dict) or not text(labels.get(language), 256)):
@@ -82,7 +83,7 @@ def catalogue(data, session, language):
             "subject_subtitle": text(reference.get("subtitle"), 512),
             "title": text(labels[language], 256), "available": row["available"],
             "visible": row["available"] or row.get("reason") not in HIDDEN_CHOICE_REASONS,
-            "reason": text(reason.get(language), 512) if isinstance(reason, dict) else "",
+            "reason": localized_reason or text(row.get("reason_text"), 512),
             "pending_text": text(row.get("pending_text"), 1024),
         }
     context = data.get("subject_context")
