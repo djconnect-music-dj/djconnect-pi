@@ -15,6 +15,7 @@ Item {
     property bool pollingAllowed: true
     readonly property alias connectionControl: sessionConnectionButton
     property bool vibeScapeActive: false
+    onVibeScapeActiveChanged: if (!vibeScapeActive && flowBeforeVibeScape) Qt.callLater(restoreFlowAfterVibeScape)
     property bool vibeScapeAvailable: false
     property bool trackArtworkOverlayOpen: false
     onTrackArtworkOverlayOpenChanged: if (trackArtworkOverlayOpen && owner) owner.clearArtworkPlaybackFeedback()
@@ -339,7 +340,10 @@ Item {
     readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
-    readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
+    // Keep the existing cards for returning from VibeScape, while deferring
+    // model updates that would otherwise rebuild cards behind that scene.
+    readonly property var projectedFlow: !flowProjectionVisible ? []
+        : lowMemoryProfile && vibeScapeActive ? displayedFlow : owner.flowRows
     property bool paceFlowOpening: false
     readonly property alias displayedFlow: flowSlots.displayed
     onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)
@@ -1016,6 +1020,7 @@ Item {
     }
     property bool forecastMode: false
     property var flowBeforeForecast: null
+    property var flowBeforeVibeScape: null
     // One return only: retain IDs and fingerprints, never hidden cards or their prose.
     property var flowImpressionsBeforeForecast: null
     function flowImpressionRevision(row) {
@@ -1152,6 +1157,7 @@ Item {
         if (searchPanel && searchPanel.inlineOpen) searchPanel.closeSearch(false)
         clearFlowReturn()
         flowBeforeForecast = null
+        flowBeforeVibeScape = null
         flowImpressionsBeforeForecast = null
         if (forecastScroll && forecastScroll.contentItem)
             forecastScroll.insetBounds.rewind()
@@ -1252,9 +1258,32 @@ Item {
         flowReturnRestore.fallbackOffset = null
         flowReturn = null
     }
+    function captureFlowPosition() {
+        const flick = historyScroll.contentItem
+        flick.cancelFlick()
+        if (!flick.atYBeginning) rememberFlow()
+        const saved = {context: composerContext,
+            anchor: flick.atYBeginning ? null : flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
+        clearFlowReturn()
+        return saved
+    }
+    function keepFlowPositionForVibeScape() {
+        if (lowMemoryProfile && !showForecast) flowBeforeVibeScape = captureFlowPosition()
+    }
+    function restoreFlowAfterVibeScape() {
+        if (vibeScapeActive) return
+        const saved = flowBeforeVibeScape
+        flowBeforeVibeScape = null
+        if (!liveViewOpen || !saved || saved.context !== composerContext) return
+        if (showForecast) flowBeforeForecast = saved
+        else restoreFlowPosition(saved)
+    }
     function restoreFlowAfterForecast() {
         const saved = flowBeforeForecast
         flowBeforeForecast = null
+        restoreFlowPosition(saved)
+    }
+    function restoreFlowPosition(saved) {
         if (!saved || !liveViewOpen || saved.context !== composerContext) return
         clearFlowReturn()
         flowReturn = saved.anchor
@@ -1802,6 +1831,7 @@ Item {
         cancelArchiveRead()
         if (owner) owner.clearArchive()
         flowBeforeForecast = null
+        flowBeforeVibeScape = null
         flowImpressionsBeforeForecast = null
         clearFlowReturn()
         historyRead.stop()
@@ -2451,12 +2481,7 @@ Item {
         onFlowRequested: screen.forecastMode = false
         onForecastRequested: {
             if (screen.showForecast) return
-            const flick = historyScroll.contentItem
-            flick.cancelFlick()
-            if (!flick.atYBeginning) screen.rememberFlow()
-            screen.flowBeforeForecast = {context: screen.composerContext,
-                anchor: flick.atYBeginning ? null : screen.flowReturn, offset: flick.contentY - historyScroll.insetBounds.start}
-            screen.clearFlowReturn()
+            screen.flowBeforeForecast = screen.captureFlowPosition()
             screen.rememberFlowImpressionExpansion()
             screen.forecastMode = true
         }

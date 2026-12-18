@@ -65,6 +65,7 @@ BrandWindow {
     }
     function openVibeScape(pickerTop) {
         if (!vibeScapeAllowed) return
+        sharedSessionScreen.keepFlowPositionForVibeScape()
         vibeScapeOwner = vibeScapeCurrentOwner
         vibeScapeVisitEpoch = vibeScapeCurrentEpoch
         vibeScapeSession = root.sessionHeader.session_id
