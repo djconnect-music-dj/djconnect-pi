@@ -3039,7 +3039,10 @@ Item {
                 const bottom = top + (flick ? flick.height : 0)
                 for (let i = 0; flick && i < rows.count; ++i) {
                     const delegate = rows.itemAt(i)
-                    if (!delegate || delegate.y >= bottom || delegate.y + delegate.height <= top) continue
+                    if (!delegate) continue
+                    // This ColumnLayout places each successive row below the last.
+                    if (delegate.y >= bottom) break
+                    if (delegate.y + delegate.height <= top) continue
                     const card = timeline ? delegate : delegate.item
                     const entry = card ? card.entry : null
                     if (!entry || entry.session_id !== sid) continue
