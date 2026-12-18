@@ -5604,10 +5604,12 @@ class DJConnectBackend(QObject):
             return
         if command == "set_volume" and "volume_percent" in payload:
             try:
-                payload = {"value": playback_volume_value(payload["volume_percent"], scope.backend)}
-            except SessionError:
+                value = playback_volume_value(payload["volume_percent"], scope.backend)
+                self._require_portal_volume_output(payload.get("volume_output_key"), scope, scope_current)
+            except (SessionError, DJConnectError, requests.RequestException):
                 self._toastReady.emit(self.tr_key("session_volume_unavailable"), 3500, "playback")
                 return
+            payload = {"value": value}
         started = time.monotonic()
         _LOGGER.info("Sending playback command: %s", command)
         try:
@@ -5622,6 +5624,26 @@ class DJConnectBackend(QObject):
         self._persist_backend_summary()
         self._playbackCommandReady.emit(scope, self.client.playback_from_status(data))
         _LOGGER.info("Playback command %s completed in %.0fms", command, _elapsed_ms(started))
+
+    def _require_portal_volume_output(self, expected, scope, scope_current) -> None:
+        if expected is None:
+            return
+        status = self.client.command("status", expected_session_id=scope.session_id, scope_current=scope_current)
+        if (not scope_current() or status.get("success") is not True
+                or status.get("backend_available") is False or status.get("music_backend_available") is False
+                or status.get("music_backend", scope.backend) != scope.backend):
+            raise SessionError("volume_unavailable")
+        playback = status.get("playback", status)
+        device = playback.get("device") if isinstance(playback, dict) else None
+        if isinstance(device, dict) and device.get("cached") is True:
+            raise SessionError("volume_unavailable")
+        observed = self.client.playback_from_status(status)
+        if observed.output_device_id:
+            key = f"id:{observed.output_device_id}" if observed.output_device_active else ""
+        else:
+            key = f"name:{observed.output_device}" if observed.output_device else ""
+        if expected != key:
+            raise SessionError("volume_unavailable")
 
     @Slot(object, object)
     def _apply_playback_command(self, scope, playback):

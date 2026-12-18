@@ -650,7 +650,7 @@ function reportedVolume() {{
   return state.paired && Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
 }}
 function syncVolume(volume = reportedVolume()) {{
-  const available = volume !== null && !outputSelector.disabled;
+  const available = volume !== null && !outputSelector.disabled && !!volumeOutputKey(state.playback);
   const aboveLimit = available && volume > 60;
   volumeSlider.hidden = volumeDecrease.hidden = volumeIncrease.hidden = aboveLimit;
   volumeSlider.disabled = !available || aboveLimit;
@@ -664,7 +664,10 @@ function syncVolume(volume = reportedVolume()) {{
 }}
 function volumeOutputKey(playback) {{
   if (playback?.output_device_id) return `id:${{playback.output_device_id}}`;
-  return `name:${{playback?.output_device || ''}}`;
+  return playback?.output_device ? `name:${{playback.output_device}}` : '';
+}}
+function sendVolume(value, outputKey = volumeOutputKey(state.playback)) {{
+  if (outputKey) cmd('set_volume', {{value, output_key:outputKey}});
 }}
 volumeSlider.addEventListener('pointerdown', event => {{
   if (!event.isPrimary || event.button !== 0) return;
@@ -689,7 +692,7 @@ volumeSlider.addEventListener('input', () => {{
 }});
 volumeSlider.addEventListener('change', () => {{
   if (volumeSlider.disabled || volumeDrag?.cancelled) syncVolume();
-  else cmd('set_volume', {{value:Number(volumeSlider.value)}});
+  else sendVolume(Number(volumeSlider.value), volumeDrag?.output);
 }});
 function adjustVolume(delta) {{
   const current = Number(volumeSlider.value);
@@ -704,7 +707,7 @@ function reduceVolume() {{
 function setVolume(value) {{
   volumeSlider.value = value;
   showVolume(value);
-  cmd('set_volume', {{value}});
+  sendVolume(value);
 }}
 function diagnosticsHtml(item) {{
   const status = escapeHtml(item.status || 'unknown');

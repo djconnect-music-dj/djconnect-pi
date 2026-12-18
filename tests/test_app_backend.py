@@ -5567,6 +5567,52 @@ def test_backend_encodes_portal_volume_percent_for_the_provider(tmp_path: Path, 
         backend.shutdown()
 
 
+@pytest.mark.parametrize(("output_key", "device", "sent"), [
+    ("id:speaker-1", {"id": "speaker-1", "active": True}, True),
+    ("id:speaker-1", {"id": "speaker-2", "active": True}, False),
+    ("id:speaker-1", {"id": "speaker-1", "active": False}, False),
+    ("id:speaker-1", {"id": "speaker-1", "active": True, "cached": True}, False),
+    ("name:Living room", {}, True),
+    ("name:Living room", {"id": "speaker-1", "active": True}, False),
+    ("id:", {}, False),
+    (None, {}, False),
+])
+def test_portal_volume_checks_the_current_output_before_dispatch(tmp_path: Path, output_key, device, sent) -> None:
+    ensure_app()
+    event_file = tmp_path / "command-event.json"
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture-token", music_backend="music_assistant",
+                                    command_event_file=str(event_file)))
+    daemon = ClientAPIDaemon(config_path)
+    state = SimpleNamespace(cfg=daemon.cfg, command_handler=daemon._command)
+    handler = SimpleNamespace(server=SimpleNamespace(state=state))
+    backend = DJConnectBackend(config_path)
+    backend._executor.submit = Mock()
+    backend.client.command = Mock(side_effect=[
+        {"success": True, "playback": {"device": device, "output_device": "Living room"}},
+        {"success": True},
+    ])
+
+    try:
+        result = ClientAPIHandler._portal_command(handler, "set_volume", {"value": 1, "output_key": output_key})
+        if output_key in (None, "id:"):
+            assert result["error"] == "invalid_volume"
+            assert not event_file.exists()
+            return
+
+        assert result["queued"] is True
+        backend._poll_command_event()
+        backend._executor.submit.assert_called_once()
+        backend._executor.submit.call_args.args[0]()
+        commands = backend.client.command.call_args_list
+        assert [call.args[0] for call in commands] == (["status", "set_volume"] if sent else ["status"])
+        if sent:
+            assert commands[-1].kwargs["value"] == 0.01
+            assert "volume_output_key" not in commands[-1].kwargs
+    finally:
+        backend.shutdown()
+
+
 def test_backend_debug_screen_event_emits_qml_signal(tmp_path: Path) -> None:
     ensure_app()
     config_path = tmp_path / "config.json"

@@ -302,12 +302,18 @@ class ClientAPIHandler(BaseHTTPRequestHandler):
             return {"success": True, "command": command}
         if command == "set_volume":
             percent = payload.get("value")
-            if type(percent) is not int or not 0 <= percent <= 60:
+            output_key = payload.get("output_key")
+            output_kind, _, output_value = output_key.partition(":") if isinstance(output_key, str) else ("", "", "")
+            valid_output = "output_key" not in payload or (output_kind in {"id", "name"} and 1 <= len(output_value) <= 512)
+            if type(percent) is not int or not 0 <= percent <= 60 or not valid_output:
                 return {
                     "success": False, "error": "invalid_volume",
                     "message": translate(self.server.state.cfg.language, "session_volume_unavailable"),
                 }
-            return self.server.state.command_handler(command, {"volume_percent": percent})
+            intent = {"volume_percent": percent}
+            if output_key is not None:
+                intent["volume_output_key"] = output_key
+            return self.server.state.command_handler(command, intent)
         allowed = {
             "play",
             "pause",
