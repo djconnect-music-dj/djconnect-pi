@@ -33,6 +33,7 @@ window, = engine.rootObjects()
 window.resize(width, 1920 if width == 1200 else 720)
 window.setProperty("splashVisible", False)
 window.setProperty("activeScreen", "trackinsight")
+window.requestActivate()
 
 def visible_item(parent, name):
     if parent.isVisible() and parent.objectName() == name:
