@@ -9,6 +9,7 @@ from djconnect_pi.music_origin import music_origin
 from djconnect_pi.requested_moments import admitted_card
 from djconnect_pi.session_history_view import (
     conversation_entries,
+    demo_search_matches,
     flow_contributions,
     live_presentations,
     local_highlighted_text,
@@ -19,6 +20,28 @@ from djconnect_pi.session_history_view import (
 )
 from djconnect_pi.session_projection import history_page, timestamp
 from djconnect_pi.session_transport import SessionError
+
+
+@pytest.mark.parametrize(("body", "query", "highlighted"), [
+    ("Café", "CAFE\u0301", "<b><u>Café</u></b>"),
+    ("Cafe\u0301", "CAFÉ", "<b><u>Cafe\u0301</u></b>"),
+    ("😀 Straße & STRASSE", "strasse", "😀 <b><u>Straße</u></b> &amp; <b><u>STRASSE</u></b>"),
+    ("sß", "ss", "s<b><u>ß</u></b>"),
+    ("ßs", "s", "ß<b><u>s</u></b>"),
+    ("Café", "cafe", None),
+    ("Cafe\u0301", "cafe", None),
+    ("İstanbul", "istanbul", None),
+])
+def test_demo_timeline_search_highlights_the_original_casefolded_text(body, query, highlighted):
+    row = {"text": body}
+    matches = demo_search_matches([row], query)
+    if highlighted is None:
+        assert matches == []
+    else:
+        assert len(matches) == 1
+        assert matches[0]["text"] == body
+        assert matches[0]["highlighted_text"] == highlighted
+    assert row == {"text": body}
 
 
 def timeline_fixture():

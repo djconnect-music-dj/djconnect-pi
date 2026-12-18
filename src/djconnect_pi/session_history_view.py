@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from html import escape
 from importlib.resources import files
-from unicodedata import normalize
+from unicodedata import combining, normalize
 from urllib.parse import urlsplit
 
 from .i18n import normalize_language, translate
@@ -355,12 +355,46 @@ def demo_search_body(row):
     return " · ".join(value for value in (playback.get("title"), playback.get("artist"), playback.get("album")) if value)
 
 
+def _canonical_casefold(value):
+    return normalize("NFD", normalize("NFD", value).casefold())
+
+
+def _demo_search_spans(body, needle):
+    folded = _canonical_casefold(body)
+    start = folded.find(needle)
+    if start < 0:
+        return []
+
+    # Map whole source character boundaries so case folding cannot highlight
+    # half of an expansion or ignore a combining accent at the end of a match.
+    boundaries = {0: 0}
+    source_start = folded_end = 0
+    for source_end in range(1, len(body) + 1):
+        if source_end < len(body) and combining(body[source_end]):
+            continue
+        folded_end += len(_canonical_casefold(body[source_start:source_end]))
+        boundaries[folded_end] = source_end
+        source_start = source_end
+
+    spans = []
+    while start >= 0:
+        end = start + len(needle)
+        if start in boundaries and end in boundaries:
+            spans.append((boundaries[start], boundaries[end]))
+            start = folded.find(needle, end)
+        else:
+            start = folded.find(needle, start + 1)
+    return spans
+
+
 def demo_search_matches(entries, query):
-    pattern = re.compile(re.escape(query), re.IGNORECASE)
+    needle = _canonical_casefold(query)
+    if not needle:
+        return []
     matches = []
     for row in entries:
         body = demo_search_body(row)
-        spans = [match.span() for match in pattern.finditer(body)]
+        spans = _demo_search_spans(body, needle)
         if spans:
             matches.append({**row, "highlighted_text": _render_highlighted_spans(body, spans),
                             "highlighted_playback": _highlighted_playback(body, row.get("historical_playback", {}), spans)})
