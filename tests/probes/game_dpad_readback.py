@@ -93,9 +93,8 @@ window, = engine.rootObjects()
 height = int(sys.argv[3]) if len(sys.argv) > 3 else (1920 if width == 1200 else 720)
 window.resize(width, height)
 window.setProperty("splashVisible", False)
-window.setProperty("activeScreen", "more")
+window.setProperty("activeScreen", "session")
 window.requestActivate()
-QTest.qWait(500)
 
 try:
     content = window.contentItem()
@@ -104,7 +103,13 @@ try:
     assert pin_loader is not None
     assert (pin_loader.property("item") is not None) == (width >= 900)
     assert (find(content, "gamesPanel") is not None) == (width >= 900)
-    wait_for(lambda: find(content, "openGamesMenuItem") is not None, "Missing Games menu item")
+    wait_for(lambda: window.isActive() and ((splash := find(content, "launchSplash")) is None
+                                            or not splash.isVisible()), "Games test window did not become ready")
+    wait_for_frame(window)
+    click(window, center(find(content, "appTab-more")))
+    wait_for(lambda: window.property("activeScreen") == "more", "More tab did not open")
+    wait_for(lambda: (entry := find(content, "openGamesMenuItem")) is not None and entry.isVisible(),
+             "Missing Games menu item")
     wait_for_frame(window)
     games_menu = find(content, "openGamesMenuItem")
     viewport = find(content, "moreMenuScroll").property("contentItem")
