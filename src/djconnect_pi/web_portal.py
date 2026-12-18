@@ -371,7 +371,7 @@ async function cmd(command, payload={{}}, pendingControl=null) {{
     toast(t('command_sent'));
     if (pendingControl) {{
       await new Promise(resolve => setTimeout(resolve, 450));
-      await refreshAll();
+      await readPortalState('').catch(err => toast(`${{t('status_failed')}}: ${{err.message}}`));
     }} else setTimeout(refreshAll, 450);
   }} catch (err) {{
     toast(`${{t('command_failed')}}: ${{err.message}}`);
