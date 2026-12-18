@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, qInstallMessageHandler
 from PySide6.QtGui import (
     QAccessible,
     QAccessibleActionInterface,
@@ -610,6 +610,39 @@ with (
                 assert button.hasActiveFocus(), w.activeFocusItem().objectName()
                 assert find(screen, return_to).property("contentItem") is reader
                 assert abs(reader.property("contentY") - offset) <= 1, (return_to, offset, reader.property("contentY"), end)
+            if profile == "pi-zero-2w-arm64":
+                # The selector normally scrolls out of reach here. Open through
+                # the same route to exercise a deep anchor during a live insertion.
+                reader.setProperty("contentY", min(offset + 600, end))
+                QTest.qWait(120)
+                anchor = QQmlExpression(QQmlEngine.contextForObject(screen), screen,
+                                        "rememberFlow(); JSON.stringify(flowReturn)")
+                before = json.loads(anchor.evaluate()[0])
+                assert before
+                open_visit = QQmlExpression(QQmlEngine.contextForObject(w), w, "openVibeScape(64)")
+                open_visit.evaluate()
+                QTest.qWait(150)
+                assert not open_visit.hasError() and find(w.contentItem(), "vibeScapeVisit")
+                entry = dict(owner._retained_flow[-1], entry_id="while-vibescape", turn_id="while-vibescape")
+                owner._retained_flow = [*owner._retained_flow, entry]
+                owner._notify_flow_rows()
+                QTest.qWait(120)
+                assert flow_rows.property("count") == 13
+                QTest.keyClick(w, Qt.Key.Key_Escape)
+                restore = screen.findChild(QObject, "sessionArtworkReadingRestore")
+                QTest.qWait(40)
+                for _ in range(45):
+                    if not w.property("vibeScapeRequested") and not restore.property("running"):
+                        break
+                    QTest.qWait(20)
+                assert not restore.property("running")
+                after = json.loads(anchor.evaluate()[0])
+                assert after["id"] == before["id"] and abs(after["offset"] - before["offset"]) <= 1, (before, after)
+                owner._retained_flow = owner._retained_flow[:-1]
+                owner._notify_flow_rows()
+                QTest.qWait(120)
+                reader.setProperty("contentY", offset)
+                QTest.qWait(120)
             # Local gestures never send actions. Foreground recovery and returning
             # to Flow or Horizon can restart their independent read-only work.
             jobs = [

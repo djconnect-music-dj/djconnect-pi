@@ -340,10 +340,7 @@ Item {
     readonly property bool flowReaderVisible: liveViewOpen && !showForecast && !vibeScapeActive
         && !historical && !searchPanel.inlineFiltering
     onFlowReaderVisibleChanged: if (owner) owner.setFlowReaderVisible(flowReaderVisible)
-    // Keep the existing cards for returning from VibeScape, while deferring
-    // model updates that would otherwise rebuild cards behind that scene.
-    readonly property var projectedFlow: !flowProjectionVisible ? []
-        : lowMemoryProfile && vibeScapeActive ? displayedFlow : owner.flowRows
+    readonly property var projectedFlow: flowProjectionVisible ? owner.flowRows : []
     property bool paceFlowOpening: false
     readonly property alias displayedFlow: flowSlots.displayed
     onProjectedFlowChanged: syncRowSlots(flowSlots, projectedFlow)

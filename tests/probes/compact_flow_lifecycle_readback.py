@@ -257,21 +257,6 @@ try:
     newest = dict(original[-1], entry_id="new", turn_id="new", occurred_at="2026-01-02T11:00:00Z")
     first = evaluate("itemAt(0)", rows)
     first_card = first.property("item")
-    if compact:
-        screen.setProperty("vibeScapeActive", True)
-        with patch.object(session_controller, "flow_contributions", wraps=session_controller.flow_contributions) as project:
-            owner._retained_flow = [*original, newest]
-            owner._notify_flow_rows()
-            QTest.qWait(120)
-            project.assert_not_called()
-        assert rows.property("count") == count and first.property("item") == first_card
-        screen.setProperty("vibeScapeActive", False)
-        QTest.qWait(120)
-        assert rows.property("count") == count + 1 and evaluate("itemAt(1)", rows) == first
-        owner._retained_flow = original
-        owner._notify_flow_rows()
-        QTest.qWait(120)
-        assert rows.property("count") == count and evaluate("itemAt(0)", rows) == first
     added, discarded, durations = [], [], []
     def record_add(index, _):
         added.append(index)
