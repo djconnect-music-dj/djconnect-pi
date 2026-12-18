@@ -73,6 +73,7 @@ def test_transport_locale_uses_bcp47_values() -> None:
 
 
 def test_user_facing_translation_updates() -> None:
+    assert translate("es", "transport") == "Transporte"
     assert translate("nl", "high") == "Beste"
     assert translate("nl", "dj_response") == "DJ-antwoord"
     assert translate("nl", "reboot_device") == "Apparaat herstarten"
