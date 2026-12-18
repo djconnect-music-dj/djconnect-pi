@@ -547,11 +547,14 @@ try:
     assert QMetaObject.invokeMethod(game, "tickGame", Qt.DirectConnection)
     assert game.property("score") == 0 and game.property("deathTicks") > 0
 
+    # Measure idle handling in active play, with no pending death animation
+    # that could reset the buffered turn between input and its assertion.
+    assert QMetaObject.invokeMethod(game, "resetGame", Qt.DirectConnection)
     backend.setScreenTimeoutSeconds(1)
     for index in range(6):
         direction = -1 if index % 2 == 0 else 1
-        key = Qt.Key_Left if direction < 0 else Qt.Key_Right
-        QTest.keyClick(window, key)
+        key = Qt.Key.Key_Left if direction < 0 else Qt.Key.Key_Right
+        send_key(window, key)
         assert game.property("pacmanTurnDX") == direction
         QTest.qWait(240)
         assert game.property("playing") and not start.isVisible()
