@@ -5,6 +5,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event, Lock
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -40,6 +41,9 @@ def start_api(tmp_path: Path, *, device_token: str = "") -> tuple[ClientAPI, Con
             forget_handler=lambda: events.append("forgotten"),
         )
     )
+    # Loopback HTTP tests must not publish the fixture's shared device name.
+    # The discovery-specific tests supply their own mDNS doubles.
+    api._start_mdns = Mock()
     try:
         api.start()
     except PermissionError as exc:
@@ -654,8 +658,6 @@ def test_client_api_rejects_oversized_request_body(tmp_path: Path) -> None:
 
 def test_portal_cannot_use_legacy_output_writer_after_shared_adoption(tmp_path):
     from types import SimpleNamespace
-    from unittest.mock import Mock
-
 
     cfg = Config(paired=True, device_token="fixture-token", language="nl")
     state = SimpleNamespace(cfg=cfg, reload_config=Mock(), portal_settings_lock=Lock())
