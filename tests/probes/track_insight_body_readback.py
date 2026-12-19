@@ -60,6 +60,33 @@ try:
     assert genre is not None and {"Genre", "alternative metal"} <= set(texts(genre))
     assert visible("trackInsightMetric-0") is None and visible("trackInsightDescriptor-mood") is None
 
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    backend._track_insight_visualizer = {"available": True, "bars": [0.2, 0.6, 0.4]}
+    backend.trackInsightChanged.emit()
+    QTest.qWait(120)
+    visualizer = visible("trackInsightVisualizer")
+    scroll = visible("trackInsightScroll").property("contentItem")
+    resting_y = scroll.property("contentY")
+    top = visualizer.mapToItem(scroll.property("contentItem"), 0, 0).y()
+
+    def observe_motion(expected):
+        phase = visualizer.property("phase")
+        QTest.qWait(450)
+        assert (visualizer.property("phase") != phase) == expected
+
+    scroll.setProperty("contentY", top)
+    observe_motion(width == 1200)
+    scroll.setProperty("contentY", top + visualizer.height() + 1)
+    observe_motion(False)
+    scroll.setProperty("contentY", top - scroll.height() - 1)
+    observe_motion(False)
+    scroll.setProperty("contentY", top)
+    observe_motion(width == 1200)
+    scroll.setProperty("contentY", resting_y)
+    backend.playback.is_playing = False
+    backend.playingChanged.emit()
+
     backend._apply_track_insight_data({"track": track, "analysis": {
         "summary": "Gekwalificeerde beschrijving", "energy": 0.6, "genre": "rock",
         "mood": "melancholisch", "texture": "gelaagd", "vibe": "dramatisch",

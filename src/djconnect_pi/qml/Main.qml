@@ -4782,6 +4782,9 @@ BrandWindow {
 
                         property var visualizerData: djconnect.trackInsightVisualizer
                         property real phase: 0
+                        readonly property Flickable viewport: trackInsightScroll.insetBounds.viewport
+                        readonly property bool inViewport: viewport !== null
+                            && y + height > viewport.contentY && y < viewport.contentY + viewport.height
 
                         onVisibleChanged: trackInsightVisualizerCanvas.requestPaint()
                         onVisualizerDataChanged: {
@@ -4793,6 +4796,7 @@ BrandWindow {
                             interval: 180
                             repeat: true
                             running: root.wallProfile && trackInsightVisualizer.visible && root.activeScreen === "trackinsight"
+                                     && trackInsightVisualizer.inViewport
                                      && djconnect.playing && root.active && !root.screenBlanked && !GlassStyle.reduceMotion
                             onTriggered: {
                                 trackInsightVisualizer.phase = (trackInsightVisualizer.phase + 0.08) % 6.28
