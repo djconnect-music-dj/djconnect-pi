@@ -9202,14 +9202,32 @@ BrandWindow {
             GlassSurface {
                 id: chatOverlayBar
                 objectName: "askDjChatBar"
+                readonly property bool fitsIdlePrompt: visible && askDjPanel.visible
+                    && askDjChatInput.text.length === 0 && !askDjChatInput.activeFocus
+                    && !askDjPanel.chatKeyboardOpen && !askDjPanel.helpOpen
+                    && !askDjPanel.answerContext && !askDjSend.waiting
                 z: 2
                 overlayChrome: true
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
+                Layout.alignment: Qt.AlignLeft
+                Layout.maximumWidth: fitsIdlePrompt
+                    ? Math.ceil(askDjPromptMetrics.advanceWidth) + 2 * askDjChatInput.leftPadding
+                        + 2 * (askDjComposerRow.anchors.margins + askDjComposerRow.spacing)
+                        + askDjHelp.Layout.preferredWidth + askDjSend.Layout.preferredWidth
+                    : Number.POSITIVE_INFINITY
+                Layout.preferredHeight: fitsIdlePrompt ? 66
+                    : Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
                 radius: 30; elevated: true
 
+                TextMetrics {
+                    id: askDjPromptMetrics
+                    font: askDjChatInput.font
+                    text: askDjChatInput.placeholderText
+                }
+
                 RowLayout {
+                    id: askDjComposerRow
                     anchors.fill: parent; anchors.margins: 8
                     spacing: 8
                     ScrollView {
@@ -9219,6 +9237,7 @@ BrandWindow {
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                         ScrollBar.vertical: ScrollBar {
+                            id: askDjDraftScrollBar
                             objectName: "askDjDraftScrollBar"
                             policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                             orientation: Qt.Vertical
@@ -9237,7 +9256,8 @@ BrandWindow {
                             readonly property int maximumLength: 4000
                             property bool draftReady: false
                             width: askDjComposeScroll.availableWidth
-                            rightPadding: Math.max(leftPadding, askDjComposeScroll.effectiveScrollBarWidth)
+                            // Reserve scrollbar space independently of wrapped text height.
+                            rightPadding: text.length > 0 ? Math.max(leftPadding, askDjDraftScrollBar.width) : leftPadding
                             text: root.askDjDraft
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
@@ -9284,6 +9304,7 @@ BrandWindow {
                         }
                     }
                     GlassButton {
+                        id: askDjHelp
                         objectName: "askDjHelpToggle"
                         iconName: "info"; tertiary: true
                         Accessible.name: root.tr("ask_dj_example_questions")
