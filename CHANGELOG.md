@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.30
+
+- Set or change the device PIN in Settings. Choose screen lock on wake, Games only, or Off. The 10-inch Pi defaults to screen lock on wake and the 4-inch Pi defaults to Games only. The initial PIN is 4321.
+- Show Music DNA read errors in Settings with a retry action, and pause the helix when it scrolls out of view.
+- Align the Track Insight start card with iPad and pause its visualizer outside the viewport.
+- Pause the Discover icon animation outside the viewport and place the Session start spinner after the button label.
+- Avoid recalculating the hidden Ask DJ placeholder when the wide layout resizes.
+
 ## 4.1.29
 
 - Keep queue, playlist and Discover artwork stable while Qt samples its colors.
