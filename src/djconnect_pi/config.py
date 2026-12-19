@@ -13,11 +13,13 @@ from typing import Any
 from .language import normalize_language
 
 CLIENT_TYPE = "raspberry_pi"
-PROTOCOL_VERSION = "4.1.29"
+PROTOCOL_VERSION = "4.1.30"
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "djconnect-pi" / "config.json"
 DEFAULT_LOG_LEVEL = "OFF"
 DEFAULT_UPDATE_REPO = "djconnect-music-dj/djconnect-pi-releases"
 LOG_LEVELS = frozenset({"OFF", "DEBUG", "INFO", "WARNING", "ERROR"})
+DEFAULT_KIOSK_PIN = "4321"
+PIN_PROTECTION_MODES = ("wake", "games", "off")
 DEFAULT_LOG_PATH = Path.home() / ".local" / "state" / "djconnect-pi" / "client.log"
 
 
@@ -40,6 +42,8 @@ class Config:
     local_api_host: str = "0.0.0.0"  # nosec B104
     local_api_port: int = 18080
     screen_timeout_seconds: int = 120
+    kiosk_pin: str = DEFAULT_KIOSK_PIN
+    pin_protection: str = ""
     session_refresh_seconds: int | None = None
     session_introduction_seen: bool = False
     music_dna_opt_in_seen: bool = False
@@ -120,6 +124,10 @@ def load_config(path: Path) -> Config:
     if not re.fullmatch(r"\d{6}", str(cfg.pairing_code)):
         cfg.pairing_code = generate_pairing_code()
     cfg.screen_timeout_seconds = max(0, int(cfg.screen_timeout_seconds))
+    if not valid_kiosk_pin(cfg.kiosk_pin):
+        cfg.kiosk_pin = DEFAULT_KIOSK_PIN
+    if cfg.pin_protection not in PIN_PROTECTION_MODES:
+        cfg.pin_protection = ""
     cfg.return_to_now_seconds = _normalize_return_to_now_seconds(cfg.return_to_now_seconds)
     cfg.screen_brightness_percent = max(10, min(100, int(cfg.screen_brightness_percent)))
     cfg.reduce_motion = cfg.reduce_motion is True
@@ -239,3 +247,11 @@ def effective_glass_enabled(cfg: Config) -> bool:
     if type(cfg.glass_enabled) is bool:
         return cfg.glass_enabled
     return cfg.release_profile == "pi5-arm64"
+
+
+def valid_kiosk_pin(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9]{4}", value) is not None
+
+
+def effective_pin_protection(cfg: Config) -> str:
+    return cfg.pin_protection or ("wake" if cfg.release_profile == "pi5-arm64" else "games")

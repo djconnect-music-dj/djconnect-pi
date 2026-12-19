@@ -10,6 +10,8 @@ GlassCard {
     property bool compact: true
     property bool centeredMessage: true
     property bool animationVisible: true
+    readonly property real glyphTop: topPadding + glyph.y
+    readonly property real glyphBottom: glyphTop + glyph.height
     Layout.fillWidth: true
     Layout.minimumHeight: compact ? 212 : 340
     padding: compact ? 16 : 30

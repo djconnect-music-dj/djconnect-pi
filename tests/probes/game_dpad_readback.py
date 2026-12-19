@@ -73,7 +73,7 @@ width = int(sys.argv[1])
 config_path = Path(sys.argv[2])
 save_config(config_path, Config(
     language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
-    screen_timeout_seconds=30, log_file=str(config_path.with_suffix(".log")),
+    screen_timeout_seconds=30, pin_protection="games", log_file=str(config_path.with_suffix(".log")),
 ))
 backend = DJConnectBackend(config_path)
 audio_module = ModuleType("PySide6.QtMultimedia")
@@ -144,7 +144,7 @@ try:
     backend.cfg.screen_timeout_seconds = 2
     backend.screenTimeoutChanged.emit()
     assert QMetaObject.invokeMethod(window, "restartIdleTimer")
-    for digit in "1234":
+    for digit in "4321":
         click(window, center(find(content, f"gamePinDigit-{digit}")))
         QTest.qWait(640)
         assert not window.property("screenBlanked")
@@ -584,7 +584,7 @@ try:
     game = find(content, "gamesPanel")
     start = find(game, "gameStart")
     assert not game.isVisible() and find(content, "gamePinInput").hasActiveFocus()
-    for key in (Qt.Key.Key_1, Qt.Key.Key_2, Qt.Key.Key_3, Qt.Key.Key_4):
+    for key in (Qt.Key.Key_4, Qt.Key.Key_3, Qt.Key.Key_2, Qt.Key.Key_1):
         QTest.keyClick(window, key)
     QTest.keyClick(window, Qt.Key.Key_Return)
     QTest.qWait(120)

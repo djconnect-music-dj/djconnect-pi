@@ -185,7 +185,33 @@ try:
     hero = visible("musicDnaActiveHero")
     graphic = visible("musicDnaHelix")
     backdrop = visible("musicDnaHelixBackdrop")
-    assert QQmlExpression(QQmlEngine.contextForObject(hero), hero, "GlassStyle.reduceMotion = true").evaluate() == (True, False)
+    def reduced_motion(value):
+        expression = QQmlExpression(
+            QQmlEngine.contextForObject(hero), hero, f"GlassStyle.reduceMotion = {str(value).lower()}",
+        )
+        assert expression.evaluate() == (value, False)
+
+    reduced_motion(False)
+    scroll = viewport.property("contentItem")
+    resting_y = scroll.property("contentY")
+    illustration_top = graphic.mapToItem(scroll.property("contentItem"), 0, 0).y()
+    illustration_bottom = illustration_top + graphic.height()
+    assert hero.property("animate")
+    # Leave only the last visible pixel at either edge, then fully clip the helix.
+    for partially_visible, fully_clipped in (
+        (illustration_bottom - 1, illustration_bottom),
+        (illustration_top - scroll.height() + 1, illustration_top - scroll.height()),
+    ):
+        scroll.setProperty("contentY", partially_visible)
+        assert hero.property("animate")
+        scroll.setProperty("contentY", fully_clipped)
+        assert not hero.property("animate")
+        phase = graphic.property("phase")
+        QTest.qWait(180)
+        assert graphic.property("phase") == phase
+    scroll.setProperty("contentY", resting_y)
+    assert hero.property("animate")
+    reduced_motion(True)
     assert hero.property("mood") == "groove"
     assert graphic.property("startColor") == "#2EC4B6"
     assert graphic.property("midColor") == "#7B61FF"

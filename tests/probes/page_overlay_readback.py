@@ -214,6 +214,22 @@ try:
         assert toolbar.property("z") > viewport.property("z"), route
         print(f"{width} {route}: viewport [{y(viewport):.0f},{y(viewport)+viewport.height():.0f}] "
               f"toolbar [{y(toolbar):.0f},{y(toolbar)+toolbar.height():.0f}]", flush=True)
+
+    discover_scroll = item("discoveryFeed")
+    discover_flick = discover_scroll.property("contentItem")
+    intro = item("discoveryIntroduction")
+    glyph = item("introductionGlyph")
+    wait_for(lambda: glyph.property("glowing"))
+    resting_y = discover_flick.property("contentY")
+    glyph_bottom = resting_y + y(glyph) + glyph.height() - y(discover_flick)
+    discover_flick.setProperty("contentY", glyph_bottom + 1)
+    assert y(glyph) + glyph.height() < y(discover_flick) < y(intro) + intro.height()
+    phase = glyph.property("phase")
+    QTest.qWait(150)
+    assert not glyph.property("glowing") and glyph.property("phase") == phase
+    discover_flick.setProperty("contentY", resting_y)
+    wait_for(lambda: glyph.property("glowing") and glyph.property("phase") != phase)
+
     for route in ("queue", "playlists"):
         window.setProperty("activeScreen", route)
         viewport = item("mediaRows")
@@ -276,6 +292,27 @@ try:
         favorite.forceActiveFocus(Qt.TabFocusReason)
         QTest.keyClick(window, Qt.Key.Key_Space)
         assert not backend.currentTrackFavorite
+
+    window.resize(width, height)
+    window.setProperty("activeScreen", "session")
+    start = item("sessionStartAction")
+    owner._running = True
+    owner._running_action = "start"
+    owner.changed.emit()
+    content = start.property("contentItem")
+    frames = QSignalSpy(window.frameSwapped)
+    window.update()
+    wait_for(lambda: frames.count() > 0)
+    spinner = next(child for child in walk(content) if child.objectName() == "buttonBusyIndicator")
+    label = next(child for child in walk(content)
+                 if child.property("text") == backend.t("session_start"))
+    assert start.property("busy") and not start.isEnabled()
+    assert spinner.mapToScene(QPointF()).x() > label.mapToScene(QPointF(label.width(), 0)).x()
+    owner._running = False
+    owner._running_action = ""
+    owner.changed.emit()
+    assert not start.property("busy") and start.isEnabled()
+
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets

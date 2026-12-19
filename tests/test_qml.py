@@ -1352,6 +1352,17 @@ def test_qml_game_dpad_keeps_playing_when_activity_restarts_timeout(tmp_path: Pa
 
 
 @pytest.mark.parametrize("width", (720, 1200))
+def test_qml_kiosk_pin_settings_and_wake(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/kiosk_pin_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
 @pytest.mark.parametrize("surface", ("standalone", "session"))
 def test_qml_ask_dj_receipt_expires_without_changing_recovery(tmp_path: Path, width: int, surface: str) -> None:
     probe = Path(__file__).parent / "probes/ask_dj_ack_readback.py"
@@ -1402,6 +1413,17 @@ def test_qml_horizon_preview_preserves_both_rounded_cover_scopes(tmp_path: Path,
 
 
 @pytest.mark.parametrize("width", (720, 1200))
+def test_qml_track_insight_explains_playback_under_the_analyze_button(tmp_path: Path, width: int) -> None:
+    probe = Path(__file__).parent / "probes/track_insight_empty_readback.py"
+    result = subprocess.run(
+        [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("width", (720, 1200))
 def test_qml_track_insight_keeps_genre_without_inventing_audio_measurements(tmp_path: Path, width: int) -> None:
     probe = Path(__file__).parent / "probes/track_insight_body_readback.py"
     result = subprocess.run(
@@ -1438,3 +1460,4 @@ def test_qml_page_chrome_is_transparent_above_real_scroll_viewports(tmp_path: Pa
         text=True, capture_output=True, timeout=20, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "PlaceholderText: Binding loop" not in result.stderr, result.stderr
