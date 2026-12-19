@@ -1340,9 +1340,18 @@ BrandWindow {
         function sameQueueTrack(a, b) {
             return !!a.uri && a.uri === b.uri && a.contextUri === b.contextUri
         }
+        function uniqueQueueTrackIndex(rows, track) {
+            let match = -1
+            for (let index = 0; index < rows.length; ++index) {
+                if (!sameQueueTrack(rows[index], track)) continue
+                if (match >= 0) return -1
+                match = index
+            }
+            return match
+        }
         function rememberMatch(item) {
             selectedMediaMatch = {item: item, uniqueTrack: trackQueue && !!item.uri
-                && items.filter(row => sameQueueTrack(row, item)).length === 1}
+                && uniqueQueueTrackIndex(items, item) >= 0}
         }
         function findRememberedMatch() {
             if (!query || !selectedMediaMatch) return -1
@@ -1351,7 +1360,7 @@ BrandWindow {
                 return previous.rowKey ? matches.findIndex(item => item.rowKey === previous.rowKey) : -1
             if (Number.isInteger(previous.index))
                 return matches.findIndex(item => sameQueueTrack(item, previous) && item.index === previous.index)
-            if (selectedMediaMatch.uniqueTrack && items.filter(item => sameQueueTrack(item, previous)).length === 1)
+            if (selectedMediaMatch.uniqueTrack && uniqueQueueTrackIndex(items, previous) >= 0)
                 return matches.findIndex(item => sameQueueTrack(item, previous))
             return -1
         }
@@ -1374,10 +1383,8 @@ BrandWindow {
             let match = matches.findIndex(item => trackQueue
                 ? sameQueueTrack(item, anchor.item) && queueIndex(item) === queueIndex(anchor.item)
                 : item.rowKey && item.rowKey === anchor.item.rowKey)
-            if (match < 0 && trackQueue && !Number.isInteger(anchor.item.index)) {
-                const matchingTracks = matches.filter(item => sameQueueTrack(item, anchor.item))
-                if (matchingTracks.length === 1) match = matches.indexOf(matchingTracks[0])
-            }
+            if (match < 0 && trackQueue && !Number.isInteger(anchor.item.index))
+                match = uniqueQueueTrackIndex(matches, anchor.item)
             const index = match < 0 ? Math.min(anchor.index, matches.length - 1) : match
             mediaRows.positionViewAtIndex(index, ListView.Beginning)
             mediaRows.forceLayout()
