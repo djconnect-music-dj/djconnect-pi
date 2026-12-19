@@ -5698,8 +5698,8 @@ BrandWindow {
                         IntroductionCard {
                             objectName: "discoveryIntroduction"
                             compact: root.width < 900
-                            animationVisible: y + height > discoveryFlick.contentY
-                                && y < discoveryFlick.contentY + discoveryFlick.height
+                            animationVisible: y + glyphBottom > discoveryFlick.contentY
+                                && y + glyphTop < discoveryFlick.contentY + discoveryFlick.height
                             iconName: "discover"
                             title: root.tr("music_discovery")
                             message: root.tr("music_discovery_introduction")

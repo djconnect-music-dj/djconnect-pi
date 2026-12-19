@@ -214,6 +214,22 @@ try:
         assert toolbar.property("z") > viewport.property("z"), route
         print(f"{width} {route}: viewport [{y(viewport):.0f},{y(viewport)+viewport.height():.0f}] "
               f"toolbar [{y(toolbar):.0f},{y(toolbar)+toolbar.height():.0f}]", flush=True)
+
+    discover_scroll = item("discoveryFeed")
+    discover_flick = discover_scroll.property("contentItem")
+    intro = item("discoveryIntroduction")
+    glyph = item("introductionGlyph")
+    wait_for(lambda: glyph.property("glowing"))
+    resting_y = discover_flick.property("contentY")
+    glyph_bottom = resting_y + y(glyph) + glyph.height() - y(discover_flick)
+    discover_flick.setProperty("contentY", glyph_bottom + 1)
+    assert y(glyph) + glyph.height() < y(discover_flick) < y(intro) + intro.height()
+    phase = glyph.property("phase")
+    QTest.qWait(150)
+    assert not glyph.property("glowing") and glyph.property("phase") == phase
+    discover_flick.setProperty("contentY", resting_y)
+    wait_for(lambda: glyph.property("glowing") and glyph.property("phase") != phase)
+
     for route in ("queue", "playlists"):
         window.setProperty("activeScreen", route)
         viewport = item("mediaRows")
