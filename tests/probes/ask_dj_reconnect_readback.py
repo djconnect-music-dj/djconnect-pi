@@ -63,9 +63,20 @@ try:
     idle_width = editor.width()
     assert 0 < placeholder_width <= idle_width < placeholder_width + 48
     window.setProperty("askDjDraft", "Vraag in voorbereiding")
-    QTest.qWait(100)
+    bar = visible_item(window.contentItem(), "askDjChatBar")
+    assert bar is not None
+    for _ in range(30):
+        if bar.property("expansion") == 1 and editor.width() > idle_width:
+            break
+        QTest.qWait(50)
     assert visible_item(window.contentItem(), "askDjChatInput") is editor
-    assert editor.width() > idle_width
+    assert bar.property("expansion") == 1 and editor.width() > idle_width
+    backend.setReduceMotion(True)
+    window.setProperty("askDjDraft", "")
+    assert bar.property("expansion") == 0
+    window.setProperty("askDjDraft", "Vraag in voorbereiding")
+    assert bar.property("expansion") == 1
+    backend.setReduceMotion(False)
 
     backend._set_ask_dj_busy(True)
     backend._set_backend_available(False)

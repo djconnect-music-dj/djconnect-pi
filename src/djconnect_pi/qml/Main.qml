@@ -9213,19 +9213,27 @@ BrandWindow {
                     && askDjChatInput.text.length === 0 && !askDjChatInput.activeFocus
                     && !askDjPanel.chatKeyboardOpen && !askDjPanel.helpOpen
                     && !askDjPanel.answerContext && !askDjSend.waiting
+                readonly property real idleWidth: Math.ceil(askDjPromptMetrics.advanceWidth) + 2 * askDjChatInput.leftPadding
+                    + 2 * (askDjComposerRow.anchors.margins + askDjComposerRow.spacing)
+                    + askDjHelp.Layout.preferredWidth + askDjSend.Layout.preferredWidth
+                readonly property real availableWidth: parent ? parent.width : 0
+                property real expansion: fitsIdlePrompt ? 0 : 1
                 z: 2
                 overlayChrome: true
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignLeft
-                Layout.maximumWidth: fitsIdlePrompt
-                    ? Math.ceil(askDjPromptMetrics.advanceWidth) + 2 * askDjChatInput.leftPadding
-                        + 2 * (askDjComposerRow.anchors.margins + askDjComposerRow.spacing)
-                        + askDjHelp.Layout.preferredWidth + askDjSend.Layout.preferredWidth
-                    : Number.POSITIVE_INFINITY
+                Layout.maximumWidth: Math.min(idleWidth, availableWidth)
+                    + Math.max(0, availableWidth - idleWidth) * expansion
                 Layout.preferredHeight: fitsIdlePrompt ? 66
                     : Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
                 radius: 30; elevated: true
+
+                Behavior on expansion {
+                    enabled: chatOverlayBar.visible && askDjPanel.visible && root.active
+                        && !root.screenBlanked && !GlassStyle.reduceMotion
+                    NumberAnimation { duration: 180; easing.type: Easing.InOutSine }
+                }
 
                 TextMetrics {
                     id: askDjPromptMetrics
