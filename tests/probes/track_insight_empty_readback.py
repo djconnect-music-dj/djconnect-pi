@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPointF, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -60,7 +60,17 @@ def visible(name):
 try:
     hero = visible("trackInsightEmptyHero")
     button = visible("trackInsightEmptyAnalyze")
+    playback_hint = visible("trackInsightPlaybackRequired")
+    assert hero.property("message") == backend.t("track_insight_introduction")
+    assert playback_hint.property("text") == backend.t("track_insight_empty")
+    assert playback_hint.mapToScene(QPointF()).y() >= button.mapToScene(QPointF(0, button.height())).y()
     assert not button.isEnabled() and not button.property("busy")
+    backend.playback.is_playing = True
+    backend.playingChanged.emit()
+    assert hero.isVisible() and not playback_hint.isVisible()
+    backend.playback.is_playing = False
+    backend.playingChanged.emit()
+    assert playback_hint.isVisible()
     backend._track_insight_request = {}
     backend.trackInsightLoadingChanged.emit()
     QTest.qWait(150)

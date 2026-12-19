@@ -4557,7 +4557,7 @@ BrandWindow {
                         compact: root.width < 900
                         iconName: "trackInsight"
                         title: root.tr("track_insight")
-                        message: root.tr("track_insight_empty")
+                        message: root.tr("track_insight_introduction")
                         visible: djconnect.trackInsightError.length === 0 && !trackInsightPanel.hasAnalysis
                                  && !trackInsightSubject.visible && !trackInsightVisualizer.visible
 
@@ -4572,6 +4572,18 @@ BrandWindow {
                             Layout.maximumWidth: trackInsightEmptyHero.availableWidth
                             enabled: trackInsightPanel.canRequestAnalysis
                             onClicked: djconnect.refreshTrackInsight()
+                        }
+
+                        Text {
+                            objectName: "trackInsightPlaybackRequired"
+                            visible: !djconnect.playing
+                            text: root.tr("track_insight_empty")
+                            textFormat: Text.PlainText
+                            color: BrandTheme.colors.muted
+                            font.pixelSize: 16
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
 

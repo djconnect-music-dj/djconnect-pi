@@ -1818,6 +1818,13 @@ _KEYBOARD_TRANSLATIONS = {
     "refresh_discovery": ("Refresh Discover", "Ontdekken vernieuwen", "Entdecken aktualisieren", "Actualiser Découvrir", "Actualizar Descubrir"),
     "refresh_music_dna": ("Refresh Music DNA", "Music DNA vernieuwen", "Music DNA aktualisieren", "Actualiser Music DNA", "Actualizar Music DNA"),
     "refresh_track_insight": ("Refresh Track Insight", "Track Insight vernieuwen", "Track Insight aktualisieren", "Actualiser Track Insight", "Actualizar Track Insight"),
+    "track_insight_introduction": (
+        "See what makes the current track feel the way it does.",
+        "Ontdek wat dit nummer zijn gevoel geeft.",
+        "Entdecke, was die Stimmung des aktuellen Titels ausmacht.",
+        "Découvrez ce qui donne au morceau en cours son ambiance.",
+        "Descubre qué le da su ambiente a la canción actual.",
+    ),
     "track_insight_empty": ("Play music to analyze a track.", "Start muziek om een nummer te analyseren.", "Starte Musik, um einen Titel zu analysieren.", "Lancez de la musique pour analyser un morceau.", "Reproduce música para analizar una canción."),
     "track_insight_no_track": (
         "No track is playing right now.", "Er speelt nu geen track.", "Es wird gerade kein Titel abgespielt.",
