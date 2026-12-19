@@ -4889,16 +4889,29 @@ BrandWindow {
                         clip: true
 
                         property var visualizerData: djconnect.trackInsightVisualizer
+                        readonly property var paintData: {
+                            const data = visualizerData || {}
+                            const bars = data.bars || []
+                            const colors = data.colors || []
+                            const heights = []
+                            const count = Math.min(48, bars.length)
+                            for (let index = 0; index < count; ++index)
+                                heights.push(Math.max(0.08, Math.min(1, Number(bars[index]) || 0.1)))
+                            return {
+                                heights: heights,
+                                start: colors.length > 0 ? colors[0] : root.moodColor("gradientStart"),
+                                middle: colors.length > 1 ? colors[1] : root.moodColor("gradientMid"),
+                                end: colors.length > 2 ? colors[2] : root.moodColor("gradientEnd")
+                            }
+                        }
                         property real phase: 0
                         readonly property Flickable viewport: trackInsightScroll.insetBounds.viewport
                         readonly property bool inViewport: viewport !== null
                             && y + height > viewport.contentY && y < viewport.contentY + viewport.height
 
                         onVisibleChanged: trackInsightVisualizerCanvas.requestPaint()
-                        onVisualizerDataChanged: {
-                            phase = 0
-                            trackInsightVisualizerCanvas.requestPaint()
-                        }
+                        onVisualizerDataChanged: phase = 0
+                        onPaintDataChanged: trackInsightVisualizerCanvas.requestPaint()
 
                         Timer {
                             interval: 180
@@ -4919,12 +4932,11 @@ BrandWindow {
                             onPaint: {
                                 var ctx = getContext("2d")
                                 ctx.clearRect(0, 0, width, height)
-                                var data = trackInsightVisualizer.visualizerData || {}
-                                var bars = data.bars || []
-                                var colors = data.colors || []
-                                var c0 = colors.length > 0 ? colors[0] : root.moodColor("gradientStart")
-                                var c1 = colors.length > 1 ? colors[1] : root.moodColor("gradientMid")
-                                var c2 = colors.length > 2 ? colors[2] : root.moodColor("gradientEnd")
+                                const data = trackInsightVisualizer.paintData
+                                const heights = data.heights
+                                const c0 = data.start
+                                const c1 = data.middle
+                                const c2 = data.end
                                 var bg = ctx.createLinearGradient(0, 0, width, height)
                                 bg.addColorStop(0.0, c0)
                                 bg.addColorStop(0.58, c1)
@@ -4956,13 +4968,13 @@ BrandWindow {
                                     ctx.stroke()
                                 }
 
-                                if (bars.length === 0) {
+                                if (heights.length === 0) {
                                     return
                                 }
                                 var baseY = height - 18
                                 var topY = 28
                                 var availableHeight = Math.max(28, baseY - topY)
-                                var count = Math.min(48, bars.length)
+                                const count = heights.length
                                 var gap = Math.max(3, width * 0.008)
                                 var barWidth = Math.max(4, (width - 34 - gap * (count - 1)) / count)
                                 var startX = (width - (barWidth * count + gap * (count - 1))) / 2
@@ -4972,9 +4984,8 @@ BrandWindow {
                                 barGradient.addColorStop(1.0, c0)
                                 ctx.fillStyle = barGradient
                                 for (var i = 0; i < count; i++) {
-                                    var value = Math.max(0.08, Math.min(1, Number(bars[i]) || 0.1))
                                     var pulse = 0.88 + Math.sin(trackInsightVisualizer.phase + i * 0.45) * 0.08
-                                    var h = Math.max(10, availableHeight * value * pulse)
+                                    var h = Math.max(10, availableHeight * heights[i] * pulse)
                                     var x = startX + i * (barWidth + gap)
                                     var yBar = baseY - h
                                     ctx.fillRect(x, yBar, barWidth, h)
