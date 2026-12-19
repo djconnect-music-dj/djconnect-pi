@@ -156,6 +156,20 @@ try:
     assert item("settingsRebootDevice").property("caution")
     assert all(item(name).property("destructive") for name in ("settingsPairAgain", "settingsShutdownDevice"))
 
+    revision = backend.musicDnaContextRevision
+    spinner = next(child for child in descendants(export_profile)
+                   if child.metaObject().className().startswith("BrandBusyIndicator"))
+    backend.profileExportProgress.emit(revision, "saving")
+    wait_for(lambda: export_profile.property("busy"))
+    assert not export_profile.isEnabled() and spinner.isVisible() and spinner.property("running")
+    status = item("profileExportStatus")
+    assert status.isVisible() and status.property("text") == backend.t("profile_export_saving")
+    backend.profileExportProgress.emit(revision, "saved")
+    wait_for(lambda: export_profile.isEnabled() and not export_profile.property("busy"))
+    assert not spinner.isVisible() and not spinner.property("running")
+    assert status.property("text") == backend.t("profile_export_saved")
+    backend.profileExportProgress.emit(revision, "")
+
     for action in [*export_actions, item("settingsPairAgain"), item("settingsShutdownDevice")]:
         label = next(child for child in descendants(action) if child.property("text") == action.property("text") and child != action)
         assert label.property("truncated") is False

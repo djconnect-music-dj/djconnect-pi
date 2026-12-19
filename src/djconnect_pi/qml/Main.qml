@@ -3626,7 +3626,8 @@ BrandWindow {
                         iconName: "share"
                         text: root.tr("settings_export")
                         Accessible.name: root.tr("profile_export_action")
-                        enabled: settingsPanel.canExportProfile
+                        busy: visible && root.active && !root.screenBlanked && root.profileExportStatus === "saving"
+                        enabled: settingsPanel.canExportProfile && !busy
                         onClicked: profileExportPreview.review()
                     }
                     ProfileExportStatusLabel {
