@@ -6585,13 +6585,15 @@ BrandWindow {
 
                     MusicDnaProfileHero {
                         objectName: "musicDnaActiveHero"
+                        readonly property Flickable viewport: musicDnaScroll.insetBounds.viewport
                         Layout.columnSpan: musicDnaGrid.columns
                         Layout.fillWidth: true
                         compact: root.width < 900
                         mood: root.appearanceMood
                         description: root.tr("music_dna_hero_description")
                         animate: musicDnaScroll.visible && root.active && GlassStyle.awake && !GlassStyle.reduceMotion
-                            && y + illustrationBottom > musicDnaScroll.contentItem.contentY
+                            && viewport !== null && y + illustrationBottom > viewport.contentY
+                            && y + illustrationTop < viewport.contentY + viewport.height
                     }
 
                     GlassCard {

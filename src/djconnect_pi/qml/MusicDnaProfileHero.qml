@@ -9,7 +9,8 @@ GlassCard {
     required property string description
     required property string mood
     required property bool animate
-    readonly property real illustrationBottom: topPadding + illustration.y + illustration.height
+    readonly property real illustrationTop: topPadding + illustration.y
+    readonly property real illustrationBottom: illustrationTop + illustration.height
     property bool compact: true
     hero: true
     padding: compact ? 14 : 22
