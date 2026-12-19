@@ -52,6 +52,7 @@ target = config_path.with_name("screenshot.png")
 command_event = config_path.with_name("command.json")
 save_config(config_path, Config(
     language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+    pin_protection="off",
     log_file=str(config_path.with_suffix(".log")), screenshot_event_file=str(event), screenshot_file=str(target),
     command_event_file=str(command_event),
 ))

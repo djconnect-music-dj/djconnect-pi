@@ -63,15 +63,18 @@ from .config import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_LOG_LEVEL,
     DEFAULT_LOG_PATH,
+    PIN_PROTECTION_MODES,
     SESSION_REFRESH_CHOICES,
     Config,
     default_language_from_system,
     effective_glass_enabled,
+    effective_pin_protection,
     effective_session_refresh_seconds,
     load_config,
     normalize_dj_announcement_output,
     normalize_log_level,
     save_config,
+    valid_kiosk_pin,
 )
 from .expiry_clock import elapsed_time
 from .ha import (
@@ -2267,6 +2270,36 @@ class DJConnectBackend(QObject):
     def screenTimeoutSeconds(self) -> int:
         return self.cfg.screen_timeout_seconds
 
+    @Property(str, notify=settingsChanged)
+    def pinProtection(self) -> str:
+        return effective_pin_protection(self.cfg)
+
+    @Slot(str, result=bool)
+    def checkKioskPin(self, pin: str) -> bool:
+        return valid_kiosk_pin(pin) and pin == self.cfg.kiosk_pin
+
+    @Slot(str, str, result=bool)
+    def changeKioskPin(self, current: str, new: str) -> bool:
+        self._sync_config_from_disk()
+        if not self.checkKioskPin(current) or not valid_kiosk_pin(new):
+            return False
+        save_config(self.config_path, replace(self.cfg, kiosk_pin=new))
+        self.cfg.kiosk_pin = new
+        self.settingsChanged.emit()
+        return True
+
+    @Slot(str, str, result=bool)
+    def setPinProtection(self, mode: str, pin: str) -> bool:
+        self._sync_config_from_disk()
+        if mode not in PIN_PROTECTION_MODES:
+            return False
+        if self.pinProtection != "off" and not self.checkKioskPin(pin):
+            return False
+        save_config(self.config_path, replace(self.cfg, pin_protection=mode))
+        self.cfg.pin_protection = mode
+        self.settingsChanged.emit()
+        return True
+
     @Property(int, notify=returnToNowChanged)
     def returnToNowSeconds(self) -> int:
         return self.cfg.return_to_now_seconds
@@ -2736,6 +2769,8 @@ class DJConnectBackend(QObject):
             and latest.reduce_motion == self.cfg.reduce_motion
             and latest.session_refresh_seconds == self.cfg.session_refresh_seconds
             and latest.screen_timeout_seconds == self.cfg.screen_timeout_seconds
+            and latest.kiosk_pin == self.cfg.kiosk_pin
+            and latest.pin_protection == self.cfg.pin_protection
             and latest.return_to_now_seconds == self.cfg.return_to_now_seconds
             and latest.update_channel == self.cfg.update_channel
             and latest.glass_enabled is self.cfg.glass_enabled

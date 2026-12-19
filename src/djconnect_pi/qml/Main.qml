@@ -193,6 +193,13 @@ BrandWindow {
     property bool settingsOpen: activeScreen === "settings"
     property bool gamesOpen: activeScreen === "games"
     property bool gamesUnlocked: false
+    property bool wakePinPending: false
+    readonly property bool wakePinRequired: wakePinPending && djconnect.pinProtection === "wake"
+    readonly property bool gamesAllowed: gamesOpen && !wakePinRequired
+        && (djconnect.pinProtection !== "games" || gamesUnlocked)
+    onGamesAllowedChanged: if (gamesAllowed) Qt.callLater(() => {
+        if (root.gamesAllowed) djconnect.observeLocalAudioDevices()
+    })
     property bool aboutOpen: false
     property Item aboutOpener: null
     function openAboutFrom(opener) {
@@ -314,6 +321,8 @@ BrandWindow {
     }
     onScreenBlankedChanged: {
         if (screenBlanked) {
+            wakePinPending = djconnect.pinProtection === "wake"
+            gamesUnlocked = false
             trackArtworkOpen = false
             pendingMediaStart = null
             askDjPendingQuestion = ""
@@ -321,7 +330,8 @@ BrandWindow {
         }
     }
     function showTrackArtwork(fromSession, automatic) {
-        if (!trackArtworkViewOpen || !(fromSession ? sharedSessionScreen.trackArtworkAvailable : djconnect.hasTrackTitle))
+        if (wakePinRequired || !trackArtworkViewOpen
+                || !(fromSession ? sharedSessionScreen.trackArtworkAvailable : djconnect.hasTrackTitle))
             return
         // An open Qt popup owns input focus, including throughout its transition.
         if (automatic && (Overlay.overlay.visible || (trackArtworkOpen && !trackArtworkDismissTimer.running)))
@@ -368,7 +378,7 @@ BrandWindow {
     property int trVersion: djconnect.translationVersion
 
     readonly property string edgeBackRoute: {
-        if (!root.active || root.screenBlanked || root.splashVisible || Overlay.overlay.visible
+        if (!root.active || root.screenBlanked || root.wakePinRequired || root.splashVisible || Overlay.overlay.visible
                 || (!djconnect.paired && !djconnect.demoMode)
                 || root.trackArtworkOpen || vibeScapeLoader.active || musicDnaOptInLoader.panelVisible || root.resetPairingConfirmOpen || root.rebootConfirmOpen
                 || root.shutdownConfirmOpen || root.clearLogsConfirmOpen || root.askDjClearConfirmOpen
@@ -397,7 +407,7 @@ BrandWindow {
     }
 
     function openMusicDnaPrompt(discoveryConsent) {
-        if (musicDnaOptInLoader.panelVisible || djconnect.musicDnaBusy || djconnect.musicDiscoveryBusy) return
+        if (wakePinRequired || musicDnaOptInLoader.panelVisible || djconnect.musicDnaBusy || djconnect.musicDiscoveryBusy) return
         musicDnaOptInLoader.openPrompt(discoveryConsent)
     }
 
@@ -1225,7 +1235,7 @@ BrandWindow {
     component PageFindShortcut: Shortcut {
         required property bool pageReady
         sequences: [StandardKey.Find]
-        enabled: pageReady && root.active && !root.screenBlanked && !root.splashVisible
+        enabled: pageReady && root.active && !root.screenBlanked && !root.wakePinRequired && !root.splashVisible
             && !root.trackArtworkOpen && !djconnect.logsVisible && !djconnect.versionMismatchVisible
     }
 
@@ -3158,6 +3168,58 @@ BrandWindow {
             && (djconnect.paired || djconnect.demoMode)
         readonly property bool canExportProfile: root.canTransferProfileData && !djconnect.askDjBusy
 
+        GamePinPopup {
+            id: settingsPinDialog
+            objectName: "settingsPinDialog"
+            parent: root.contentItem
+            translate: root.tr
+            titleKey: requestedMode ? "pin_protection" : "pin_change"
+            promptKey: step === "new" ? "pin_new" : step === "confirm" ? "pin_confirm" : "pin_current"
+            submitKey: requestedMode || step === "confirm" ? "pin_save" : "pin_continue"
+            errorKey: step === "confirm" ? "pin_mismatch" : "games_pin_incorrect"
+            property string requestedMode: ""
+            property string step: "current"
+            property string currentPin: ""
+            property string newPin: ""
+
+            function selectMode(mode) {
+                if (mode === djconnect.pinProtection) return
+                if (djconnect.pinProtection === "off") {
+                    if (djconnect.setPinProtection(mode, "")) root.wakePinPending = false
+                    return
+                }
+                requestedMode = mode
+                open()
+            }
+
+            acceptPin: function(pin) {
+                if (requestedMode) return djconnect.setPinProtection(requestedMode, pin)
+                if (step === "current") return djconnect.checkKioskPin(pin)
+                if (step === "new") return true
+                return pin === newPin && djconnect.changeKioskPin(currentPin, pin)
+            }
+            onUnlocked: function(code) {
+                if (requestedMode || step === "confirm") {
+                    root.wakePinPending = false
+                    close()
+                } else if (step === "current") {
+                    currentPin = code
+                    step = "new"
+                } else {
+                    newPin = code
+                    step = "confirm"
+                }
+            }
+            onCancelled: close()
+            onActivity: root.recordActivity()
+            onClosed: {
+                requestedMode = ""
+                step = "current"
+                currentPin = ""
+                newPin = ""
+            }
+        }
+
         GlassPopup {
             id: disableLoggingPopup
             anchors.centerIn: parent
@@ -3310,6 +3372,7 @@ BrandWindow {
             if (visible && settingsScroll.contentItem) {
                 settingsScroll.insetBounds.rewind()
             }
+            if (!visible) settingsPinDialog.close()
         }
 
         function languageIndex() {
@@ -3592,6 +3655,42 @@ BrandWindow {
                             onActivated: function(index) { djconnect.setScreenTimeoutSeconds(timeoutChoices[index]) }
                         }
                     }
+                    Text {
+                        text: root.tr("pin_protection")
+                        textFormat: Text.PlainText
+                        color: BrandTheme.colors.text
+                        font.pixelSize: 20
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Repeater {
+                            model: ["wake", "games", "off"]
+                            GlassButton {
+                                required property string modelData
+                                objectName: "settingsPinMode-" + modelData
+                                text: root.tr("pin_mode_" + modelData)
+                                checked: djconnect.pinProtection === modelData
+                                Accessible.checkable: true
+                                Accessible.checked: checked
+                                wrapText: true
+                                font.pixelSize: 16
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                Layout.minimumHeight: 48
+                                onClicked: settingsPinDialog.selectMode(modelData)
+                            }
+                        }
+                    }
+                    SettingsActionRow {
+                        objectName: "settingsChangePin"
+                        fieldLabel: root.tr("pin_code")
+                        iconName: "lock"
+                        text: root.tr("pin_change")
+                        onClicked: settingsPinDialog.open()
+                    }
+
                     SettingsRow {
                         title: root.tr("brightness")
                         Slider {
@@ -9301,7 +9400,8 @@ BrandWindow {
     Loader {
         id: gamesPinLoader
         objectName: "gamesPinLoader"
-        readonly property bool needsPin: root.gamesOpen && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
+        readonly property bool needsPin: root.gamesOpen && djconnect.pinProtection === "games"
+            && !root.gamesUnlocked && !root.aboutOpen && !root.screenBlanked
             && !root.splashVisible && !djconnect.versionMismatchVisible && !djconnect.logsVisible
         property bool requested: false
         active: !root.lowMemoryProfile || requested
@@ -9309,13 +9409,9 @@ BrandWindow {
         sourceComponent: GamePinPopup {
             parent: root.contentItem
             translate: root.tr
+            acceptPin: code => djconnect.checkKioskPin(code)
             visible: gamesPinLoader.needsPin
-            onUnlocked: {
-                root.gamesUnlocked = true
-                Qt.callLater(() => {
-                    if (root.gamesOpen && root.gamesUnlocked) djconnect.observeLocalAudioDevices()
-                })
-            }
+            onUnlocked: root.gamesUnlocked = true
             onCancelled: root.activeScreen = "more"
             onActivity: root.recordActivity()
             onClosed: Qt.callLater(() => {
@@ -9343,7 +9439,7 @@ BrandWindow {
         sourceComponent: GamesPanel {
             gameIndex: gamesLoader.selectedGame
             onGameIndexChanged: gamesLoader.selectedGame = gameIndex
-            routeOpen: root.gamesOpen && root.gamesUnlocked && !root.aboutOpen
+            routeOpen: root.gamesAllowed && !root.aboutOpen
             foreground: root.active && !root.screenBlanked && !root.splashVisible
                 && !djconnect.versionMismatchVisible && !djconnect.logsVisible
             onCloseRequested: root.activeScreen = "more"
@@ -11400,8 +11496,35 @@ BrandWindow {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        z: 980
+        visible: root.wakePinRequired && !root.screenBlanked && !root.splashVisible
+        color: BrandTheme.colors.background
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+    }
+
+    Loader {
+        id: wakePinLoader
+        objectName: "wakePinLoader"
+        active: root.wakePinRequired && !root.screenBlanked && !root.splashVisible
+        sourceComponent: GamePinPopup {
+            objectName: "wakePinPopup"
+            parent: Overlay.overlay
+            z: 990
+            visible: true
+            titleKey: "pin_wake_title"
+            canCancel: false
+            translate: root.tr
+            acceptPin: code => djconnect.checkKioskPin(code)
+            onUnlocked: root.wakePinPending = false
+            onActivity: root.recordActivity()
+        }
+    }
+
     Popup {
         id: screenWakeOverlay
+        objectName: "screenWakeOverlay"
         parent: Overlay.overlay
         popupType: Popup.Item
         x: 0; y: 0; z: 1000
@@ -11419,7 +11542,7 @@ BrandWindow {
                 root.wakeDisplay()
                 if (mouse.button === Qt.LeftButton)
                     Qt.callLater(function() {
-                        if (!root.screenBlanked)
+                        if (!root.screenBlanked && !root.wakePinRequired)
                             root.showTrackArtwork(sharedSessionScreen.trackArtworkAvailable, true)
                     })
             }

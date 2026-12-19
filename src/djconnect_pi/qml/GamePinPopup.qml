@@ -7,7 +7,13 @@ GlassPopup {
     id: popup
     objectName: "gamePinPopup"
     required property var translate
-    signal unlocked()
+    required property var acceptPin
+    property string titleKey: "games"
+    property string promptKey: "games_pin_prompt"
+    property string submitKey: "games_pin_unlock"
+    property string errorKey: "games_pin_incorrect"
+    property bool canCancel: true
+    signal unlocked(string code)
     signal cancelled()
     signal activity()
     property bool incorrect: false
@@ -22,13 +28,12 @@ GlassPopup {
 
     function submit() {
         if (pin.length !== 4) return
-        if (pin.text === "1234") {
-            unlocked()
-            return
-        }
+        activity()
+        const code = pin.text
         pin.clear()
-        incorrect = true
+        incorrect = !acceptPin(code)
         pin.forceActiveFocus(Qt.PopupFocusReason)
+        if (!incorrect) unlocked(code)
     }
 
     onOpened: pin.forceActiveFocus(Qt.PopupFocusReason)
@@ -39,10 +44,10 @@ GlassPopup {
 
     contentItem: ColumnLayout {
         spacing: 10
-        Keys.onEscapePressed: popup.cancelled()
+        Keys.onEscapePressed: if (popup.canCancel) popup.cancelled()
 
         Text {
-            text: popup.translate("games")
+            text: popup.translate(popup.titleKey)
             textFormat: Text.PlainText
             color: BrandTheme.colors.text
             font.pixelSize: 24
@@ -51,7 +56,7 @@ GlassPopup {
         }
         Text {
             objectName: "gamePinPrompt"
-            text: popup.translate("games_pin_prompt")
+            text: popup.translate(popup.promptKey)
             textFormat: Text.PlainText
             color: BrandTheme.colors.muted
             font.pixelSize: 16
@@ -61,7 +66,7 @@ GlassPopup {
         TextField {
             id: pin
             objectName: "gamePinInput"
-            Accessible.name: popup.translate("games_pin_prompt")
+            Accessible.name: popup.translate(popup.promptKey)
             horizontalAlignment: TextInput.AlignHCenter
             font.pixelSize: 22
             Layout.fillWidth: true
@@ -71,13 +76,16 @@ GlassPopup {
             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
             validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
             onPressed: popup.activity()
-            onTextChanged: if (length > 0) popup.incorrect = false
+            onTextChanged: if (length > 0) {
+                popup.incorrect = false
+                popup.activity()
+            }
             onAccepted: popup.submit()
         }
         Text {
             objectName: "gamePinError"
             visible: popup.incorrect
-            text: popup.translate("games_pin_incorrect")
+            text: popup.translate(popup.errorKey)
             textFormat: Text.PlainText
             color: BrandTheme.colors.danger
             wrapMode: Text.WordWrap
@@ -128,6 +136,7 @@ GlassPopup {
 
             GlassButton {
                 objectName: "gamePinCancel"
+                visible: popup.canCancel
                 text: popup.translate("cancel")
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
@@ -136,7 +145,7 @@ GlassPopup {
             }
             GlassButton {
                 objectName: "gamePinSubmit"
-                text: popup.translate("games_pin_unlock")
+                text: popup.translate(popup.submitKey)
                 primary: true
                 enabled: pin.length === pin.maximumLength
                 Layout.fillWidth: true

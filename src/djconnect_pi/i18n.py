@@ -4075,6 +4075,19 @@ _GAMES_PIN_TRANSLATIONS = {
     "games_pin_prompt": ("Enter PIN", "Voer de pincode in", "PIN eingeben", "Saisir le code PIN", "Introduce el PIN"),
     "games_pin_incorrect": ("Incorrect PIN", "Onjuiste pincode", "Falsche PIN", "Code PIN incorrect", "PIN incorrecto"),
     "games_pin_unlock": ("Unlock", "Ontgrendelen", "Entsperren", "Déverrouiller", "Desbloquear"),
+    "pin_protection": ("PIN protection", "Pincodebeveiliging", "PIN-Schutz", "Protection par code PIN", "Protección con PIN"),
+    "pin_mode_wake": ("Screen on wake", "Scherm bij ontwaken", "Bildschirm beim Aufwecken", "Écran à la sortie de veille", "Pantalla al despertar"),
+    "pin_mode_games": ("Games only", "Alleen spellen", "Nur Spiele", "Jeux uniquement", "Solo juegos"),
+    "pin_mode_off": ("Off", "Uit", "Aus", "Désactivée", "Desactivada"),
+    "pin_code": ("PIN", "Pincode", "PIN", "Code PIN", "PIN"),
+    "pin_change": ("Change PIN", "Pincode wijzigen", "PIN ändern", "Modifier le code PIN", "Cambiar el PIN"),
+    "pin_current": ("Enter your current PIN", "Voer je huidige pincode in", "Aktuelle PIN eingeben", "Saisissez le code PIN actuel", "Introduce el PIN actual"),
+    "pin_new": ("Enter a new PIN", "Voer een nieuwe pincode in", "Neue PIN eingeben", "Saisissez un nouveau code PIN", "Introduce un PIN nuevo"),
+    "pin_confirm": ("Repeat the new PIN", "Herhaal de nieuwe pincode", "Neue PIN wiederholen", "Répétez le nouveau code PIN", "Repite el PIN nuevo"),
+    "pin_mismatch": ("The PINs do not match", "De pincodes komen niet overeen", "Die PINs stimmen nicht überein", "Les codes PIN ne correspondent pas", "Los PIN no coinciden"),
+    "pin_continue": ("Continue", "Verder", "Weiter", "Continuer", "Continuar"),
+    "pin_save": ("Save", "Opslaan", "Speichern", "Enregistrer", "Guardar"),
+    "pin_wake_title": ("Unlock the screen", "Scherm ontgrendelen", "Bildschirm entsperren", "Déverrouiller l’écran", "Desbloquear la pantalla"),
 }
 for _key, _values in _GAMES_PIN_TRANSLATIONS.items():
     for _locale, _value in zip(SUPPORTED_LANGUAGES, _values, strict=True):
