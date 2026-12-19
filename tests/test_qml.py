@@ -1449,3 +1449,4 @@ def test_qml_page_chrome_is_transparent_above_real_scroll_viewports(tmp_path: Pa
         text=True, capture_output=True, timeout=20, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "PlaceholderText: Binding loop" not in result.stderr, result.stderr

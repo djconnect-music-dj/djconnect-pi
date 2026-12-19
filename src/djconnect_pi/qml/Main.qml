@@ -9167,7 +9167,9 @@ BrandWindow {
                             }
                             Component.onCompleted: draftReady = true
                             enabled: djconnect.paired || djconnect.demoMode
-                            placeholderText: root.tr("session_question_placeholder")
+                            // The wide page retains the editor while hidden. Keep its
+                            // wrapping placeholder out of resize calculations until shown.
+                            placeholderText: askDjPanel.visible ? root.tr("session_question_placeholder") : ""
                             Accessible.name: placeholderText
                             font.pixelSize: 21
                             selectByMouse: true
