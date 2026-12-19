@@ -1993,7 +1993,7 @@ def test_saved_duration_uses_confirmed_timestamps(controller, session, expected)
 
 
 def test_archive_timing_labels_unconfirmed_times_and_adds_the_end_date_after_midnight(controller):
-    owner, _ = controller
+    owner, backend = controller
     interrupted = {
         "lifecycle_status": "INTERRUPTED",
         "created_at": "2026-10-18T12:00:00Z",
@@ -2006,6 +2006,10 @@ def test_archive_timing_labels_unconfirmed_times_and_adds_the_end_date_after_mid
     assert "begintijd onbekend" in missing_start and missing_start.count("2026") == 2
     reversed_order = owner.formatArchiveTiming({**interrupted, "interrupted_at": "2026-10-18T12:33:00Z"})
     assert "eindtijd onbekend" in reversed_order and reversed_order.count("2026") == 1
+    backend.cfg.language = "en"
+    assert "October" in owner.formatArchiveTiming(interrupted)
+    backend.cfg.language = "nl"
+    assert owner.formatArchiveTiming(interrupted) == complete
 
 
 @pytest.mark.parametrize(("language", "minutes", "expected"), [
