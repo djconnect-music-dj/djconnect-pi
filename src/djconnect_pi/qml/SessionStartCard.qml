@@ -176,6 +176,7 @@ GlassCard {
         iconName: "session"
         primary: true
         busy: card.starting
+        busyIndicatorTrailing: true
         enabled: card.canStart && !card.busy && card.startMoodChoices.indexOf(card.startMood) >= 0
         opacity: enabled || busy ? 1 : 0.4
         background: Rectangle {

@@ -8,6 +8,7 @@ Button {
     property string iconName: ""
     property string outputType: ""
     property bool busy: false
+    property bool busyIndicatorTrailing: false
     property int textAlignment: Text.AlignHCenter
     property bool wrapText: false
     property real cornerRadius: height / 2
@@ -28,6 +29,14 @@ Button {
     font.pixelSize: 20
     font.bold: true
     Accessible.name: text
+    Component {
+        id: busyIndicator
+        BusyIndicator {
+            objectName: "buttonBusyIndicator"
+            palette.dark: control.foregroundColor
+            running: true
+        }
+    }
     background: GlassSurface {
         radius: control.cornerRadius
         interactive: true
@@ -53,16 +62,12 @@ Button {
             Layout.alignment: Qt.AlignHCenter
         }
         Loader {
-            active: control.busy && control.visible
+            active: control.busy && control.visible && !control.busyIndicatorTrailing
             visible: active
             Layout.preferredWidth: 26
             Layout.preferredHeight: 26
             Layout.alignment: Qt.AlignHCenter
-            sourceComponent: BusyIndicator {
-                objectName: "buttonBusyIndicator"
-                palette.dark: control.foregroundColor
-                running: true
-            }
+            sourceComponent: busyIndicator
         }
         Text {
             visible: control.text.length > 0
@@ -74,9 +79,18 @@ Button {
             verticalAlignment: Text.AlignVCenter
             wrapMode: control.wrapText ? Text.Wrap : Text.NoWrap
             elide: control.wrapText ? Text.ElideNone : Text.ElideRight
-            Layout.leftMargin: control.busy || control.iconName.length > 0 ? 10 : 0
+            Layout.leftMargin: (control.busy ? !control.busyIndicatorTrailing : control.iconName.length > 0) ? 10 : 0
             Layout.fillWidth: !control.primary
             Layout.minimumWidth: 0
+        }
+        Loader {
+            active: control.busy && control.visible && control.busyIndicatorTrailing
+            visible: active
+            Layout.preferredWidth: 26
+            Layout.preferredHeight: 26
+            Layout.leftMargin: 10
+            Layout.alignment: Qt.AlignHCenter
+            sourceComponent: busyIndicator
         }
         Item { visible: control.primary; Layout.fillWidth: true }
     }

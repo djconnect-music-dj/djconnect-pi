@@ -292,6 +292,27 @@ try:
         favorite.forceActiveFocus(Qt.TabFocusReason)
         QTest.keyClick(window, Qt.Key.Key_Space)
         assert not backend.currentTrackFavorite
+
+    window.resize(width, height)
+    window.setProperty("activeScreen", "session")
+    start = item("sessionStartAction")
+    owner._running = True
+    owner._running_action = "start"
+    owner.changed.emit()
+    content = start.property("contentItem")
+    frames = QSignalSpy(window.frameSwapped)
+    window.update()
+    wait_for(lambda: frames.count() > 0)
+    spinner = next(child for child in walk(content) if child.objectName() == "buttonBusyIndicator")
+    label = next(child for child in walk(content)
+                 if child.property("text") == backend.t("session_start"))
+    assert start.property("busy") and not start.isEnabled()
+    assert spinner.mapToScene(QPointF()).x() > label.mapToScene(QPointF(label.width(), 0)).x()
+    owner._running = False
+    owner._running_action = ""
+    owner.changed.emit()
+    assert not start.property("busy") and start.isEnabled()
+
     QTest.qWait(120)
     invalid_insets = [warning for warning in qml_warnings if "PageScrollInsets.qml" in warning]
     assert not invalid_insets, invalid_insets
