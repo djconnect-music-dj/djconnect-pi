@@ -7323,6 +7323,7 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
+        readonly property bool hasSearchQuery: searchQuery.length > 0
         function localizedMessageText(message) {
             const key = message.noticeKey || message.trackInsightSummaryKey
             return key ? root.tr(key) : ""
@@ -7353,7 +7354,7 @@ BrandWindow {
             onTriggered: askDjPanel.restoreHistoryReturnReading()
         }
         readonly property var searchableMessages: {
-            if (!searchOpen) return []
+            if (!hasSearchQuery) return []
             const results = []
             for (let row = 0; row < displayedMessages.length; row++) {
                 const message = displayedMessages[row]
