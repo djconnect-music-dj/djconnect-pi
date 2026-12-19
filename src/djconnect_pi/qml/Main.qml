@@ -59,7 +59,7 @@ BrandWindow {
             root.closeMusicDnaConfirmation()
         }
         function onMusicDnaChanged() {
-            if (root.musicDnaConfirmationRevision !== djconnect.musicDnaContextRevision)
+            if (root.musicDnaConfirmationRevision !== djconnect.musicDnaContextRevision || djconnect.musicDnaError)
                 root.closeMusicDnaConfirmation()
         }
     }
@@ -3151,6 +3151,7 @@ BrandWindow {
         property bool logDisableFailed: false
         color: "transparent"
         readonly property bool musicDnaConsentAvailable: djconnect.musicDnaLoaded && djconnect.musicDnaConsentKnown
+            && djconnect.musicDnaError.length === 0
         readonly property bool canReadMusicDna: djconnect.paired && djconnect.backendAvailable
             && !djconnect.demoMode && !djconnect.versionMismatchVisible
         readonly property bool canChangeMusicDna: musicDnaConsentAvailable && !djconnect.musicDnaBusy

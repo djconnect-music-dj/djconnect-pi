@@ -253,6 +253,7 @@ try:
     assert backend.musicDnaConsentKnown and not backend.musicDnaEnabled
 
     backend._executor.submit.reset_mock()
+    backend.client.music_dna_profile.return_value = {"success": False, "error": "music_dna_unavailable"}
     backend._set_backend_available(False)
     QTest.qWait(120)
     backend._executor.submit.assert_not_called()
@@ -261,6 +262,19 @@ try:
     backend._executor.submit.assert_called_once()
     backend._executor.submit.call_args.args[0]()
     wait_for(lambda: not backend.musicDnaBusy)
+    assert backend.musicDnaConsentKnown and backend.musicDnaLoaded
+    assert dna_status.isVisible() and dna_status.property("text") == backend.musicDnaError
+    assert retry.isVisible() and retry.isEnabled() and not item("musicDnaSettingsToggle").isVisible()
+
+    backend.client.music_dna_profile.return_value = {"success": True, "enabled": True, "profile": {}}
+    export_profile.forceActiveFocus(Qt.TabFocusReason)
+    retry.forceActiveFocus(Qt.TabFocusReason)
+    wait_for(lambda: retry.property("visualFocus"))
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    wait_for(lambda: backend.musicDnaBusy)
+    backend._executor.submit.call_args.args[0]()
+    wait_for(lambda: item("musicDnaSettingsToggle").isEnabled())
+    assert backend.musicDnaEnabled and not retry.isVisible()
 
     back = item("settingsBack")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, back.mapToScene(back.boundingRect().center()).toPoint())
