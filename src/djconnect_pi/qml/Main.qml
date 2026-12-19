@@ -1269,7 +1269,8 @@ BrandWindow {
         readonly property bool trackQueue: playCommand === "play_context_at"
         readonly property var visibleItems: trackQueue && hasRepeatedQueuePlaceholder(items) ? [] : items
         readonly property string query: searching ? searchInput.text.trim() : ""
-        readonly property var searchableItems: searching
+        readonly property bool hasSearchQuery: query.length > 0
+        readonly property var searchableItems: hasSearchQuery
             ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
         readonly property var matches: {
             if (!query) return visibleItems
