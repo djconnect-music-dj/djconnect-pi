@@ -7,6 +7,7 @@ import pytest
 import requests
 
 from djconnect_pi.config import PROTOCOL_VERSION
+from djconnect_pi.paired_websocket import PairedReply
 from djconnect_pi.session_transport import SessionError, SessionTransport
 
 
@@ -91,6 +92,44 @@ def test_horizon_http_fallback_keeps_the_closed_forecast_query_and_session(trans
     response.json.return_value["forecast"] = {**forecast, "session_id": "two"}
     with pytest.raises(SessionError, match="invalid"):
         client.forecast(binding, "one")
+
+
+@pytest.mark.parametrize("direction", ("before", "after"))
+@pytest.mark.parametrize("status", (200, 413, 403, None))
+def test_timeline_direction_preserves_the_request_on_paired_read_and_fallback(transport, direction, status):
+    client, cfg, request, response = transport
+    cfg.ha_url = "https://fixture.invalid"
+    cfg.explicit_profile_id = cfg.active_profile_id
+    client.paired_websocket = Mock()
+    page = {"success": True, "entries": [], "revision": "rev"}
+    response.json.return_value = page
+    client.paired_websocket.request.return_value = {
+        200: PairedReply(200, page),
+        413: PairedReply(413, {"success": False, "error": "projection_too_large"}),
+        403: PairedReply(403, {"success": False, "error": "history_not_allowed"}),
+        None: None,
+    }[status]
+    load = getattr(client, f"timeline_{direction}")
+    args = (client.binding(), "session %1")
+    kwargs = {"anchor_entry_id": "entry 92", "revision": "rev", "limit": 17, "cursor": "opaque"}
+    if status == 403:
+        with pytest.raises(SessionError, match="denied"):
+            load(*args, **kwargs)
+    else:
+        assert load(*args, **kwargs) == page
+
+    expected = {**kwargs, "window": direction, "history_contract_version": 2,
+                "profile_id": cfg.explicit_profile_id}
+    operation, payload = client.paired_websocket.request.call_args.args
+    assert operation == "session/history"
+    assert payload == {**expected, "session_id": "session %1"}
+    assert client.paired_websocket.request.call_args.kwargs["write"] is False
+    if status in (None, 413):
+        assert request.call_args.args == ("GET", "https://fixture.invalid/api/djconnect/v1/session/history/session%20%251")
+        assert request.call_args.kwargs["params"] == {**expected, "device_id": cfg.device_id,
+                                                      "client_type": "raspberry_pi"}
+    else:
+        request.assert_not_called()
 
 
 def test_track_insight_capability_probe_distinguishes_missing_route_from_failure(transport):

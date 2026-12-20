@@ -117,6 +117,29 @@ def connection(monkeypatch):
     return cfg, http, connect
 
 
+@pytest.mark.parametrize("advertised", (False, True))
+def test_timeline_read_requires_advertised_paired_policy(connection, monkeypatch, advertised):
+    cfg, _, connect = connection
+    if advertised:
+        monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "session/history"])
+    page = {"success": True, "entries": [], "revision": "rev"}
+    socket = Socket([result(page)])
+    connect.return_value = socket
+    client = PairedWebSocket(lambda: cfg)
+    query = {"session_id": "saved-session", "window": "before", "anchor_entry_id": "entry-92",
+             "revision": "rev", "history_contract_version": 2, "cursor": "opaque", "limit": 20}
+
+    reply = client.request("session/history", query)
+
+    if advertised:
+        assert reply.body == page
+        assert socket.sent[-1] == {"id": 1, "type": READ, "operation": "session/history",
+                                   "payload": {**query, "profile_id": "owner"}}
+    else:
+        assert reply is None
+        connect.assert_not_called()
+
+
 def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connection):
     cfg, http, connect = connection
     socket = Socket([result({"success": True, "session": {"session_id": "active"}})])
