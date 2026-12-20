@@ -29,6 +29,7 @@ PERSONA_REACTION_CANCEL = PERSONA_REACTION + "/cancel"
 PERSONA_REACTION_OBSERVE = "djconnect/persona/reaction/observe"
 FORECAST_READ = "session/forecast"
 SESSION_HISTORY_READ = "session/history"
+ASK_DJ_HISTORY_READ = "ask_dj/history"
 MOMENT_SPEAKER_PLAY = "session/speech/play"
 TRACK_INSIGHT = "track_insight"
 TRACK_INSIGHT_NO_RESULT = frozenset({
@@ -47,7 +48,7 @@ WRITE_COMMANDS = MEDIA_START_COMMANDS | frozenset({"play", "play_uris", "pause",
                             "ask_dj_play_recommendation", "ask_dj_play_recommendation_on_output",
                             "ask_dj_play_request_on_output", "ask_dj_followup_response"})
 READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "session/broadcast/recover",
-                             FORECAST_READ, SESSION_HISTORY_READ,
+                             FORECAST_READ, SESSION_HISTORY_READ, ASK_DJ_HISTORY_READ,
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
 WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command", TRACK_INSIGHT,

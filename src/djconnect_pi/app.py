@@ -5879,7 +5879,8 @@ class DJConnectBackend(QObject):
             return False
         try:
             data = self.client.ask_dj_history(
-                self._ask_dj_history_revision, scope_current=lambda: ticket == self._private_read_context(),
+                self._ask_dj_history_revision, clear_revision=self._ask_dj_clear_revision,
+                scope_current=lambda: ticket == self._private_read_context(),
             )
             if ticket != self._private_read_context():
                 return False
@@ -6525,7 +6526,8 @@ class DJConnectBackend(QObject):
         try:
             if not scope_current():
                 return
-            data = self.client.ask_dj_history(self._ask_dj_history_revision, scope_current=scope_current)
+            data = self.client.ask_dj_history(self._ask_dj_history_revision,
+                clear_revision=self._ask_dj_clear_revision, scope_current=scope_current)
             if not scope_current():
                 return
             self._apply_profile_context(data)

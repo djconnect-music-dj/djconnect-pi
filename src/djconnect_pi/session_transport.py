@@ -22,6 +22,7 @@ from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
 from .paired_websocket import (
     ASK_DJ_AGENT_UNAVAILABLE,
+    ASK_DJ_HISTORY_READ,
     FORECAST_READ,
     READ_COMMANDS,
     SESSION_HISTORY_READ,
@@ -252,6 +253,8 @@ class SessionTransport:
               and body.get("window") in ("before", "after")):
             operation = SESSION_HISTORY_READ
             body["session_id"] = unquote(route.removeprefix(SESSION_HISTORY_READ + "/"))
+        elif method == "GET" and route == ASK_DJ_HISTORY_READ and set(body) == {"conversation_scope", "profile_id"}:
+            operation = ASK_DJ_HISTORY_READ
         elif route in {"transport/operation", "transport/read"}:
             operation, body = body["operation"], body["payload"]
             write = route == "transport/operation"
@@ -279,7 +282,8 @@ class SessionTransport:
         if not current():
             raise SessionError("context_changed")
         code = reply.body.get("error")
-        if operation == SESSION_HISTORY_READ and reply.status == 413 and code == "projection_too_large":
+        if (operation in (SESSION_HISTORY_READ, ASK_DJ_HISTORY_READ)
+                and reply.status == 413 and code == "projection_too_large"):
             return None
         if _volume_unsupported(method, route, body, reply.status, reply.body):
             raise SessionError("volume_unsupported")

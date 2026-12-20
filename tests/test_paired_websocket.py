@@ -140,6 +140,46 @@ def test_timeline_read_requires_advertised_paired_policy(connection, monkeypatch
         connect.assert_not_called()
 
 
+def test_ask_dj_history_sends_both_profile_revisions_and_preserves_clear_marker(connection, monkeypatch):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "ask_dj/history"])
+    page = {"success": True, "owner_profile_id": "owner", "history_scope": "profile",
+            "history_revision": 13, "clear_revision": 12, "ask_dj_clear_required": True, "messages": []}
+    socket = Socket([result(page)])
+    connect.return_value = socket
+    http = Mock()
+    monkeypatch.setattr("djconnect_pi.ha.requests.get", http)
+    client = HAClient(cfg)
+
+    assert client.ask_dj_history(10, clear_revision=4) == page
+    assert socket.sent[-1] == {"id": 1, "type": READ, "operation": "ask_dj/history", "payload": {
+        "conversation_scope": "profile", "profile_id": "owner", "since_revision": 10, "clear_revision": 4,
+    }}
+    http.assert_not_called()
+
+
+def test_ask_dj_history_falls_back_only_for_oversized_projection(connection, monkeypatch):
+    cfg, _, connect = connection
+    monkeypatch.setitem(POLICY, "read_operations", [*POLICY["read_operations"], "ask_dj/history"])
+    connect.side_effect = [
+        Socket([result({"success": False, "error": "projection_too_large"}, status=413)]),
+        Socket([result({"success": False, "error": "history_not_allowed"}, status=403)]),
+    ]
+    page = {"success": True, "owner_profile_id": "owner", "history_scope": "profile",
+            "history_revision": 13, "clear_revision": 12, "messages": []}
+    response = http_response(page)
+    response.content = json.dumps(page).encode()
+    http = Mock(return_value=response)
+    monkeypatch.setattr("djconnect_pi.ha.requests.get", http)
+    client = HAClient(cfg)
+
+    assert client.ask_dj_history(10, clear_revision=4) == page
+    assert http.call_args.args == (ORIGIN + "/api/djconnect/v1/ask_dj/history?since_revision=10",)
+    assert http.call_args.kwargs["params"]["profile_id"] == "owner"
+    assert client.ask_dj_history(10, clear_revision=4)["error"] == "history_not_allowed"
+    http.assert_called_once()
+
+
 def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connection):
     cfg, http, connect = connection
     socket = Socket([result({"success": True, "session": {"session_id": "active"}})])

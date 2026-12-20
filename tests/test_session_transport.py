@@ -132,6 +132,25 @@ def test_timeline_direction_preserves_the_request_on_paired_read_and_fallback(tr
         request.assert_not_called()
 
 
+def test_standalone_history_keeps_profile_fence_on_paired_read(transport):
+    client, cfg, request, _ = transport
+    cfg.ha_url = "https://fixture.invalid"
+    owner = cfg.explicit_profile_id = cfg.active_profile_id
+    client.paired_websocket = Mock()
+    page = {"success": True, "owner_profile_id": owner, "history_scope": "profile",
+            "history_revision": 12, "clear_revision": 11, "ask_dj_clear_required": True, "messages": []}
+    client.paired_websocket.request.return_value = PairedReply(200, page)
+
+    assert client.standalone_history(client.binding(), owner) == page
+    assert client.paired_websocket.request.call_args.args == (
+        "ask_dj/history", {"conversation_scope": "profile", "profile_id": owner},
+    )
+    page["owner_profile_id"] = "different-profile"
+    with pytest.raises(SessionError, match="context_changed"):
+        client.standalone_history(client.binding(), owner)
+    request.assert_not_called()
+
+
 def test_track_insight_capability_probe_distinguishes_missing_route_from_failure(transport):
     client, _, request, response = transport
     binding = client.binding()
