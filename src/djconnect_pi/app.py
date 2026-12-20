@@ -6453,6 +6453,12 @@ class DJConnectBackend(QObject):
             return
         if self._report_discovery_action_withdrawal(result, ticket, consent_epoch):
             return
+        operation_receipt = result.get("operation_receipt")
+        if (result.get("success") is True and result.get("result_available") is False
+                and isinstance(operation_receipt, dict) and operation_receipt.get("phase") == "confirmed"):
+            # The original effect is confirmed. Refresh the authorized feed before changing any item.
+            self._music_discovery_feed_worker(ticket=ticket, consent_epoch=consent_epoch)
+            return
         item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
         section_id = str(item.get("section_id") or "").strip()
         receipt_item = result.get("item")

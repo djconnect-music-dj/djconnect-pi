@@ -851,6 +851,7 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
     ({"success": True, "feedback": "hide_artist", "item": {"id": "fixture-id"}}, False),
     ({"success": True, "feedback": "not_for_me", "item": {"id": "other-id"}}, False),
     ({"success": True, "feedback": "not_for_me"}, False),
+    ({"success": True, "result_available": False, "operation_receipt": {"phase": "confirmed"}}, False),
     ({"success": False}, False),
     ({}, False),
 ])
@@ -892,11 +893,15 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     else:
         confirmed.assert_not_called()
         assert [item["title"] for item in backend.musicDiscoveryItems] == original_titles
-        assert not backend.musicDiscoveryError
-        assert backend.musicDiscoveryActionError == {
-            "sectionId": "daily", "itemId": "fixture-id", "key": "music_discovery_feedback_failed",
-        }
-        backend.client.music_discovery_feed.assert_not_called()
+        if receipt.get("result_available") is False:
+            assert not backend.musicDiscoveryActionError
+            backend.client.music_discovery_feed.assert_called_once()
+        else:
+            assert not backend.musicDiscoveryError
+            assert backend.musicDiscoveryActionError == {
+                "sectionId": "daily", "itemId": "fixture-id", "key": "music_discovery_feedback_failed",
+            }
+            backend.client.music_discovery_feed.assert_not_called()
 
 
 @pytest.mark.parametrize("action", ["play", "feedback"])

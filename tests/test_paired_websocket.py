@@ -180,6 +180,71 @@ def test_ask_dj_history_falls_back_only_for_oversized_projection(connection, mon
     http.assert_called_once()
 
 
+@pytest.mark.parametrize("outcome", ("direct", "confirmed", "unknown", "foreign"))
+def test_discovery_feedback_returns_the_original_receipt_without_resending(connection, monkeypatch, outcome):
+    cfg, _, connect = connection
+    operation = "music_discovery/feedback"
+    monkeypatch.setitem(POLICY, "action_operations", [*POLICY["action_operations"], operation])
+    post = Mock()
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+
+    def receipt(frame):
+        return {"contract_version": 1, "operation_id": frame["operation_id"],
+                "operation_epoch": "different" if outcome == "foreign" else frame["operation_epoch"],
+                "phase": "unknown" if outcome == "unknown" else "confirmed"}
+
+    def direct(frame):
+        return result({"success": True, "feedback": "not_for_me", "item": {"id": "fixture-item"},
+                       "operation_receipt": receipt(frame)})
+
+    def status(frame):
+        return result({"success": outcome != "unknown", "result_available": False,
+                       "operation_receipt": receipt(frame)})
+
+    mutation = Socket([direct if outcome == "direct" else websocket.WebSocketConnectionClosedException()])
+    recovery = Socket([status])
+    connect.side_effect = [mutation, recovery]
+    client = HAClient(cfg)
+    assert client.music_discovery_feedback_supported() is True
+    item = {"id": "fixture-item", "section_id": "daily", "uri": "must-not-be-sent"}
+    if outcome in ("unknown", "foreign"):
+        with pytest.raises(DJConnectError):
+            client.music_discovery_feedback(item, "not_for_me")
+    else:
+        reply = client.music_discovery_feedback(item, "not_for_me")
+        assert reply["operation_receipt"] == receipt(mutation.sent[-1])
+        if outcome == "confirmed":
+            assert reply["result_available"] is False and "item" not in reply
+
+    frame = mutation.sent[-1]
+    assert len(mutation.sent) == 2 and frame["type"] == EXECUTE and frame["operation"] == operation
+    assert frame["payload"] == {"feedback": "not_for_me", "discovery_item_id": "fixture-item",
+                                "section_id": "daily", "profile_id": "owner"}
+    if outcome != "direct":
+        assert recovery.sent[-1] == {"id": 1, "type": STATUS, "contract_version": 1,
+                                    "operation_id": frame["operation_id"], "operation_epoch": frame["operation_epoch"]}
+    else:
+        assert connect.call_count == 1
+    post.assert_not_called()
+
+
+def test_discovery_feedback_uses_https_when_paired_policy_does_not_advertise_it(connection, monkeypatch):
+    cfg, _, connect = connection
+    page = {"success": True, "feedback": "not_for_me", "item": {"id": "fixture-item"}}
+    response = http_response(page)
+    response.content = json.dumps(page).encode()
+    post = Mock(return_value=response)
+    monkeypatch.setattr("djconnect_pi.ha.requests.post", post)
+    client = HAClient(cfg)
+
+    assert client.music_discovery_feedback_supported() is False
+    assert client.music_discovery_feedback({"id": "fixture-item"}, "not_for_me") == page
+    connect.assert_not_called()
+    post.assert_called_once()
+    assert post.call_args.args == (ORIGIN + "/api/djconnect/v1/music_discovery/feedback",)
+    assert post.call_args.kwargs["json"]["discovery_item_id"] == "fixture-item"
+
+
 def test_active_read_uses_discovery_owner_context_and_exact_paired_socket(connection):
     cfg, http, connect = connection
     socket = Socket([result({"success": True, "session": {"session_id": "active"}})])

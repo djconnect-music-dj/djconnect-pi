@@ -14,6 +14,7 @@ from .ha_websocket import WebSocketFastPath, WebSocketWriteUnconfirmed
 from .i18n import locale_for_language, translate
 from .paired_websocket import (
     ASK_DJ_HISTORY_READ,
+    DISCOVERY_FEEDBACK,
     MEDIA_START_COMMANDS,
     READ_COMMANDS,
     TRACK_INSIGHT,
@@ -702,9 +703,7 @@ class HAClient:
 
     def music_discovery_feedback_supported(self) -> bool:
         if tls_origin(self.cfg.ha_url):
-            # The HTTPS feed can advertise its own feedback support. The Pi
-            # action socket does not grant discovery or settings operations.
-            return False
+            return self.paired_websocket.supports_action(DISCOVERY_FEEDBACK)
         self._refresh_websocket_capabilities()
         return bool(
             self.fast_path.features.get("music_discovery_feedback")
@@ -1068,6 +1067,10 @@ class HAClient:
         if tls_origin(self.cfg.ha_url):
             if message_type == "djconnect/track_insight":
                 operation, write, session_id = TRACK_INSIGHT, True, ""
+            elif message_type == "djconnect/music_discovery/feedback":
+                operation, write, session_id = DISCOVERY_FEEDBACK, True, ""
+                body = {key: body[key] for key in ("feedback", "discovery_item_id", "section_id", "profile_id")
+                        if key in body}
             elif message_type == "djconnect/command":
                 operation = "command"
                 write = body.get("command") in WRITE_COMMANDS
