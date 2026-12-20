@@ -72,7 +72,7 @@ def synthetic_archive():
             interrupted_at="2026-10-19T05:41:00Z",
             lifecycle_status="INTERRUPTED",
             summary_metrics=[
-                {"label": "session_summary_tracks", "value": 44, "coverage": "complete"},
+                {"label": "session_summary_tracks", "value": 12344, "coverage": "complete"},
                 {"label": "session_summary_moments", "value": 7, "coverage": "complete"},
                 {"label": "session_summary_mood", "value": "energy", "coverage": "complete"},
             ],
@@ -127,9 +127,16 @@ try:
             s for child in item.childItems() for s in texts(child)
         ]
     copy = texts(row)
-    assert "Geregistreerde nummers: 44" in copy
+    assert "Geregistreerde nummers: 12.344" in copy
     assert "Gepubliceerde DJ-bijdragen: 7" in copy
     assert not any(t.startswith("Stemming:") for t in copy)
+    backend.setLanguage("en")
+    QTest.qWait(100)
+    assert "Registered tracks: 12,344" in texts(expect("sessionArchiveRow"))
+    backend.setLanguage("nl")
+    QTest.qWait(100)
+    row = expect("sessionArchiveRow")
+    assert "Geregistreerde nummers: 12.344" in texts(row)
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
     assert len(owner.state["sessions"]) == 2
     screen = expect("djSessionScreen")
@@ -186,7 +193,7 @@ try:
         assert not isValid(row) and "Geregistreerde nummers: 51" in texts(updated)
     owner.changed.emit()
     QTest.qWait(100)
-    assert "Geregistreerde nummers: 44" in texts(expect("sessionArchiveRow"))
+    assert "Geregistreerde nummers: 12.344" in texts(expect("sessionArchiveRow"))
     click(window, "sessionToolbarSearch")
     field = expect("sessionSearchInput")
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True

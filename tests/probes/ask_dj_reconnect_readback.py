@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFontMetricsF, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -57,7 +57,26 @@ try:
     assert window.isActive() and not window.property("screenBlanked")
     poll_timer = window.findChild(QObject, "askDjPollTimer")
     assert poll_timer is not None and poll_timer.property("running")
+    editor = visible_item(window.contentItem(), "askDjChatInput")
+    assert editor is not None
+    placeholder_width = QFontMetricsF(editor.property("font")).horizontalAdvance(editor.property("placeholderText"))
+    idle_width = editor.width()
+    assert 0 < placeholder_width <= idle_width < placeholder_width + 48
     window.setProperty("askDjDraft", "Vraag in voorbereiding")
+    bar = visible_item(window.contentItem(), "askDjChatBar")
+    assert bar is not None
+    for _ in range(30):
+        if bar.property("expansion") == 1 and editor.width() > idle_width:
+            break
+        QTest.qWait(50)
+    assert visible_item(window.contentItem(), "askDjChatInput") is editor
+    assert bar.property("expansion") == 1 and editor.width() > idle_width
+    backend.setReduceMotion(True)
+    window.setProperty("askDjDraft", "")
+    assert bar.property("expansion") == 0
+    window.setProperty("askDjDraft", "Vraag in voorbereiding")
+    assert bar.property("expansion") == 1
+    backend.setReduceMotion(False)
 
     backend._set_ask_dj_busy(True)
     backend._set_backend_available(False)

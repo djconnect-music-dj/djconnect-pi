@@ -28,6 +28,9 @@ PERSONA_REACTION = "session/persona/reaction"
 PERSONA_REACTION_CANCEL = PERSONA_REACTION + "/cancel"
 PERSONA_REACTION_OBSERVE = "djconnect/persona/reaction/observe"
 FORECAST_READ = "session/forecast"
+SESSION_HISTORY_READ = "session/history"
+ASK_DJ_HISTORY_READ = "ask_dj/history"
+DISCOVERY_FEEDBACK = "music_discovery/feedback"
 MOMENT_SPEAKER_PLAY = "session/speech/play"
 TRACK_INSIGHT = "track_insight"
 TRACK_INSIGHT_NO_RESULT = frozenset({
@@ -46,11 +49,11 @@ WRITE_COMMANDS = MEDIA_START_COMMANDS | frozenset({"play", "play_uris", "pause",
                             "ask_dj_play_recommendation", "ask_dj_play_recommendation_on_output",
                             "ask_dj_play_request_on_output", "ask_dj_followup_response"})
 READ_OPERATIONS = frozenset({"session/active", "session/broadcast/snapshot", "session/broadcast/recover",
-                             FORECAST_READ,
+                             FORECAST_READ, SESSION_HISTORY_READ, ASK_DJ_HISTORY_READ,
                              "ask_dj/moments", "ask_dj/moments/status", "command",
                              "profile/settings", "profile/settings/operation"})
 WRITE_OPERATIONS = frozenset({"ask_dj/message", "ask_dj/moments/request", "ask_dj/moments/cancel", "command", TRACK_INSIGHT,
-                              "profile/settings", PERSONA_REACTION_CANCEL, MOMENT_SPEAKER_PLAY})
+                              "profile/settings", PERSONA_REACTION_CANCEL, MOMENT_SPEAKER_PLAY, DISCOVERY_FEEDBACK})
 AUTHORITY_ERRORS = frozenset({"invalid_identity", "unauthorized", "pairing_revoked",
                               "profile_changed", "profile_unavailable", "profile_device_mismatch",
                               "profile_access_denied"})
@@ -166,6 +169,16 @@ class PairedWebSocket:
         ticket = self.ticket()
         qualified = self._qualified
         return ticket if qualified and qualified[0] == ticket and qualified[4] else None
+
+    def supports_action(self, operation):
+        ticket = self.ticket()
+        if not ticket or operation not in WRITE_OPERATIONS:
+            return False
+        try:
+            _, policy, _ = self._qualify(ticket)
+        except PairedUnavailable:
+            return False
+        return _supports(policy, "commands", EXECUTE) and _supports(policy, "action_operations", operation)
 
     def _qualify(self, ticket):
         self._require_current(ticket)
@@ -356,7 +369,8 @@ class PairedWebSocket:
                         and receipt.get("error") == error):
                     return PairedReply(status, result)
                 if receipt.get("phase") not in ("confirmed", "rejected", "cancelled") or (
-                        result.get("result_available") is False and receipt.get("phase") == "confirmed"):
+                        operation != DISCOVERY_FEEDBACK and result.get("result_available") is False
+                        and receipt.get("phase") == "confirmed"):
                     raise PairedUnavailable("operation_result_unavailable")
             elif write and (response["success"] or response["status"] >= 500):
                 raise PairedUnavailable("operation_result_unavailable")
@@ -369,6 +383,10 @@ class PairedWebSocket:
                     # The Settings owner checks its own operation receipt.
                     raise PairedWriteUnconfirmed("settings_result_unavailable") from None
                 confirmed = self._reconcile(ticket, install, policy, active_envelope, timeout)
+                if confirmed and operation == DISCOVERY_FEEDBACK:
+                    self._require_current(ticket)
+                    if current is None or current():
+                        return confirmed
                 if confirmed and (command in MEDIA_START_COMMANDS
                                   or (operation == "ask_dj/message" and "choice_action" not in body)):
                     self._require_current(ticket)
@@ -461,13 +479,15 @@ class PairedWebSocket:
                             break
                         phase = receipt.get("phase")
                         if phase not in ("accepted", "sent_unknown"):
-                            return (phase == "confirmed" and result["status"] == 200
-                                    and result["success"] is True and body.get("success") is True)
+                                if (phase == "confirmed" and result["status"] == 200
+                                        and result["success"] is True and body.get("success") is True):
+                                    return PairedReply(result["status"], body, authenticated_origin=ticket[0])
+                                break
                         if request_id < 3:
                             sleep(0.25)
         except (PairedUnavailable, websocket.WebSocketException, OSError, ValueError):
             pass
-        return False
+        return None
 
     def watch(self, ticket, session_id, stop, notify):
         cursor = ""

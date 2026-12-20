@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.31
+
+- Use paired WSS for Discovery feedback, directional Session timeline pages, and Ask DJ Profile history when Core advertises support. Keep the existing HTTP routes and reconcile a lost feedback acknowledgement using the original receipt.
+- Fit the Ask DJ composer to its prompt and match the iPad width transition, including the reduced-motion behavior.
+- Show Profile archive export progress in Settings.
+- Build search indexes only while searching Queue, Playlists, or Ask DJ history. Reduce repeated queue lookups, session date and number formatting work, and Track Insight calculations during animation.
+
 ## 4.1.30
 
 - Set or change the device PIN in Settings. Choose screen lock on wake, Games only, or Off. The 10-inch Pi defaults to screen lock on wake and the 4-inch Pi defaults to Games only. The initial PIN is 4321.

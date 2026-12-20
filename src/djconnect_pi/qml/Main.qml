@@ -1269,7 +1269,8 @@ BrandWindow {
         readonly property bool trackQueue: playCommand === "play_context_at"
         readonly property var visibleItems: trackQueue && hasRepeatedQueuePlaceholder(items) ? [] : items
         readonly property string query: searching ? searchInput.text.trim() : ""
-        readonly property var searchableItems: searching
+        readonly property bool hasSearchQuery: query.length > 0
+        readonly property var searchableItems: hasSearchQuery
             ? visibleItems.map(item => ({item: item, fields: mediaSearchFields(item)})) : []
         readonly property var matches: {
             if (!query) return visibleItems
@@ -1340,9 +1341,18 @@ BrandWindow {
         function sameQueueTrack(a, b) {
             return !!a.uri && a.uri === b.uri && a.contextUri === b.contextUri
         }
+        function uniqueQueueTrackIndex(rows, track) {
+            let match = -1
+            for (let index = 0; index < rows.length; ++index) {
+                if (!sameQueueTrack(rows[index], track)) continue
+                if (match >= 0) return -1
+                match = index
+            }
+            return match
+        }
         function rememberMatch(item) {
             selectedMediaMatch = {item: item, uniqueTrack: trackQueue && !!item.uri
-                && items.filter(row => sameQueueTrack(row, item)).length === 1}
+                && uniqueQueueTrackIndex(items, item) >= 0}
         }
         function findRememberedMatch() {
             if (!query || !selectedMediaMatch) return -1
@@ -1351,7 +1361,7 @@ BrandWindow {
                 return previous.rowKey ? matches.findIndex(item => item.rowKey === previous.rowKey) : -1
             if (Number.isInteger(previous.index))
                 return matches.findIndex(item => sameQueueTrack(item, previous) && item.index === previous.index)
-            if (selectedMediaMatch.uniqueTrack && items.filter(item => sameQueueTrack(item, previous)).length === 1)
+            if (selectedMediaMatch.uniqueTrack && uniqueQueueTrackIndex(items, previous) >= 0)
                 return matches.findIndex(item => sameQueueTrack(item, previous))
             return -1
         }
@@ -1374,10 +1384,8 @@ BrandWindow {
             let match = matches.findIndex(item => trackQueue
                 ? sameQueueTrack(item, anchor.item) && queueIndex(item) === queueIndex(anchor.item)
                 : item.rowKey && item.rowKey === anchor.item.rowKey)
-            if (match < 0 && trackQueue && !Number.isInteger(anchor.item.index)) {
-                const matchingTracks = matches.filter(item => sameQueueTrack(item, anchor.item))
-                if (matchingTracks.length === 1) match = matches.indexOf(matchingTracks[0])
-            }
+            if (match < 0 && trackQueue && !Number.isInteger(anchor.item.index))
+                match = uniqueQueueTrackIndex(matches, anchor.item)
             const index = match < 0 ? Math.min(anchor.index, matches.length - 1) : match
             mediaRows.positionViewAtIndex(index, ListView.Beginning)
             mediaRows.forceLayout()
@@ -3618,7 +3626,8 @@ BrandWindow {
                         iconName: "share"
                         text: root.tr("settings_export")
                         Accessible.name: root.tr("profile_export_action")
-                        enabled: settingsPanel.canExportProfile
+                        busy: visible && root.active && !root.screenBlanked && root.profileExportStatus === "saving"
+                        enabled: settingsPanel.canExportProfile && !busy
                         onClicked: profileExportPreview.review()
                     }
                     ProfileExportStatusLabel {
@@ -4880,16 +4889,29 @@ BrandWindow {
                         clip: true
 
                         property var visualizerData: djconnect.trackInsightVisualizer
+                        readonly property var paintData: {
+                            const data = visualizerData || {}
+                            const bars = data.bars || []
+                            const colors = data.colors || []
+                            const heights = []
+                            const count = Math.min(48, bars.length)
+                            for (let index = 0; index < count; ++index)
+                                heights.push(Math.max(0.08, Math.min(1, Number(bars[index]) || 0.1)))
+                            return {
+                                heights: heights,
+                                start: colors.length > 0 ? colors[0] : root.moodColor("gradientStart"),
+                                middle: colors.length > 1 ? colors[1] : root.moodColor("gradientMid"),
+                                end: colors.length > 2 ? colors[2] : root.moodColor("gradientEnd")
+                            }
+                        }
                         property real phase: 0
                         readonly property Flickable viewport: trackInsightScroll.insetBounds.viewport
                         readonly property bool inViewport: viewport !== null
                             && y + height > viewport.contentY && y < viewport.contentY + viewport.height
 
                         onVisibleChanged: trackInsightVisualizerCanvas.requestPaint()
-                        onVisualizerDataChanged: {
-                            phase = 0
-                            trackInsightVisualizerCanvas.requestPaint()
-                        }
+                        onVisualizerDataChanged: phase = 0
+                        onPaintDataChanged: trackInsightVisualizerCanvas.requestPaint()
 
                         Timer {
                             interval: 180
@@ -4910,12 +4932,11 @@ BrandWindow {
                             onPaint: {
                                 var ctx = getContext("2d")
                                 ctx.clearRect(0, 0, width, height)
-                                var data = trackInsightVisualizer.visualizerData || {}
-                                var bars = data.bars || []
-                                var colors = data.colors || []
-                                var c0 = colors.length > 0 ? colors[0] : root.moodColor("gradientStart")
-                                var c1 = colors.length > 1 ? colors[1] : root.moodColor("gradientMid")
-                                var c2 = colors.length > 2 ? colors[2] : root.moodColor("gradientEnd")
+                                const data = trackInsightVisualizer.paintData
+                                const heights = data.heights
+                                const c0 = data.start
+                                const c1 = data.middle
+                                const c2 = data.end
                                 var bg = ctx.createLinearGradient(0, 0, width, height)
                                 bg.addColorStop(0.0, c0)
                                 bg.addColorStop(0.58, c1)
@@ -4947,13 +4968,13 @@ BrandWindow {
                                     ctx.stroke()
                                 }
 
-                                if (bars.length === 0) {
+                                if (heights.length === 0) {
                                     return
                                 }
                                 var baseY = height - 18
                                 var topY = 28
                                 var availableHeight = Math.max(28, baseY - topY)
-                                var count = Math.min(48, bars.length)
+                                const count = heights.length
                                 var gap = Math.max(3, width * 0.008)
                                 var barWidth = Math.max(4, (width - 34 - gap * (count - 1)) / count)
                                 var startX = (width - (barWidth * count + gap * (count - 1))) / 2
@@ -4963,9 +4984,8 @@ BrandWindow {
                                 barGradient.addColorStop(1.0, c0)
                                 ctx.fillStyle = barGradient
                                 for (var i = 0; i < count; i++) {
-                                    var value = Math.max(0.08, Math.min(1, Number(bars[i]) || 0.1))
                                     var pulse = 0.88 + Math.sin(trackInsightVisualizer.phase + i * 0.45) * 0.08
-                                    var h = Math.max(10, availableHeight * value * pulse)
+                                    var h = Math.max(10, availableHeight * heights[i] * pulse)
                                     var x = startX + i * (barWidth + gap)
                                     var yBar = baseY - h
                                     ctx.fillRect(x, yBar, barWidth, h)
@@ -7315,6 +7335,7 @@ BrandWindow {
         property int answerContextRevision: 0
         property var readingAnchor: null
         readonly property string searchQuery: searchOpen ? askDjSearchInput.text.trim() : ""
+        readonly property bool hasSearchQuery: searchQuery.length > 0
         function localizedMessageText(message) {
             const key = message.noticeKey || message.trackInsightSummaryKey
             return key ? root.tr(key) : ""
@@ -7345,7 +7366,7 @@ BrandWindow {
             onTriggered: askDjPanel.restoreHistoryReturnReading()
         }
         readonly property var searchableMessages: {
-            if (!searchOpen) return []
+            if (!hasSearchQuery) return []
             const results = []
             for (let row = 0; row < displayedMessages.length; row++) {
                 const message = displayedMessages[row]
@@ -9202,14 +9223,40 @@ BrandWindow {
             GlassSurface {
                 id: chatOverlayBar
                 objectName: "askDjChatBar"
+                readonly property bool fitsIdlePrompt: visible && askDjPanel.visible
+                    && askDjChatInput.text.length === 0 && !askDjChatInput.activeFocus
+                    && !askDjPanel.chatKeyboardOpen && !askDjPanel.helpOpen
+                    && !askDjPanel.answerContext && !askDjSend.waiting
+                readonly property real idleWidth: Math.ceil(askDjPromptMetrics.advanceWidth) + 2 * askDjChatInput.leftPadding
+                    + 2 * (askDjComposerRow.anchors.margins + askDjComposerRow.spacing)
+                    + askDjHelp.Layout.preferredWidth + askDjSend.Layout.preferredWidth
+                readonly property real availableWidth: parent ? parent.width : 0
+                property real expansion: fitsIdlePrompt ? 0 : 1
                 z: 2
                 overlayChrome: true
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
+                Layout.alignment: Qt.AlignLeft
+                Layout.maximumWidth: Math.min(idleWidth, availableWidth)
+                    + Math.max(0, availableWidth - idleWidth) * expansion
+                Layout.preferredHeight: fitsIdlePrompt ? 66
+                    : Math.max(66, Math.min(146, askDjChatInput.implicitHeight + 16))
                 radius: 30; elevated: true
 
+                Behavior on expansion {
+                    enabled: chatOverlayBar.visible && askDjPanel.visible && root.active
+                        && !root.screenBlanked && !GlassStyle.reduceMotion
+                    NumberAnimation { duration: 180; easing.type: Easing.InOutSine }
+                }
+
+                TextMetrics {
+                    id: askDjPromptMetrics
+                    font: askDjChatInput.font
+                    text: askDjChatInput.placeholderText
+                }
+
                 RowLayout {
+                    id: askDjComposerRow
                     anchors.fill: parent; anchors.margins: 8
                     spacing: 8
                     ScrollView {
@@ -9219,6 +9266,7 @@ BrandWindow {
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                         ScrollBar.vertical: ScrollBar {
+                            id: askDjDraftScrollBar
                             objectName: "askDjDraftScrollBar"
                             policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                             orientation: Qt.Vertical
@@ -9237,7 +9285,8 @@ BrandWindow {
                             readonly property int maximumLength: 4000
                             property bool draftReady: false
                             width: askDjComposeScroll.availableWidth
-                            rightPadding: Math.max(leftPadding, askDjComposeScroll.effectiveScrollBarWidth)
+                            // Reserve scrollbar space independently of wrapped text height.
+                            rightPadding: text.length > 0 ? Math.max(leftPadding, askDjDraftScrollBar.width) : leftPadding
                             text: root.askDjDraft
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
@@ -9284,6 +9333,7 @@ BrandWindow {
                         }
                     }
                     GlassButton {
+                        id: askDjHelp
                         objectName: "askDjHelpToggle"
                         iconName: "info"; tertiary: true
                         Accessible.name: root.tr("ask_dj_example_questions")

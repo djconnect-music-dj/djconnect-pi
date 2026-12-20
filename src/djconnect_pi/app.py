@@ -5879,7 +5879,8 @@ class DJConnectBackend(QObject):
             return False
         try:
             data = self.client.ask_dj_history(
-                self._ask_dj_history_revision, scope_current=lambda: ticket == self._private_read_context(),
+                self._ask_dj_history_revision, clear_revision=self._ask_dj_clear_revision,
+                scope_current=lambda: ticket == self._private_read_context(),
             )
             if ticket != self._private_read_context():
                 return False
@@ -6452,6 +6453,12 @@ class DJConnectBackend(QObject):
             return
         if self._report_discovery_action_withdrawal(result, ticket, consent_epoch):
             return
+        operation_receipt = result.get("operation_receipt")
+        if (result.get("success") is True and result.get("result_available") is False
+                and isinstance(operation_receipt, dict) and operation_receipt.get("phase") == "confirmed"):
+            # The original effect is confirmed. Refresh the authorized feed before changing any item.
+            self._music_discovery_feed_worker(ticket=ticket, consent_epoch=consent_epoch)
+            return
         item_id = str(item.get("discovery_item_id") or item.get("id") or "").strip()
         section_id = str(item.get("section_id") or "").strip()
         receipt_item = result.get("item")
@@ -6525,7 +6532,8 @@ class DJConnectBackend(QObject):
         try:
             if not scope_current():
                 return
-            data = self.client.ask_dj_history(self._ask_dj_history_revision, scope_current=scope_current)
+            data = self.client.ask_dj_history(self._ask_dj_history_revision,
+                clear_revision=self._ask_dj_clear_revision, scope_current=scope_current)
             if not scope_current():
                 return
             self._apply_profile_context(data)

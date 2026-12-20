@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime
+from functools import lru_cache
 from hashlib import sha256
 from math import ceil, isfinite
 from threading import Event, Thread
@@ -131,6 +132,11 @@ _ARCHIVE_BACK_HEADER_FIELDS = (
     "session_id", "lifecycle_status", "created_at", "started_at", "ended_at", "interrupted_at",
     "revision", "read_only", "_history_deadline", "_archive_search_deadline",
 )
+
+
+@lru_cache(maxsize=1)
+def _session_locale(language: str) -> QLocale:
+    return QLocale(locale_for_language(language))
 
 
 def _saved_end_timestamp(session):
@@ -654,7 +660,7 @@ class SessionController(QObject):
         local = parsed.toLocalTime()
         date_format = ("HH:mm" if omit_today_date and local.date() == QDateTime.currentDateTime().date()
                        else translate(language, "session_datetime_format"))
-        return QLocale(locale_for_language(language)).toString(local, date_format)
+        return _session_locale(language).toString(local, date_format)
 
     @Slot("QVariantMap", result=str)
     def formatSavedDuration(self, session):
@@ -681,7 +687,7 @@ class SessionController(QObject):
 
     def _archive_timing(self, session, formatter):
         language = self.backend.cfg.language
-        locale = QLocale(locale_for_language(language))
+        locale = _session_locale(language)
         date_format = translate(language, "session_archive_date_format")
         started = timestamp(session.get("started_at"))
         anchor = started if started is not None else timestamp(session.get("created_at"))

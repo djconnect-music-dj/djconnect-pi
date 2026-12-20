@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QMetaObject, QObject, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QJSValue, QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -62,10 +62,18 @@ try:
 
     backend.playback.is_playing = True
     backend.playingChanged.emit()
-    backend._track_insight_visualizer = {"available": True, "bars": [0.2, 0.6, 0.4]}
+    backend._track_insight_visualizer = {
+        "available": True, "bars": [0.01, 0.6, 1.4] + [0.5] * 46, "colors": ["#112233", "#334455"],
+    }
     backend.trackInsightChanged.emit()
     QTest.qWait(120)
     visualizer = visible("trackInsightVisualizer")
+    paint_data = visualizer.property("paintData")
+    assert isinstance(paint_data, QJSValue)
+    assert paint_data.property("start").toString() == "#112233"
+    assert paint_data.property("middle").toString() == "#334455"
+    assert paint_data.property("end").toString()
+    assert paint_data.property("heights").toVariant() == [0.08, 0.6, 1.0] + [0.5] * 45
     scroll = visible("trackInsightScroll").property("contentItem")
     resting_y = scroll.property("contentY")
     top = visualizer.mapToItem(scroll.property("contentItem"), 0, 0).y()
@@ -77,6 +85,7 @@ try:
 
     scroll.setProperty("contentY", top)
     observe_motion(width == 1200)
+    assert paint_data.strictlyEquals(visualizer.property("paintData"))
     scroll.setProperty("contentY", top + visualizer.height() + 1)
     observe_motion(False)
     scroll.setProperty("contentY", top - scroll.height() - 1)

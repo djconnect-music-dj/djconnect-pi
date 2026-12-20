@@ -284,6 +284,7 @@ Item {
         }
     }
     property var backend
+    readonly property var summaryLocale: Qt.locale(backend ? backend.language : "en")
     property bool historical: false
     property bool currentHistory: false
     property bool returnToAskDj: false
@@ -4833,7 +4834,7 @@ Item {
             if (typeof value === "string")
                 return screen.tr(value === "mixed" ? "session_summary_mixed" : "mood_" + value)
             if (!Number.isFinite(value)) return screen.tr("session_summary_unknown")
-            const count = value.toLocaleString(Qt.locale(screen.backend.language), "f", 0)
+            const count = value.toLocaleString(screen.summaryLocale, "f", 0)
             return modelData.coverage === "partial" ? count + " · " + screen.tr("session_summary_partial") : count
         }
         text: screen.tr(labelOverride || modelData.label) + ": " + valueText

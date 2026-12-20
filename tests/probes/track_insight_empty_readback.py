@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -57,10 +57,23 @@ def visible(name):
         QTest.qWait(40)
     raise AssertionError(name)
 
+
+def wait_for_frame():
+    frames = QSignalSpy(window.frameSwapped)
+    window.update()
+    for _ in range(50):
+        if frames.count():
+            return
+        QTest.qWait(20)
+    raise AssertionError("Track Insight fixture did not render a frame")
+
+
 try:
     hero = visible("trackInsightEmptyHero")
     button = visible("trackInsightEmptyAnalyze")
     playback_hint = visible("trackInsightPlaybackRequired")
+    # Visibility can change before ColumnLayout polishes the item geometry.
+    wait_for_frame()
     assert hero.property("message") == backend.t("track_insight_introduction")
     assert playback_hint.property("text") == backend.t("track_insight_empty")
     assert playback_hint.mapToScene(QPointF()).y() >= button.mapToScene(QPointF(0, button.height())).y()

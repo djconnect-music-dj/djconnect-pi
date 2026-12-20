@@ -851,6 +851,7 @@ def test_discovery_actions_stay_bound_to_the_selected_recording(tmp_path, stage,
     ({"success": True, "feedback": "hide_artist", "item": {"id": "fixture-id"}}, False),
     ({"success": True, "feedback": "not_for_me", "item": {"id": "other-id"}}, False),
     ({"success": True, "feedback": "not_for_me"}, False),
+    ({"success": True, "result_available": False, "operation_receipt": {"phase": "confirmed"}}, False),
     ({"success": False}, False),
     ({}, False),
 ])
@@ -892,11 +893,15 @@ def test_discovery_feedback_removes_only_acknowledged_recommendation(tmp_path, r
     else:
         confirmed.assert_not_called()
         assert [item["title"] for item in backend.musicDiscoveryItems] == original_titles
-        assert not backend.musicDiscoveryError
-        assert backend.musicDiscoveryActionError == {
-            "sectionId": "daily", "itemId": "fixture-id", "key": "music_discovery_feedback_failed",
-        }
-        backend.client.music_discovery_feed.assert_not_called()
+        if receipt.get("result_available") is False:
+            assert not backend.musicDiscoveryActionError
+            backend.client.music_discovery_feed.assert_called_once()
+        else:
+            assert not backend.musicDiscoveryError
+            assert backend.musicDiscoveryActionError == {
+                "sectionId": "daily", "itemId": "fixture-id", "key": "music_discovery_feedback_failed",
+            }
+            backend.client.music_discovery_feed.assert_not_called()
 
 
 @pytest.mark.parametrize("action", ["play", "feedback"])
@@ -1287,7 +1292,7 @@ def test_ask_dj_distinguishes_missing_answer_from_unconfirmed_delivery(tmp_path,
         backend.client.ask_dj_history = Mock(return_value=answer)
         backend._persist_backend_summary = Mock()
         backend._poll_ask_dj_history_worker()
-        backend.client.ask_dj_history.assert_called_once_with(3, scope_current=ANY)
+        backend.client.ask_dj_history.assert_called_once_with(3, clear_revision=0, scope_current=ANY)
     else:
         backend._apply_ask_dj_refresh_result(answer)
     assert not backend.askDjDeliveryKey
@@ -3725,7 +3730,7 @@ def test_ask_dj_poll_worker_uses_revision_and_applies_backoff(tmp_path: Path) ->
 
     backend._poll_ask_dj_history_worker()
 
-    backend.client.ask_dj_history.assert_called_once_with(7, scope_current=ANY)
+    backend.client.ask_dj_history.assert_called_once_with(7, clear_revision=0, scope_current=ANY)
     assert backend.askDjMessages[0]["text"] == "Hoi"
     assert backend._ask_dj_history_revision == 8
     assert backend._ask_dj_poll_error_count == 0

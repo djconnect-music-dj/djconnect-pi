@@ -13,6 +13,8 @@ from .config import CLIENT_TYPE, Config, normalize_dj_announcement_output
 from .ha_websocket import WebSocketFastPath, WebSocketWriteUnconfirmed
 from .i18n import locale_for_language, translate
 from .paired_websocket import (
+    ASK_DJ_HISTORY_READ,
+    DISCOVERY_FEEDBACK,
     MEDIA_START_COMMANDS,
     READ_COMMANDS,
     TRACK_INSIGHT,
@@ -332,21 +334,56 @@ class HAClient:
                 expected_session_id is not None and expected_session_id != self.active_session_id()):
             raise StaleBackendAction(translate(self.cfg.language, "media_choice_changed"))
 
-    def ask_dj_history(self, since_revision: int = 0, *, scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
-        url = self._djconnect_url(f"ask_dj/history?since_revision={max(0, int(since_revision))}")
-        _LOGGER.debug("GET %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
-        started = time.monotonic()
-        params = self._profile_query_params("ask_dj")
-        headers = self._headers()
+    def ask_dj_history(self, since_revision: int = 0, *, clear_revision: int = 0,
+                       scope_current: Callable[[], bool] | None = None) -> dict[str, Any]:
+        since_revision = max(0, int(since_revision))
         self._require_command_scope(None, scope_current)
-        response = requests.get(url, params=params, headers=headers, timeout=self.timeout)
-        _LOGGER.debug("GET %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
-        self._require_command_scope(None, scope_current)
-        data = self._json(response)
+        data = self._paired_ask_dj_history(since_revision, clear_revision, scope_current)
+        if data is None:
+            url = self._djconnect_url(f"ask_dj/history?since_revision={since_revision}")
+            _LOGGER.debug("GET %s client_type=%s device_id=%s", url, CLIENT_TYPE, self.cfg.device_id)
+            started = time.monotonic()
+            self._require_command_scope(None, scope_current)
+            response = requests.get(url, params=self._profile_query_params("ask_dj"),
+                                    headers=self._headers(), timeout=self.timeout)
+            _LOGGER.debug("GET %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
+            self._require_command_scope(None, scope_current)
+            data = self._json(response)
         self._require_command_scope(None, scope_current)
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._validate_ha_version(data)
+        return data
+
+    def _paired_ask_dj_history(self, since_revision, clear_revision, scope_current):
+        owner = self.cfg.active_profile_id
+        if not owner or self.cfg.private_session:
+            return None
+        clear_revision = max(0, int(clear_revision))
+        try:
+            reply = self.paired_websocket.request(ASK_DJ_HISTORY_READ, {
+                "conversation_scope": "profile", "profile_id": owner,
+                "since_revision": since_revision, "clear_revision": clear_revision,
+            }, timeout=self.timeout, current=lambda: self.cfg.active_profile_id == owner
+                and (scope_current is None or scope_current()))
+        except PairedDenied:
+            self._require_command_scope(None, scope_current)
+            raise ProfileContextError("profile_access_denied", translate(self.cfg.language, "shared_error_denied")) from None
+        if self.cfg.active_profile_id != owner:
+            raise StaleBackendAction(translate(self.cfg.language, "media_choice_changed"))
+        if reply is None or (reply.status == 413 and reply.body.get("error") == "projection_too_large"):
+            return None
+        if reply.status >= 400:
+            return _transport_error_response(reply.status, reply.body)
+        data = reply.body
+        received_clear = data.get("clear_revision")
+        received_history = data.get("history_revision")
+        if (data.get("success") is not True or data.get("owner_profile_id") != owner
+                or data.get("history_scope") != "profile" or not isinstance(data.get("messages"), list)
+                or type(received_clear) is not int or received_clear < 0
+                or type(received_history) is not int or received_history < received_clear
+                or data.get("ask_dj_clear_required") is not (received_clear > clear_revision)):
+            raise DJConnectError("invalid_profile_history")
         return data
 
     def profile_archive(self, *, scope_current: Callable[[], bool]) -> bytes:
@@ -666,9 +703,7 @@ class HAClient:
 
     def music_discovery_feedback_supported(self) -> bool:
         if tls_origin(self.cfg.ha_url):
-            # The HTTPS feed can advertise its own feedback support. The Pi
-            # action socket does not grant discovery or settings operations.
-            return False
+            return self.paired_websocket.supports_action(DISCOVERY_FEEDBACK)
         self._refresh_websocket_capabilities()
         return bool(
             self.fast_path.features.get("music_discovery_feedback")
@@ -1032,6 +1067,10 @@ class HAClient:
         if tls_origin(self.cfg.ha_url):
             if message_type == "djconnect/track_insight":
                 operation, write, session_id = TRACK_INSIGHT, True, ""
+            elif message_type == "djconnect/music_discovery/feedback":
+                operation, write, session_id = DISCOVERY_FEEDBACK, True, ""
+                body = {key: body[key] for key in ("feedback", "discovery_item_id", "section_id", "profile_id")
+                        if key in body}
             elif message_type == "djconnect/command":
                 operation = "command"
                 write = body.get("command") in WRITE_COMMANDS

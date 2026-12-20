@@ -12,7 +12,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from uuid import UUID
 
 import requests
@@ -22,8 +22,10 @@ from .config import CLIENT_TYPE, PROTOCOL_VERSION
 from .i18n import locale_for_language
 from .paired_websocket import (
     ASK_DJ_AGENT_UNAVAILABLE,
+    ASK_DJ_HISTORY_READ,
     FORECAST_READ,
     READ_COMMANDS,
+    SESSION_HISTORY_READ,
     TRACK_INSIGHT,
     PairedDenied,
     PairedWriteConfirmed,
@@ -247,6 +249,12 @@ class SessionTransport:
                 body["session_id"] = session_id
         elif method == "GET" and route.startswith(FORECAST_READ + "/"):
             operation = FORECAST_READ
+        elif (method == "GET" and route.startswith(SESSION_HISTORY_READ + "/")
+              and body.get("window") in ("before", "after")):
+            operation = SESSION_HISTORY_READ
+            body["session_id"] = unquote(route.removeprefix(SESSION_HISTORY_READ + "/"))
+        elif method == "GET" and route == ASK_DJ_HISTORY_READ and set(body) == {"conversation_scope", "profile_id"}:
+            operation = ASK_DJ_HISTORY_READ
         elif route in {"transport/operation", "transport/read"}:
             operation, body = body["operation"], body["payload"]
             write = route == "transport/operation"
@@ -274,6 +282,9 @@ class SessionTransport:
         if not current():
             raise SessionError("context_changed")
         code = reply.body.get("error")
+        if (operation in (SESSION_HISTORY_READ, ASK_DJ_HISTORY_READ)
+                and reply.status == 413 and code == "projection_too_large"):
+            return None
         if _volume_unsupported(method, route, body, reply.status, reply.body):
             raise SessionError("volume_unsupported")
         if route == "session/active" and reply.status == 413 and code == "projection_too_large":
