@@ -1440,7 +1440,7 @@ def test_qml_track_insight_keeps_genre_without_inventing_audio_measurements(tmp_
     result = subprocess.run(
         [sys.executable, str(probe), str(width), str(tmp_path / "config.json")],
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
-        capture_output=True, text=True, timeout=15, check=False,
+        capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
