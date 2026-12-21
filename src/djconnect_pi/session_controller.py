@@ -724,9 +724,13 @@ class SessionController(QObject):
     def observeRetainedEntryArtwork(self, view, session_id, entry_ids):
         self._retained_entry_artwork.observe(view, session_id, entry_ids)
 
+    @Slot(str, str, "QVariantList", "QVariantList", bool)
+    def observeVisibleRetainedEntryArtwork(self, view, session_id, entry_ids, automatic_ids, settled):
+        self._retained_entry_artwork.observe(view, session_id, entry_ids, automatic_ids, settled)
+
     @Slot(str, str, str, result=bool)
     def prepareRetainedEntryArtwork(self, view, session_id, entry_id):
-        return self._retained_entry_artwork.preparation.start((view, session_id, entry_id))
+        return self._retained_entry_artwork.prepare((view, session_id, entry_id))
 
     @Property("QVariantMap", notify=forecastImageChanged)
     def forecastImage(self):

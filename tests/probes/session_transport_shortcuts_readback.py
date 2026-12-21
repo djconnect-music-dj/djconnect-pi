@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -433,6 +433,17 @@ try:
         y, h = panel.property("y"), panel.property("height")
         assert y >= panel.property("edgeMargin") and y + h <= window.height() - panel.property("edgeMargin")
         assert y >= source.bottom() if edge == "top" else y + h <= source.top()
+        if width == 720:
+            navigation = item("bottomNavigationOverlay")
+            navigation_top = navigation.mapToScene(QPointF()).y()
+            scrolled_source = QRectF(source)
+            scrolled_source.moveTop(335)
+            panel.setProperty("sourceRect", scrolled_source)
+            QTest.qWait(120)
+            assert panel.property("y") + panel.property("height") <= navigation_top
+            assert view.height() < view.property("contentHeight")
+            panel.setProperty("sourceRect", source)
+            QTest.qWait(120)
         click(item("sessionOutputRead"))
         assert len(jobs) == 1 and item("sessionOutputReadSpinner")
         assert QMetaObject.invokeMethod(view, "flick", Qt.DirectConnection, Q_ARG(float, 0), Q_ARG(float, -1150))
@@ -480,6 +491,17 @@ try:
     complete_job()
     volume_view = item("sessionVolumeSlider")
     assert volume_view.isEnabled() and volume_view.property("value") == 31
+    if width == 720:
+        panel = popup("sessionVolumePanel")
+        source = panel.property("sourceRect")
+        scrolled_source = QRectF(source)
+        scrolled_source.moveTop(335)
+        panel.setProperty("sourceRect", scrolled_source)
+        QTest.qWait(120)
+        assert panel.property("y") + panel.property("height") <= navigation_top
+        assert volume_view.isEnabled() and volume_view.property("value") == 31
+        panel.setProperty("sourceRect", source)
+        QTest.qWait(120)
     for _ in range(3):
         owner._session["broadcast"]["playback"]["position_ms"] += 1_000
         _, apply_poll = begin_poll()

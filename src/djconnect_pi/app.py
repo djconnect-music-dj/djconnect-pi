@@ -390,7 +390,7 @@ class DJConnectBackend(QObject):
     localAudioDevicesChanged = Signal()
     gameHighScoresChanged = Signal()
     wakeScreenRequested = Signal()
-    keyboardActivityRequested = Signal()
+    windowInputActivityRequested = Signal()
     temporaryWakeRequested = Signal(int, bool)
     screenshotRequested = Signal()
     debugScreenRequested = Signal(str)
@@ -500,6 +500,7 @@ class DJConnectBackend(QObject):
         self._ask_dj_context_page = None
         self._ask_dj_destination_loading = False
         self._ask_dj_history_revision = 0
+        self._ask_dj_history_trimmed_count = 0
         self._ask_dj_delivery_key = ""
         self._ask_dj_delivery_message_id = ""
         self._ask_dj_ack_timer = QTimer(self)
@@ -3027,12 +3028,12 @@ class DJConnectBackend(QObject):
             self.cancelControlVolume()
 
     @Slot(QObject)
-    def observeWindowKeyboard(self, window: QObject) -> None:
+    def observeWindowInput(self, window: QObject) -> None:
         window.installEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() == QEvent.Type.KeyPress:
-            self.keyboardActivityRequested.emit()
+        if event.type() in (QEvent.Type.KeyPress, QEvent.Type.Wheel):
+            self.windowInputActivityRequested.emit()
         return False
 
     @Slot()
@@ -6977,9 +6978,15 @@ class DJConnectBackend(QObject):
         trimmed_before = str(data.get("history_trimmed_before") or "").strip()
         if trimmed_before:
             self._ask_dj_messages = [m for m in self._ask_dj_messages if str(m.get("created_at") or m.get("server_time") or "") >= trimmed_before]
+        # Core repeats the cumulative count. Use its delta only for responses without a cutoff.
         trimmed_count = _int_value(data.get("history_trimmed_count"), 0)
-        if trimmed_count > 0:
-            self._ask_dj_messages = _sort_ask_dj_messages_newest_first(_sort_ask_dj_messages(self._ask_dj_messages)[trimmed_count:])
+        if trimmed_count > self._ask_dj_history_trimmed_count:
+            if not trimmed_before:
+                newly_trimmed = trimmed_count - self._ask_dj_history_trimmed_count
+                self._ask_dj_messages = _sort_ask_dj_messages_newest_first(
+                    _sort_ask_dj_messages(self._ask_dj_messages)[newly_trimmed:]
+                )
+            self._ask_dj_history_trimmed_count = trimmed_count
         messages = parse_ask_dj_messages(data)
         for message in messages:
             message["deletionSessionId"] = None
@@ -7060,6 +7067,7 @@ class DJConnectBackend(QObject):
         self._clear_ask_dj_catalogue_reply(notify=False)
         self._ask_dj_catalogue_deadlines.clear()
         self._ask_dj_messages = []
+        self._ask_dj_history_trimmed_count = 0
         self._ask_dj_context_page = None
         if reset_revisions:
             self._ask_dj_context_request = None

@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QDeadlineTimer, QObject, QTimer, Slot
-from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtCore import QDeadlineTimer, QObject, QPoint, QPointF, Qt, QTimer, Slot
+from PySide6.QtGui import QGuiApplication, QImage, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -41,6 +41,14 @@ def screen_lightness(image):
     return sum(image.pixelColor(x, y).value() for x, y in (
         (40, 40), (width // 3, 135), (width // 2, window.height() - 70),
     ))
+
+
+def scroll_wheel(window):
+    point = QPointF(window.width() / 2, window.height() / 2)
+    event = QWheelEvent(point, point, QPoint(0, -50), QPoint(0, -120),
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                        Qt.ScrollPhase.ScrollUpdate, False)
+    QGuiApplication.sendEvent(window, event)
 
 
 QQuickStyle.setStyle("Basic")
@@ -78,7 +86,13 @@ try:
     splash = window.findChild(QObject, "launchSplash")
     wait_for(lambda: not splash.property("visible"), 7000)
     backend.setScreenTimeoutSeconds(1)
+    for _ in range(7):
+        scroll_wheel(window)
+        QTest.qWait(200)
+        assert not window.property("screenBlanked")
     wait_for(lambda: window.property("screenBlanked"), 3500)
+    scroll_wheel(window)
+    assert window.property("screenBlanked")
     QTest.qWait(550)
     dark = window.grabWindow()
     assert not dark.isNull() and screen_lightness(dark) == 0

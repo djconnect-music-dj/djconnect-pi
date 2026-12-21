@@ -74,6 +74,10 @@ for i in (0, 1):
         kind="dj_moment", moment_type="live_impression", archive_basis="public_live_impression_v1",
         live_impression_display={"lead": f"Collapsed teaser {i}"},
     )
+owner._retained_flow[-1].update(
+    kind="playback_observed",
+    historical_playback={"title": "Retained track", "artist": "Fixture", "album": "Original album"},
+)
 
 engine = QQmlEngine()
 window = QQuickWindow()
@@ -184,7 +188,7 @@ def check_artwork_targets(view, sid, repeater, flick):
                 y = card.mapToItem(flick, QPointF()).y()
                 if card.isVisible() and -card.height() < y < flick.height():
                     anchors.append((y, entry["entry_id"]))
-                    if entry["kind"] == "conversation_dj":
+                    if entry["kind"] in {"conversation_dj", "playback_observed"}:
                         expected.append((view, sid, entry["entry_id"]))
             if view == "flow":
                 evaluate("rememberFlow(); true")
@@ -199,6 +203,9 @@ def check_artwork_targets(view, sid, repeater, flick):
 
 try:
     QTest.qWait(250)
+    waiting_artwork = screen.findChild(QObject, "sessionWaitingVinyl")
+    assert waiting_artwork.isVisible(), "Flow lost the idle artwork tile when the session already had entries"
+    assert ("flow", "test-flow", "entry-23") in owner._retained_entry_artwork.targets
     assert (screen.findChild(QObject, "liveImpressionPhotoViewer") is None) == compact
     assert (screen.findChild(QObject, "sessionMusicCanvasPanel") is None) == compact
     assert (screen.findChild(QObject, "sessionIntroduction") is None) == compact
@@ -207,6 +214,11 @@ try:
     assert (screen.findChild(QObject, "sessionEndConfirmation") is None) == compact
     scroll = screen.findChild(QObject, "sessionHistoryScroll")
     flick = scroll.property("contentItem")
+    flick.setProperty("contentY", evaluate("insetBounds.end", scroll))
+    QTest.qWait(100)
+    click("sessionJumpCurrent")
+    QTest.qWait(200)
+    assert abs(flick.property("contentY") - evaluate("insetBounds.start", scroll)) <= 1
     rows = screen.findChild(QObject, "sessionConversationRows")
     count = rows.property("count")
     assert count == len(owner.flowRows) == 24

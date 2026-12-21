@@ -145,6 +145,9 @@ try:
     assert all(control in profile_children for control in (dna, clear_dna, export_profile))
     assert scene_position(dna).y() < scene_position(clear_dna).y() < scene_position(export_profile).y()
     assert dna.property("fieldDescription") == backend.t("music_dna_settings_enabled_description")
+    dna_action_label = next(part for part in descendants(dna)
+                            if part != dna and part.property("text") == dna.property("text"))
+    assert dna_action_label.property("lineCount") == 1, (width, language, dna_action_label.width())
     for action, field, label, name in (
         (clear_dna, "settings_listening_profile", "settings_clear", "profile_clear_listening_action"),
         (export_profile, "profile_export", "settings_export", "profile_export_action"),

@@ -12,6 +12,7 @@ from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.ha import Playback
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
@@ -99,6 +100,19 @@ try:
     backend.trackInsightChanged.emit()
     assert visible("trackInsightEmptyHero") is hero
     assert not button.property("busy") and not button.isEnabled()
+
+    backend._apply_playback(Playback(
+        title="Een lange titel voor een nummer uit een film met meerdere artiesten",
+        artist="Eerste artiest, tweede artiest, derde artiest en vierde artiest",
+        album="De volledige soundtrack van de film met extra liedjes",
+        position_seconds=14, duration_seconds=45, has_playback=True,
+    ))
+    analyze = visible("trackInsightAnalyze")
+    navigation = visible("bottomNavigationOverlay")
+    wait_for_frame()
+    button_bottom = analyze.mapToScene(QPointF(0, analyze.height())).y()
+    navigation_top = navigation.mapToScene(QPointF()).y()
+    assert button_bottom <= navigation_top, (button_bottom, navigation_top)
     owner.transport.playback_command.assert_not_called()
     print(f"{width}: real Track Insight empty → loading → error → empty; disabled action and proper body state")
 finally:

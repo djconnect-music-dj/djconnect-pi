@@ -553,7 +553,19 @@ def test_music_discovery_reject_shows_gating_state(tmp_path: Path) -> None:
 def test_profile_switch_clears_profile_scoped_caches(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")
-    backend._apply_ask_dj_data({"profile_id": "profile-household", "resolved_profile": {"id": "profile-household", "name": "Household", "type": "household", "privacy_mode": "shared"}, "history_revision": 4, "messages": [{"id": "h1", "role": "assistant", "text": "Shared"}]})
+    backend._apply_ask_dj_data({
+        "profile_id": "profile-household",
+        "resolved_profile": {"id": "profile-household", "name": "Household", "type": "household", "privacy_mode": "shared"},
+        "history_revision": 5, "history_trimmed_count": 5, "history_trimmed_before": "2026-07-05T08:00:01Z",
+        "messages": [
+            {"id": "h1", "role": "assistant", "text": "Shared", "created_at": "2026-07-05T08:00:01Z"},
+        ],
+    })
+    assert [message["id"] for message in backend.askDjMessages] == ["h1"]
+    late_household_read = backend._profile_read_result(
+        {"history_revision": 6, "history_trimmed_count": 6, "messages": []},
+        backend._private_read_context(),
+    )
     backend._apply_music_dna_data({"profile_id": "profile-household", "resolved_profile": {"id": "profile-household", "type": "household", "privacy_mode": "shared"}, "enabled": True, "profile": {"summary": "Shared DNA"}})
     backend._apply_music_discovery_data({"profile_id": "profile-household", "resolved_profile": {"id": "profile-household", "type": "household", "privacy_mode": "shared"}, "sections": [{"id": "shared", "items": [{"id": "s1", "kind": "track", "title": "Shared track", "uri": "spotify:track:s1"}]}]})
 
@@ -566,6 +578,9 @@ def test_profile_switch_clears_profile_scoped_caches(tmp_path: Path) -> None:
     assert backend.musicDnaSummary == ""
     assert backend.musicDiscoveryItems == []
     assert backend._ask_dj_history_revision == 1
+    assert not backend._apply_ask_dj_data(late_household_read)
+    assert backend._apply_ask_dj_data({"history_revision": 2, "history_trimmed_count": 1, "messages": []})
+    assert backend.askDjMessages == []
 
 
 def test_personal_profile_is_explicit_state_not_default(tmp_path: Path) -> None:
@@ -3576,13 +3591,53 @@ def test_ask_dj_clear_and_trim_revisions_are_server_authoritative(tmp_path: Path
         }
     )
 
-    backend._apply_ask_dj_data({"history_revision": 11, "history_trimmed_count": 1, "messages": []})
-    assert [message["id"] for message in backend.askDjMessages] == ["m3", "m2"]
-    assert backend._ask_dj_history_revision == 11
+    for history_revision in (11, 11, 12):
+        backend._apply_ask_dj_data({
+            "history_revision": history_revision, "history_trimmed_count": 1, "messages": [],
+        })
+        assert [message["id"] for message in backend.askDjMessages] == ["m3", "m2"]
+    assert backend._ask_dj_history_revision == 12
 
-    backend._apply_ask_dj_data({"clear_revision": 2, "history_revision": 12, "messages": []})
+    backend._apply_ask_dj_data({"history_revision": 13, "history_trimmed_count": 2, "messages": []})
+    assert [message["id"] for message in backend.askDjMessages] == ["m3"]
+
+    backend._apply_ask_dj_data({"clear_revision": 2, "history_revision": 14, "messages": []})
     assert backend.askDjMessages == []
     assert backend._ask_dj_clear_revision == 2
+    assert backend._ask_dj_history_revision == 14
+    backend._apply_ask_dj_data({
+        "clear_revision": 2,
+        "history_revision": 15,
+        "messages": [
+            {"id": "m4", "role": "assistant", "text": "Vier", "created_at": "2026-07-05T08:00:04Z"},
+            {"id": "m5", "role": "assistant", "text": "Vijf", "created_at": "2026-07-05T08:00:05Z"},
+        ],
+    })
+    backend._apply_ask_dj_data({
+        "clear_revision": 2, "history_revision": 16, "history_trimmed_count": 1, "messages": [],
+    })
+    assert [message["id"] for message in backend.askDjMessages] == ["m5"]
+
+
+def test_ask_dj_history_cutoff_does_not_remove_additional_retained_messages(tmp_path: Path) -> None:
+    ensure_app()
+    backend = DJConnectBackend(tmp_path / "config.json")
+    backend._apply_ask_dj_data({
+        "history_revision": 10,
+        "messages": [
+            {"id": "m1", "role": "assistant", "text": "Een", "created_at": "2026-07-05T08:00:01Z"},
+            {"id": "m2", "role": "assistant", "text": "Twee", "created_at": "2026-07-05T08:00:02Z"},
+            {"id": "m3", "role": "assistant", "text": "Drie", "created_at": "2026-07-05T08:00:03Z"},
+        ],
+    })
+    trimmed = {
+        "history_revision": 11, "history_trimmed_before": "2026-07-05T08:00:02Z",
+        "history_trimmed_count": 100, "messages": [],
+    }
+    assert backend._apply_ask_dj_data(trimmed)
+    assert backend._apply_ask_dj_data(trimmed)
+    assert backend._apply_ask_dj_data({**trimmed, "history_revision": 12, "history_trimmed_before": None})
+    assert [message["id"] for message in backend.askDjMessages] == ["m3", "m2"]
     assert backend._ask_dj_history_revision == 12
 
 

@@ -4634,6 +4634,7 @@ BrandWindow {
                 }
 
                 ColumnLayout {
+                    id: trackInsightBody
                     width: Math.max(0, trackInsightScroll.availableWidth)
                     spacing: root.wallProfile ? 18 : 10
 
@@ -4733,7 +4734,8 @@ BrandWindow {
                             trackInsightPanel.height - trackInsightLayout.anchors.topMargin
                             - trackInsightToolbar.height - trackInsightLayout.spacing
                             - trackInsightLayout.anchors.bottomMargin)
-                        Layout.minimumHeight: root.wallProfile ? implicitHeight : compactUsableHeight
+                        Layout.minimumHeight: root.wallProfile ? implicitHeight : Math.max(0, compactUsableHeight
+                            - (trackInsightAnalyze.visible ? trackInsightAnalyze.implicitHeight + trackInsightBody.spacing : 0))
                         padding: root.wallProfile ? 32 : 18
                         background: GlassSurface {
                             hero: true
@@ -4865,6 +4867,7 @@ BrandWindow {
                     }
 
                     GlassButton {
+                        id: trackInsightAnalyze
                         objectName: "trackInsightAnalyze"
                         text: root.tr(djconnect.trackInsightLoading ? "loading" : "track_insight_analyze")
                         iconName: "sparkles"
@@ -11472,7 +11475,7 @@ BrandWindow {
 
     Component.onCompleted: {
         djconnect.edgeBackGesture.observe(root)
-        djconnect.observeWindowKeyboard(root)
+        djconnect.observeWindowInput(root)
     }
     onEdgeBackRouteChanged: djconnect.edgeBackGesture.cancel()
     Connections {
@@ -11481,7 +11484,7 @@ BrandWindow {
     }
     Connections {
         target: djconnect
-        function onKeyboardActivityRequested() {
+        function onWindowInputActivityRequested() {
             if (root.active && !root.screenBlanked && !root.splashVisible)
                 root.recordActivity()
         }
