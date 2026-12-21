@@ -3037,12 +3037,15 @@ Item {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         onContentHeightChanged: retainedCoverVisibility.start()
         onHeightChanged: retainedCoverVisibility.start()
+        readonly property bool automaticRetainedArtworkVisible: !searchPanel.showing && !screen.trackArtworkOverlayOpen
+        onAutomaticRetainedArtworkVisibleChanged: retainedCoverVisibility.start()
         TapHandler {
             onPressedChanged: if (pressed) screen.popupInputActivity()
         }
         Connections {
             target: historyScroll.contentItem
             function onContentYChanged() { retainedCoverVisibility.start() }
+            function onMovingChanged() { retainedCoverVisibility.start() }
         }
         Timer {
             id: retainedCoverVisibility
@@ -3064,16 +3067,22 @@ Item {
             onTriggered: {
                 if (!screen.owner) return
                 const timeline = screen.historyViewOpen
-                if (!timeline && (!screen.liveViewOpen || screen.showForecast || searchPanel.inlineFiltering)) return
+                if (!timeline && (!screen.liveViewOpen || screen.showForecast || searchPanel.inlineFiltering)) {
+                    screen.owner.observeRetainedEntryArtwork("", "", [])
+                    return
+                }
                 const sid = timeline ? (screen.state.timeline.session || {}).session_id || "" : screen.state.session_id
                 const rows = timeline ? historyRows : conversationRows
                 const flick = historyScroll.contentItem
                 const candidates = []
+                const automatic = []
                 // Both repeaters place their delegates in historyContent. A Flow
                 // loader fills its row, so reject offscreen rows before reading
                 // their QVariant metadata or mapping individual card positions.
                 const top = flick && rows.count ? historyContent.mapFromItem(flick, 0, 0).y : 0
                 const bottom = top + (flick ? flick.height : 0)
+                const visibleTop = top + historyScroll.topOverlay
+                const visibleBottom = bottom - historyScroll.bottomOverlay
                 const first = flick && rows.count ? firstArtworkRow(rows, top) : 0
                 for (let i = first; flick && i < rows.count; ++i) {
                     const delegate = rows.itemAt(i)
@@ -3085,13 +3094,19 @@ Item {
                     const entry = card ? card.entry : null
                     if (!entry || entry.session_id !== sid) continue
                     const media = (entry.session_media || {}).artwork || {}
-                    if (entry.kind !== "conversation_dj"
-                            && (entry.kind !== "playback_observed" || (!timeline && media.state !== "ready"))
+                    if (entry.kind !== "conversation_dj" && entry.kind !== "playback_observed"
                             && (entry.kind !== "dj_moment" || (!(media.state === "ready"
                                 && ["cover", "contextual_artist"].includes(media.role)) && !entry.spotify_source_url))) continue
-                    if (card.visible) candidates.push(entry.entry_id)
+                    if (!card.visible) continue
+                    candidates.push(entry.entry_id)
+                    if (historyScroll.automaticRetainedArtworkVisible
+                            && (entry.kind === "playback_observed" || entry.music_announcement_display === true)
+                            && Math.min(visibleBottom, delegate.y + delegate.height)
+                                 - Math.max(visibleTop, delegate.y) >= 24)
+                        automatic.push(entry.entry_id)
                 }
-                screen.owner.observeRetainedEntryArtwork(timeline ? "timeline" : "flow", sid, candidates)
+                screen.owner.observeVisibleRetainedEntryArtwork(timeline ? "timeline" : "flow", sid,
+                    candidates, automatic, !!flick && !flick.moving)
             }
         }
         Binding {
@@ -3164,6 +3179,7 @@ Item {
                 Layout.fillWidth: true
             }
             RowLayout {
+                id: historyInitialLoading
                 objectName: screen.currentHistory ? "sessionCurrentHistoryLoading" : "sessionArchiveInitialLoading"
                 visible: screen.historyViewOpen && !screen.state.timeline.session
                     && (screen.currentHistory || !screen.state.history_loaded)
@@ -3207,11 +3223,13 @@ Item {
                 }
             }
             VinylPlaceholder {
+                id: waitingVinyl
                 objectName: "sessionWaitingVinyl"
-                visible: !screen.historical && screen.state.session_id.length > 0 && screen.state.loaded && !screen.state.playback.item_id &&
-                    screen.state.moments.length === 0 && screen.state.retained_flow_count === 0 &&
-                    (!screen.state.profile_confirmation_required || screen.backend.demoMode)
-                Layout.preferredWidth: Math.min(parent.width, screen.compact ? screen.height * 0.38 : 520)
+                readonly property real compactHeightRatio: waitingCard.showStartHint && composerDock.visible ? 0.26 : 0.38
+                visible: !screen.historical && screen.state.session_id.length > 0 && screen.state.loaded
+                    && !screen.state.playback.item_id
+                    && (!screen.state.profile_confirmation_required || screen.backend.demoMode)
+                Layout.preferredWidth: Math.min(parent.width, screen.compact ? screen.height * compactHeightRatio : 520)
                 Layout.preferredHeight: width
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -4553,7 +4571,7 @@ Item {
                 objectName: "sessionHistoryBusy"
                 visible: screen.owner.busy && !screen.owner.refreshing
                     && !(screen.historical && pullRefreshSpinner.visible)
-                    && !archiveMoreSpinner.visible
+                    && !historyInitialLoading.visible && !archiveMoreSpinner.visible
                 running: visible
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -4597,6 +4615,7 @@ Item {
                     return card.y + card.height
             }
             if (waitingCard.visible) return waitingCard.y + waitingCard.height
+            if (waitingVinyl.visible) return waitingVinyl.y + waitingVinyl.height
             if (playbackMetadata.visible && playbackSources.ready)
                 return playbackMetadata.y + playbackMetadata.height
             return 0
@@ -5317,10 +5336,12 @@ Item {
         property string openingScope: ""
         readonly property bool anchored: sourceRect.width > 0
         readonly property real edgeMargin: 16
+        readonly property real bottomEdge: screen.height - (screen.compact
+            ? Math.max(edgeMargin, screen.navigationBottomInset + 8) : edgeMargin)
         readonly property real pointingGap: 12
         readonly property real belowSource: sourceRect.y + sourceRect.height + pointingGap
         readonly property real aboveSource: sourceRect.y - height - pointingGap
-        readonly property real lastTop: screen.height - height - edgeMargin
+        readonly property real lastTop: bottomEdge - height
         readonly property string sourceEdge: !anchored ? "" : belowSource <= lastTop ? "top"
             : aboveSource >= edgeMargin ? "bottom" : ""
         property bool reloadPending: false
@@ -5396,7 +5417,7 @@ Item {
         id: transportPanel
         objectName: "sessionTransportPanel"
         readonly property bool limitedHeight: screen.compact && anchored
-            && Math.max(sourceRect.y, screen.height - sourceRect.y - sourceRect.height) < 420
+            && Math.max(sourceRect.y, bottomEdge - sourceRect.y - sourceRect.height) < 420
         compactWidth: limitedHeight ? 520 : 320
         wideWidth: 320
         padding: limitedHeight ? 10 : screen.compact ? 16 : 20
@@ -5753,8 +5774,9 @@ Item {
                     const normal = 300 * screen.ipadScale
                     if (!screen.compact || !outputsPanel.anchored) return normal
                     const source = outputsPanel.sourceRect
-                    const room = Math.max(source.y, screen.height - source.y - source.height)
-                        - outputsPanel.edgeMargin - outputsPanel.pointingGap
+                    const room = Math.max(source.y - outputsPanel.edgeMargin,
+                                          outputsPanel.bottomEdge - source.y - source.height)
+                        - outputsPanel.pointingGap
                     const chrome = outputsPanel.topPadding + outputsPanel.bottomPadding
                         + outputHeader.implicitHeight + outputFooter.implicitHeight + 2 * outputLayout.spacing
                         + (outputNotice.visible ? outputNotice.implicitHeight + outputLayout.spacing : 0)

@@ -75,15 +75,126 @@ def setup_reply_preparation(owner):
     return setup_retained_preparation(owner, captured_reply_entry(), "flow")
 
 
-def test_saved_playback_prepares_the_original_historical_cover_without_reply_capability(controller):
+@pytest.mark.parametrize(("view", "example"), [("timeline", "older_entry_refresh"), ("flow", "playback_cover")])
+def test_visible_retained_playback_prepares_exact_cover_once(controller, view, example):
+    owner, _ = controller
+    entry = thumbnail_entry(example)
+    entry["session_media"]["artwork"]["current_display_allowed"] = False
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, view)
+    owner.observeVisibleRetainedEntryArtwork(view, sid, [eid], [eid], False)
+    assert not queued
+    owner.observeVisibleRetainedEntryArtwork(view, sid, [eid], [eid], True)
+    assert len(queued) == 1
+    assert not owner.prepareRetainedEntryArtwork(view, sid, eid)
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else ""):
+        queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
+    assert owner.retainedEntryArtwork[eid]["source"] == "pixels"
+    owner.observeVisibleRetainedEntryArtwork(view, sid, [], [], True)
+    assert eid not in owner.retainedEntryArtwork
+    owner.observeVisibleRetainedEntryArtwork(view, sid, [eid], [eid], True)
+    assert not queued
+
+
+@pytest.mark.parametrize("withdrawal", ["viewport", "profile", "source"])
+def test_automatic_preparation_withdraws_queued_work(controller, withdrawal):
+    owner, backend = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    owner.observeVisibleRetainedEntryArtwork("timeline", sid, [eid], [eid], True)
+    assert len(queued) == 1
+    if withdrawal == "viewport":
+        owner.observeVisibleRetainedEntryArtwork("timeline", sid, [], [], True)
+    elif withdrawal == "profile":
+        backend.cfg.active_profile_id = "other-profile"
+    else:
+        owner._timeline["entries"] = [{**entry, "state": "source_withdrawn"}]
+    queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_not_called()
+    assert not owner.retainedEntryArtwork.get(eid, {}).get("source")
+
+
+def test_automatic_failures_leave_capacity_for_later_visible_tracks(controller):
     owner, _ = controller
     entry = thumbnail_entry("older_entry_refresh")
-    sid, eid, response, host, queued = setup_retained_preparation(owner, entry, "timeline")
+    sid, eid, response, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    targets = [f"unavailable-{index}" for index in range(5)] + [eid]
+    owner._timeline["entries"] = [{**entry, "entry_id": target} for target in targets]
+    owner.transport.prepare_retained_artwork.side_effect = (
+        lambda _binding, _sid, target: response if target == eid else {"success": False}
+    )
+    owner.observeVisibleRetainedEntryArtwork("timeline", sid, targets, targets, True)
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else ""):
+        for target in targets:
+            assert len(queued) == 1
+            queued.pop()()
+            owner.transport.prepare_retained_artwork.assert_called_with(owner.transport.binding(), sid, target)
+    assert not queued
+    assert owner.retainedEntryArtwork[eid]["source"] == "pixels"
+    assert all(owner.retainedEntryArtwork[target]["can_prepare"] for target in targets[:-1])
+
+
+def test_automatic_preparation_waits_for_connection_recovery(controller):
+    owner, _ = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    owner._connection_offline = True
+    owner.observeVisibleRetainedEntryArtwork("timeline", sid, [eid], [eid], True)
+    assert not queued and owner.retainedEntryArtwork[eid]["can_prepare"]
+    owner._connection_offline = False
+    owner.changed.emit()
+    assert len(queued) == 1
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else ""):
+        queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
+    assert owner.retainedEntryArtwork[eid]["source"] == "pixels"
+
+
+@pytest.mark.parametrize("edition", ["same", "unknown", "different"])
+def test_automatic_music_announcement_requires_its_exact_original_album(controller, edition):
+    owner, _ = controller
+    entry = thumbnail_entry("older_entry_refresh")
+    art = entry["session_media"]["artwork"]
+    art["role"] = "cover"
+    subject = art["subject"]
+    entry.update(kind="dj_moment", moment_type="music_announcement", music_announcement_display=True,
+                 archive_basis="owner_metadata_narration_v1", spotify_source_url=art["source_url"],
+                 source_attribution={"provider": "Spotify", "license": "Spotify-Policy", "url": art["source_url"]},
+                 generation_metadata={"context_source": "track_start_announcement", "occurrence_id": "original",
+                                      "realization": "generated"},
+                 music_announcement={"schema_version": 1, "automatic_deadline_seconds": 12,
+                                     "occurrence_id": "original", "realization": "generated",
+                                     "media_uri": subject["uri"], "title": "Original", "artist": "Artist",
+                                     "album_uri": subject["album_uri"] if edition != "unknown" else None})
+    if edition == "different":
+        subject["album_uri"] = "spotify:album:" + "z" * 22
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    owner.observeVisibleRetainedEntryArtwork("timeline", sid, [eid], [eid], True)
+    if edition == "unknown":
+        assert not queued and owner.retainedEntryArtwork[eid]["can_prepare"]
+        return
+    assert len(queued) == 1
+    with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else "") as fetch:
+        queued.pop()()
+    owner.transport.prepare_retained_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
+    assert fetch.called is (edition == "same")
+    assert bool(owner.retainedEntryArtwork[eid].get("source")) is (edition == "same")
+
+
+@pytest.mark.parametrize(("view", "example"), [("timeline", "older_entry_refresh"), ("flow", "playback_cover")])
+def test_retained_playback_prepares_the_original_cover_only_after_a_tap(controller, view, example):
+    owner, _ = controller
+    entry = thumbnail_entry(example)
+    if view == "flow":
+        entry["session_media"]["artwork"]["current_display_allowed"] = False
+    sid, eid, response, host, queued = setup_retained_preparation(owner, entry, view)
     owner._caps["capabilities"]["captured_reply_artwork"] = False
     owner._caps["session_artwork"]["captured_reply_subjects"] = False
     assert owner.retainedEntryArtwork[eid]["can_prepare"] and not queued
-    assert not owner.prepareRetainedEntryArtwork("flow", sid, eid)
-    assert owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    other_view = "flow" if view == "timeline" else "timeline"
+    assert not owner.prepareRetainedEntryArtwork(other_view, sid, eid)
+    owner.transport.prepare_retained_artwork.assert_not_called()
+    assert owner.prepareRetainedEntryArtwork(view, sid, eid)
     with patch("djconnect_pi.session_retained_artwork.fetch_artwork", side_effect=lambda _b, _a, allowed: "pixels" if allowed() else ""):
         queued.pop()()
     owner.transport.prepare_retained_artwork.assert_called_once_with(owner.transport.binding(), sid, eid)
@@ -92,7 +203,8 @@ def test_saved_playback_prepares_the_original_historical_cover_without_reply_cap
     assert artwork["source_url"] == entry["playback"]["source_url"]
     host.wall = timestamp(response["session_media"][0]["artwork"]["expires_at"])
     assert not owner.retainedEntryArtwork[eid].get("source")
-    assert owner._timeline["entries"][0] == entry and not queued
+    retained = owner._timeline["entries"] if view == "timeline" else owner._retained_flow
+    assert retained == [entry] and not queued
 
 
 def test_explicit_artwork_preparation_waits_for_a_worker_and_stays_busy(controller):
@@ -116,13 +228,14 @@ def test_explicit_artwork_preparation_waits_for_a_worker_and_stays_busy(controll
     assert owner.retainedEntryArtwork[eid]["source"] == "pixels"
 
 
-def test_saved_playback_without_original_album_never_queues_preparation(controller):
+@pytest.mark.parametrize(("view", "example"), [("timeline", "older_entry_refresh"), ("flow", "playback_cover")])
+def test_retained_playback_without_original_album_never_queues_preparation(controller, view, example):
     owner, _ = controller
-    entry = thumbnail_entry("older_entry_refresh")
+    entry = thumbnail_entry(example)
     entry["playback"]["album_uri"] = ""
-    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, "timeline")
+    sid, eid, _, _, queued = setup_retained_preparation(owner, entry, view)
     assert not owner.retainedEntryArtwork
-    assert not owner.prepareRetainedEntryArtwork("timeline", sid, eid)
+    assert not owner.prepareRetainedEntryArtwork(view, sid, eid)
     assert not queued
 
 

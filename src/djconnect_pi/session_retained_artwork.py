@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from .session_artwork import PATH, fetch_artwork
 from .session_forecast_image import ForecastImages
-from .session_projection import text, timestamp
+from .session_projection import music_announcement_track_url, text, timestamp
 from .session_transport import (
     SessionError,
     private_binding_allowed,
@@ -151,8 +151,9 @@ class RetainedEntryImage(RetainedImageReader):
 
 
 class RetainedArtworkPreparation(RetainedImageReader):
-    def __init__(self, collection):
+    def __init__(self, collection, *, announcement_source=None):
         super().__init__(collection)
+        self.announcement_source = announcement_source
         self.asset = None
         self.asset_deadline = None
         self.finished = False
@@ -178,8 +179,8 @@ class RetainedArtworkPreparation(RetainedImageReader):
                     r"https://open\.spotify\.com/(track|album|artist)/[A-Za-z0-9]{22}",
                     text(entry.get("spotify_source_url"), 100)):
                 return None, None
-        elif (audience != "historical" or not re.fullmatch(r"spotify:album:[A-Za-z0-9]{22}",
-                text(_spotify_playback_observation(entry).get("album_uri"), 36))):
+        elif not re.fullmatch(r"spotify:album:[A-Za-z0-9]{22}",
+                text(_spotify_playback_observation(entry).get("album_uri"), 36)):
             return None, None
         retained = timestamp(entry.get("retained_until"))
         if retained is None:
@@ -264,6 +265,11 @@ class RetainedArtworkPreparation(RetainedImageReader):
                                      binding.language, self.owner._clock.now(), lease["retained_until"])
         if not asset:
             return None
+        if self.announcement_source:
+            subject = media["artwork"]["subject"]
+            if (asset["role"] != "cover"
+                    or (asset["source_url"], subject.get("album_uri")) != self.announcement_source):
+                return None
         pixels = fetch_artwork(binding, asset, lambda: allowed() and self.owner._clock.now() < asset["deadline"])
         return (pixels, asset, media) if pixels else None
 
@@ -302,6 +308,12 @@ class RetainedEntryArtwork(QObject):
         self.targets = []
         self.images = {}
         self.preparable = set()
+        self.automatic_targets = []
+        self.automatic_images = {}
+        self.automatic_attempts = {}
+        self.automatic_attempted_visible = set()
+        self.automatic_binding = None
+        self.automatic_settled = False
         self.executor = ThreadPoolExecutor(max_workers=self._worker_count, thread_name_prefix="djconnect-retained-artwork")
         self._running_workers = 0
         self._worker_released.connect(self._release_worker)
@@ -339,19 +351,78 @@ class RetainedEntryArtwork(QObject):
             image = self.images.get(target)
             if image is not None:
                 image._start()
+        self._sync_automatic()
 
     def set_view(self, view):
         if view != self.view:
             self.observe(view, "", [])
 
-    def observe(self, view, session_id, entry_ids):
+    def observe(self, view, session_id, entry_ids, automatic_ids=(), settled=False):
         if self.closed:
             return
         unique = dict.fromkeys(entry_id for entry_id in entry_ids[:12] if text(entry_id, 128))
         targets = [(view, session_id, entry_id) for entry_id in unique] if view in ("flow", "timeline") and text(session_id, 128) else []
         self.view = view
         self.targets = targets
+        visible = set(automatic_ids[:12])
+        self.automatic_targets = [target for target in targets if target[2] in visible]
+        self.automatic_attempted_visible.intersection_update(self.automatic_targets)
+        self.automatic_settled = settled
         self.sync()
+
+    def _sync_automatic(self):
+        binding = self.context(self.automatic_targets[0])[0] if self.automatic_targets else None
+        if binding and binding != self.automatic_binding:
+            self.automatic_binding = binding
+            self.automatic_attempts.clear()
+            self.automatic_attempted_visible.clear()
+        for target, image in list(self.automatic_images.items()):
+            if (target not in self.automatic_targets or binding != image.binding
+                    or (image.finished and not image.snapshot())):
+                self.automatic_images.pop(target)
+                image.shutdown()
+                image.deleteLater()
+            else:
+                image.sync()
+        self._start_automatic()
+
+    def _start_automatic(self):
+        # Leave both workers available for already admitted art and an explicit tap.
+        if (self.closed or self.owner._connection_offline or not self.automatic_settled or self._running_workers
+                or self.preparation.busy or len(self.automatic_images) >= 4):
+            return
+        now = self.owner._clock.now()
+        for target in self.automatic_targets:
+            if (target in self.automatic_attempted_visible or target not in self.preparable
+                    or now < self.automatic_attempts.get(target, 0)
+                    or target == (self.preparation.desired or {}).get("target")):
+                continue
+            _, entry, _, _ = self.context(target)
+            if not entry:
+                continue
+            announcement = None
+            if not _spotify_playback_observation(entry):
+                if (entry.get("music_announcement_display") is not True
+                        or entry.get("archive_basis") != "owner_metadata_narration_v1"):
+                    continue
+                source_url = music_announcement_track_url(entry)
+                album_uri = entry["music_announcement"].get("album_uri") if source_url else None
+                if not album_uri:
+                    continue
+                announcement = (source_url, album_uri)
+            self.automatic_attempted_visible.add(target)
+            self.automatic_attempts[target] = now + 30
+            if len(self.automatic_attempts) > 64:
+                self.automatic_attempts.pop(next(iter(self.automatic_attempts)))
+            image = RetainedArtworkPreparation(self, announcement_source=announcement)
+            self.automatic_images[target] = image
+            image.changed.connect(self.changed.emit)
+            image.aboutToChange.connect(self.aboutToChange.emit)
+            if image.start(target):
+                return
+            self.automatic_images.pop(target)
+            image.shutdown()
+            image.deleteLater()
 
     def context(self, target):
         view, sid, entry_id = target
@@ -390,6 +461,12 @@ class RetainedEntryArtwork(QObject):
         lease = retained_artwork_lease(entry, audience, binding.language, self.owner._clock.now(), session_deadline) if entry else None
         return (binding, lease) if lease else (None, None)
 
+    def prepare(self, target):
+        automatic = self.automatic_images.get(target)
+        if automatic and (automatic.busy or automatic.snapshot()):
+            return False
+        return self.preparation.start(target)
+
     def sync(self):
         if self.closed:
             return
@@ -413,6 +490,7 @@ class RetainedEntryArtwork(QObject):
         if preparable != self.preparable:
             self.preparable = preparable
             self.changed.emit()
+        self._sync_automatic()
 
     def _remove(self, target):
         image = self.images.pop(target)
@@ -424,18 +502,25 @@ class RetainedEntryArtwork(QObject):
         prepared = self.preparation.snapshot()
         for target in self.targets:
             view, sid, entry_id = target
+            automatic = self.automatic_images.get(target)
             if target == (self.preparation.desired or {}).get("target") and prepared:
                 images[entry_id] = prepared
+            elif automatic and (pixels := automatic.snapshot()):
+                images[entry_id] = pixels
             elif entry_id not in images and target in self.preparable:
                 selected = target == (self.preparation.desired or {}).get("target")
-                status = "loading" if selected and self.preparation.busy else "unavailable" if selected and self.preparation.finished else ""
+                loading = (selected and self.preparation.busy) or (automatic is not None and automatic.busy)
+                status = "loading" if loading else "unavailable" if selected and self.preparation.finished else ""
                 images[entry_id] = {"view": view, "session_id": sid, "can_prepare": True, "status": status,
-                                    "prepare_busy": self.preparation.busy}
+                                    "prepare_busy": self.preparation.busy or loading}
         return images
 
     def shutdown(self):
         self.closed = True
         self.preparation.shutdown()
+        for image in self.automatic_images.values():
+            image.shutdown()
+        self.automatic_images.clear()
         for target in list(self.images):
             self._remove(target)
         self.executor.shutdown(wait=False, cancel_futures=True)

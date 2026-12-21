@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.32
+
+- Keep the Flow record tile visible when no track is current, and automatically load available covers for visible tracks and music announcements in Flow and saved sessions.
+- Keep compact playback panels and the Track Insight analysis button clear of the navigation bar. Restore the top of Flow from its return button.
+- Keep the Settings shutdown label on one line, show one initial archive loading indicator, and count mouse-wheel input toward the active display timeout.
+- Apply each Ask DJ profile history cleanup revision once so older valid results remain available.
+
 ## 4.1.31
 
 - Use paired WSS for Discovery feedback, directional Session timeline pages, and Ask DJ Profile history when Core advertises support. Keep the existing HTTP routes and reconcile a lost feedback acknowledgement using the original receipt.

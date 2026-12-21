@@ -223,17 +223,30 @@ try:
     QTest.qWait(260)
     assert popup.property("opened")
     edge = popup.property("sourceEdge")
-    assert edge in {"top", "bottom"}, (width, popup.property("sourceRect"), popup.property("height"))
-    pointer = visible("sessionPlaybackPopoverPointer")
-    assert abs(center(pointer).x() - center(progress).x()) <= 2
-    assert (center(pointer).y() > center(progress).y()) == (edge == "top")
     source = popup.property("sourceRect")
-    if edge == "top":
-        assert popup.property("y") >= source.bottom() + popup.property("pointingGap")
+    height = popup.property("height")
+    margin = popup.property("edgeMargin")
+    gap = popup.property("pointingGap")
+    navigation = visible("bottomNavigationOverlay")
+    navigation_top = navigation.mapToScene(navigation.boundingRect().topLeft()).y()
+    if source.bottom() + gap + height <= navigation_top - 8:
+        assert edge == "top"
+    elif source.top() - gap - height >= margin:
+        assert edge == "bottom"
     else:
-        assert popup.property("y") + popup.property("height") <= source.top() - popup.property("pointingGap")
-    assert popup.property("y") >= popup.property("edgeMargin")
-    assert popup.property("y") + popup.property("height") <= window.height() - popup.property("edgeMargin")
+        assert edge == ""
+    if edge:
+        pointer = visible("sessionPlaybackPopoverPointer")
+        assert abs(center(pointer).x() - center(progress).x()) <= 2
+        assert (center(pointer).y() > center(progress).y()) == (edge == "top")
+        if edge == "top":
+            assert popup.property("y") >= source.bottom() + gap
+        else:
+            assert popup.property("y") + height <= source.top() - gap
+    else:
+        assert not visible_item(window.contentItem(), "sessionPlaybackPopoverPointer")
+    assert popup.property("y") >= margin
+    assert popup.property("y") + height <= navigation_top
     print(f"{width}: {edge} pointer, opener y={source.top()}–{source.bottom()}, "
           f"popup y={popup.property('y')}, height={popup.property('height')}", flush=True)
     for name in ("sessionPlaybackSeekBack", "sessionPlaybackSeekForward", "sessionPlaybackPrevious",

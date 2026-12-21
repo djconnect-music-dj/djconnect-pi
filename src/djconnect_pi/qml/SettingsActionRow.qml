@@ -91,7 +91,8 @@ Button {
             font.weight: Font.DemiBold
             wrapMode: Text.Wrap
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
+            // Reserve room for the action when the description is much longer.
+            Layout.minimumWidth: action.fieldLabel ? Math.min(Math.ceil(implicitWidth), Math.floor(action.availableWidth / 2)) : 0
             Accessible.ignored: true
         }
         FeatureIcon {
