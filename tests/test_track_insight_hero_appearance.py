@@ -25,7 +25,7 @@ def probe(width, config_path):
     from PySide6.QtGui import QColor, QGuiApplication, QImage
     from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
     from PySide6.QtQuickControls2 import QQuickStyle
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
     from shiboken6 import delete, isValid
 
     from djconnect_pi.app import DJConnectBackend
@@ -187,9 +187,14 @@ def probe(width, config_path):
         backend.trackInsightPlaybackAvailableChanged.emit()
         assert hero.property("motionActive")
         # Session/mood changes intentionally invalidate the prior analysis scope.
-        # Supply this scope's new result and wait until the real sections are laid out.
+        # The compact hero changes height when the Analyze button disappears.
+        # Wait for the new layout to render before measuring the scroll target.
+        frames = QSignalSpy(window.frameSwapped)
         backend._apply_track_insight_data(payload)
-        wait_for(lambda: find("trackInsightSection-0"))
+        window.update()
+        wait_for(lambda: frames.count() and find("trackInsightSection-0"))
+        if width == 720:
+            wait_for(lambda: hero.height() >= hero.property("compactUsableHeight"))
         viewport = find("trackInsightScroll").property("contentItem")
         start = viewport.property("contentY")
         tile_bottom = hero.mapToItem(viewport, QPointF(0, hero.height())).y()
