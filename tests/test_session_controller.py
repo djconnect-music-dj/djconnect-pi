@@ -1807,6 +1807,7 @@ def test_saved_session_reopens_at_the_last_reading_position(controller, reopen):
 
     owner.openSaved(sid)
     backend.jobs.pop()()
+    owner._timeline["window"] = "anchor"
     owner.closeSaved(entry_id, -28.0)
     assert not owner.state["timeline"]
     owner.transport.timeline.reset_mock()
@@ -1835,6 +1836,45 @@ def test_saved_session_reopens_at_the_last_reading_position(controller, reopen):
     else:
         positioned.assert_not_called()
     assert bool(owner.state["timeline"]) is (reopen != "denied")
+
+
+@pytest.mark.parametrize("operation", ["background", "manual", "reopen"])
+def test_saved_recent_window_keeps_its_cards_at_the_newest_entry(controller, operation):
+    from test_session_history_view import timeline_fixture
+
+    owner, backend = controller
+    enable_search(owner)
+    tail = timeline_fixture()
+    tail["session"].update(read_only=True, lifecycle_status="ENDED")
+    newest = tail["entries"][-1]
+    entry_id = newest["entry_id"]
+    anchor = {**tail, "window": "anchor", "anchor_entry_id": entry_id,
+              "scanned_order_min": newest["order"], "entries": [newest]}
+    owner.transport.timeline = Mock(side_effect=lambda *args, **kwargs: deepcopy(
+        anchor if kwargs.get("window") == "anchor" else tail))
+    owner.openSaved(tail["session"]["session_id"])
+    backend.jobs.pop()()
+    ids = [row["entry_id"] for row in owner.state["timeline"]["entries"]]
+    assert len(ids) > 1
+    updated, positioned = Mock(), Mock()
+    owner.timelineUpdated.connect(updated)
+    owner.timelinePositioned.connect(positioned)
+
+    del tail["entries"][0]
+    if operation == "reopen":
+        owner.closeSaved(entry_id, -28.0)
+        owner.openSaved(tail["session"]["session_id"])
+    else:
+        owner.refreshSaved(entry_id, operation == "manual")
+    backend.jobs.pop()()
+
+    timeline = owner.state["timeline"]
+    assert timeline["window"] == "tail"
+    assert [row["entry_id"] for row in timeline["entries"]] == ids[1:]
+    if operation == "reopen":
+        positioned.assert_called_once_with(entry_id, -28.0)
+    else:
+        updated.assert_called_once_with(entry_id)
 
 
 def test_rolled_back_clock_rejects_refetched_history_and_search_after_retention(controller):

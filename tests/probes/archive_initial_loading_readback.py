@@ -107,7 +107,7 @@ try:
     start = wait_for(lambda: visible("sessionSavedStartTime"))
     history_rows = wait_for(lambda: visible("sessionHistoryRows"))
     rows = history_rows.property("count")
-    assert rows > 0
+    assert rows > 1
 
     owner.transport.timeline.side_effect = SessionError("unavailable", HISTORY_TEMPORARY_UNAVAILABLE)
     owner.refreshSaved("", True)
@@ -117,12 +117,17 @@ try:
     assert history_rows.property("count") == rows
     assert retry.property("text") == backend.t("session_archive_retry")
 
-    owner.transport.timeline.side_effect = None
+    newest = tail["entries"][-1]
+    anchor = {**tail, "window": "anchor", "anchor_entry_id": newest["entry_id"],
+              "scanned_order_min": newest["order"], "entries": [newest]}
+    owner.transport.timeline.side_effect = lambda *args, **kwargs: (
+        anchor if kwargs.get("window") == "anchor" else tail)
     assert QMetaObject.invokeMethod(retry, "click")
     wait_for(lambda: owner.busy)
     complete_read("timeline_refresh")
     wait_for(lambda: not visible("sessionArchiveRetry"))
     assert start.isVisible() and history_rows.property("count") == rows
+    assert owner.state["timeline"]["window"] == "tail"
 finally:
     delete(window)
     delete(engine)
