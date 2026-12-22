@@ -126,7 +126,7 @@ Control {
             height: 58; spacing: 12
             GlassSurface {
                 objectName: "pageToolbarLeading"
-                overlayChrome: true
+                highOpacityChrome: true
                 tertiary: !bar.leadingGlass
                 visible: bar.showLeading && leadingRow.children.length > 0
                 Layout.preferredWidth: leadingRow.implicitWidth + 12
@@ -142,7 +142,7 @@ Control {
             Item { visible: !bar.compact; Layout.fillWidth: true }
             GlassSurface {
                 objectName: "pageToolbarTrailing"
-                overlayChrome: true
+                highOpacityChrome: true
                 visible: bar.showConnection || trailingRow.children.length > 0
                 Layout.preferredWidth: trailingGroup.implicitWidth + 12
                 Layout.fillHeight: true; radius: height / 2

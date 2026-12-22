@@ -9237,7 +9237,7 @@ BrandWindow {
                 readonly property real availableWidth: parent ? parent.width : 0
                 property real expansion: fitsIdlePrompt ? 0 : 1
                 z: 2
-                overlayChrome: true
+                highOpacityChrome: true
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignHCenter
@@ -9504,15 +9504,13 @@ BrandWindow {
     GlassSurface {
         id: bottomNav
         objectName: "bottomNavigationOverlay"
-        overlayChrome: true
+        highOpacityChrome: true
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
         width: Math.min(parent.width - 40, 760)
         height: 92
         radius: height / 2
-        border.color: BrandTheme.colors.surfaceRaised
-        border.width: 1
         visible: routeVisible && !vibeScapeLoader.active
         readonly property bool routeVisible: !root.splashVisible && (djconnect.paired || djconnect.demoMode) && !djconnect.logsVisible && !djconnect.versionMismatchVisible
             && !(queuePanelLoader.item && queuePanelLoader.item.keyboardOpen)

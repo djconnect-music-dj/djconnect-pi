@@ -107,9 +107,9 @@ try:
     modes = item("sessionModeStrip")
     nav = item("bottomNavigationOverlay")
     dock = item("sessionComposerDock")
-    for capsule in (dock, nav):
-        assert capsule.property("overlayChrome")
-        assert 0 < capsule.property("color").alphaF() < 0.6
+    for capsule in (dock, nav, item("sessionWorkbarLeading"), item("sessionWorkbarTrailing")):
+        assert capsule.property("highOpacityChrome")
+        assert capsule.property("color").alphaF() >= 0.9
     flow = item("sessionHistoryScroll")
     f = overlay(flow, workbar, nav)
     assert f.property("bottomMargin") >= height - y(dock)
@@ -186,7 +186,11 @@ try:
     toolbar = next(child for child in ask.parentItem().childItems() if child.objectName() == "pageToolbar")
     wait_for(lambda: y(toolbar) > 0)
     overlay(ask, toolbar, nav, scrolls_under_title=False)
-    assert chat.property("overlayChrome") and chat.property("color").alphaF() < 0.6
+    for name in ("pageToolbarLeading", "pageToolbarTrailing"):
+        capsule = next(child for child in walk(toolbar) if child.objectName() == name)
+        assert capsule.property("highOpacityChrome")
+        assert capsule.property("color").alphaF() >= 0.9
+    assert chat.property("highOpacityChrome") and chat.property("color").alphaF() >= 0.9
     tap(item("appTab-trackinsight"))
     wait_for(lambda: window.property("activeScreen") == "trackinsight")
     backend._apply_track_insight_data({

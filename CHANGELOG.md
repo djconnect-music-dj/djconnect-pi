@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.34
+
+- Increase the glass opacity of the top and bottom bars and the Ask DJ and Flow composer bars so scrolling text is less visible behind controls.
+
 ## 4.1.33
 
 - Add a back arrow and edge swipe to More pages, move Search to the left in Queue and Playlists, and simplify the compact DJ session welcome screen.
