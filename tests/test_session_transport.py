@@ -8,7 +8,11 @@ import requests
 
 from djconnect_pi.config import PROTOCOL_VERSION
 from djconnect_pi.paired_websocket import PairedReply
-from djconnect_pi.session_transport import SessionError, SessionTransport
+from djconnect_pi.session_transport import (
+    HISTORY_TEMPORARY_UNAVAILABLE,
+    SessionError,
+    SessionTransport,
+)
 
 
 @pytest.fixture
@@ -43,6 +47,26 @@ def test_read_is_pure_and_bound_to_device_and_explicit_profile(transport):
     assert kwargs["params"] == {"device_id": cfg.device_id, "client_type": "raspberry_pi", "profile_id": "explicit-profile"}
     assert kwargs["headers"]["Cache-Control"] == "no-store"
     assert "json" not in kwargs
+
+
+@pytest.mark.parametrize(("http_status", "error", "category", "code"), [
+    (503, "history_unavailable", "unavailable", HISTORY_TEMPORARY_UNAVAILABLE),
+    (503, "unexpected_error", "unavailable", ""),
+    (404, "history_unavailable", "unavailable", "history_unavailable"),
+    (403, "history_unavailable", "denied", ""),
+])
+@pytest.mark.parametrize("detail", (False, True))
+def test_history_reads_distinguish_temporary_core_error(transport, http_status, error, category, code, detail):
+    client, _, _, response = transport
+    response.status_code = http_status
+    response.json.return_value = {"success": False, "error": error, "message": "private"}
+    binding = client.binding()
+    with pytest.raises(SessionError, match=category) as result:
+        if detail:
+            client.timeline(binding, "saved")
+        else:
+            client.history(binding)
+    assert result.value.category == category and result.value.code == code
 
 
 def test_ai_costs_are_read_only_and_require_the_same_profile(transport):

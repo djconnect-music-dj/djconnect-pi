@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.33
+
+- Add a back arrow and edge swipe to More pages, move Search to the left in Queue and Playlists, and simplify the compact DJ session welcome screen.
+- Show moving playback bars in Track Insight and preserve the analysis reading position when tracks change. Put the Flow scrubber above playback controls.
+- Give saved sessions a dated title and show the latest contributions first when the entire timeline fits within the automatic loading limit.
+- Improve Ask DJ message and search positioning. Keep Discovery refresh errors on its own page and retry temporary Music DNA loading errors.
+- Improve authenticated WSS status reporting and keep the live timeline reading position when older contributions load.
+
 ## 4.1.32
 
 - Keep the Flow record tile visible when no track is current, and automatically load available covers for visible tracks and music announcements in Flow and saved sessions.

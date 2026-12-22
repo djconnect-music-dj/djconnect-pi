@@ -103,6 +103,7 @@ HISTORY_DELETE_ERRORS = {
     409: frozenset({"session_not_archived", "history_revision_conflict", "history_delete_operation_conflict", "history_delete_snapshot_conflict"}),
     503: frozenset({"history_unavailable", "history_delete_outcome_unknown", "history_delete_capacity"}),
 }
+HISTORY_TEMPORARY_UNAVAILABLE = "history_temporarily_unavailable"
 
 
 def deletion_identifier(value, maximum):
@@ -496,15 +497,22 @@ class SessionTransport:
                     raise SessionError("unavailable")
                 if optional_capabilities and method == "GET" and route == "capabilities" and response.status_code == 404:
                     return {}
-                if 300 <= response.status_code < 400 or (response.status_code >= 500 and not archive_delete):
+                history_service_error = (response.status_code == 503 and method == "GET" and not archive_delete
+                    and (route == SESSION_HISTORY_READ or (
+                        route.startswith(SESSION_HISTORY_READ + "/") and route.count("/") == 2
+                        and body.get("window") not in {"before", "after"})))
+                if 300 <= response.status_code < 400 or (response.status_code >= 500
+                        and not archive_delete and not history_service_error):
                     raise SessionError("unavailable" if method == "GET" else "uncertain")
                 # A proxy may return a plain 404 for the current route while HA
                 # reloads. Decode bounded JSON when present to retain explicit absence.
                 if method == "GET" and route == "session/active" and response.status_code == 404:
                     category = "unavailable"
                 maximum = CANVAS_PREVIEW_BYTES if canvas_preview else response_budget(route)
-                if archive_delete:
+                if archive_delete or history_service_error:
                     maximum = JSON_CONTROL_BYTES
+                if history_service_error:
+                    category = "unavailable"
                 declared = response.headers.get("Content-Length")
                 if declared is not None and (not isinstance(declared, str) or not declared.isascii()
                         or not declared.isdecimal() or len(declared) > 20 or int(declared) > maximum):
@@ -537,6 +545,9 @@ class SessionTransport:
                 if not isinstance(data, dict):
                     raise SessionError(category)
                 code = data.get("error") if isinstance(data.get("error"), str) else ""
+                if history_service_error:
+                    transient = data.get("success") is False and code == "history_unavailable"
+                    raise SessionError("unavailable", HISTORY_TEMPORARY_UNAVAILABLE if transient else "")
                 if hybrid_moments:
                     if response.status_code == 426:
                         raise SessionError("https_required")

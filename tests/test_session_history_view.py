@@ -244,6 +244,23 @@ def test_live_settings_confirmation_uses_core_marker_without_rewriting_prose(ver
         assert rows == []
 
 
+@pytest.mark.parametrize("validated", ("true", "false"))
+def test_live_welcome_uses_the_validated_core_opening_metadata(validated):
+    from test_session_projection import settings_confirmation_session
+
+    session, moment, grant = settings_confirmation_session()
+    session["broadcast"]["native_delivery"].update(current_moment_id=None,
+                                                    active_flow_moment_ids=[moment["moment_id"]])
+    grant["active_flow_display_allowed"] = True
+    moment.pop("settings_confirmation")
+    moment.update(type="session", source_references=["session_direction"],
+                  generation_metadata={"purpose": "session_opening", "context_source": "session_direction",
+                                       "validated": validated})
+    row, = live_presentations(session, now=timestamp(grant["display_expires_at"]) - 1)
+    assert row.get("session_opening", False) is (validated == "true")
+    assert not row["current"]
+
+
 def test_attribution_keeps_primary_previous_and_revision_urls_without_changing_prose():
     raw = timeline_fixture()
     original = deepcopy(raw)
@@ -548,6 +565,29 @@ def test_flow_interleaves_admitted_previous_bulletins_and_preserves_the_current_
         after, before, duplicate,
     ]
     assert bulletin["source_expires_at"] == "original"
+
+
+@pytest.mark.parametrize(("current", "session_id", "body", "saved"), [
+    (False, "s", "Welkom", True),
+    (True, "s", "Welkom", False),
+    (False, "different-session", "Welkom", False),
+    (False, "s", "", False),
+])
+def test_flow_places_only_an_earlier_matched_welcome_at_its_retained_position(current, session_id, body, saved):
+    welcome = {"entry_id": "welcome", "kind": "dj_moment", "moment_type": "session", "moment_id": "open",
+               "session_id": session_id, "text": body, "occurred_at": "2026-10-31T19:00:00Z"}
+    later = {"entry_id": "later", "session_id": "s", "occurred_at": "2026-10-31T19:15:00Z"}
+    live = {"session_opening": True, "current": current, "moment_id": "open"}
+    before = deepcopy(welcome)
+    entries = [welcome, later]
+    if saved:
+        entries.append({**welcome, "entry_id": "duplicate"})
+    rows = flow_contributions(entries, [live], "s")
+    assert rows[0] == {"bulletin": False, "contribution": later}
+    assert len(rows) == (2 if saved or session_id != "s" else 1)
+    assert any(row.get("retained_opening") for row in rows) is saved
+    assert all(row["contribution"]["entry_id"] != "duplicate" for row in rows)
+    assert welcome == before
 
 
 @pytest.mark.parametrize("current", [False, True])

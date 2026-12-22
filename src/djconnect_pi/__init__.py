@@ -1,3 +1,3 @@
 """DJConnect Raspberry Pi client."""
 
-__version__ = "4.1.32"
+__version__ = "4.1.33"

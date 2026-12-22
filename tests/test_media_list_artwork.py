@@ -126,6 +126,10 @@ def probe(width, path):
             row_top = row.mapToScene(row.boundingRect().topLeft()).y()
             toolbar_bottom = toolbar.mapToScene(toolbar.boundingRect().bottomLeft()).y()
             assert row_top >= toolbar_bottom and row.height() >= 44
+            row_center = row.mapToScene(row.boundingRect().center()).x()
+            assert abs(row_center - width / 2) <= 1
+            expected_width = 1000 if width == 1200 else width - 32
+            assert abs(row.width() - expected_width) <= 1, (route, width, row.width())
             accessible_name = "Fixture 0 - Fixture Artist" if route == "queue" else "Fixture 0"
             assert QAccessible.queryAccessibleInterface(row).text(QAccessible.Text.Name) == accessible_name
             second = find(window.contentItem(), "mediaItemRow-1")
@@ -174,6 +178,14 @@ def probe(width, path):
             assert not find(tile, "mediaArtworkRounded")
             search = find(window.contentItem(), "mediaSearchOpen")
             point = search.mapToScene(search.boundingRect().center()).toPoint()
+            connection = find(window.contentItem(), "pageToolbarConnection")
+            connection_point = connection.mapToScene(connection.boundingRect().center()).toPoint()
+            assert point.x() < connection_point.x()
+            back = find(window.contentItem(), "mediaListBack")
+            if route == "playlists":
+                assert back.mapToScene(back.boundingRect().center()).x() < point.x()
+            else:
+                assert back is None
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
             field = wait_for(lambda: find(window.contentItem(), "mediaSearchInput"))
             field.setProperty("text", "\u0301")

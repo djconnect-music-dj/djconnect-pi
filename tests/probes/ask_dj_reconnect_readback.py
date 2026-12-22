@@ -4,9 +4,9 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QMetaObject, QObject, QPointF, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QFontMetricsF, QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -52,6 +52,14 @@ def visible_item(parent, name):
     return None
 
 
+def message_bubble(body):
+    bubble = body.parentItem()
+    while bubble is not None and bubble.property("userBubble") is None:
+        bubble = bubble.parentItem()
+    assert bubble is not None
+    return bubble
+
+
 try:
     QTest.qWait(250)
     assert window.isActive() and not window.property("screenBlanked")
@@ -62,15 +70,18 @@ try:
     placeholder_width = QFontMetricsF(editor.property("font")).horizontalAdvance(editor.property("placeholderText"))
     idle_width = editor.width()
     assert 0 < placeholder_width <= idle_width < placeholder_width + 48
-    window.setProperty("askDjDraft", "Vraag in voorbereiding")
     bar = visible_item(window.contentItem(), "askDjChatBar")
     assert bar is not None
+    idle_center = bar.mapToScene(QPointF(bar.width() / 2, 0)).x()
+    assert abs(idle_center - window.width() / 2) <= 1, (width, idle_center, bar.width())
+    window.setProperty("askDjDraft", "Vraag in voorbereiding")
     for _ in range(30):
         if bar.property("expansion") == 1 and editor.width() > idle_width:
             break
         QTest.qWait(50)
     assert visible_item(window.contentItem(), "askDjChatInput") is editor
     assert bar.property("expansion") == 1 and editor.width() > idle_width
+    assert abs(bar.mapToScene(QPointF(bar.width() / 2, 0)).x() - idle_center) <= 1
     backend.setReduceMotion(True)
     window.setProperty("askDjDraft", "")
     assert bar.property("expansion") == 0
@@ -134,11 +145,41 @@ try:
         QTest.qWait(120)
         body = visible_item(window.contentItem(), "askDjMessageBody")
         assert body is not None and body.property("text") == "Example message"
+        bubble = message_bubble(body)
+        row_width = bubble.parentItem().width()
+        if row["role"] == "user":
+            assert abs(bubble.x() + bubble.width() - row_width) <= 1
+        elif row.get("message_kind") == "status":
+            assert abs(bubble.width() - row_width) <= 1
+        elif width == 720:
+            assert bubble.x() == 0 and 0 < bubble.width() < 320, bubble.width()
+            assert body.width() + 1 >= QFontMetricsF(body.property("font")).horizontalAdvance(body.property("text"))
+        else:
+            assert bubble.x() == 0 and abs(bubble.width() - min(560, row_width - 42)) <= 1
         assert visible_item(window.contentItem(), "askDjIntroduction") is None
         icon = visible_item(window.contentItem(), "askDjGeneratedTextIcon")
         assert (icon is not None) == expected, row
 
     content = window.contentItem()
+    long_text = "A longer answer that needs more room in the compact view. " * 8
+    for text, sources in (
+        (long_text.strip(), []),
+        ("Short answer with a source", [{"title": "Fixture source", "url": "https://fixture.invalid/source"}]),
+    ):
+        backend._ask_dj_messages = parse_ask_dj_messages({"messages": [{
+            "id": "answer", "role": "assistant", "text": text, "sources": sources,
+        }]})
+        backend.askDjChanged.emit()
+        QTest.qWait(170)
+        body = visible_item(content, "askDjMessageBody")
+        bubble = message_bubble(body)
+        row_width = bubble.parentItem().width()
+        assert bubble.x() == 0 and abs(bubble.width() - min(560, row_width - 42)) <= 1
+        if sources:
+            assert visible_item(content, "askDjCitationHeading") is not None
+        else:
+            assert body.height() > QFontMetricsF(body.property("font")).height() * 2
+
     played_at = "2026-12-17T05:21:00Z"
     backend._ask_dj_messages = parse_ask_dj_messages({"messages": [{
         "id": "recent", "role": "assistant", "text": "Recently played",
@@ -149,6 +190,8 @@ try:
     QTest.qWait(170)
     timestamp = visible_item(content, "askDjItemPlayedAt")
     assert timestamp and timestamp.property("text") == played_at and not timestamp.property("truncated")
+    structured = message_bubble(visible_item(content, "askDjMessageBody"))
+    assert structured.x() == 0 and abs(structured.width() - structured.parentItem().width()) <= 1
     assert visible_item(content, "askDjInlineMediaAction") is None
     clear_loader = window.findChild(QObject, "askDjClearConfirmLoader")
     assert clear_loader is not None
@@ -203,6 +246,34 @@ try:
     QTest.qWait(120)
     assert visible_item(content, "askDjHelpMoreExamples") is not None
     assert backend._ask_dj_help_request is not None
+
+    if width == 720:
+        messages = [
+            {"id": f"search-{index}", "role": "assistant", "text": "ordinary message " * (1 + index),
+             "created_at": f"2026-12-20T08:{index:02}:00Z"}
+            for index in range(20)
+        ]
+        messages[15]["text"] = "dinozine " + "A long saved answer with lines to read before the source list. " * 21
+        backend._ask_dj_messages = parse_ask_dj_messages({"messages": messages})
+        backend.askDjChanged.emit()
+        QTest.qWait(170)
+        search = visible_item(content, "askDjSearchToggle")
+        assert QMetaObject.invokeMethod(search, "click")
+        QTest.qWait(120)
+        field = visible_item(content, "askDjSearchInput")
+        assert field is not None and field.hasActiveFocus()
+        for letter in "DINOZINE":
+            QTest.keyClick(window, getattr(Qt, f"Key_{letter}"))
+        QTest.qWait(120)
+        assert visible_item(content, "askDjSearchCount").property("text") == "1/1"
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        view = visible_item(content, "askDjMessagesView")
+        index = next(index for index, message in enumerate(backend.askDjMessages) if message["id"] == "search-15")
+        top = QQmlExpression(QQmlEngine.contextForObject(view), view, f"itemAtIndex({index}).y - contentY")
+        offset, _ = top.evaluate()
+        assert not top.hasError() and offset >= -1, offset
+        QTest.keyClick(window, Qt.Key_Escape)
 
     backend._set_backend_available(False)
     window.setProperty("activeScreen", "session")

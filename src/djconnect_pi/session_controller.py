@@ -109,6 +109,7 @@ from .session_projection import (
 from .session_retained_artwork import RetainedEntryArtwork
 from .session_transport import (
     ASK_DJ_AGENT_UNAVAILABLE,
+    HISTORY_TEMPORARY_UNAVAILABLE,
     SessionBinding,
     SessionError,
     SessionTransport,
@@ -706,7 +707,10 @@ class SessionController(QObject):
             end = QDateTime.fromMSecsSinceEpoch(int(ended * 1000)).toLocalTime()
             end_format = "HH:mm" if started is not None and date.date() == end.date() else date_format + " HH:mm"
             end_label = locale.toString(end, end_format)
-        return {"title": title, "start": start_label, "end": end_label}
+        navigation_title = translate(language, "session_archive_navigation_title").replace(
+            "%1", locale.toString(date, "d MMM")
+        )
+        return {"title": title, "start": start_label, "end": end_label, "navigation_title": navigation_title}
 
     @Property("QVariantMap", notify=playbackArtworkChanged)
     def playbackArtwork(self):
@@ -3118,7 +3122,11 @@ class SessionController(QObject):
         if self._saved_timeline_binding is not None and not self._history_binding_current(self._saved_timeline_binding):
             self.invalidate()
             return
-        if self._timeline.get("_prefix_pages"):
+        if self._timeline.get("_saved_recent_complete"):
+            action = "timeline_extend"
+            request = {"session_id": sid, "saved_recent": True, "reading_anchor": anchor_entry_id,
+                "revalidation": True}
+        elif self._timeline.get("_prefix_pages"):
             action = "timeline_extend"
             request = {"session_id": sid, "pages": self._timeline["_prefix_pages"],
                 "reading_anchor": anchor_entry_id, "revalidation": True}
@@ -3143,12 +3151,55 @@ class SessionController(QObject):
                 value["reading"] = {"entry_id": anchor_entry_id, "offset": float(offset)}
             self._launch("timeline_extend", value)
 
+    @Slot(str, float)
+    def extendSavedRecentEntries(self, anchor_entry_id, offset):
+        timeline = self._timeline
+        header = timeline.get("session", {})
+        sid = header.get("session_id")
+        if (not sid or header.get("read_only") is not True
+                or header.get("lifecycle_status") not in {"ENDED", "INTERRUPTED"}
+                or timeline.get("window") != "tail" or timeline.get("scan_complete") is not False
+                or timeline.get("_saved_recent_limit")):
+            return
+        if self._saved_timeline_binding is not None and not self._history_binding_current(self._saved_timeline_binding):
+            self.invalidate()
+            return
+        value = {"session_id": sid, "saved_recent": True, "revalidation": True}
+        if (any(row["entry_id"] == anchor_entry_id for row in timeline["entries"])
+                and type(offset) in (int, float) and isfinite(offset) and abs(offset) <= 1_000_000):
+            value["reading"] = {"entry_id": anchor_entry_id, "offset": float(offset)}
+        self._launch("timeline_extend", value)
+
     def _read_timeline_prefix(self, binding, session_id, pages, view_epoch, serial):
         def check():
             if (not self._foreground or self._view_epoch != view_epoch or self._running != serial
                     or self.transport.binding() != binding):
                 raise SessionError("context_changed")
         return self._read_timeline_pages(binding, session_id, pages, check)
+
+    def _read_saved_recent_entries(self, binding, session_id, view_epoch, serial):
+        # The archive has a forward cursor only. Publish the expanded list
+        # once it is complete so a gap never looks like adjacent history.
+        expanded = self._read_timeline_prefix(binding, session_id, 5, view_epoch, serial)
+        if (expanded["session"].get("read_only") is not True
+                or expanded["session"].get("lifecycle_status") not in {"ENDED", "INTERRUPTED"}):
+            raise SessionError("invalid")
+        if expanded.get("next_cursor"):
+            def current():
+                return (self._foreground and view_epoch == self._view_epoch and serial == self._running
+                        and self.transport.binding() == binding)
+
+            tail = history_page(self.transport.timeline(binding, session_id, scope_current=current),
+                                session_id=session_id, now=self._clock.now())
+            if (tail.get("window") != "tail" or tail["revision"] != expanded["revision"]
+                    or tail["session"].get("read_only") is not True
+                    or tail["session"].get("lifecycle_status") != expanded["session"]["lifecycle_status"]):
+                raise SessionError("conflict")
+            tail.pop("_saved_recent_complete", None)
+            return {**presented_history(tail), "_saved_recent_limit": True}
+        expanded.pop("_page_cursor", None)
+        expanded.pop("_saved_recent_limit", None)
+        return {**expanded, "window": "tail", "scan_complete": True, "_saved_recent_complete": True}
 
     def _read_timeline_pages(self, binding, session_id, pages, check, *, limit=20):
         if type(pages) is not int or not 1 <= pages <= 5:
@@ -3932,9 +3983,13 @@ class SessionController(QObject):
                         response = self.transport.timeline(binding, sid)
                         result["timeline"] = presented_history(history_page(response, session_id=sid, now=self._clock.now()))
                 elif action == "timeline_extend":
-                    result["timeline"] = self._read_timeline_prefix(binding, value["session_id"], value["pages"], view_epoch, serial)
+                    if value.get("saved_recent"):
+                        result["timeline"] = self._read_saved_recent_entries(binding, value["session_id"], view_epoch, serial)
+                        result["saved_recent"] = True
+                    else:
+                        result["timeline"] = self._read_timeline_prefix(binding, value["session_id"], value["pages"], view_epoch, serial)
+                        result["timeline_prefix"] = True
                     result["timeline_trail"] = []
-                    result["timeline_prefix"] = True
                     if value.get("reading"):
                         result["reading_restore"] = value["reading"]
                     elif value.get("reading_anchor"):
@@ -4465,10 +4520,12 @@ class SessionController(QObject):
                 result["history"] = {**page, "sessions": checked}
             except SessionError as exc:
                 result["error"] = exc.category
+        temporary_history_failure = result.get("error") == "offline" or (
+            result.get("error") == "unavailable" and result.get("error_code") == HISTORY_TEMPORARY_UNAVAILABLE)
         if "error" in result and result["action"] in {"history", "history_more", "history_refresh"}:
-            if result["error"] == "offline" and not self._timeline and self._archive_binding_current():
+            if temporary_history_failure and not self._timeline and self._archive_binding_current():
                 self._sessions = [row for row in self._sessions if row.get("_history_deadline") is not None]
-                self._error = "offline"
+                self._error = result["error"]
                 self._expire()
                 self.changed.emit()
                 self.historyUpdated.emit()
@@ -4496,11 +4553,11 @@ class SessionController(QObject):
                 self.searchUpdated.emit()
                 return
             request = result.get("saved_read_value")
-            if (result["error"] == "offline" and request and not result.get("saved_cursor_rejected")
+            if (temporary_history_failure and request and not result.get("saved_cursor_rejected")
                     and self._confirmed_saved_timeline(result["saved_read_target"], result["binding"])):
-                # Keep the confirmed page through a timeout without renewing any retention.
+                # Keep the confirmed page through a temporary failure without renewing retention.
                 self._expire()
-                self._error = "offline"
+                self._error = result["error"]
                 self.changed.emit()
                 self.timelineUpdated.emit(request.get("reading_anchor", request.get("entry_id", "")))
                 if result.get("manual_saved_refresh"):
@@ -4678,6 +4735,9 @@ class SessionController(QObject):
                 incoming = result["timeline"]
                 if not result.get("timeline_prefix"):
                     incoming = {key: value for key, value in incoming.items() if key != "_prefix_pages"}
+                if not result.get("saved_recent"):
+                    incoming = {key: value for key, value in incoming.items()
+                                if key not in {"_saved_recent_limit", "_saved_recent_complete"}}
                 if "timeline_trail" in result:
                     self._timeline_trail = result["timeline_trail"]
                 elif (result["action"] != "timeline_refresh" or incoming["revision"] != self._timeline.get("revision")

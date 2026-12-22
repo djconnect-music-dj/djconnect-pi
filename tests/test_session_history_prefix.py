@@ -32,6 +32,107 @@ def prefix_pages(owner, count=7):
 def run(backend): backend.jobs.pop()()
 
 
+def test_saved_recent_expansion_reads_older_entries_and_keeps_anchor(controller):
+    owner, backend = controller
+    pages = prefix_pages(owner, count=3)
+    run(backend)
+    for page in pages:
+        page["session"].update(read_only=True, lifecycle_status="ENDED")
+    owner._timeline = {**pages[-1], "window": "tail", "scan_complete": False}
+    owner.transport.timeline.reset_mock()
+    positioned = Mock()
+    owner.timelinePositioned.connect(positioned)
+
+    owner.extendSavedRecentEntries("prefix-44", -30.0)
+    run(backend)
+
+    timeline = owner.state["timeline"]
+    assert timeline["window"] == "tail" and timeline["scan_complete"] is True
+    assert [row["order"] for row in timeline["entries"]] == list(range(1, 61))
+    assert "_page_cursor" not in timeline and "_prefix_pages" not in timeline
+    assert [call.kwargs["cursor"] for call in owner.transport.timeline.call_args_list] == [
+        "", "prefix-page-1", "prefix-page-2",
+    ]
+    positioned.assert_called_once_with("prefix-44", -30.0)
+
+
+def test_saved_recent_expansion_keeps_tail_when_archive_exceeds_reading_window(controller):
+    owner, backend = controller
+    pages = prefix_pages(owner)
+    run(backend)
+    for page in pages:
+        page["session"].update(read_only=True, lifecycle_status="ENDED")
+    tail = {**pages[-1], "window": "tail", "scan_complete": False}
+    owner._timeline = deepcopy(tail)
+    read_prefix = owner.transport.timeline.side_effect
+    owner.transport.timeline = Mock(side_effect=lambda binding, sid, **kwargs: (
+        deepcopy(tail) if callable(kwargs.get("scope_current")) else read_prefix(binding, sid, **kwargs)
+    ))
+
+    owner.extendSavedRecentEntries("prefix-125", 10)
+    run(backend)
+    assert owner.state["timeline"]["_saved_recent_limit"] is True
+    assert [row["order"] for row in owner.state["timeline"]["entries"]] == list(range(121, 141))
+    owner.extendSavedRecentEntries("prefix-125", 10)
+    assert owner.transport.timeline.call_count == 6 and not backend.jobs
+    owner.firstEntries()
+    run(backend)
+    assert owner.state["timeline"]["entries"][0]["order"] == 1
+
+
+@pytest.mark.parametrize("interrupt", ("revision", "duplicate", "view"))
+def test_saved_recent_rejects_mixed_or_replaced_windows(controller, interrupt):
+    owner, backend = controller
+    pages = prefix_pages(owner, count=3)
+    run(backend)
+    for page in pages:
+        page["session"].update(read_only=True, lifecycle_status="ENDED")
+    owner._timeline = {**pages[-1], "window": "tail", "scan_complete": False}
+    if interrupt == "revision":
+        pages[1]["revision"] = "new-revision"
+    elif interrupt == "duplicate":
+        pages[1]["entries"][0] = deepcopy(pages[0]["entries"][-1])
+    else:
+        def leave_view(*_args, **_kwargs):
+            owner.closeSaved()
+            return deepcopy(pages[0])
+
+        owner.transport.timeline.side_effect = leave_view
+    owner.transport.timeline.reset_mock()
+    positioned = Mock()
+    owner.timelinePositioned.connect(positioned)
+
+    owner.extendSavedRecentEntries("prefix-44", -30)
+    run(backend)
+
+    assert not owner.state["timeline"]
+    assert owner.transport.timeline.call_count == (1 if interrupt == "view" else 2)
+    positioned.assert_not_called()
+
+
+def test_saved_recent_result_cannot_outlive_the_saved_session(controller):
+    owner, backend = controller
+    pages = prefix_pages(owner, count=3)
+    run(backend)
+    host = clock_fixture(owner)
+    for page in pages:
+        page["session"].update(read_only=True, lifecycle_status="ENDED")
+    owner._timeline = {**pages[-1], "window": "tail", "scan_complete": False,
+                       "_session_deadline": host.wall + 4}
+    owner._saved_timeline_binding = owner.transport.binding()
+    queued = []
+    owner._ready.disconnect(owner._apply)
+    owner._ready.connect(queued.append)
+
+    owner.extendSavedRecentEntries("prefix-44", -30)
+    run(backend)
+    assert len(queued[0]["timeline"]["entries"]) == 60
+    host.tick = 5
+    owner._apply(queued[0])
+
+    assert not owner.state["timeline"]
+
+
 def test_extend_re_reads_first_pages_fresh_and_never_appends_cached_body(controller):
     owner, backend = controller
     pages = prefix_pages(owner);run(backend)

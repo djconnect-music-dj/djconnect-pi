@@ -253,9 +253,11 @@ try:
                  "sessionPlaybackNext", "sessionPlaybackToggle", "sessionPlaybackShuffle", "sessionPlaybackRepeat"):
         button = visible(name)
         assert button.width() >= 44 and button.height() >= 44
-    assert visible("sessionTransportPosition").property("text")
+    position = visible("sessionTransportPosition")
+    assert position.property("text")
     slider = visible("sessionPlaybackPositionSlider")
-    assert center(slider).y() > center(visible("sessionPlaybackRepeat")).y(), "Progress belongs below the transport controls"
+    first_transport = visible("sessionPlaybackSeekBack")
+    assert center(slider).y() < center(position).y() < center(first_transport).y()
     assert slider.isEnabled()
     repeat = visible("sessionPlaybackRepeat")
     repeat.forceActiveFocus()

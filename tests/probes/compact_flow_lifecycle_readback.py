@@ -334,7 +334,9 @@ try:
     assert QMetaObject.invokeMethod(selector, "forecastRequested")
     QTest.qWait(200)
     assert screen.property("showForecast") is True
-    assert screen.findChild(QObject, "sessionForecastNotice") is None
+    notice = screen.findChild(QObject, "sessionForecastNotice")
+    assert notice is not None and notice.isVisible()
+    assert notice.property("text") == "Een richting voor de komende minuten"
     assert len(removed) == (count if compact else 0), removed
     assert rows.property("count") == (0 if compact else count)
     assert all(not isValid(delegate) for delegate in removed_delegates)
@@ -443,6 +445,34 @@ try:
         assert evaluate("displayDate('2026-01-02T10:00:00Z')")
         assert parse.called
     timeline = screen.findChild(QObject, "sessionHistoryRows")
+    owner._timeline = {**owner._timeline, "window": "tail", "scan_complete": False}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert evaluate("itemAt(0).entry.entry_id", timeline) == owner._timeline["entries"][-1]["entry_id"]
+    assert evaluate("itemAt(count - 1).entry.entry_id", timeline) == owner._timeline["entries"][0]["entry_id"]
+    scroll = screen.findChild(QObject, "sessionHistoryScroll")
+    with patch.object(owner, "_error", ""), patch.object(owner, "_launch") as launch:
+        owner.changed.emit()
+        assert not scroll.property("recentTimelineAutoPageAllowed")
+        QTest.qWait(150)
+        launch.assert_not_called()
+        flick.setProperty("contentY", evaluate("insetBounds.end", scroll))
+        QTest.qWait(250)
+        footer = screen.findChild(QObject, "sessionSavedRecentMore")
+        assert scroll.property("recentTimelineAutoPageAllowed"), (
+            footer.isVisible(), footer.isEnabled(), footer.y(), footer.height(),
+            flick.property("contentY"), flick.height(), scroll.property("bottomOverlay"),
+            screen.property("historyNavigationBlocked"), owner.state["error"],
+        )
+        launch.assert_called_once()
+        action, arguments = launch.call_args.args
+        assert action == "timeline_extend" and arguments["saved_recent"]
+        assert arguments["reading"]["entry_id"] in {f"entry-{i}" for i in range(12)}
+    flick.setProperty("contentY", evaluate("insetBounds.start", scroll))
+    owner._timeline = {**owner._timeline, "window": None}
+    owner.changed.emit()
+    QTest.qWait(50)
+    assert evaluate("itemAt(0).entry.entry_id", timeline) == owner._timeline["entries"][0]["entry_id"]
     check_artwork_targets("timeline", "archive", timeline, flick)
     # Selection is independent from entry data. Editing one archived reply
     # should not destroy the other cards or bind them to a shifted index.

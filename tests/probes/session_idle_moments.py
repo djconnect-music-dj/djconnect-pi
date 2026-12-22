@@ -237,6 +237,19 @@ try:
         scroll = find_item(window.contentItem(), "sessionHistoryScroll")
         assert dock and art and scroll
         assert art.width() > 0 and art.property("source").toLocalFile() == str(cover)
+        playback = owner._session["broadcast"]["playback"]
+        playback["state"] = "paused"
+        owner.changed.emit()
+        QTest.qWait(120)
+        paused_detail = find_item(window.contentItem(), "sessionWaitingPausedDetail")
+        assert paused_detail and paused_detail.property("text") == backend.t("session_playback_paused_detail")
+        paused_bottom = paused_detail.mapToScene(QPointF(0, paused_detail.height())).y()
+        dock_top = dock.mapToScene(QPointF()).y()
+        assert paused_bottom < dock_top, (paused_bottom, dock_top)
+        assert find_item(window.contentItem(), "sessionPlaybackTitle").property("text") == playback["title"]
+        playback["state"] = "playing"
+        owner.changed.emit()
+        QTest.qWait(120)
         if compact:
             assert center(avatar).y() >= dock.mapToScene(QPointF()).y()
             assert scroll.mapToScene(QPointF(0, scroll.height())).y() > dock.mapToScene(QPointF()).y()

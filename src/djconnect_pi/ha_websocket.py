@@ -15,7 +15,9 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class WebSocketFastPathError(RuntimeError):
-    pass
+    def __init__(self, message: str = "", *, code: str = ""):
+        super().__init__(message)
+        self.code = code
 
 
 class WebSocketFastPathAuthError(WebSocketFastPathError):
@@ -65,6 +67,7 @@ class WebSocketFastPath:
     capabilities: dict[str, bool] = field(default_factory=dict)
     contract_versions: dict[str, int] = field(default_factory=dict)
     unhealthy_until: float = 0.0
+    last_failure_code: str = field(default="", init=False)
     _access_token: str = field(default="", init=False, repr=False)
     _access_token_expires_at: float = field(default=0.0, init=False, repr=False)
     _websocket_url: str = field(default="", init=False, repr=False)
@@ -87,6 +90,7 @@ class WebSocketFastPath:
             "websocketAuthConfigured": bool(self.cfg.device_token),
             "websocketConnected": self.connected,
             "lastWebSocketError": self.last_error,
+            "lastWebSocketFailureCode": self.last_failure_code,
             "lastCapabilityRefresh": self.last_capability_refresh,
             "websocketCommands": list(self.commands),
             "features": dict(self.features),
@@ -112,6 +116,7 @@ class WebSocketFastPath:
         self.transport = "websocket"
         self.connected = True
         self.last_error = ""
+        self.last_failure_code = ""
         return data
 
     def can_handle(self, command: str) -> bool:
@@ -142,11 +147,12 @@ class WebSocketFastPath:
         transports = response.get("transports")
         websocket_transport = isinstance(transports, dict) and transports.get("websocket") is True
         if response.get("success") is False:
-            raise WebSocketFastPathError("WebSocket capabilities rejected")
+            raise WebSocketFastPathError("WebSocket capabilities rejected", code="capabilities_rejected")
         if response.get("websocket_supported") is not True or not websocket_transport:
-            raise WebSocketFastPathError("WebSocket capability is not enabled by Home Assistant")
+            raise WebSocketFastPathError("WebSocket capability is not enabled by Home Assistant",
+                                         code="capabilities_disabled")
         if not isinstance(commands, list):
-            raise WebSocketFastPathError("WebSocket capabilities missing commands")
+            raise WebSocketFastPathError("WebSocket capabilities missing commands", code="capabilities_missing_commands")
         self.commands = tuple(str(item) for item in commands if isinstance(item, str))
         features = response.get("features")
         self.features = {str(key): bool(value) for key, value in features.items()} if isinstance(features, dict) else {}
@@ -159,6 +165,7 @@ class WebSocketFastPath:
         self.last_capability_refresh = time.time()
         self.connected = True
         self.last_error = ""
+        self.last_failure_code = ""
 
     def _request(self, message_type: str, body: dict[str, Any], *, timeout: float) -> dict[str, Any]:
         response = self._exchange(message_type, body, timeout=timeout, requires_djconnect_auth=True)
@@ -167,8 +174,8 @@ class WebSocketFastPath:
         if response.get("success") is False:
             error = str(response.get("error") or "websocket_error")
             if error in {"unauthorized", "forbidden", "not_configured", "stale_pairing", "stale_token", "invalid_token"}:
-                raise WebSocketFastPathAuthError(str(response.get("message") or error))
-            raise WebSocketFastPathError(error)
+                raise WebSocketFastPathAuthError(str(response.get("message") or error), code="request_auth_rejected")
+            raise WebSocketFastPathError(error, code="request_rejected")
         return response
 
     def _exchange(self, message_type: str, body: dict[str, Any], *, timeout: float, requires_djconnect_auth: bool) -> dict[str, Any]:
@@ -178,11 +185,12 @@ class WebSocketFastPath:
         try:
             auth_required = _websocket_recv_json(ws)
             if auth_required.get("type") != "auth_required":
-                raise WebSocketFastPathError("Home Assistant WebSocket auth_required was not received")
+                raise WebSocketFastPathError("Home Assistant WebSocket auth_required was not received",
+                                             code="socket_greeting_invalid")
             ws.send(json.dumps({"type": "auth", "access_token": self._access_token}))
             auth_response = _websocket_recv_json(ws)
             if auth_response.get("type") != "auth_ok":
-                raise WebSocketFastPathAuthError("Home Assistant WebSocket auth failed")
+                raise WebSocketFastPathAuthError("Home Assistant WebSocket auth failed", code="socket_auth_rejected")
             message = {"id": self._next_id(), "type": message_type, **body}
             if requires_djconnect_auth:
                 message.update(
@@ -219,7 +227,7 @@ class WebSocketFastPath:
                 return {"success": True}
             if response.get("type") == message_type:
                 return response
-            raise WebSocketFastPathError("Unexpected Home Assistant WebSocket response")
+            raise WebSocketFastPathError("Unexpected Home Assistant WebSocket response", code="socket_reply_unexpected")
         except Exception:  # preserve uncertain dispatch even for partial send/decode failures
             if dispatched and not _replay_safe(message_type, body):
                 raise WebSocketWriteUnconfirmed() from None
@@ -234,7 +242,7 @@ class WebSocketFastPath:
         if self._access_token and time.time() < self._access_token_expires_at - 30:
             return
         if not self.cfg.device_token:
-            raise WebSocketFastPathAuthError("DJConnect bearer token is not configured")
+            raise WebSocketFastPathAuthError("DJConnect bearer token is not configured", code="bootstrap_unpaired")
         url = self._session_url()
         payload = {
             "device_id": self.cfg.device_id,
@@ -256,7 +264,7 @@ class WebSocketFastPath:
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, (time.monotonic() - started) * 1000)
         data = _response_json(response)
         if response.status_code >= 400 or not isinstance(data.get("access_token"), str) or not str(data.get("access_token")).strip():
-            raise WebSocketFastPathAuthError("WebSocket session bootstrap failed")
+            raise WebSocketFastPathAuthError("WebSocket session bootstrap failed", code="bootstrap_rejected")
         self._access_token = str(data["access_token"])
         self._access_token_expires_at = _expires_at(data.get("expires_at"))
         self._websocket_url = str(data.get("websocket_url") or "")
@@ -275,7 +283,8 @@ class WebSocketFastPath:
     def _base_url(self, path: str, *, websocket: bool = False) -> str:
         parsed = urlparse(self.cfg.ha_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise WebSocketFastPathError("WebSocket fast path requires a local HTTP(S) Home Assistant URL")
+            raise WebSocketFastPathError("WebSocket fast path requires a local HTTP(S) Home Assistant URL",
+                                         code="bootstrap_origin_invalid")
         scheme = ("wss" if parsed.scheme == "https" else "ws") if websocket else parsed.scheme
         return urlunparse((scheme, parsed.netloc, path, "", "", ""))
 
@@ -287,6 +296,7 @@ class WebSocketFastPath:
         self.transport = "http"
         self.connected = False
         self.last_error = exc.__class__.__name__
+        self.last_failure_code = exc.code if isinstance(exc, WebSocketFastPathError) else ""
         self.unhealthy_until = time.monotonic() + 30
         if isinstance(exc, WebSocketFastPathAuthError):
             self._access_token = ""
@@ -299,7 +309,7 @@ def _websocket_create_connection(url: str, *, timeout: float) -> Any:
     try:
         import websocket
     except ImportError as exc:
-        raise WebSocketFastPathError("websocket-client is not installed") from exc
+        raise WebSocketFastPathError("websocket-client is not installed", code="socket_dependency_missing") from exc
     return websocket.create_connection(url, timeout=timeout)
 
 
@@ -317,13 +327,13 @@ def _flatten_fallbacks(value: dict[str, Any], prefix: str = "") -> dict[str, str
 def _websocket_recv_json(ws: Any) -> dict[str, Any]:
     raw = ws.recv()
     if not isinstance(raw, str):
-        raise WebSocketFastPathError("Home Assistant WebSocket returned a non-text frame")
+        raise WebSocketFastPathError("Home Assistant WebSocket returned a non-text frame", code="socket_frame_invalid")
     try:
         data = json.loads(raw)
     except ValueError as exc:
-        raise WebSocketFastPathError("Home Assistant WebSocket returned invalid JSON") from exc
+        raise WebSocketFastPathError("Home Assistant WebSocket returned invalid JSON", code="socket_frame_invalid") from exc
     if not isinstance(data, dict):
-        raise WebSocketFastPathError("Home Assistant WebSocket returned non-object JSON")
+        raise WebSocketFastPathError("Home Assistant WebSocket returned non-object JSON", code="socket_frame_invalid")
     return data
 
 
@@ -331,9 +341,9 @@ def _response_json(response: requests.Response) -> dict[str, Any]:
     try:
         data = response.json() if response.content else {}
     except ValueError as exc:
-        raise WebSocketFastPathError("WebSocket session returned invalid JSON") from exc
+        raise WebSocketFastPathError("WebSocket session returned invalid JSON", code="bootstrap_payload_invalid") from exc
     if not isinstance(data, dict):
-        raise WebSocketFastPathError("WebSocket session returned non-object JSON")
+        raise WebSocketFastPathError("WebSocket session returned non-object JSON", code="bootstrap_payload_invalid")
     return data
 
 

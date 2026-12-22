@@ -217,6 +217,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "retry": "Opnieuw proberen",
         "pair": "Koppelen",
         "save": "Opslaan",
+        "back": "Terug",
         "close": "Sluiten",
         "no_voice": "Geen spraak, microfoon of lokale DJ-audio op deze client.",
         "dj_response": "DJ-antwoord",
@@ -516,6 +517,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "retry": "Try again",
         "pair": "Pair",
         "save": "Save",
+        "back": "Back",
         "close": "Close",
         "no_voice": "No voice, microphone, or local DJ response playback on this client.",
         "dj_response": "DJ response",
@@ -708,7 +710,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tap_to_play": "Tippen zum Spielen", "left": "Links", "right": "Rechts", "up": "Hoch", "down": "Runter",
         "fire": "Feuern", "reset": "Zurücksetzen", "refresh": "Aktualisieren", "pair": "Koppeln",
         "retry": "Erneut versuchen",
-        "save": "Speichern", "close": "Schließen", "dj_response": "DJ-Antwort", "dismiss": "Schließen",
+        "save": "Speichern", "back": "Zurück", "close": "Schließen", "dj_response": "DJ-Antwort", "dismiss": "Schließen",
         "reset_pairing": "Neu koppeln", "reset_pairing_confirm_title": "Neu koppeln?", "cancel": "Abbrechen",
         "reset_pairing_confirm_message": "Dadurch wird die lokale Kopplung mit Home Assistant entfernt und die Kopplungseinrichtung erneut geöffnet.",
         "none": "Keine", "spotify_cached_output_unavailable": "Spotify zeigt dieses Ausgabegerät gerade nicht über die API an. Öffne Spotify einmal auf diesem Gerät und versuche es erneut.", "reboot_device": "Gerät neu starten", "reboot_confirm_title": "Gerät neu starten?",
@@ -838,7 +840,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "tap_to_play": "Toucher pour jouer", "left": "Gauche", "right": "Droite", "up": "Haut", "down": "Bas",
         "fire": "Tirer", "reset": "Réinitialiser", "refresh": "Actualiser", "pair": "Appairer",
         "retry": "Réessayer",
-        "save": "Enregistrer", "close": "Fermer", "dj_response": "Réponse DJ", "dismiss": "Fermer",
+        "save": "Enregistrer", "back": "Retour", "close": "Fermer", "dj_response": "Réponse DJ", "dismiss": "Fermer",
         "reset_pairing": "Réappairer", "reset_pairing_confirm_title": "Réappairer ?", "cancel": "Annuler",
         "reset_pairing_confirm_message": "Cette action supprime l’association locale avec Home Assistant et ouvre à nouveau l’écran d’association.",
         "none": "Aucun", "spotify_cached_output_unavailable": "Spotify n’expose pas cette sortie pour le moment. Ouvrez Spotify une fois sur cet appareil puis réessayez.", "reboot_device": "Redémarrer l'appareil", "reboot_confirm_title": "Redémarrer l'appareil ?",
@@ -962,7 +964,7 @@ _EXTRA_TRANSLATIONS: dict[str, dict[str, str]] = {
         "game_help_pacman": "Come los puntos y esquiva al fantasma. Los puntos grandes lo hacen vulnerable por un momento.",
         "score": "Puntuación", "high": "Récord", "tap_to_play": "Toca para jugar", "left": "Izquierda",
         "right": "Derecha", "up": "Arriba", "down": "Abajo", "fire": "Disparar", "reset": "Reiniciar",
-        "refresh": "Actualizar", "pair": "Vincular", "save": "Guardar", "close": "Cerrar",
+        "refresh": "Actualizar", "pair": "Vincular", "save": "Guardar", "back": "Atrás", "close": "Cerrar",
         "retry": "Volver a intentar",
         "dj_response": "Respuesta DJ", "dismiss": "Cerrar", "reset_pairing": "Vincular de nuevo",
         "reset_pairing_confirm_title": "¿Vincular de nuevo?", "cancel": "Cancelar", "none": "Ninguno",
@@ -1013,6 +1015,9 @@ _SHARED_SETTINGS_TRANSLATIONS = {
         'Dein DJ',
         'Votre DJ',
         'Tu DJ',
+    ),
+    'shared_speech_preferences': (
+        'Speech preferences', 'Spraakvoorkeuren', 'Spracheinstellungen', 'Préférences vocales', 'Preferencias de voz',
     ),
     'shared_scope_active': (
         'Changes apply now and to your next session.',
@@ -1573,6 +1578,7 @@ def format_archive_duration(language: str, total_minutes: int) -> str:
 
 _HISTORY_SEARCH_TRANSLATIONS = {
     "session_history_title": ("Session history", "Sessiegeschiedenis", "Session-Verlauf", "Historique de session", "Historial de sesión"),
+    "session_archive_navigation_title": ("Session %1", "Sessie %1", "Sitzung %1", "Session %1", "Sesión %1"),
     "session_history_view_readonly": ("Session history · read only", "Sessiegeschiedenis · alleen-lezen", "Session-Verlauf · schreibgeschützt", "Historique de session · lecture seule", "Historial de sesión · solo lectura"),
     "session_datetime_format": ("d MMM yyyy · HH:mm", "d MMM yyyy · HH:mm", "d. MMM yyyy · HH:mm", "d MMM yyyy · HH:mm", "d MMM yyyy · HH:mm"),
     "session_archive_date_format": (

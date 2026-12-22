@@ -312,7 +312,8 @@ try:
         assert next_intro and next_intro.property("text") == preview["text"]
         assert abs(next_intro.mapToScene(QPointF()).x() - next_title.mapToScene(QPointF()).x()) < 1, (next_intro.mapToScene(QPointF()), next_title.mapToScene(QPointF()))
         assert next_intro.mapToScene(QPointF()).x() > upcoming.mapToScene(QPointF()).x() + upcoming.width()
-        assert not item("sessionForecastNotice")
+        notice = item("sessionForecastNotice")
+        assert notice and notice.isVisible()
         # A stale preview rendition cannot borrow the new track or attribution link.
         preview["source_url"] = "https://open.spotify.com/track/" + "0" * 21 + "9"
         owner.changed.emit()

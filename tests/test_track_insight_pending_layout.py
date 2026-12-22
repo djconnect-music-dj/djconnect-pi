@@ -72,8 +72,11 @@ def probe(width, path):
             "analysis": {"summary": summary, "genre": "alternative metal"},
         }
 
+    analysis_body = " A descriptive sentence about the current track." * 25
+    initial_summary = "Track Insight fixture analysis." + analysis_body
+    replacement_summary = "Replacement fixture analysis." + analysis_body
     backend.client.current_track_insight = Mock(return_value=insight_for(
-        backend.playback, "first", "Track Insight fixture analysis", expiry=1020,
+        backend.playback, "first", initial_summary, expiry=1020,
     ))
 
     engine = QQmlApplicationEngine()
@@ -108,6 +111,7 @@ def probe(width, path):
         wait_for(lambda: window.isActive() and shown("launchSplash") is None)
         wait_for(lambda: backend.trackInsightLoading)
         hero = wait_for(lambda: shown("trackInsightSubjectHero"))
+        assert shown("trackInsightSubjectAlbum") is None
         motion = wait_for(lambda: shown("trackInsightHeroMotionArea"))
         nav = wait_for(lambda: shown("bottomNavigationOverlay"))
         refresh = wait_for(lambda: shown("trackInsightRefresh"))
@@ -144,12 +148,21 @@ def probe(width, path):
         queued.kwargs["done"]()
         backend.client.current_track_insight.assert_called_once_with(force_refresh=True)
         analysis = wait_for(lambda: shown("trackInsightAnalysisText"))
-        assert analysis.property("text") == "Track Insight fixture analysis"
+        assert analysis.property("text") == initial_summary
+        assert shown("trackInsightSubjectAlbum") is None
         assert not backend.trackInsightLoading and shown("trackInsightHeroPending") is None
         assert shown("trackInsightRetry") is None
         assert wait_for(lambda: refresh.isEnabled() and not refresh.property("loading"))
         share = wait_for(lambda: shown("trackInsightShareOpen"))
         assert share.isEnabled()
+
+        viewport = shown("trackInsightScroll").property("contentItem")
+        reading_y = None
+        if width == 720:
+            wait_for(lambda: viewport.property("contentHeight") > viewport.property("height") + 240)
+            viewport.setProperty("contentY", 240)
+            reading_y = y(analysis)
+            assert 0 < reading_y < y(nav)
 
         wall_clock[0] = 1021.0
         backend._expire_track_insight()
@@ -160,7 +173,7 @@ def probe(width, path):
                                uri="spotify:track:0000000000000000000002", has_playback=True,
                                is_playing=True, duration_ms=240000)
         backend.client.current_track_insight.return_value = insight_for(
-            replacement, "second", "Replacement fixture analysis", expiry=1040,
+            replacement, "second", replacement_summary, expiry=1040,
         )
         backend._apply_playback(replacement)
         wait_for(lambda: backend.trackInsightLoading and backend._run.call_args is not stale)
@@ -172,9 +185,14 @@ def probe(width, path):
         next_request.args[1]()
         next_request.kwargs["done"]()
         analysis = wait_for(lambda: shown("trackInsightAnalysisText"))
-        assert analysis.property("text") == "Replacement fixture analysis"
+        assert analysis.property("text") == replacement_summary
         assert not backend.trackInsightLoading and backend.client.current_track_insight.call_count == 2
         assert shown("trackInsightHeroPending") is None and shown("trackInsightRetry") is None
+        if reading_y is not None:
+            wait_for(lambda: abs(y(analysis) - reading_y) < 3)
+            viewport.setProperty("contentY", viewport.property("originY"))
+        else:
+            assert viewport.property("atYBeginning")
 
         ambient = wait_for(lambda: shown("trackInsightAmbient"))
         assert ambient.height() >= hero.height() * 0.8, (width, ambient.height(), hero.height())
@@ -208,7 +226,7 @@ def probe(width, path):
                 wait_for(lambda: slider.property("value") > playing.progress_ms)
                 held.args[1]()
                 held.kwargs["done"]()
-                assert backend.trackInsightText == "Replacement fixture analysis"
+                assert backend.trackInsightText == replacement_summary
                 assert not backend.trackInsightLoading and backend._track_insight_expiry_timer.isActive()
                 last = slider.property("value")
                 assert backend._compact_progress_timer.isActive(), f"{route} ticker stopped after Insight success"

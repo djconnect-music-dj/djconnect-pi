@@ -244,7 +244,7 @@ def retained_flow_presentation(entries, admitted_moments, session_id):
     return sorted(_visible_retained_flow(entries, admitted_moments, session_id), key=_flow_time, reverse=True)
 
 
-def _visible_retained_flow(entries, admitted_moments, session_id):
+def _visible_retained_flow(entries, admitted_moments, session_id, *, retained_openings=frozenset()):
     moment_ids = {row["moment_id"] for row in admitted_moments
                   if isinstance(row.get("moment_id"), str) and row["moment_id"]}
     bulletin_ids = {row.get("moment_id") for row in admitted_moments
@@ -253,7 +253,8 @@ def _visible_retained_flow(entries, admitted_moments, session_id):
         moment_id = row.get("moment_id")
         same_session = isinstance(session_id, str) and session_id and row.get("session_id") == session_id
         if same_session and isinstance(moment_id, str) and moment_id:
-            if row.get("kind") == "dj_moment" and moment_id in moment_ids:
+            if (row.get("kind") == "dj_moment" and moment_id in moment_ids
+                    and row.get("entry_id") not in retained_openings):
                 continue
             if (moment_id in bulletin_ids and row.get("kind") == "dj_publication"
                     and row.get("moment_type") == "dj_bulletin" and row.get("content_state") == "unavailable"
@@ -268,9 +269,21 @@ def _flow_time(row):
 
 
 def flow_contributions(entries, admitted_moments, session_id):
-    """Join already admitted live Bulletins to saved rows for display only."""
-    rows = [{"bulletin": False, "contribution": row}
-            for row in _visible_retained_flow(entries, admitted_moments, session_id)]
+    """Place admitted bulletins and a confirmed saved welcome in reading order."""
+    earlier_openings = {moment["moment_id"] for moment in admitted_moments
+                        if moment.get("session_opening") and not moment.get("current")}
+    saved_openings = {}
+    for row in entries if earlier_openings else ():
+        moment_id, entry_id = row.get("moment_id"), row.get("entry_id")
+        if (row.get("session_id") == session_id and row.get("kind") == "dj_moment"
+                and row.get("moment_type") == "session" and row.get("state") != "source_withdrawn"
+                and text(row.get("text")).strip() and isinstance(entry_id, str) and entry_id
+                and isinstance(moment_id, str) and moment_id in earlier_openings):
+            saved_openings.setdefault(moment_id, entry_id)
+    opening_entries = set(saved_openings.values())
+    rows = [{"bulletin": False, "contribution": row,
+             **({"retained_opening": True} if row.get("entry_id") in opening_entries else {})}
+            for row in _visible_retained_flow(entries, admitted_moments, session_id, retained_openings=opening_entries)]
     rows.extend({"bulletin": True, "contribution": row} for row in admitted_moments
                 if row.get("flow_bulletin") and not row["current"])
     return sorted(rows, key=lambda row: _flow_time(row["contribution"]), reverse=True)
@@ -531,6 +544,12 @@ def live_presentations(session, *, now=None, requested=None):
         spotify_attribution_available=files("djconnect_pi.qml").joinpath("spotify-attribution.png").is_file(),
     ):
         card["moment_type"] = text(raw.get("type"), 64)
+        metadata = raw.get("generation_metadata")
+        if (card["moment_type"] == "session" and isinstance(metadata, dict)
+                and metadata.get("purpose") == "session_opening"
+                and raw.get("source_references") == ["session_direction"]
+                and metadata.get("context_source") == "session_direction" and metadata.get("validated") == "true"):
+            card["session_opening"] = True
         try:
             card["display_sources"] = sources(raw, include_titles=True)
             if "spotify_source_url" not in card:
