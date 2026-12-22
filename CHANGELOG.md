@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.35
+
+- Keep recent cards visible when a saved session is refreshed or reopened, and restore the reading position when the card is still available.
+
 ## 4.1.34
 
 - Increase the glass opacity of the top and bottom bars and the Ask DJ and Flow composer bars so scrolling text is less visible behind controls.

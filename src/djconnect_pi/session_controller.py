@@ -3116,7 +3116,8 @@ class SessionController(QObject):
     @Slot(str)
     @Slot(str, bool)
     def refreshSaved(self, anchor_entry_id="", manual=False):
-        sid = self._timeline.get("session", {}).get("session_id")
+        header = self._timeline.get("session", {})
+        sid = header.get("session_id")
         if not sid:
             return
         if self._saved_timeline_binding is not None and not self._history_binding_current(self._saved_timeline_binding):
@@ -3134,6 +3135,9 @@ class SessionController(QObject):
             action = "timeline_refresh"
             request = {"session_id": sid, "entry_id": anchor_entry_id,
                 "page_cursor": self._timeline.get("_page_cursor")}
+            if header.get("read_only") is True and self._timeline.get("window") == "tail":
+                # The visible row sets the scroll position, not the server window.
+                request["window"] = "tail"
         if manual:
             self._launch(action, request, manual_refresh=True)
         else:
@@ -3286,7 +3290,12 @@ class SessionController(QObject):
                 pass
             else:
                 self._saved_reading_positions.pop(sid, None)
-                self._saved_reading_positions[sid] = (binding, {"entry_id": entry_id, "offset": offset})
+                self._saved_reading_positions[sid] = (binding, {
+                    "entry_id": entry_id,
+                    "offset": offset,
+                    "prefer_tail": self._timeline.get("window") == "tail"
+                        and not self._timeline.get("_saved_recent_complete"),
+                })
                 if len(self._saved_reading_positions) > 20:
                     self._saved_reading_positions.pop(next(iter(self._saved_reading_positions)))
         self._view_epoch += 1
@@ -3965,7 +3974,7 @@ class SessionController(QObject):
                     result["history"] = self._read_history(binding, value, view_epoch)
                 elif action == "timeline":
                     sid = value
-                    if reading:
+                    if reading and not reading.get("prefer_tail"):
                         try:
                             response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=reading["entry_id"])
                             decoded = history_page(response, session_id=sid, now=self._clock.now())
@@ -3982,6 +3991,9 @@ class SessionController(QObject):
                             raise SessionError("context_changed")
                         response = self.transport.timeline(binding, sid)
                         result["timeline"] = presented_history(history_page(response, session_id=sid, now=self._clock.now()))
+                        if reading and any(row["entry_id"] == reading["entry_id"] and row.get("state") != "source_withdrawn"
+                                           for row in result["timeline"]["entries"]):
+                            result["reading_restore"] = reading
                 elif action == "timeline_extend":
                     if value.get("saved_recent"):
                         result["timeline"] = self._read_saved_recent_entries(binding, value["session_id"], view_epoch, serial)
@@ -4040,7 +4052,7 @@ class SessionController(QObject):
                             # Changed grant/revision invalidates the cursor: re-read only the visible anchor.
                             result["saved_cursor_rejected"] = True
                             response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=value["entry_id"]) if value["entry_id"] else self.transport.timeline(binding, sid)
-                    elif value["entry_id"]:
+                    elif value["entry_id"] and value.get("window") != "tail":
                         response = self.transport.timeline(binding, sid, window="anchor", anchor_entry_id=value["entry_id"])
                     else:
                         response = self.transport.timeline(binding, sid)
