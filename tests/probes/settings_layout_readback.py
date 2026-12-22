@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
 from requests import Timeout
@@ -28,7 +29,9 @@ def wait_for(predicate):
 def descendants(item):
     yield item
     for child in item.childItems():
-        yield from descendants(child)
+        # PySide can return an accessibility wrapper while a compact page unloads.
+        if isinstance(child, QQuickItem):
+            yield from descendants(child)
 
 
 def scene_position(item):

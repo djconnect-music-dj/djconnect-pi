@@ -2295,7 +2295,8 @@ Item {
             visible: screen.historical && !(searchPanel.showing && searchPanel.showsHistoryBack)
         }
         GlassSurface {
-            overlayChrome: true
+            objectName: "sessionWorkbarLeading"
+            highOpacityChrome: true
             visible: screen.sessionControlsVisible || screen.searchAvailable || deleteSavedSessions.visible
             Layout.preferredWidth: toolbarButtons.implicitWidth + 18
             Layout.fillHeight: true
@@ -2426,7 +2427,8 @@ Item {
             }
         }
         GlassSurface {
-            overlayChrome: true
+            objectName: "sessionWorkbarTrailing"
+            highOpacityChrome: true
             Layout.preferredWidth: connectionButtons.implicitWidth + 18
             Layout.fillHeight: true; radius: height / 2
             RowLayout {
@@ -4717,7 +4719,7 @@ Item {
     GlassSurface {
         id: composerDock
         objectName: "sessionComposerDock"
-        overlayChrome: true
+        highOpacityChrome: true
         z: 2
         visible: !screen.historical && !screen.showForecast && !searchPanel.showing
             && screen.state.composer_available

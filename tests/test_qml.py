@@ -1458,7 +1458,7 @@ def test_qml_compact_moment_attribution_preserves_exact_source_destinations(widt
 
 
 @pytest.mark.parametrize("width", (720, 1200))
-def test_qml_page_chrome_is_transparent_above_real_scroll_viewports(tmp_path: Path, width: int) -> None:
+def test_qml_page_chrome_above_real_scroll_viewports(tmp_path: Path, width: int) -> None:
     config = tmp_path / "qt-overlay-screen.json"
     config.write_text(json.dumps({"screens": [{
         "name": "Pi overlay screen", "width": 1280, "height": 2048,
