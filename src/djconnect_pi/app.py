@@ -7362,7 +7362,6 @@ class DJConnectBackend(QObject):
         issue = music_discovery_feed_issue(data)
         if issue == "music_discovery_unavailable":
             self._music_discovery_error = self.tr_key("music_discovery_load_failed")
-            self._set_backend_available(False)
             self.musicDiscoveryChanged.emit()
             if manual:
                 self._show_toast(self._music_discovery_error, 2200, "discover")

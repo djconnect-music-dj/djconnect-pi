@@ -12,11 +12,14 @@ from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
 from djconnect_pi.config import Config, save_config
+from djconnect_pi.ha import Playback
 
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width, path = int(sys.argv[1]), Path(sys.argv[2])
 save_config(path, Config(language="nl", release_profile="pi5-arm64" if width == 1200 else "pi-zero-2w-arm64",
+                         paired=True, device_token="fixture", ha_url="https://fixture.invalid",
+                         music_backend="spotify_direct", music_backend_available=True,
                          log_file=str(path.with_suffix(".log"))))
 with patch.object(QTimer, "singleShot"):
     backend = DJConnectBackend(path)
@@ -25,6 +28,11 @@ for timer in backend.findChildren(QTimer):
 for pool in (backend._executor, backend._session_executor, backend._question_executor):
     pool.submit = Mock()
 backend._set_backend_available(True)
+backend._track_insight_recovery_after = None
+backend.playback = Playback(
+    title="My Immortal", artist="Evanescence", album="Fallen",
+    uri="spotify:track:0000000000000000000001", has_playback=True,
+)
 engine = QQmlApplicationEngine()
 engine.rootContext().setContextProperty("djconnect", backend)
 engine.rootContext().setContextProperty("startWindowed", True)
@@ -84,14 +92,14 @@ try:
         assert (visualizer.property("phase") != phase) == expected
 
     scroll.setProperty("contentY", top)
-    observe_motion(width == 1200)
+    observe_motion(True)
     assert paint_data.strictlyEquals(visualizer.property("paintData"))
     scroll.setProperty("contentY", top + visualizer.height() + 1)
     observe_motion(False)
     scroll.setProperty("contentY", top - scroll.height() - 1)
     observe_motion(False)
     scroll.setProperty("contentY", top)
-    observe_motion(width == 1200)
+    observe_motion(True)
     scroll.setProperty("contentY", resting_y)
     backend.playback.is_playing = False
     backend.playingChanged.emit()

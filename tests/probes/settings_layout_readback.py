@@ -5,11 +5,12 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
+from requests import Timeout
 from shiboken6 import delete
 
 from djconnect_pi.app import DJConnectBackend
@@ -293,9 +294,29 @@ try:
     wait_for(lambda: item("musicDnaSettingsToggle").isEnabled())
     assert backend.musicDnaEnabled and not retry.isVisible()
 
+    backend.client.music_dna_profile.side_effect = [
+        Timeout(), {"success": True, "enabled": True, "profile": {}},
+    ]
+    backend._executor.submit.reset_mock()
+    backend.refreshMusicDna()
+    backend._executor.submit.call_args.args[0]()
+    wait_for(lambda: backend.musicDnaNeedsRecovery and not backend.musicDnaBusy)
+    assert not item("musicDnaSettingsToggle").isVisible()
+    wait_for(lambda: backend.musicDnaBusy and backend._executor.submit.call_count == 2)
+    backend._executor.submit.call_args.args[0]()
+    wait_for(lambda: item("musicDnaSettingsToggle").isEnabled() and not backend.musicDnaNeedsRecovery)
+    assert backend.musicDnaEnabled and backend._executor.submit.call_count == 2
+
+    backend.client.music_dna_profile.side_effect = Timeout()
+    backend._executor.submit.reset_mock()
+    backend.refreshMusicDna()
+    backend._executor.submit.call_args.args[0]()
+    wait_for(lambda: backend.musicDnaNeedsRecovery and not backend.musicDnaBusy)
     back = item("settingsBack")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, back.mapToScene(back.boundingRect().center()).toPoint())
     wait_for(lambda: window.property("activeScreen") == "more")
+    QTest.qWait(1200)
+    backend._executor.submit.assert_called_once()
 
     window.setProperty("activeScreen", "queue")
 
@@ -369,7 +390,7 @@ try:
         assert backend.t(key) in texts
     assert "GitHub" in texts
     chrome = next(child for child in descendants(about) if child.objectName() == "pageToolbarLeading")
-    assert chrome.property("tertiary")
+    assert not chrome.property("tertiary")
     card = item("aboutConnectionCard")
     connection_texts = {child.property("text") for child in descendants(card)}
     for key in ("ha_connection_status", "transport", "about_connection_server", "music"):
@@ -438,11 +459,14 @@ try:
     wait_for(lambda: address.property("text") == backend.t("ha_address_inactive"))
     assert transport.property("text") == backend.t("ha_address_inactive")
     assert status.property("color") != transport.property("valueColor")
-    for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutSourceRepository", "aboutClose"):
+    for action_name in ("aboutWebsiteLink", "aboutCheckUpdates", "aboutSourceRepository"):
         action = item(action_name)
         assert action.property("background") is None
         assert action.width() >= 48 and action.height() >= 48
     close = item("aboutClose")
+    assert close.property("iconName") == "back" and not close.property("text")
+    assert QAccessible.queryAccessibleInterface(close).text(QAccessible.Text.Name) == backend.t("back")
+    assert close.width() >= 48 and close.height() >= 48
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, close.mapToScene(close.boundingRect().center()).toPoint())
     wait_for(lambda: not about.isVisible())
     wait_for(lambda: window.activeFocusItem() is connection)
@@ -453,7 +477,7 @@ try:
     wait_for(lambda: window.activeFocusItem() is close)
     QTest.keyClick(window, Qt.Key_Escape)
     wait_for(lambda: not about.isVisible() and window.activeFocusItem() is connection)
-    print(f"PASS width {width}: About omits client type, retains plain values without copy links, touch close")
+    print(f"PASS width {width}: About omits client type, retains plain values without copy links, and uses the back arrow")
     window.setProperty("activeScreen", "settings")
     demo_action = item("settingsDemoMode")
     assert not demo_action.property("destructive")
@@ -471,6 +495,36 @@ try:
     assert demo_action.isVisible() and demo_action.isEnabled()
     click_center(demo_action)
     wait_for(lambda: not backend.demoMode and window.property("activeScreen") == "session")
+
+    owner = backend.djSession
+    owner._loaded = True
+    owner.changed.emit()
+    shared = {
+        "available": True, "edit_token": "fixture",
+        "values": {"presence": "presenter", "persona": "festival_dj"},
+        "options": {"presence": ["presenter"], "persona": ["festival_dj"]},
+    }
+
+    def show_shared_settings(**state):
+        backend._shared_settings_state = {**shared, **state}
+        backend.sharedSettingsChanged.emit()
+
+    show_shared_settings()
+    wait_for(lambda: item("sessionStartCard").isVisible())
+    review = item("sessionStartSettingsReview")
+    assert not review.isVisible()
+    assert item("sessionStartChoice-presence-presenter").isVisible()
+    assert item("sessionStartChoice-persona-festival_dj").isVisible()
+    show_shared_settings(selection_required=True)
+    assert review.isVisible() and review.property("text") == backend.t("shared_speech_preferences")
+    assert QMetaObject.invokeMethod(review, "click")
+    wait_for(lambda: shown("sharedApply") is not None)
+    show_shared_settings()
+    wait_for(lambda: not review.isVisible() and shown("sharedApply") is None)
+    show_shared_settings(operation_unknown=True)
+    assert review.isVisible() and review.property("text") == backend.t("shared_check_outcome")
+    assert QMetaObject.invokeMethod(review, "click")
+    wait_for(lambda: shown("sharedUseConfirmed") is not None)
 finally:
     delete(window)
     delete(engine)

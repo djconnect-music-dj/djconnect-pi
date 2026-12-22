@@ -58,6 +58,9 @@ owner = backend.djSession
 for mood, label in (("chill", "Sessie met Zilverviool"), ("groove", "Sessie met Blauwvogel")):
     owner._demo_action("start", mood)
     owner._append_demo_entry("dj_moment", label)
+    if mood == "chill":
+        for index in range(18):
+            owner._append_demo_entry("dj_moment", f"Bewaarde bijdrage {index + 1}")
     owner._demo_action("end", None)
 # Demo rows do not carry Core's final summary; supply already-admitted archive
 # presentation data to verify rendering separately from the retained wire tests.
@@ -225,7 +228,14 @@ try:
     click(window, "sessionArchiveSearchRow")
     expect("sessionSavedStartTime")
     assert backdrop.isVisible() and window.property("usesPageBackdrop") is True
-    assert owner.state["timeline"]["session"]["session_id"] == next(iter(owner._demo_archives))
+    opened_session = owner.state["timeline"]["session"]
+    assert opened_session["session_id"] == next(iter(owner._demo_archives))
+    heading = expect("sessionFlowHeading")
+    navigation_title = owner.archiveTiming(opened_session)["navigation_title"]
+    expected_title = navigation_title
+    if backend.demoMode:
+        expected_title += " · " + backend.t("demo_mode")
+    assert heading.property("text") == expected_title, (heading.property("text"), expected_title)
     access_label = expect("sessionHistoryAccessLabel")
     assert access_label.property("text") == backend.t("session_history_view_readonly")
     original_snapshot = owner._content_delete.snapshot
@@ -239,7 +249,22 @@ try:
     viewport = expect("sessionHistoryScroll")
     workbar = expect("sessionWorkbar")
     assert viewport.clip()
-    assert viewport.mapToScene(QPointF()).y() >= workbar.mapToScene(QPointF(0, workbar.height())).y()
+    viewport_top = viewport.mapToScene(QPointF()).y()
+    assert viewport_top >= workbar.mapToScene(QPointF(0, workbar.height())).y()
+    flick = viewport.property("contentItem")
+    start = flick.property("contentY")
+    compact_title = "sessionSavedCompactTitle"
+    assert visible_item(workbar, compact_title) is None
+    target_y = heading.y() + heading.height() + 8
+    available_y = flick.property("originY") + flick.property("contentHeight") + flick.property("bottomMargin") - flick.height()
+    assert target_y < available_y
+    flick.setProperty("contentY", target_y)
+    QTest.qWait(120)
+    assert heading.mapToScene(QPointF(0, heading.height())).y() < viewport_top
+    assert expect(compact_title).property("text") == navigation_title
+    flick.setProperty("contentY", start)
+    QTest.qWait(120)
+    assert visible_item(workbar, compact_title) is None
     expect("sessionSearchInput")
     click(window, "sessionHistoryBack")
     restored = expect("sessionSearchInput")

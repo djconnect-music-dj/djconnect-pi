@@ -4,7 +4,16 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QMetaObject,
+    QObject,
+    QPoint,
+    QPointF,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QAccessible, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -59,6 +68,15 @@ def click(item):
                      item.mapToScene(center).toPoint())
 
 
+def swipe_from_edge(device, *, vertical=False):
+    touch = QTest.touchEvent(window, device, False)
+    y = window.height() // 2
+    touch.press(0, QPoint(5, y), window).commit()
+    touch.move(0, QPoint(30 if vertical else 65, y + (70 if vertical else 0)), window).commit()
+    touch.release(0, QPoint(42 if vertical else 125, y + (130 if vertical else 0)), window).commit()
+    QTest.qWait(120)
+
+
 def check_connection_anchor(opener):
     heading = named("sessionConnectionHeading") or named("pageToolbarConnectionHeading")
     assert evaluate(heading, "horizontalAlignment === Text.AlignHCenter")
@@ -99,6 +117,7 @@ def open_from_more():
     flick.setProperty("contentY", min(max(0, position - 20), maximum))
     QTest.qWait(70)
     click(button)
+    return button
 
 
 def evaluate(object_, script):
@@ -135,6 +154,12 @@ try:
         window.setProperty("activeScreen", "more")
     QTest.qWait(100)
     assert window.property("activeScreen") == "more"
+    settings = named("openSettingsMenuItem")
+    navigation = named("bottomNavigationOverlay")
+    assert settings is not None and navigation is not None
+    settings_bottom = settings.mapToScene(QPointF(0, settings.height())).y()
+    navigation_top = navigation.mapToScene(QPointF()).y()
+    assert settings_bottom + 8 <= navigation_top, (settings_bottom, navigation_top)
     transport = backend.djSession.transport
     transport.ai_costs = Mock(return_value=[{"channel": "ask_dj", "amount": 1.01, "partial": False}])
     open_from_more()
@@ -226,10 +251,48 @@ try:
 
     window.setProperty("activeScreen", "more")
     QTest.qWait(120)
-    open_from_more()
+    more_opener = open_from_more()
     QTest.qWait(120)
     assert named("aboutScroll").property("contentItem").property("atYBeginning")
     assert named("aboutClose").isVisible() and backend._about_ai_costs_visible
+    assert window.property("edgeBackRoute") == "about"
+    device = QTest.createTouchDevice()
+    swipe_from_edge(device)
+    assert not panel.isVisible() and window.property("activeScreen") == "more"
+    assert window.activeFocusItem() is more_opener
+    for route in ("settings", "legal", "privacy", "playlists", "musicdna", "askdj"):
+        window.setProperty("activeScreen", route)
+        QTest.qWait(120)
+        assert window.property("edgeBackRoute") == route
+        arrow = find(window.contentItem(), lambda item: item.isVisible() and item.property("iconName") == "back")
+        assert arrow and arrow.isEnabled(), (width, route)
+        if route == "privacy":
+            swipe_from_edge(device, vertical=True)
+            assert window.property("activeScreen") == "privacy"
+        swipe_from_edge(device)
+        assert window.property("activeScreen") == "more", (width, route)
+
+    window.setProperty("activeScreen", "settings")
+    QTest.qWait(120)
+    pin_dialog = window.findChild(QObject, "settingsPinDialog")
+    assert QMetaObject.invokeMethod(pin_dialog, "open")
+    QTest.qWait(120)
+    assert pin_dialog.property("visible") and not window.property("edgeBackRoute")
+    swipe_from_edge(device)
+    assert window.property("activeScreen") == "settings" and pin_dialog.property("visible")
+    assert QMetaObject.invokeMethod(pin_dialog, "close")
+    QTest.qWait(120)
+    click(named("settingsBack"))
+    assert window.property("activeScreen") == "more"
+
+    window.setProperty("activeScreen", "feedback")
+    QTest.qWait(140)
+    assert named("feedbackNotNow") and not window.property("edgeBackRoute")
+    swipe_from_edge(device)
+    assert window.property("activeScreen") == "feedback"
+    click(named("feedbackNotNow"))
+    QTest.qWait(180)
+    assert window.property("activeScreen") == "more"
     print(f"{width}: About {closed_count} QObjects closed / {opened_count} open; "
           "owner facts without copy links, costs route/read fence, close and reopen work.")
 finally:

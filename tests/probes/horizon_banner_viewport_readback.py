@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from shiboken6 import delete, isValid
 
 from djconnect_pi.app import DJConnectBackend
@@ -104,12 +104,19 @@ def main():
             return find(window.contentItem(), name)
 
         def tap(name):
+            # The compact mode strip remounts when switching back to Flow.
+            # Wait for the new layout before mapping the tap into the window.
+            frames = QSignalSpy(window.frameSwapped)
+            window.update()
+            wait_for(lambda: frames.count() > 0)
             control = wait_for(lambda: item(name))
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, control.mapToScene(control.boundingRect().center()).toPoint())
 
         wait_for(lambda: window.isActive() and item("launchSplash") is None)
         tap("sessionForecastMode")
         banner = wait_for(lambda: item("sessionHorizonBanner"))
+        notice = wait_for(lambda: item("sessionForecastNotice"))
+        assert notice.property("text") == "Een richting voor de komende minuten"
         current = wait_for(lambda: item("sessionForecastSection-current"))
         guidance = wait_for(lambda: item("sessionForecastSection-guidance"))
         target = wait_for(lambda: item("sessionForecastSection-aim"))

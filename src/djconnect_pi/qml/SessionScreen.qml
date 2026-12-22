@@ -24,8 +24,13 @@ Item {
     onTrackInsightMoodSurfaceChanged: if (!trackInsightMoodSurface && toolbarChoice.item?.fromTrackInsight) toolbarChoice.close()
     readonly property bool liveViewOpen: visible && !historical && pollingAllowed
     readonly property bool historyViewOpen: visible && historical && pollingAllowed
-    readonly property var visibleTimelineEntries: visible && historical
-        ? (state.timeline.entries || []).filter(entry => entry.kind !== "dj_publication") : []
+    readonly property var visibleTimelineEntries: {
+        if (!visible || !historical) return []
+        const entries = (state.timeline.entries || []).filter(entry => entry.kind !== "dj_publication")
+        // The archive opens with the latest contribution. The explicit
+        // read-from-start and forward cursor pages still run chronologically.
+        return !currentHistory && state.timeline.window === "tail" ? entries.reverse() : entries
+    }
     readonly property var musicCanvas: owner ? owner.musicCanvas : null
     readonly property bool musicCanvasAvailable: liveViewOpen && !vibeScapeActive
         && !!musicCanvas && musicCanvas.available
@@ -2402,7 +2407,24 @@ Item {
                 }
             }
         }
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Text {
+                objectName: "sessionSavedCompactTitle"
+                anchors.fill: parent
+                visible: !!savedHeader.timing.navigation_title && historyScroll.visible
+                    && historyScroll.contentItem.contentY >= historyHeading.y + historyHeading.height
+                text: savedHeader.timing.navigation_title || ""
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.text
+                font.pixelSize: screen.compact ? 19 : 23
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
         GlassSurface {
             overlayChrome: true
             Layout.preferredWidth: connectionButtons.implicitWidth + 18
@@ -2702,6 +2724,15 @@ Item {
                 color: BrandTheme.colors.text; font.pixelSize: screen.compact ? 28 : 36
                 font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 Accessible.role: Accessible.Heading
+            }
+            Text {
+                objectName: "sessionForecastNotice"
+                text: screen.tr("session_forecast_notice")
+                textFormat: Text.PlainText
+                color: BrandTheme.colors.muted
+                font.pixelSize: screen.compact ? 17 : 20
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
             Text {
                 objectName: "sessionForecastDemoNotice"
@@ -3020,6 +3051,10 @@ Item {
             && !screen.historyNavigationBlocked && !screen.archiveMoreLoading
         readonly property bool timelineAutoPageAllowed: !!screen.timelineExtendScope && contentItem.atYBeginning
             && timelineExtend.y < contentItem.height
+        readonly property bool recentTimelineAutoPageAllowed: visible && recentTimelineMore.visible
+            && recentTimelineMore.enabled && !screen.historyNavigationBlocked && !screen.state.error
+            && !contentItem.moving && recentTimelineMore.y + recentTimelineMore.height - contentItem.contentY
+                <= contentItem.height - bottomOverlay + 2
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 20; anchors.rightMargin: 20
@@ -3116,10 +3151,13 @@ Item {
         }
         Timer {
             interval: 120
-            running: historyScroll.timelineAutoPageAllowed || (historyScroll.archiveAutoPageAllowed
+            running: historyScroll.recentTimelineAutoPageAllowed || historyScroll.timelineAutoPageAllowed
+                || (historyScroll.archiveAutoPageAllowed
                 && historyScroll.contentItem.contentHeight <= historyScroll.contentItem.height)
             onTriggered: {
-                if (historyScroll.timelineAutoPageAllowed)
+                if (historyScroll.recentTimelineAutoPageAllowed)
+                    recentTimelineMore.clicked()
+                else if (historyScroll.timelineAutoPageAllowed)
                     screen.owner.extendEntries(screen.readingAnchor(), screen.readingOffset)
                 else screen.loadMoreArchive()
             }
@@ -3162,7 +3200,8 @@ Item {
                 text: {
                     const showingTimeline = screen.currentHistory || !!screen.state.timeline.session
                     const key = screen.historical ? (showingTimeline ? "session_history_title" : "session_history") : "session_title"
-                    return screen.tr(key) + (screen.backend.demoMode ? " · " + screen.tr("demo_mode") : "")
+                    return (savedHeader.timing.navigation_title || screen.tr(key))
+                        + (screen.backend.demoMode ? " · " + screen.tr("demo_mode") : "")
                 }
                 color: BrandTheme.colors.text; font.pixelSize: screen.width > 800 ? 40 : 30; font.bold: true
                 textFormat: Text.PlainText; Layout.fillWidth: true
@@ -3321,7 +3360,7 @@ Item {
                     busy: screen.owner.busy
                     starting: screen.owner.startingSession
                     onStartRequested: function(mood) { screen.owner.start(mood) }
-                    onAdvancedSettingsShown: function(panel) {
+                    onSettingsReviewShown: function(panel) {
                         const flick = historyScroll.contentItem
                         if (!historyScroll.visible || !flick || flick.dragging || flick.moving) return
                         historyContent.ensurePolished()
@@ -3339,6 +3378,7 @@ Item {
                 objectName: "sessionPlaybackMetadata"
                 artworkTint: screen.artworkTint
                 visible: !screen.historical && !!screen.state.playback.item_id
+                readonly property bool compactPaused: screen.compact && screen.state.playback.state === "paused"
                 Layout.fillWidth: true
                 padding: screen.compact ? 16 : 0
                 background: GlassSurface { visible: screen.compact; artworkTint: playbackMetadata.artworkTint }
@@ -3621,6 +3661,9 @@ Item {
                                 text: screen.state.playback.title || ""; textFormat: Text.PlainText
                                 font.pixelSize: screen.compact ? 24 : 30; font.bold: true
                                 color: BrandTheme.colors.text; wrapMode: Text.Wrap
+                                maximumLineCount: playbackMetadata.compactPaused ? 2 : 2147483647
+                                elide: playbackMetadata.compactPaused ? Text.ElideRight : Text.ElideNone
+                                Accessible.name: text
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                             }
                             Text {
@@ -3629,6 +3672,9 @@ Item {
                                 text: screen.state.playback.artist || ""
                                 textFormat: Text.PlainText; font.pixelSize: screen.compact ? 22 : 26
                                 color: BrandTheme.colors.muted; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                maximumLineCount: playbackMetadata.compactPaused ? 1 : 2147483647
+                                elide: playbackMetadata.compactPaused ? Text.ElideRight : Text.ElideNone
+                                Accessible.name: text
                             }
                             Text {
                                 objectName: "sessionPlaybackAlbum"
@@ -3636,6 +3682,9 @@ Item {
                                 text: screen.state.playback.album || ""
                                 textFormat: Text.PlainText; font.pixelSize: screen.compact ? 21 : 23
                                 color: BrandTheme.colors.muted; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                maximumLineCount: playbackMetadata.compactPaused ? 1 : 2147483647
+                                elide: playbackMetadata.compactPaused ? Text.ElideRight : Text.ElideNone
+                                Accessible.name: text
                             }
                         }
                     }
@@ -3885,6 +3934,8 @@ Item {
                 readonly property bool compactIdle: confirmedIdle && screen.state.playback.state === "playing"
                 readonly property bool playbackPaused: !screen.state.error && playbackSources.ready
                     && screen.state.playback.state === "paused"
+                readonly property bool compactPause: screen.compact && playbackPaused
+                readonly property int badgeSize: compactPause ? 48 : 64
                 readonly property bool idleMoments: confirmedIdle && screen.momentsMenuAvailable
                     && !screen.state.playback.item_id
                 readonly property bool emptyFlow: screen.state.moments.length === 0 && screen.state.retained_flow_count === 0
@@ -3896,9 +3947,9 @@ Item {
                     && (emptyFlow || compactIdle || (confirmedIdle && playbackPaused) || idleMoments)
                 Layout.fillWidth: !compactIdle
                 Layout.alignment: Qt.AlignLeft
-                padding: compactIdle ? 14 : 22
+                padding: compactPause ? 12 : compactIdle ? 14 : 22
                 RowLayout {
-                    Layout.fillWidth: true; spacing: 18
+                    Layout.fillWidth: true; spacing: waitingCard.compactPause ? 12 : 18
                     CurrentDJAvatar {
                         id: waitingAvatar
                         objectName: "sessionWaitingAvatar"
@@ -3906,8 +3957,8 @@ Item {
                         visible: !waitingCard.playbackPaused || screen.momentsMenuAvailable || reactionScopeAvailable
                         momentsAvailable: screen.momentsMenuAvailable
                         Accessible.ignored: !momentsAvailable && !reactionAvailable && !waitingCard.compactIdle
-                        Layout.preferredWidth: 64
-                        Layout.preferredHeight: 64
+                        Layout.preferredWidth: waitingCard.badgeSize
+                        Layout.preferredHeight: waitingCard.badgeSize
                         Accessible.role: momentsAvailable || reactionAvailable ? Accessible.Button : Accessible.StaticText
                         Accessible.name: momentsAvailable ? momentsLabel : screen.tr("session_listening")
                     }
@@ -3915,14 +3966,14 @@ Item {
                         objectName: "sessionWaitingPauseBadge"
                         visible: waitingCard.playbackPaused
                         Layout.alignment: Qt.AlignTop
-                        Layout.preferredWidth: 64
-                        Layout.preferredHeight: 64
+                        Layout.preferredWidth: waitingCard.badgeSize
+                        Layout.preferredHeight: waitingCard.badgeSize
                         radius: width / 2
                         color: "#99000000"
                         Accessible.ignored: true
                         FeatureIcon {
                             anchors.centerIn: parent
-                            width: 30
+                            width: waitingCard.compactPause ? 24 : 30
                             height: width
                             iconName: "pause"
                             iconColor: BrandTheme.colors.muted
@@ -3955,7 +4006,7 @@ Item {
                             visible: waitingCard.playbackPaused
                             text: screen.tr("session_playback_paused_detail")
                             textFormat: Text.PlainText
-                            color: BrandTheme.colors.muted; font.pixelSize: 22
+                            color: BrandTheme.colors.muted; font.pixelSize: waitingCard.compactPause ? 18 : 22
                             wrapMode: Text.WordWrap; Layout.fillWidth: true
                         }
                     }
@@ -4004,7 +4055,10 @@ Item {
                 id: liveMomentRows
                 objectName: "sessionLiveMomentRows"
                 model: screen.routeOpen && !screen.historical ? screen.state.moments.filter(function(moment) {
-                    return moment.current || !moment.flow_bulletin
+                    if (moment.current) return true
+                    if (moment.flow_bulletin) return false
+                    return !moment.session_opening || !screen.projectedFlow.some(row =>
+                        row.retained_opening && row.contribution.moment_id === moment.moment_id)
                 }) : []
                 LiveMomentCard {}
             }
@@ -4515,6 +4569,16 @@ Item {
                     ? header.started_at : ""
             }
             GlassButton {
+                id: recentTimelineMore
+                objectName: "sessionSavedRecentMore"
+                visible: screen.historyViewOpen && !screen.currentHistory && screen.backend.paired
+                    && !screen.backend.demoMode && screen.state.timeline.window === "tail"
+                    && screen.state.timeline.scan_complete === false && !screen.state.timeline._saved_recent_limit
+                text: screen.tr("session_more")
+                enabled: !screen.owner.busy && !screen.owner.refreshing
+                onClicked: screen.owner.extendSavedRecentEntries(screen.readingAnchor(), screen.readingOffset)
+            }
+            GlassButton {
                 id: timelineExtend
                 objectName: "sessionHistoryExtend"
                 visible: screen.historical && !!screen.state.timeline.session && screen.state.timeline._page_cursor === "" && !!screen.state.timeline.next_cursor && (screen.state.timeline._prefix_pages || 1) < 5
@@ -4963,116 +5027,6 @@ Item {
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             Layout.fillWidth: true
         }
-        GridLayout {
-            Layout.alignment: Qt.AlignHCenter
-            columns: 3
-            rowSpacing: transportControls.spacing
-            columnSpacing: 12
-            // Both playback surfaces use the same centered 2–3–2 arrangement.
-            GridLayout {
-                id: seekPair
-                Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
-                Layout.alignment: Qt.AlignHCenter
-                columns: 2
-                columnSpacing: 14
-            }
-            GridLayout {
-                id: optionPair
-                Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
-                Layout.alignment: Qt.AlignHCenter
-                columns: 2
-                columnSpacing: 14
-            }
-            SessionTransportButton {
-                id: repeatTransport
-                objectName: "sessionPlaybackRepeat"
-                parent: optionPair
-                Layout.row: 0
-                Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null
-                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : seekBackTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
-                commandName: "repeat"
-                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
-                iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
-                checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
-                helpText: {
-                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
-                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
-                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
-                        : screen.tr("repeat")
-                }
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: shuffleTransport
-                objectName: "sessionPlaybackShuffle"
-                parent: optionPair
-                Layout.row: 0
-                Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
-                commandName: "shuffle"
-                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
-                checked: transportControls.overlayState.shuffle === true
-                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
-                    : checked ? "shuffle_on" : "shuffle_off")
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: previousTransport
-                objectName: "sessionPlaybackPrevious"
-                Layout.row: 1; Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : toggleTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : seekForwardTransport
-                commandName: "previous"
-                accessibleLabelKey: "session_playback_previous_track"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: toggleTransport
-                objectName: "sessionPlaybackToggle"
-                Layout.row: 1; Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : nextTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : previousTransport
-                commandName: screen.state.playback.state === "playing" ? "pause" : "play"
-                buttonSize: transportControls.buttonSize
-                checked: true
-            }
-            SessionTransportButton {
-                id: nextTransport
-                objectName: "sessionPlaybackNext"
-                Layout.row: 1; Layout.column: 2
-                KeyNavigation.tab: transportControls.overArtwork ? null : shuffleTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : toggleTransport
-                commandName: "next"
-                accessibleLabelKey: "session_playback_next_track"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: seekBackTransport
-                objectName: "sessionPlaybackSeekBack"
-                parent: seekPair
-                Layout.row: 0
-                Layout.column: 0
-                KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null
-                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : repeatTransport
-                commandName: "seek_back_15"
-                buttonSize: transportControls.buttonSize
-            }
-            SessionTransportButton {
-                id: seekForwardTransport
-                objectName: "sessionPlaybackSeekForward"
-                parent: seekPair
-                Layout.row: 0
-                Layout.column: 1
-                KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
-                KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
-                commandName: "seek_forward_15"
-                buttonSize: transportControls.buttonSize
-            }
-        }
         ColumnLayout {
             visible: !transportControls.overArtwork && playbackSources.ready && positionText.text.length > 0
             Layout.fillWidth: true
@@ -5181,6 +5135,116 @@ Item {
                 textFormat: Text.PlainText
                 color: BrandTheme.colors.muted; font.pixelSize: 16; font.features: ({ "tnum": 1 })
                 Layout.alignment: Qt.AlignRight
+            }
+        }
+        GridLayout {
+            Layout.alignment: Qt.AlignHCenter
+            columns: 3
+            rowSpacing: transportControls.spacing
+            columnSpacing: 12
+            // Both playback surfaces use the same centered 2–3–2 arrangement.
+            GridLayout {
+                id: seekPair
+                Layout.row: 0; Layout.column: 0; Layout.columnSpan: 3
+                Layout.alignment: Qt.AlignHCenter
+                columns: 2
+                columnSpacing: 14
+            }
+            GridLayout {
+                id: optionPair
+                Layout.row: 2; Layout.column: 0; Layout.columnSpan: 3
+                Layout.alignment: Qt.AlignHCenter
+                columns: 2
+                columnSpacing: 14
+            }
+            SessionTransportButton {
+                id: repeatTransport
+                objectName: "sessionPlaybackRepeat"
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null
+                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : seekBackTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : shuffleTransport
+                commandName: "repeat"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
+                iconName: transportControls.overlayState.repeat === "track" ? "repeat_one" : "repeat"
+                checked: transportControls.overlayState.repeat === "track" || transportControls.overlayState.repeat === "context"
+                helpText: {
+                    const current = transportControls.repeatLabel(transportControls.overlayState.repeat)
+                    const next = transportControls.repeatLabel(transportControls.playbackControl.next_repeat_mode)
+                    return current && next ? screen.tr("session_repeat_help").replace("%1", current).replace("%2", next)
+                        : screen.tr("repeat")
+                }
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: shuffleTransport
+                objectName: "sessionPlaybackShuffle"
+                parent: optionPair
+                Layout.row: 0
+                Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : repeatTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : nextTransport
+                commandName: "shuffle"
+                foregroundColor: checked ? BrandTheme.colors.actionAccent : Qt.rgba(1, 1, 1, 0.68)
+                checked: transportControls.overlayState.shuffle === true
+                helpText: screen.tr(typeof transportControls.overlayState.shuffle !== "boolean" ? "shuffle"
+                    : checked ? "shuffle_on" : "shuffle_off")
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: previousTransport
+                objectName: "sessionPlaybackPrevious"
+                Layout.row: 1; Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : toggleTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : seekForwardTransport
+                commandName: "previous"
+                accessibleLabelKey: "session_playback_previous_track"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: toggleTransport
+                objectName: "sessionPlaybackToggle"
+                Layout.row: 1; Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null : nextTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : previousTransport
+                commandName: screen.state.playback.state === "playing" ? "pause" : "play"
+                buttonSize: transportControls.buttonSize
+                checked: true
+            }
+            SessionTransportButton {
+                id: nextTransport
+                objectName: "sessionPlaybackNext"
+                Layout.row: 1; Layout.column: 2
+                KeyNavigation.tab: transportControls.overArtwork ? null : shuffleTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : toggleTransport
+                commandName: "next"
+                accessibleLabelKey: "session_playback_next_track"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: seekBackTransport
+                objectName: "sessionPlaybackSeekBack"
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 0
+                KeyNavigation.tab: transportControls.overArtwork ? null : seekForwardTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null
+                    : playbackPositionSlider.visible && playbackPositionSlider.enabled ? playbackPositionSlider : repeatTransport
+                commandName: "seek_back_15"
+                buttonSize: transportControls.buttonSize
+            }
+            SessionTransportButton {
+                id: seekForwardTransport
+                objectName: "sessionPlaybackSeekForward"
+                parent: seekPair
+                Layout.row: 0
+                Layout.column: 1
+                KeyNavigation.tab: transportControls.overArtwork ? null : previousTransport
+                KeyNavigation.backtab: transportControls.overArtwork ? null : seekBackTransport
+                commandName: "seek_forward_15"
+                buttonSize: transportControls.buttonSize
             }
         }
         RowLayout {

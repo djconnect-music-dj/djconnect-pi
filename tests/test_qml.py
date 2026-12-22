@@ -201,7 +201,9 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "djconnect.clientType" not in about_block
     assert 'root.tr("backend_name")' not in about_block
     assert "djconnect.musicBackendName" not in about_block
-    assert "GlassButton {" not in about_block
+    about_header, about_content = about_block.split("id: aboutScrollLoader", 1)
+    assert 'iconName: "back"' in about_header
+    assert "GlassButton {" not in about_content
     assert "component AboutTextAction: Button {" in main_qml
     assert 'root.tr("target_player")' not in about_block
     assert 'root.tr("capabilities")' not in about_block
@@ -259,6 +261,7 @@ def test_qml_has_touch_readable_glass_controls_and_scrollable_settings() -> None
     assert "setDjAnnouncementOutput" not in settings_block
     start_card = files("djconnect_pi.qml").joinpath("SessionStartCard.qml").read_text(encoding="utf-8")
     assert "SharedSettingsPanel {" in start_card
+    assert 'card.tr("shared_title")' not in start_card
     assert "speaker_entity_id" not in settings_block
     assert 'root.tr("save")' not in main_qml
     assert 'text: root.tr("no_voice")' not in main_qml
@@ -488,7 +491,7 @@ def test_qml_ask_dj_screen_keeps_history_actions_and_text_composer() -> None:
     assert "function scrollAskDjToTop()" in main_qml
     assert 'if (root.activeScreen === "askdj")' in main_qml
     assert "function onAskDjChanged()" in main_qml
-    assert "askDjMessagesView.positionViewAtIndex(selectedRow, ListView.Center)" in ask_dj_block
+    assert "view.positionViewAtIndex(selectedRow, ListView.Center)" in ask_dj_block
     assert "modelData.displayTime || \"\"" in ask_dj_block
     assert "id: askDjActionButton" in ask_dj_block
     assert "modelData.actions || []" in ask_dj_block
@@ -567,7 +570,9 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert 'property string requestedInsightKey: ""' in panel
     assert "onAutoInsightKeyChanged: {" in panel
     assert "Qt.callLater(requestInsightIfVisible)" in panel
-    assert "onAutoInsightSurfaceActiveChanged: if (!autoInsightSurfaceActive) requestedInsightKey" in panel
+    withdrawal = panel.split("onAutoInsightSurfaceActiveChanged:", 1)[1].split("onShouldRetryRenewalChanged:", 1)[0]
+    assert "if (!autoInsightSurfaceActive)" in withdrawal
+    assert 'requestedInsightKey = ""' in withdrawal and "clearAnalysisReading()" in withdrawal
     assert "autoInsightKey === requestedInsightKey" in panel
     assert "djconnect.openTrackInsight()" in panel
     assert "function trackInsightLabel(value)" in main_qml
@@ -583,7 +588,7 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert 'objectName: "trackInsightSubjectHero"' in panel
     assert 'objectName: "trackInsightAnalysisCard"' in panel
     assert 'objectName: "trackInsightHeroMotionArea"' in panel
-    assert 'Layout.minimumHeight: root.wallProfile ? 76 : 108' in panel
+    assert 'Layout.minimumHeight: root.wallProfile ? 104 : 96' in panel
     assert 'width: Math.max(0, trackInsightScroll.availableWidth)' in panel
     assert "Layout.fillHeight: true" in panel
     assert 'objectName: "trackInsightRefresh"' in panel
@@ -603,19 +608,14 @@ def test_qml_track_insight_panel_renders_contract_fields() -> None:
     assert "TrackInsightAmbient {" in panel
     assert 'objectName: "trackInsightPlaybackTime"' not in panel
     assert 'objectName: "trackInsightProgress"' in panel
-    assert "id: trackInsightVisualizer" in panel
+    assert "TrackInsightPlaybackBars {" in panel
     assert "djconnect.trackInsightVisualizer.available === true" in panel
-    assert "property var visualizerData: djconnect.trackInsightVisualizer" in panel
-    assert "Layout.preferredHeight: 164" in panel
-    assert "id: trackInsightVisualizerCanvas" in panel
-    assert 'running: root.wallProfile && trackInsightVisualizer.visible && root.activeScreen === "trackinsight"' in panel
-    assert "interval: 180" in panel
-    assert "data.bars || []" in panel
-    assert "data.colors || []" in panel
-    assert 'root.moodColor("gradientStart")' in panel
+    assert "visualizerData: djconnect.trackInsightVisualizer" in panel
+    assert "motionActive: trackInsightSubject.motionActive && inViewport" in panel
+    assert 'gradientStart: MoodTheme.moodColor(root.appearanceMood, "gradientStart")' in panel
     assert "modelData.value || \"\"" in panel
     assert "modelData.details || []" in panel
-    assert panel.count('border.color: root.moodColor("focus")') >= 3
+    assert panel.count('border.color: root.moodColor("focus")') >= 2
     assert 'border.color: BrandTheme.colors.border' not in panel
     assert 'border.color: modelData.musicDna ? BrandTheme.alpha(BrandTheme.colors.border, "6a") : root.moodColor("accent")' not in panel
     assert 'border.color: modelData.metadataContext ? BrandTheme.alpha(BrandTheme.colors.border, "6a") : BrandTheme.colors.border' not in panel
@@ -690,7 +690,8 @@ def test_qml_music_dna_enable_is_available_in_disabled_screen() -> None:
     assert "djconnect.setMusicDnaEnabled(!djconnect.musicDnaEnabled)" not in music_dna_block
     assert "djconnect.clearMusicDna()" not in music_dna_block
     assert "root.openMusicDnaPrompt(false)" in music_dna_block
-    assert "djconnect.refreshMusicDna()" in music_dna_block
+    assert "musicDnaProfileRead.refreshProfile()" in music_dna_block
+    assert "settingsMusicDnaRead.refreshProfile()" in settings_block
     assert "visible: !djconnect.musicDnaEnabled" in music_dna_block
     assert 'objectName: "musicDnaOptInHero"' in music_dna_block
     assert 'iconName: "lock"' in music_dna_block

@@ -523,6 +523,7 @@ class HAClient:
         self, message_type: str, path: str, body: dict[str, Any], *,
         scope_current: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
+        read_profile = message_type == "djconnect/music_dna/profile"
         if self.cfg.music_dna_key:
             body["music_dna_key"] = self.cfg.music_dna_key
         data = self._try_websocket(
@@ -530,7 +531,7 @@ class HAClient:
         )
         self._require_command_scope(None, scope_current)
         if data is not None:
-            _require_music_dna_success(data)
+            _require_music_dna_success(data, retry_profile=read_profile)
             self.update_backend_summary(data)
             self.apply_profile_context(data)
             self._apply_music_dna_key(data)
@@ -544,9 +545,11 @@ class HAClient:
         response = requests.post(url, json=body, headers=headers, timeout=self.timeout)
         _LOGGER.debug("POST %s returned HTTP %s in %.0fms", url, response.status_code, _elapsed_ms(started))
         self._require_command_scope(None, scope_current)
+        if read_profile and response.status_code == 503:
+            _require_music_dna_success(_response_json_data(response), retry_profile=True)
         data = self._json(response)
         self._require_command_scope(None, scope_current)
-        _require_music_dna_success(data)
+        _require_music_dna_success(data, retry_profile=read_profile)
         self.apply_profile_context(data)
         self.update_backend_summary(data)
         self._apply_music_dna_key(data)
@@ -1610,7 +1613,9 @@ def _compatible_ha_version(client_version: str, ha_version: str) -> bool:
     return client_major_minor == ha_major_minor
 
 
-def _require_music_dna_success(data: dict[str, Any]) -> None:
+def _require_music_dna_success(data: dict[str, Any], *, retry_profile: bool) -> None:
     if data.get("success") is False:
+        if retry_profile and data.get("error") == "music_dna_unavailable":
+            raise BackendUnavailable("Music DNA profile unavailable")
         _raise_response_domain_error(data)
         raise DJConnectError("Music DNA request rejected")

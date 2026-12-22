@@ -378,6 +378,7 @@ def test_discovery_request_shows_scoped_transport_error_and_recovers(tmp_path, a
     backend._apply_music_discovery_data({"success": True, "sections": [
         {"id": "shelf", "items": [{"id": "t1", "title": "Cached recommendation"}]},
     ]})
+    assert backend.backendAvailable
     with patch.object(backend.client, method, side_effect=requests.ConnectionError("private fixture URL")) as read:
         getattr(backend, action)()
         worker = backend._run.call_args.args[1]
@@ -385,6 +386,7 @@ def test_discovery_request_shows_scoped_transport_error_and_recovers(tmp_path, a
     read.assert_called_once()
     assert backend.musicDiscoveryError == backend.t("music_discovery_load_failed")
     assert backend.musicDiscoveryItems[0]["title"] == "Cached recommendation"
+    assert backend.backendAvailable
     backend._apply_music_discovery_data({"success": True, "sections": []})
     assert backend.musicDiscoveryError == "" and backend.musicDiscoveryItems == []
 

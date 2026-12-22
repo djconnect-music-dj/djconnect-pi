@@ -327,9 +327,12 @@ class ClientAPIDaemon:
             commands = fast_path.get("websocketCommands")
             command_count = len(commands) if isinstance(commands, list) else 0
             error = str(fast_path.get("lastWebSocketError") or "")
+            failure_code = str(fast_path.get("lastWebSocketFailureCode") or "")
             detail_parts = [f"enabled={str(enabled).lower()}", f"transport={transport}", f"commands={command_count}"]
             if error:
                 detail_parts.append(f"last_error={error}")
+            if failure_code:
+                detail_parts.append(f"failure_code={failure_code}")
             diagnostics.append(
                 {
                     "name": "HA WebSocket fast path",

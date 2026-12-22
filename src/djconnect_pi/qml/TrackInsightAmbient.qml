@@ -1,7 +1,7 @@
 import QtQuick
 import "BrandTheme.js" as BrandTheme
 
-// An atmospheric light ribbon, not a waveform, spectrum, beat or analysis.
+// The light field and its movement are decorative.
 Item {
     id: scene
     objectName: "trackInsightAmbient"
@@ -45,37 +45,35 @@ Item {
             const h = canvasSize.height
             c.reset()
             c.clearRect(0, 0, w, h)
-            const halo = c.createLinearGradient(0, 0, 0, h)
-            halo.addColorStop(0, "transparent")
-            halo.addColorStop(0.58, BrandTheme.alpha(scene.tint.toString(), "68"))
-            halo.addColorStop(1, BrandTheme.alpha(scene.highlight.toString(), "18"))
+            const halo = c.createRadialGradient(w * 0.49, h * 0.29, 0,
+                                                w * 0.49, h * 0.29, w * 0.53)
+            halo.addColorStop(0, BrandTheme.alpha(scene.highlight.toString(), "d8"))
+            halo.addColorStop(0.39, BrandTheme.alpha(scene.tint.toString(), "8c"))
+            halo.addColorStop(1, "transparent")
             c.fillStyle = halo
             c.fillRect(0, 0, w, h)
-            for (let lane = 0; lane < 3; ++lane) {
-                const level = h * (0.46 + lane * 0.12)
-                const sway = h * (0.24 - lane * 0.04)
-                const glow = c.createLinearGradient(0, 0, w, 0)
-                glow.addColorStop(0, BrandTheme.alpha(scene.tint.toString(), "32"))
-                glow.addColorStop(0.37, BrandTheme.alpha(scene.highlight.toString(), lane === 0 ? "d8" : "66"))
-                glow.addColorStop(0.72, BrandTheme.alpha(scene.tint.toString(), "b0"))
-                glow.addColorStop(1, BrandTheme.alpha(scene.highlight.toString(), "56"))
-                c.strokeStyle = glow
-                c.lineWidth = lane === 0 ? 2 : 1.2
-                c.beginPath()
-                c.moveTo(0, level)
-                c.bezierCurveTo(w * 0.19, level - sway, w * 0.32, level + sway, w * 0.51, level)
-                c.bezierCurveTo(w * 0.69, level - sway, w * 0.83, level + sway, w, level - sway * 0.3)
-                c.stroke()
-            }
-            // Sparse deterministic light specks share the same raster and
-            // transform as the ribbon; compact never mounts a particle system.
-            const count = scene.compact ? 5 : 12
+            // These fixed lights drift with the existing scene node.
+            const count = scene.compact ? 16 : 28
             for (let spark = 0; spark < count; ++spark) {
-                const xp = (((spark * 73 + 13) % 97) + 3) / 103
-                const yp = (((spark * 33 + 19) % 71) + 9) / 100
-                c.fillStyle = BrandTheme.alpha(scene.highlight.toString(), spark % 3 === 0 ? "a4" : "58")
+                const x = w * ((spark * 73 + 19) % 97 + 3) / 103
+                const y = h * ((spark * 33 + 19) % 83 + 8) / 100
+                const size = 2.5 + (spark * 13 % 9) * 0.55
+                const color = (spark % 2 === 0 ? scene.highlight : scene.tint).toString()
+                c.fillStyle = BrandTheme.alpha(color, spark % 3 === 0 ? "48" : "32")
                 c.beginPath()
-                c.arc(w * xp, h * yp, spark % 3 === 0 ? 1.45 : 0.85, 0, Math.PI * 2)
+                if (spark % 4 === 0) {
+                    for (let point = 0; point < 8; ++point) {
+                        const angle = point * Math.PI / 4
+                        const radius = point % 2 === 0 ? size * 1.5 : size * 0.56
+                        const px = x + Math.cos(angle) * radius
+                        const py = y + Math.sin(angle) * radius
+                        if (point === 0) c.moveTo(px, py)
+                        else c.lineTo(px, py)
+                    }
+                    c.closePath()
+                } else {
+                    c.arc(x, y, size, 0, Math.PI * 2)
+                }
                 c.fill()
             }
         }

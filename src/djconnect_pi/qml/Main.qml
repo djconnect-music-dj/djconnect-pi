@@ -749,13 +749,14 @@ BrandWindow {
     component MoreMenuButton: Button {
         id: moreControl
         property string iconName: ""
+        readonly property bool compact: root.width < 900
 
         font.pixelSize: root.wallProfile ? 24 : 21
         font.weight: Font.DemiBold
-        padding: root.wallProfile ? 20 : 15
+        padding: root.wallProfile ? 20 : compact ? 12 : 15
         Layout.fillWidth: true
         Layout.preferredWidth: 1
-        implicitHeight: Math.max(root.wallProfile ? 108 : 80, contentItem.implicitHeight + 2 * padding)
+        implicitHeight: Math.max(root.wallProfile ? 108 : compact ? 72 : 80, contentItem.implicitHeight + 2 * padding)
         Accessible.name: text
         contentItem: RowLayout {
             spacing: root.wallProfile ? 19 : 14
@@ -1524,32 +1525,37 @@ BrandWindow {
 
             AppPageToolbar {
                 title: panel.heading
-                showLeading: panel.playCommand === "start_playlist"
-                leading: [ GlassButton {
-                    iconName: "back"; tertiary: true; implicitWidth: 52
-                    Accessible.name: root.tr("more")
-                    onClicked: root.activeScreen = "more"
-                } ]
+                leadingGlass: panel.trackQueue
                 showConnection: true
                 connectionLabel: root.tr("ha_connection_status")
 
-                GlassButton {
-                    id: searchToggle
-                    objectName: "mediaSearchOpen"
-                    readonly property string actionLabel: panel.searching ? root.tr("close_search") : panel.searchLabel
-                    iconName: "search"
-                    tertiary: true
-                    implicitWidth: 52
-                    foregroundColor: panel.searching ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
-                    Accessible.name: actionLabel
-                    ToolTip.visible: hovered
-                    ToolTip.text: actionLabel
-                    enabled: panel.searching || panel.visibleItems.length > 0
-                    onClicked: {
-                        if (panel.searching) panel.closeSearch()
-                        else panel.openSearch(true)
+                leading: [
+                    GlassButton {
+                        objectName: "mediaListBack"
+                        visible: !panel.trackQueue
+                        iconName: "back"
+                        implicitWidth: 52
+                        Accessible.name: root.tr("more")
+                        onClicked: root.activeScreen = "more"
+                    },
+                    GlassButton {
+                        id: searchToggle
+                        objectName: "mediaSearchOpen"
+                        readonly property string actionLabel: panel.searching ? root.tr("close_search") : panel.searchLabel
+                        iconName: "search"
+                        tertiary: panel.trackQueue
+                        implicitWidth: 52
+                        foregroundColor: panel.searching ? BrandTheme.colors.actionAccent : BrandTheme.colors.text
+                        Accessible.name: actionLabel
+                        ToolTip.visible: hovered
+                        ToolTip.text: actionLabel
+                        enabled: panel.searching || panel.visibleItems.length > 0
+                        onClicked: {
+                            if (panel.searching) panel.closeSearch()
+                            else panel.openSearch(true)
+                        }
                     }
-                }
+                ]
                 RefreshIconButton {
                     objectName: "mediaRefresh"
                     text: panel.refreshLabel
@@ -1664,7 +1670,8 @@ BrandWindow {
                         objectName: "mediaItemRow-" + index
                         readonly property bool starting: djconnect.mediaPlaybackBusy && panel.isPendingMediaItem(modelData)
                         readonly property bool hasPlayableUri: !!panel.playableUri(modelData)
-                        width: mediaRows.width
+                        width: Math.min(mediaRows.width, 1000)
+                        x: (mediaRows.width - width) / 2
                         implicitHeight: Math.max(panel.compact ? 86 : 100, contentItem.implicitHeight + 2 * verticalPadding)
                         topPadding: panel.compact ? 9 : 13
                         bottomPadding: topPadding
@@ -3369,11 +3376,9 @@ BrandWindow {
             }
         }
 
-        ProfileReadOnOpen {
+        MusicDnaReadOnOpen {
+            id: settingsMusicDnaRead
             surfaceVisible: settingsPanel.visible && settingsPanel.canReadMusicDna
-            busy: djconnect.musicDnaBusy
-            loaded: djconnect.musicDnaLoaded
-            onRequested: djconnect.loadMusicDna()
         }
 
         onVisibleChanged: {
@@ -3604,7 +3609,7 @@ BrandWindow {
                         visible: !settingsPanel.musicDnaConsentAvailable && settingsPanel.canReadMusicDna
                             && !djconnect.musicDnaBusy && djconnect.musicDnaError.length > 0
                         enabled: visible && root.active && !root.screenBlanked
-                        onClicked: djconnect.refreshMusicDna()
+                        onClicked: settingsMusicDnaRead.refreshProfile()
                     }
                     SettingsActionRow {
                         objectName: "musicDnaSettingsClear"
@@ -3959,7 +3964,7 @@ BrandWindow {
                         width: parent.width
                         columns: root.width < 900 ? 1 : Math.max(2, Math.floor(width / 420))
                         columnSpacing: root.wallProfile ? 22 : 16
-                        rowSpacing: columnSpacing
+                        rowSpacing: root.width < 900 ? 12 : columnSpacing
                         MoreMenuButton {
                             text: root.tr("ask_dj"); iconName: "chat"
                             onClicked: { root.activeScreen = "askdj"; djconnect.loadAskDjHistory() }
@@ -3983,6 +3988,7 @@ BrandWindow {
                             onClicked: root.activeScreen = "games"
                         }
                         MoreMenuButton {
+                            objectName: "openSettingsMenuItem"
                             text: root.tr("settings"); iconName: "settings"
                             onClicked: root.activeScreen = "settings"
                         }
@@ -4090,6 +4096,11 @@ BrandWindow {
                     ? ["id", djconnect.outputDeviceId] : ["label", djconnect.outputDevice])]) : ""
         property string requestedInsightKey: ""
         property int renewalDelay: 3000
+        property real analysisReadingY: NaN
+        readonly property string analysisReadingScope: JSON.stringify([
+            djconnect.activeProfileId, djconnect.language, djconnect.demoMode,
+            djconnect.outputDeviceId || djconnect.outputDevice])
+        onAnalysisReadingScopeChanged: clearAnalysisReading()
         readonly property bool shouldRetryRenewal: canAutoRequestAnalysis && djconnect.trackInsightRenewalNeeded
             && requestedInsightKey === autoInsightKey
         color: "transparent"
@@ -4099,9 +4110,15 @@ BrandWindow {
             if (insightSharePopup) insightSharePopup.close()
             requestedInsightKey = ""
             renewalDelay = 3000
+            if (!autoInsightKey) clearAnalysisReading()
             Qt.callLater(requestInsightIfVisible)
         }
-        onAutoInsightSurfaceActiveChanged: if (!autoInsightSurfaceActive) requestedInsightKey = ""
+        onAutoInsightSurfaceActiveChanged: {
+            if (!autoInsightSurfaceActive) {
+                requestedInsightKey = ""
+                clearAnalysisReading()
+            }
+        }
         onShouldRetryRenewalChanged: {
             if (shouldRetryRenewal) trackInsightRenewalRetry.restart()
             else trackInsightRenewalRetry.stop()
@@ -4138,6 +4155,35 @@ BrandWindow {
             if (!canAutoRequestAnalysis || !autoInsightKey || autoInsightKey === requestedInsightKey) return
             requestedInsightKey = autoInsightKey
             djconnect.openTrackInsight()
+        }
+
+        function clearAnalysisReading() {
+            analysisReadingRestore.stop()
+            analysisReadingY = NaN
+        }
+
+        function rememberAnalysisReading() {
+            const view = trackInsightScroll.insetBounds.viewport
+            if (!autoInsightSurfaceActive || !view || !trackAnalysisCard.visible || analysisReadingRestore.running)
+                return
+            const cardTop = trackAnalysisCard.mapToItem(view, 0, 0).y
+            const reading = !view.atYBeginning && cardTop < view.height - trackInsightScroll.bottomOverlay
+                && cardTop + trackAnalysisCard.height > 0
+            analysisReadingY = reading ? trackAnalysisText.mapToItem(view, 0, 0).y : NaN
+        }
+
+        Timer {
+            id: analysisReadingRestore
+            interval: 75
+            onTriggered: {
+                const view = trackInsightScroll.insetBounds.viewport
+                if (!trackInsightPanel.autoInsightSurfaceActive || !view || !trackAnalysisCard.visible
+                        || view.dragging || view.flicking) return
+                const textTop = trackAnalysisText.mapToItem(view, 0, 0).y
+                view.contentY = trackInsightScroll.insetBounds.clamp(
+                    view.contentY + textTop - trackInsightPanel.analysisReadingY)
+                trackInsightPanel.rememberAnalysisReading()
+            }
         }
 
         ModalBlocker {}
@@ -4620,10 +4666,13 @@ BrandWindow {
                 Connections {
                     target: trackInsightScroll.insetBounds.viewport
                     function onDraggingChanged() {
-                        if (target.dragging) root.recordActivity()
+                        if (!target.dragging) return
+                        root.recordActivity()
+                        trackInsightPanel.clearAnalysisReading()
                     }
                     function onContentYChanged() {
                         if (target.dragging) root.recordActivity()
+                        trackInsightPanel.rememberAnalysisReading()
                     }
                 }
                 PullToRefresh {
@@ -4668,7 +4717,7 @@ BrandWindow {
                         title: root.tr("track_insight")
                         message: root.tr("track_insight_introduction")
                         visible: djconnect.trackInsightError.length === 0 && !trackInsightPanel.hasAnalysis
-                                 && !trackInsightSubject.visible && !trackInsightVisualizer.visible
+                                 && !trackInsightSubject.visible
 
                         GlassButton {
                             objectName: "trackInsightEmptyAnalyze"
@@ -4705,9 +4754,7 @@ BrandWindow {
                             && (djconnect.trackInsightPlaybackAvailable || djconnect.demoMode)
                         readonly property string subjectTitle: hasInsightSubject ? djconnect.trackInsightTitle : djconnect.title
                         readonly property string subjectArtist: hasInsightSubject ? djconnect.trackInsightArtist : djconnect.artist
-                        readonly property string subjectAlbum: hasInsightSubject && djconnect.trackInsightAlbum.length > 0
-                            ? djconnect.trackInsightAlbum
-                            : (hasPlaybackSubject && (!hasInsightSubject || djconnect.trackInsightMatchesPlayback) ? djconnect.album : "")
+                        readonly property string subjectAlbum: hasInsightSubject ? djconnect.trackInsightAlbum : ""
                         readonly property string artworkUrl: hasInsightSubject && djconnect.trackInsightImageUrl.length > 0
                             ? djconnect.trackInsightImageUrl : (usesCurrentPlayback ? djconnect.imageUrl : "")
                         readonly property bool usesCurrentPlayback: hasPlaybackSubject
@@ -4723,7 +4770,7 @@ BrandWindow {
                             return top < viewport.height && top + height > 0
                         }
                         readonly property bool motionActive: heroExposed && usesCurrentPlayback
-                            && djconnect.trackInsightPlaybackAvailable && djconnect.playing
+                            && (djconnect.trackInsightPlaybackAvailable || djconnect.demoMode) && djconnect.playing
                             && !GlassStyle.reduceMotion
                         hero: true
                         visible: hasInsightSubject || hasPlaybackSubject
@@ -4739,7 +4786,8 @@ BrandWindow {
                         padding: root.wallProfile ? 32 : 18
                         background: GlassSurface {
                             hero: true
-                            border.color: MoodTheme.moodColor(root.appearanceMood, "focus")
+                            border.color: MoodTheme.mix(MoodTheme.moodColor(root.appearanceMood, "gradientStart"),
+                                MoodTheme.moodColor(root.appearanceMood, "focus"), 0.28)
                             radius: root.wallProfile ? 44 : 28
                             // Dark base, brighter mood centre, dark landing:
                             // parity with the iPad hero without a blur layer.
@@ -4754,7 +4802,6 @@ BrandWindow {
                             Loader {
                                 objectName: "trackInsightAmbientLoader"
                                 // Match the iPad light field behind the artwork and title.
-                                // The bottom row still owns only the real progress indicator.
                                 anchors.fill: parent
                                 anchors.margins: trackInsightSubject.padding
                                 opacity: 0.75
@@ -4798,7 +4845,7 @@ BrandWindow {
                                     text: trackInsightSubject.subjectTitle
                                     textFormat: Text.PlainText
                                     color: BrandTheme.colors.text
-                                    font.pixelSize: root.wallProfile ? 32 : 22
+                                    font.pixelSize: root.wallProfile ? 44 : 26
                                     font.bold: true
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
@@ -4807,10 +4854,23 @@ BrandWindow {
 
                                 Text {
                                     objectName: "trackInsightSubjectMetadata"
-                                    text: [trackInsightSubject.subjectArtist, trackInsightSubject.subjectAlbum]
-                                        .filter(function(v) { return v && v.length > 0 }).join(" · ")
+                                    text: trackInsightSubject.subjectArtist
+                                    visible: text.length > 0
+                                    color: BrandTheme.colors.text
+                                    opacity: 0.82
+                                    font.pixelSize: root.wallProfile ? 24 : 18
+                                    font.weight: Font.DemiBold
+                                    textFormat: Text.PlainText
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    objectName: "trackInsightSubjectAlbum"
+                                    text: trackInsightSubject.subjectAlbum
+                                    visible: text.length > 0
                                     color: BrandTheme.colors.muted
-                                    font.pixelSize: root.wallProfile ? 21 : 17
+                                    font.pixelSize: root.wallProfile ? 18 : 15
                                     textFormat: Text.PlainText
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
@@ -4841,25 +4901,54 @@ BrandWindow {
                                 objectName: "trackInsightHeroMotionArea"
                                 Layout.fillWidth: true
                                 Layout.fillHeight: !root.wallProfile
-                                Layout.minimumHeight: root.wallProfile ? 76 : 108
-                                Layout.preferredHeight: root.wallProfile ? 76 : 124
+                                Layout.minimumHeight: root.wallProfile ? 104 : 96
+                                Layout.preferredHeight: root.wallProfile ? 104 : 116
+                                readonly property bool hasProgress: trackInsightSubject.usesCurrentPlayback
+                                    && djconnect.durationMilliseconds > 0
+                                readonly property real progress: hasProgress
+                                    ? Math.min(1, Math.max(0, djconnect.positionMilliseconds / djconnect.durationMilliseconds)) : 0
                                 Rectangle {
                                     objectName: "trackInsightProgress"
-                                    visible: trackInsightSubject.usesCurrentPlayback && djconnect.durationMilliseconds > 0
+                                    visible: parent.hasProgress
                                     anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: root.wallProfile ? 7 : 5
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    width: parent.width * (root.wallProfile ? 0.76 : 0.84)
-                                    height: root.wallProfile ? 4 : 3
+                                    width: visualizer.width - (root.wallProfile ? 12 : 8)
+                                    height: 2
                                     radius: height / 2
                                     color: "#40ffffff"
                                     Accessible.ignored: true
                                     Rectangle {
                                         objectName: "trackInsightProgressFill"
-                                        width: parent.width * Math.min(1, Math.max(0, djconnect.positionMilliseconds
-                                            / Math.max(1, djconnect.durationMilliseconds)))
+                                        width: parent.width * visualizer.progress
                                         height: parent.height
                                         radius: parent.radius
                                         color: MoodTheme.moodColor(root.appearanceMood, "gradientEnd")
+                                    }
+                                }
+                                TrackInsightPlaybackBars {
+                                    id: visualizer
+                                    visible: trackInsightSubject.usesCurrentPlayback
+                                        || djconnect.trackInsightVisualizer.available === true
+                                    anchors.bottom: parent.bottom
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(700, parent.width * (root.wallProfile ? 0.72 : 0.82))
+                                    height: Math.min(parent.height, root.wallProfile ? 104 : 90)
+                                    compact: root.lowMemoryProfile
+                                    motionActive: trackInsightSubject.motionActive && inViewport
+                                    hasProgress: parent.hasProgress
+                                    progress: parent.progress
+                                    subject: trackInsightSubject.subjectTitle + "|" + trackInsightSubject.subjectArtist
+                                    visualizerData: djconnect.trackInsightVisualizer
+                                    gradientStart: MoodTheme.moodColor(root.appearanceMood, "gradientStart")
+                                    gradientMid: MoodTheme.moodColor(root.appearanceMood, "gradientMid")
+                                    gradientEnd: MoodTheme.moodColor(root.appearanceMood, "gradientEnd")
+                                    readonly property bool inViewport: {
+                                        const viewport = trackInsightScroll.insetBounds.viewport
+                                        if (!viewport || !Number.isFinite(viewport.contentY + parent.y + trackInsightSubject.y))
+                                            return false
+                                        const top = mapToItem(viewport, 0, 0).y
+                                        return top + height > 0 && top < viewport.height
                                     }
                                 }
                             }
@@ -4879,129 +4968,6 @@ BrandWindow {
                             && !trackInsightPanel.showCompactInitialProgress
                         enabled: trackInsightPanel.canRequestAnalysis
                         onClicked: djconnect.refreshTrackInsight()
-                    }
-
-                    GlassSurface {
-                        border.color: root.moodColor("focus")
-                        id: trackInsightVisualizer
-                        objectName: "trackInsightVisualizer"
-                        visible: djconnect.trackInsightVisualizer.available === true
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 164
-                        radius: root.standardButtonRadius
-                        clip: true
-
-                        property var visualizerData: djconnect.trackInsightVisualizer
-                        readonly property var paintData: {
-                            const data = visualizerData || {}
-                            const bars = data.bars || []
-                            const colors = data.colors || []
-                            const heights = []
-                            const count = Math.min(48, bars.length)
-                            for (let index = 0; index < count; ++index)
-                                heights.push(Math.max(0.08, Math.min(1, Number(bars[index]) || 0.1)))
-                            return {
-                                heights: heights,
-                                start: colors.length > 0 ? colors[0] : root.moodColor("gradientStart"),
-                                middle: colors.length > 1 ? colors[1] : root.moodColor("gradientMid"),
-                                end: colors.length > 2 ? colors[2] : root.moodColor("gradientEnd")
-                            }
-                        }
-                        property real phase: 0
-                        readonly property Flickable viewport: trackInsightScroll.insetBounds.viewport
-                        readonly property bool inViewport: viewport !== null
-                            && y + height > viewport.contentY && y < viewport.contentY + viewport.height
-
-                        onVisibleChanged: trackInsightVisualizerCanvas.requestPaint()
-                        onVisualizerDataChanged: phase = 0
-                        onPaintDataChanged: trackInsightVisualizerCanvas.requestPaint()
-
-                        Timer {
-                            interval: 180
-                            repeat: true
-                            running: root.wallProfile && trackInsightVisualizer.visible && root.activeScreen === "trackinsight"
-                                     && trackInsightVisualizer.inViewport
-                                     && djconnect.playing && root.active && !root.screenBlanked && !GlassStyle.reduceMotion
-                            onTriggered: {
-                                trackInsightVisualizer.phase = (trackInsightVisualizer.phase + 0.08) % 6.28
-                                trackInsightVisualizerCanvas.requestPaint()
-                            }
-                        }
-
-                        Canvas {
-                            id: trackInsightVisualizerCanvas
-                            anchors.fill: parent
-                            antialiasing: true
-                            onPaint: {
-                                var ctx = getContext("2d")
-                                ctx.clearRect(0, 0, width, height)
-                                const data = trackInsightVisualizer.paintData
-                                const heights = data.heights
-                                const c0 = data.start
-                                const c1 = data.middle
-                                const c2 = data.end
-                                var bg = ctx.createLinearGradient(0, 0, width, height)
-                                bg.addColorStop(0.0, c0)
-                                bg.addColorStop(0.58, c1)
-                                bg.addColorStop(1.0, c2)
-                                ctx.globalAlpha = 0.28
-                                ctx.fillStyle = bg
-                                ctx.fillRect(0, 0, width, height)
-                                ctx.globalAlpha = 1
-
-                                ctx.fillStyle = "rgba(5, 8, 18, 0.34)"
-                                ctx.fillRect(0, 0, width, height)
-
-                                var orbGradient = ctx.createRadialGradient(width * 0.55, height * 0.45, 4, width * 0.55, height * 0.45, Math.max(width, height) * 0.56)
-                                orbGradient.addColorStop(0, c1)
-                                orbGradient.addColorStop(0.42, "rgba(255,255,255,0.16)")
-                                orbGradient.addColorStop(1, "rgba(0,0,0,0)")
-                                ctx.globalAlpha = 0.42
-                                ctx.fillStyle = orbGradient
-                                ctx.fillRect(0, 0, width, height)
-                                ctx.globalAlpha = 1
-
-                                ctx.strokeStyle = "rgba(255,255,255,0.16)"
-                                ctx.lineWidth = 1
-                                for (var line = 0; line < 5; line++) {
-                                    var y = height * (0.22 + line * 0.13)
-                                    ctx.beginPath()
-                                    ctx.moveTo(width * 0.08, y)
-                                    ctx.bezierCurveTo(width * 0.28, y - 20, width * 0.52, y + 20, width * 0.92, y - 8)
-                                    ctx.stroke()
-                                }
-
-                                if (heights.length === 0) {
-                                    return
-                                }
-                                var baseY = height - 18
-                                var topY = 28
-                                var availableHeight = Math.max(28, baseY - topY)
-                                const count = heights.length
-                                var gap = Math.max(3, width * 0.008)
-                                var barWidth = Math.max(4, (width - 34 - gap * (count - 1)) / count)
-                                var startX = (width - (barWidth * count + gap * (count - 1))) / 2
-                                var barGradient = ctx.createLinearGradient(0, topY, 0, baseY)
-                                barGradient.addColorStop(0.0, c2)
-                                barGradient.addColorStop(0.52, c1)
-                                barGradient.addColorStop(1.0, c0)
-                                ctx.fillStyle = barGradient
-                                for (var i = 0; i < count; i++) {
-                                    var pulse = 0.88 + Math.sin(trackInsightVisualizer.phase + i * 0.45) * 0.08
-                                    var h = Math.max(10, availableHeight * heights[i] * pulse)
-                                    var x = startX + i * (barWidth + gap)
-                                    var yBar = baseY - h
-                                    ctx.fillRect(x, yBar, barWidth, h)
-                                }
-                                ctx.fillStyle = c2
-                                ctx.shadowColor = c2
-                                ctx.shadowBlur = 16
-                                ctx.beginPath()
-                                ctx.arc(width * 0.5, baseY, 8, 0, Math.PI * 2)
-                                ctx.fill()
-                                ctx.shadowBlur = 0
-                            }
-                        }
                     }
 
                     GlassCard {
@@ -5053,6 +5019,11 @@ BrandWindow {
                         readonly property bool accompaniesCredit: !!verifiedCreditsCard.credit.context
                         visible: djconnect.trackInsightText.length > 0
                             && djconnect.trackInsightText !== djconnect.trackInsightVerifiedCredit.context
+                        onVisibleChanged: {
+                            if (visible && trackInsightPanel.autoInsightSurfaceActive
+                                    && !isNaN(trackInsightPanel.analysisReadingY)) analysisReadingRestore.restart()
+                            else analysisReadingRestore.stop()
+                        }
                         Layout.fillWidth: true
 
                         RowLayout {
@@ -5078,6 +5049,7 @@ BrandWindow {
                             }
                         }
                         Text {
+                            id: trackAnalysisText
                             objectName: "trackInsightAnalysisText"
                             text: djconnect.trackInsightText
                             textFormat: Text.PlainText
@@ -6535,6 +6507,38 @@ BrandWindow {
         }
     }
 
+    component MusicDnaReadOnOpen: ProfileReadOnOpen {
+        id: profileRead
+        property bool continuousRecovery: false
+        readonly property var retryDelays: continuousRecovery ? [1000, 3000, 8000, 30000] : [1000, 3000, 8000]
+        property int retryAttempt: 0
+        readonly property bool recoveryNeeded: djconnect.musicDnaNeedsRecovery
+        busy: djconnect.musicDnaBusy
+        loaded: djconnect.musicDnaLoaded
+        onRequested: if (!recoveryNeeded) djconnect.loadMusicDna()
+        onProfileRevisionChanged: retryAttempt = 0
+        onProfileViewActiveChanged: if (!profileViewActive) retryAttempt = 0
+        onRecoveryNeededChanged: if (!recoveryNeeded) retryAttempt = 0
+
+        function refreshProfile() {
+            retryAttempt = 0
+            djconnect.refreshMusicDna()
+        }
+
+        readonly property Timer recoveryTimer: Timer {
+            objectName: "musicDnaRecoveryTimer"
+            interval: profileRead.retryDelays[Math.min(profileRead.retryAttempt, profileRead.retryDelays.length - 1)]
+            running: profileRead.canLoadProfile && profileRead.recoveryNeeded
+                && (profileRead.continuousRecovery || profileRead.retryAttempt < profileRead.retryDelays.length)
+            repeat: true
+            onTriggered: {
+                if (!running) return
+                profileRead.retryAttempt = Math.min(profileRead.retryAttempt + 1, profileRead.retryDelays.length)
+                djconnect.loadMusicDna()
+            }
+        }
+    }
+
     component MusicDnaPage: Rectangle {
         id: musicDnaPanel
         objectName: "musicDnaPanel"
@@ -6553,35 +6557,13 @@ BrandWindow {
         Component.onCompleted: if (canOfferOptIn) Qt.callLater(root.offerMusicDnaOptIn, "musicdna")
 
         function refreshProfile() {
-            musicDnaRecovery.attempt = 0
-            djconnect.refreshMusicDna()
+            musicDnaProfileRead.refreshProfile()
         }
 
-        ProfileReadOnOpen {
+        MusicDnaReadOnOpen {
             id: musicDnaProfileRead
             surfaceVisible: musicDnaPanel.visible
-            busy: djconnect.musicDnaBusy
-            loaded: djconnect.musicDnaLoaded
-            onRequested: if (!djconnect.musicDnaNeedsRecovery) djconnect.loadMusicDna()
-            onProfileRevisionChanged: musicDnaRecovery.attempt = 0
-            onProfileViewActiveChanged: if (!profileViewActive) musicDnaRecovery.attempt = 0
-        }
-
-        Timer {
-            id: musicDnaRecovery
-            objectName: "musicDnaRecoveryTimer"
-            readonly property var retryDelays: [1000, 3000, 8000, 30000]
-            readonly property bool recoveryNeeded: djconnect.musicDnaNeedsRecovery
-            property int attempt: 0
-            onRecoveryNeededChanged: if (!recoveryNeeded) attempt = 0
-            interval: retryDelays[attempt]
-            running: musicDnaProfileRead.canLoadProfile && recoveryNeeded
-            repeat: true
-            onTriggered: {
-                if (!musicDnaProfileRead.canLoadProfile || !recoveryNeeded) return
-                attempt = Math.min(attempt + 1, retryDelays.length - 1)
-                djconnect.loadMusicDna()
-            }
+            continuousRecovery: true
         }
 
         ModalBlocker {}
@@ -7531,8 +7513,12 @@ BrandWindow {
         }
 
         function centerSelectedMatch() {
-            if (searchOpen && selectedRow >= 0)
-                askDjMessagesView.positionViewAtIndex(selectedRow, ListView.Center)
+            if (!searchOpen || selectedRow < 0) return
+            const view = askDjMessagesView
+            view.positionViewAtIndex(selectedRow, ListView.Center)
+            const row = view.itemAtIndex(selectedRow)
+            if (row && row.y < view.contentY)
+                view.positionViewAtIndex(selectedRow, ListView.Beginning)
         }
 
         function startSearchAtFirstMatch() {
@@ -7547,7 +7533,7 @@ BrandWindow {
 
         function submitSearch() {
             searchKeyboardOpen = false
-            moveMatch(1)
+            if (moveMatch(1)) Qt.callLater(centerSelectedMatch)
         }
 
         readonly property bool canRefreshHistory: djconnect.paired && !djconnect.demoMode
@@ -7802,6 +7788,16 @@ BrandWindow {
                             readonly property string messageId: modelData.id || ""
                             property bool systemBubble: !!modelData.noticeKey || modelData.role === "system" || modelData.role === "status"
                                 || modelData.messageKind === "system" || modelData.messageKind === "status"
+                            readonly property bool plainAnswer: modelData.role === "assistant" && !systemBubble
+                                && !modelData.privateCatalogue && !(modelData.items || []).length
+                            readonly property bool fitCompactAnswer: !root.wallProfile && plainAnswer
+                                && !modelData.trackInsight && !(modelData.links || []).length
+                                && !(modelData.images || []).length && !(modelData.historicalMatches || []).length
+                                && !(modelData.actions || []).length && !modelData.queueNoticeKey
+                                && !modelData.queueSourceUrl && !modelData.announcementDelivery
+                                && !(modelData.announcementWarnings || []).length
+                            readonly property real answerWidthLimit: Math.min(560,
+                                parent.width - Math.min(42, parent.width * 0.1))
                             readonly property bool canUseDraft: visible && askDjPanel.historyForeground
                                 && !askDjPanel.historyOffline && !djconnect.askDjHistoryDenied
                                 && !systemBubble && !modelData.privateCatalogue && !!(modelData.text || "").trim()
@@ -7842,8 +7838,13 @@ BrandWindow {
                                 Qt.callLater(askDjPanel.scrollToTop)
                             }
 
-                            width: bubble.userBubble ? Math.min(parent.width * 0.78, 520) : parent.width
-                            anchors.right: parent.right
+                            width: userBubble ? Math.min(parent.width * 0.78, 520)
+                                : fitCompactAnswer ? Math.min(answerWidthLimit,
+                                    Math.ceil(askDjBubbleContent.implicitWidth) + 2 * bubblePadding
+                                    + askDjDeleteMessage.revealWidth)
+                                : plainAnswer ? answerWidthLimit
+                                : parent.width
+                            x: userBubble ? parent.width - width : 0
                             height: implicitHeight
                             property int bubblePadding: root.wallProfile ? 24 : 14
                             implicitHeight: askDjBubbleContent.implicitHeight + 2 * bubble.bubblePadding
@@ -9239,7 +9240,7 @@ BrandWindow {
                 overlayChrome: true
                 visible: !askDjPanel.searchOpen
                 Layout.fillWidth: true
-                Layout.alignment: Qt.AlignLeft
+                Layout.alignment: Qt.AlignHCenter
                 Layout.maximumWidth: Math.min(idleWidth, availableWidth)
                     + Math.max(0, availableWidth - idleWidth) * expansion
                 Layout.preferredHeight: fitsIdlePrompt ? 66
@@ -10810,8 +10811,17 @@ BrandWindow {
             anchors.leftMargin: root.detailSideInset + anchors.margins
             anchors.rightMargin: anchors.leftMargin
             title: root.tr("about")
-            leadingGlass: false
-            leading: [ AboutTextAction { id: aboutClose; objectName: "aboutClose"; text: root.tr("close"); Accessible.name: root.tr("close"); onClicked: root.aboutOpen = false } ]
+            leading: [
+                GlassButton {
+                    id: aboutClose
+                    objectName: "aboutClose"
+                    iconName: "back"
+                    tertiary: true
+                    implicitWidth: 52
+                    Accessible.name: root.tr("back")
+                    onClicked: root.aboutOpen = false
+                }
+            ]
         }
 
         Loader {

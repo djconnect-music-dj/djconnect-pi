@@ -268,6 +268,10 @@ try:
         owner._demo_action("end", None)
         window.setProperty("activeScreen", "session")
         verify_centered("sessionStartCard", 960)
+        features = [feature.mapToScene(QPointF()) for feature in walk(item("sessionStartCard"))
+                    if feature.objectName() == "sessionWelcomeFeature" and feature.isVisible()]
+        assert len(features) == 3 and features[0].x() < features[1].x() < features[2].x()
+        assert max(point.y() for point in features) - min(point.y() for point in features) <= 1
         print("Landscape list and More detail columns stay centered", flush=True)
     else:
         owner._demo_action("end", None)
@@ -276,6 +280,17 @@ try:
         idle = item("sessionHistoryScroll")
         overlay(idle, item("sessionWorkbar"), nav, scrolls_under_title=False)
         assert y(welcome) >= y(idle) + 15
+        features = [feature.mapToScene(QPointF()) for feature in walk(welcome)
+                    if feature.objectName() == "sessionWelcomeFeature" and feature.isVisible()]
+        assert len(features) == 3 and features[0].y() < features[1].y() < features[2].y()
+        assert max(point.x() for point in features) - min(point.x() for point in features) <= 1
+        start = item("sessionStartAction")
+        original_language = backend.language
+        for language in ("en", "nl", "de", "fr", "es"):
+            backend.setLanguage(language)
+            QTest.qWait(100)
+            assert start.mapToScene(QPointF(0, start.height())).y() < y(nav), language
+        backend.setLanguage(original_language)
         window.setProperty("activeScreen", "control")
         favorite = item("playbackControlFavorite")
         wait_for(lambda: favorite.isEnabled() and favorite.width() >= 44 and favorite.height() >= 44)

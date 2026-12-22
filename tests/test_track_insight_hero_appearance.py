@@ -109,9 +109,13 @@ def probe(width, config_path):
 
     try:
         hero = wait_for(lambda: find("trackInsightSubjectHero"))
+        assert find("trackInsightSubjectAlbum").property("text") == "Fixture album"
         ambient = wait_for(lambda: find("trackInsightAmbient"))
         assert find("trackInsightArtworkPlaceholder") and not find("trackInsightRoundedArtwork")
-        assert not find("trackInsightVisualizer") and not find("trackInsightPlaybackTime")
+        bars = wait_for(lambda: find("trackInsightVisualizer"))
+        assert not find("trackInsightPlaybackTime")
+        assert backend.trackInsightVisualizer == {}
+        assert bars.property("paintData").property("heights").property("length").toInt() == (36 if width == 720 else 52)
         assert not find("trackInsightPlaybackTimeLabel")
         progress = wait_for(lambda: find("trackInsightProgress"))
         fill = wait_for(lambda: find("trackInsightProgressFill"))
@@ -120,19 +124,24 @@ def probe(width, config_path):
         raster = find("trackInsightAmbientRibbon")
         assert raster.width() <= 768
         before = visual_hash(ambient)
+        bars_before = visual_hash(bars)
         at = ambient.property("travel")
         QTest.qWait(500)
         assert ambient.property("travel") != at and visual_hash(ambient) != before
+        assert visual_hash(bars) != bars_before
 
         backend.playback.is_playing = False
         backend.playingChanged.emit()
         assert not hero.property("motionActive")
         QTest.qWait(100)
         frozen = ambient.property("travel")
+        frozen_phase = bars.property("phase")
+        bars_before = visual_hash(bars)
         before = visual_hash(ambient)
         QTest.qWait(250)
         assert ambient.property("travel") == frozen
         assert visual_hash(ambient) == before
+        assert bars.property("phase") == frozen_phase and visual_hash(bars) == bars_before
 
         backend.playback.image_url = image_path.as_uri()
         backend.imageUrlChanged.emit()
@@ -152,6 +161,7 @@ def probe(width, config_path):
         window.setProperty("trackInsightVisualMood", "chill")
         QTest.qWait(120)
         assert ambient.property("tint") == QColor("#7b61ff")
+        assert image_of(hero).save(str(config_path.with_name("track-insight-hero.png")))
         owner = backend.djSession
         owner._session = {"session_id": "fixture-session", "runtime_state": "active", "selected_mood": "party"}
         owner.changed.emit()
@@ -209,7 +219,7 @@ def probe(width, config_path):
         ambient = wait_for(lambda: find("trackInsightAmbient"))
         expression = QQmlExpression(QQmlEngine.contextForObject(ambient), ambient, "GlassStyle.reduceMotion = true")
         assert expression.evaluate() == (True, False)
-        assert not hero.property("motionActive")
+        assert not hero.property("motionActive") and not bars.property("motionActive")
         expression.setExpression("GlassStyle.reduceMotion = false")
         assert expression.evaluate() == (False, False)
         assert hero.property("motionActive")

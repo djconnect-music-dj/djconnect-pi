@@ -8,7 +8,7 @@ from test_session_controller import clock_fixture, enable_search
 from test_session_history_view import search_fixture, timeline_fixture
 
 from djconnect_pi.session_projection import history_page
-from djconnect_pi.session_transport import SessionError
+from djconnect_pi.session_transport import HISTORY_TEMPORARY_UNAVAILABLE, SessionError
 
 pytest_plugins = ["test_session_controller"]
 
@@ -104,7 +104,7 @@ def opened_terminal_timeline(controller):
     return owner, backend, host
 
 
-@pytest.mark.parametrize("failure", ["offline", "denied", "rejected_cursor", "profile_changed"])
+@pytest.mark.parametrize("failure", ["offline", "temporary", "withdrawn", "denied", "rejected_cursor", "profile_changed"])
 def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(opened_terminal_timeline, failure):
     owner, backend, host = opened_terminal_timeline
     selected = owner.state["timeline"]["entries"][0]["entry_id"]
@@ -117,6 +117,10 @@ def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(opened_t
     if failure == "rejected_cursor":
         owner._timeline["_page_cursor"] = "rejected-cursor"
         owner.transport.timeline.side_effect = [SessionError("conflict"), SessionError("offline")]
+    elif failure == "temporary":
+        owner.transport.timeline.side_effect = SessionError("unavailable", HISTORY_TEMPORARY_UNAVAILABLE)
+    elif failure == "withdrawn":
+        owner.transport.timeline.side_effect = SessionError("unavailable", "history_unavailable")
     else:
         owner.transport.timeline.side_effect = SessionError("denied" if failure == "denied" else "offline")
     owner.refreshSaved(selected, True)
@@ -125,9 +129,9 @@ def test_saved_timeline_refresh_keeps_only_authorized_unexpired_entries(opened_t
         assert not owner.state["timeline"]
     backend.jobs.pop()()
 
-    if failure == "offline":
+    if failure in {"offline", "temporary"}:
         assert owner.state["timeline"] == original
-        assert owner.state["error"] == "offline"
+        assert owner.state["error"] == ("offline" if failure == "offline" else "unavailable")
         assert not owner.state["saved_open_retry"]
         positioned.assert_called_once_with(selected)
         finished.assert_called_once_with(False)
@@ -222,7 +226,8 @@ def test_saved_search_failure_does_not_reuse_prior_results(opened_terminal_timel
     assert not owner.state["timeline"] and not owner.state["search"]
 
 
-def test_offline_archive_refresh_retains_only_original_headers_until_expiry(controller):
+@pytest.mark.parametrize("failure", [SessionError("offline"), SessionError("unavailable", HISTORY_TEMPORARY_UNAVAILABLE)])
+def test_temporary_archive_refresh_failure_retains_only_original_headers_until_expiry(controller, failure):
     owner, backend = controller
     host = clock_fixture(owner)
     enable_search(owner)
@@ -233,11 +238,11 @@ def test_offline_archive_refresh_retains_only_original_headers_until_expiry(cont
     assert original_rows and owner.state["has_more_sessions"]
     finished = Mock()
     owner.archiveRefreshFinished.connect(finished)
-    owner.transport.history.side_effect = SessionError("offline")
+    owner.transport.history.side_effect = failure
     owner.refreshArchive(True)
     backend.jobs.pop()()
     finished.assert_called_once_with(False)
-    assert owner.archiveRows == original_rows and owner.state["error"] == "offline"
+    assert owner.archiveRows == original_rows and owner.state["error"] == failure.category
     assert owner.state["history_loaded"] and not owner.state["timeline"]
     host.tick = 5
     assert not owner.archiveRows and not owner.state["has_more_sessions"]

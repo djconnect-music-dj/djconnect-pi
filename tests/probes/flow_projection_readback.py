@@ -306,6 +306,28 @@ try:
     assert evaluate("displayedFlow.some(row => row.contribution.entry_id === 'entry-24')")
     assert isValid(anchor) and abs(anchor.mapToItem(flick, QPointF()).y() - offset) <= 1
     print(f"{width}: same source rows preserved actual delegate; nested changed order committed with no serialized identity.")
+
+    opening = {"moment_id": "welcome", "current": False, "session_opening": True,
+               "moment_type": "session", "title": "Welcome", "body": "Welcome to the session",
+               "occurred_at": "2026-01-02T09:00:00Z"}
+    owner._moments = [opening]
+    owner.changed.emit()
+    QTest.qWait(70)
+    assert rows.property("count") == 1
+    welcome = {"entry_id": "welcome-entry", "moment_id": "welcome", "session_id": sid,
+               "kind": "dj_moment", "moment_type": "session", "text": opening["body"],
+               "occurred_at": opening["occurred_at"], "retained_until": "2099-01-01T00:00:00Z"}
+    owner._retained_flow = [welcome, *owner._retained_flow]
+    owner.changed.emit()
+    QTest.qWait(160)
+    assert rows.property("count") == 0
+    assert evaluate("displayedFlow[displayedFlow.length - 1].retained_opening")
+    assert evaluate("displayedFlow[displayedFlow.length - 1].contribution.entry_id") == "welcome-entry"
+    owner._moments = [{**opening, "current": True}]
+    owner.changed.emit()
+    QTest.qWait(70)
+    assert rows.property("count") == 1
+    assert not evaluate("displayedFlow.some(row => row.contribution.entry_id === 'welcome-entry')")
 finally:
     delete(window)
     delete(engine)

@@ -13,7 +13,7 @@ GlassCard {
     property bool ownerConfirmed: false
     property bool busy: false
     property bool starting: false
-    property bool advancedSettingsOpen: false
+    property bool settingsReviewOpen: false
     property string startMood: "chill"
     readonly property var startMoodChoices: ["chill", "groove", "energy", "party"]
     readonly property bool compact: width < 850
@@ -22,6 +22,8 @@ GlassCard {
     readonly property var selection: MoodTheme.sessionSelection(mood)
     readonly property var colors: MoodTheme.sessionWelcome(mood)
     readonly property var settings: backend.sharedSettings
+    readonly property bool settingsReviewRequired: !backend.demoMode && backend.paired && !settings.active
+        && (!!settings.selection_required || !!settings.operation_unknown)
     readonly property bool ready: backend.demoMode || (!!settings.available && !settings.active && !settings.selection_required &&
         !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy &&
         typeof settings.edit_token === "string" && settings.edit_token.length > 0)
@@ -31,7 +33,7 @@ GlassCard {
         && !settings.operation_pending && !settings.operation_unknown && !backend.sharedSettingsBusy
         && (!settings.error || settings.error === "offline"))
     signal startRequested(string mood)
-    signal advancedSettingsShown(Item panel)
+    signal settingsReviewShown(Item panel)
     padding: compact ? 24 : 32 * ipadScale
     spacing: compact ? 18 : 29 * ipadScale
     background: Rectangle {
@@ -73,10 +75,11 @@ GlassCard {
     onVisibleChanged: {
         if (visible && !backend.demoMode) backend.pollSharedSettings()
         if (!visible) {
-            advancedSettingsOpen = false
+            settingsReviewOpen = false
             startMood = "chill"
         }
     }
+    onSettingsReviewRequiredChanged: if (!settingsReviewRequired) settingsReviewOpen = false
     Component.onCompleted: { if (visible && !backend.demoMode) backend.pollSharedSettings() }
 
     GridLayout {
@@ -130,9 +133,11 @@ GlassCard {
             Layout.fillWidth: true
         }
     }
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: card.compact ? 8 : 18
+        columns: card.compact ? 1 : 3
+        columnSpacing: 18
+        rowSpacing: 10
         Repeater {
             model: [
                 {icon: "music", key: "session_welcome_feature_music"},
@@ -141,6 +146,7 @@ GlassCard {
             ]
             RowLayout {
                 required property var modelData
+                objectName: "sessionWelcomeFeature"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: card.compact ? 7 : 13
@@ -279,19 +285,23 @@ GlassCard {
             }
         }
     }
+    Text {
+        visible: !card.ready
+        text: card.tr(card.settings.error === "uncertain" || card.settings.operation_pending || card.settings.operation_unknown ? "shared_error_uncertain" : card.settings.selection_required ? "shared_selection_required" : "session_start_preferences_unavailable")
+        textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true
+    }
     GlassButton {
-        objectName: "sessionStartDjSettings"
-        visible: !card.backend.demoMode && card.backend.paired && !card.settings.active
-        text: card.tr("shared_title")
+        objectName: "sessionStartSettingsReview"
+        visible: card.settingsReviewRequired
+        text: card.tr(card.settings.operation_unknown ? "shared_check_outcome" : "shared_speech_preferences")
         iconName: "settings"
-        checked: card.advancedSettingsOpen
+        checked: card.settingsReviewOpen
         Layout.fillWidth: true
-        onClicked: card.advancedSettingsOpen = !card.advancedSettingsOpen
+        onClicked: card.settingsReviewOpen = !card.settingsReviewOpen
     }
     Loader {
-        id: advancedSettings
-        active: card.visible && card.advancedSettingsOpen && !card.backend.demoMode
-            && card.backend.paired && !card.settings.active
+        id: settingsReview
+        active: card.visible && card.settingsReviewRequired && card.settingsReviewOpen
         visible: active
         Layout.fillWidth: true
         onLoaded: revealAfterLayout.restart()
@@ -299,18 +309,13 @@ GlassCard {
             id: revealAfterLayout
             interval: 32
             onTriggered: {
-                if (advancedSettings.visible && advancedSettings.item)
-                    card.advancedSettingsShown(advancedSettings.item)
+                if (settingsReview.visible && settingsReview.item)
+                    card.settingsReviewShown(settingsReview.item)
             }
         }
         sourceComponent: SharedSettingsPanel {
             backend: card.backend
             fields: ["voice", "gender", "announcement_output"]
         }
-    }
-    Text {
-        visible: !card.ready
-        text: card.tr(card.settings.error === "uncertain" || card.settings.operation_pending || card.settings.operation_unknown ? "shared_error_uncertain" : card.settings.selection_required ? "shared_selection_required" : "session_start_preferences_unavailable")
-        textFormat: Text.PlainText; color: BrandTheme.colors.muted; font.pixelSize: 20; wrapMode: Text.WordWrap; Layout.fillWidth: true
     }
 }

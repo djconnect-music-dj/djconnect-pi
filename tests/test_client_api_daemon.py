@@ -431,7 +431,8 @@ def test_client_api_daemon_portal_state_includes_active_output_id(tmp_path: Path
     assert playback["volume"] == 0
 
 
-def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("connected", (True, False))
+def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path: Path, monkeypatch, connected) -> None:
     config_path = tmp_path / "config.json"
     save_config(config_path, Config(ha_url="http://ha:8123", paired=True, device_token="token"))
     daemon = ClientAPIDaemon(config_path)
@@ -449,11 +450,12 @@ def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path:
 
         def diagnostics(self) -> dict[str, object]:
             return {
-                "fastPathTransport": "websocket",
+                "fastPathTransport": "websocket" if connected else "http",
                 "websocketEnabled": True,
-                "websocketConnected": True,
-                "websocketCommands": ["play", "djconnect/track_insight"],
-                "lastWebSocketError": "",
+                "websocketConnected": connected,
+                "websocketCommands": ["play", "djconnect/track_insight"] if connected else [],
+                "lastWebSocketError": "" if connected else "WebSocketFastPathError",
+                "lastWebSocketFailureCode": "" if connected else "capabilities_disabled",
             }
 
     monkeypatch.setattr(client_api_daemon, "HAClient", FakeHAClient)
@@ -466,8 +468,13 @@ def test_client_api_daemon_portal_state_includes_fast_path_diagnostics(tmp_path:
     state = daemon._portal_state(set())
 
     fast_path = next(item for item in state["diagnostics"] if item["name"] == "HA WebSocket fast path")
-    assert fast_path["status"] == "running"
-    assert fast_path["detail"] == "enabled=true, transport=websocket, commands=2"
+    if connected:
+        assert fast_path["status"] == "running"
+        assert fast_path["detail"] == "enabled=true, transport=websocket, commands=2"
+    else:
+        assert fast_path["status"] == "stopped"
+        assert fast_path["detail"] == ("enabled=true, transport=http, commands=0, "
+                                       "last_error=WebSocketFastPathError, failure_code=capabilities_disabled")
     assert "token" not in fast_path["detail"]
 
 

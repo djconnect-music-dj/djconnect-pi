@@ -1907,6 +1907,7 @@ def test_websocket_auth_error_falls_back_to_http_without_clearing_pairing() -> N
     assert [call.args[0] for call in post.call_args_list].count("http://ha.local:8123/api/djconnect/v1/command") == 1
     assert cfg.paired is True
     assert cfg.device_token == "token-1"
+    assert client.diagnostics()["lastWebSocketFailureCode"] == "socket_auth_rejected"
 
 
 def test_websocket_missing_server_support_flags_falls_back_to_http() -> None:
@@ -1937,6 +1938,38 @@ def test_websocket_missing_server_support_flags_falls_back_to_http() -> None:
     assert data["fallback"] is True
     assert [call.args[0] for call in post.call_args_list].count("http://ha.local:8123/api/djconnect/v1/command") == 1
     assert client.diagnostics()["fastPathTransport"] == "http"
+    assert client.diagnostics()["lastWebSocketFailureCode"] == "capabilities_disabled"
+
+
+@pytest.mark.parametrize(
+    ("bootstrap", "frames", "code"),
+    [
+        (FakeResponse(200, {"private": "bootstrap-body"}), [], "bootstrap_rejected"),
+        (None, [{"type": "unexpected", "private": "socket-body"}], "socket_greeting_invalid"),
+        (None, [{"type": "auth_required"}, {"type": "auth_ok"}, {"type": "unexpected"}],
+         "socket_reply_unexpected"),
+    ],
+)
+def test_legacy_websocket_reports_safe_failure_codes_and_clears_after_recovery(bootstrap, frames, code):
+    client = HAClient(Config(ha_url="http://ha.local:8123", device_id="djconnect-raspberry-pi-ABCDEF123456",
+                             device_token="private-device-token", websocket_fast_path_enabled=True))
+    with (
+        patch("djconnect_pi.ha_websocket._websocket_create_connection", return_value=FakeWebSocket(frames)),
+        patch("djconnect_pi.ha.requests.post", return_value=bootstrap or _ws_session_response()),
+    ):
+        assert not client.fast_path.can_handle("djconnect/command")
+    diagnostics = client.diagnostics()
+    assert diagnostics["lastWebSocketFailureCode"] == code
+    assert all(value not in str(diagnostics) for value in ("bootstrap-body", "socket-body", "private-device-token"))
+
+    client.fast_path.unhealthy_until = 0
+    socket = FakeWebSocket(_ws_capabilities(["djconnect/command"]))
+    with (
+        patch("djconnect_pi.ha_websocket._websocket_create_connection", return_value=socket),
+        patch("djconnect_pi.ha.requests.post", return_value=_ws_session_response()),
+    ):
+        assert client.fast_path.can_handle("djconnect/command")
+    assert client.diagnostics()["lastWebSocketFailureCode"] == ""
 
 
 def test_websocket_error_result_is_not_replayed() -> None:
@@ -2038,3 +2071,22 @@ def test_rejected_music_dna_response_never_adopts_context_or_key(transport, code
     assert post.call_count == (transport == "http")
     assert cfg.active_profile_id == cfg.explicit_profile_id == "original"
     assert cfg.music_dna_key == "original-key" and cfg.paired
+
+
+@pytest.mark.parametrize(("operation", "error_type"), [
+    ("profile", BackendUnavailable),
+    ("settings", DJConnectError),
+    ("clear", DJConnectError),
+])
+def test_music_dna_http_503_is_retryable_only_for_profile_read(operation, error_type):
+    client = HAClient(Config(ha_url="http://ha", paired=True, device_token="fixture-token",
+                             websocket_fast_path_enabled=False))
+    payload = {"success": False, "error": "music_dna_unavailable"}
+    with (
+        patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(503, payload)) as post,
+        pytest.raises(error_type) as exc,
+    ):
+        getattr(client, f"music_dna_{operation}")()
+    assert type(exc.value) is error_type
+    post.assert_called_once()
+    assert post.call_args.args[0].endswith(f"/music_dna/{operation}")

@@ -1993,6 +1993,8 @@ def test_saved_duration_uses_confirmed_timestamps(controller, session, expected)
 
 
 def test_archive_timing_labels_unconfirmed_times_and_adds_the_end_date_after_midnight(controller):
+    from datetime import datetime
+
     owner, backend = controller
     interrupted = {
         "lifecycle_status": "INTERRUPTED",
@@ -2002,12 +2004,17 @@ def test_archive_timing_labels_unconfirmed_times_and_adds_the_end_date_after_mid
     }
     complete = owner.formatArchiveTiming(interrupted)
     assert "26 uur en 1 minuut" in complete and complete.count("2026") == 2
+    local_day = datetime.fromisoformat(interrupted["started_at"]).astimezone().day
+    assert owner.archiveTiming(interrupted)["navigation_title"] == f"Sessie {local_day} okt"
     missing_start = owner.formatArchiveTiming({**interrupted, "started_at": ""})
     assert "begintijd onbekend" in missing_start and missing_start.count("2026") == 2
     reversed_order = owner.formatArchiveTiming({**interrupted, "interrupted_at": "2026-10-18T12:33:00Z"})
     assert "eindtijd onbekend" in reversed_order and reversed_order.count("2026") == 1
     backend.cfg.language = "en"
     assert "October" in owner.formatArchiveTiming(interrupted)
+    created_day = datetime.fromisoformat(interrupted["created_at"]).astimezone().day
+    assert owner.archiveTiming({**interrupted, "started_at": "unknown"})["navigation_title"] == f"Session {created_day} Oct"
+    assert not owner.archiveTiming({})
     backend.cfg.language = "nl"
     assert owner.formatArchiveTiming(interrupted) == complete
 
