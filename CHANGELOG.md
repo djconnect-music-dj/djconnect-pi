@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.36
+
+- Open long Flow timelines with fewer loaded cards on the 4-inch Pi, reuse nearby cards when scrolling back, and keep the reading position, focus, and history paging intact.
+- Reduce drawing work for the spinning Flow vinyl and the Track Insight background on the 4-inch Pi. Keep the equalizer animation and playback progress.
+
 ## 4.1.35
 
 - Keep recent cards visible when a saved session is refreshed or reopened, and restore the reading position when the card is still available.
