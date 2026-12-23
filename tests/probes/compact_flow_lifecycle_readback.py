@@ -306,6 +306,20 @@ def check_viewport():
     evaluate("forceActiveFocus(); true", screen)
     QTest.qWait(170)
     assert not isValid(oldest) and slot.property("item") is None
+    # Returning toward the top can reuse cards reached during the flick,
+    # but must still release any card beyond the wider window.
+    evaluate("flick(0, -1600); true", flick)
+    QTest.qWait(900)
+    evaluate("flick(0, 1600); true", flick)
+    QTest.qWait(900)
+    flick_top = flick.property("contentY")
+    nearby = [
+        evaluate(f"itemAt({index})", rows) for index in range(fixture_count)
+    ]
+    loaded_slots = [wrapper for wrapper in nearby if wrapper.property("item") is not None]
+    assert 0 < len(loaded_slots) < 16
+    assert any(wrapper.y() > flick_top + flick.height() * 1.25 for wrapper in loaded_slots)
+    assert all(wrapper.y() <= flick_top + flick.height() * 2 for wrapper in loaded_slots)
     print(f"Compact Flow loaded {start_count} cards at the top and {middle_count} after scrolling, "
           f"from {fixture_count} rows.")
 

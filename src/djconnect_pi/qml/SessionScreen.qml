@@ -4333,6 +4333,15 @@ Item {
                     readonly property bool nearViewport: screen.limitFlowCards && (index === 0 || y > 0)
                         && y + slotHeight >= historyScroll.flowViewportTop - historyScroll.height / 4
                         && y <= historyScroll.flowViewportTop + historyScroll.height * 1.25
+                    // Keep cards reached during a flick nearby for a possible reversal.
+                    readonly property bool withinReleaseWindow: screen.limitFlowCards
+                        && y + slotHeight >= historyScroll.flowViewportTop - historyScroll.height
+                        && y <= historyScroll.flowViewportTop + historyScroll.height * 2
+                    property bool keepNearby: false
+                    onNearViewportChanged: {
+                        if (nearViewport && historyScroll.contentItem.moving) keepNearby = true
+                    }
+                    onWithinReleaseWindowChanged: if (!withinReleaseWindow) keepNearby = false
                     readonly property bool navigationTarget: !!(screen.flowReturn && screen.flowReturn.id
                         && (screen.flowReturn.id === entryId || screen.flowReturn.id === momentId))
                         || (momentId && !entryId && screen.flowReturnMomentFallback === momentId)
@@ -4359,7 +4368,7 @@ Item {
                     onActiveFocusChanged: if (screen.limitFlowCards) holdInteraction()
                     active: !screen.lowMemoryProfile || (screen.limitFlowCards
                         ? navigationTarget || returningExpanded || keepInteraction
-                            || (index < flowSlots.admittedCards && nearViewport)
+                            || (index < flowSlots.admittedCards && (nearViewport || keepNearby))
                         : index < flowSlots.admittedCards)
                     Layout.preferredHeight: screen.limitFlowCards ? slotHeight : -1
                     // Snapshot once. Index shifts must not rebind a surviving card.
