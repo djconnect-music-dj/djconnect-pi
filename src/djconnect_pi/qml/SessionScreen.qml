@@ -2107,10 +2107,12 @@ Item {
         property string timelineDragScope: ""
         property real dragStart: 0
         function oldestFlowRowVisible(flick) {
-            const visibleBottom = flick.height - historyScroll.dockClearance
+            // Reserve the area behind the dock for prefetch when virtual rows
+            // are still settling. A slot can reach that edge without a card.
+            const visibleBottom = flick.height - (screen.limitFlowCards ? 0 : historyScroll.dockClearance)
             for (let index = conversationRows.count - 1; index >= 0; --index) {
-                const row = screen.flowCardAt(conversationRows, index)
-                if (!row || !row.visible || !row.modelData.entry_id) continue
+                const row = conversationRows.itemAt(index)
+                if (!row || !row.visible || !row.entryId) continue
                 const top = row.mapToItem(flick, 0, 0).y
                 return top < visibleBottom && top + row.height > 0
             }
