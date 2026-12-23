@@ -120,8 +120,6 @@ try:
     screen = window.findChild(QObject, "djSessionScreen")
     flow_rows = window.findChild(QObject, "sessionConversationRows")
     initial_delegates = [moment_at(flow_rows, i) for i in range(flow_rows.property("count"))]
-    wrappers_and_cards = [(delegate, delegate.property("item")) for delegate in initial_delegates]
-    assert all(card is not None for _, card in wrappers_and_cards)
     def evaluate(script):
         expression = QQmlExpression(engine.rootContext(), screen, script)
         result, _ = expression.evaluate()
@@ -133,6 +131,18 @@ try:
     # precedence over retained rows in the same viewport.
     flick = screen.findChild(QObject, "sessionHistoryScroll").property("contentItem")
     initial_y = flick.property("contentY")
+
+    def reveal_card(slot):
+        if slot.property("item") is None:
+            y = flick.property("contentY") + slot.mapToItem(flick, QPointF()).y()
+            flick.setProperty("contentY", min(y - 90, flick.property("contentHeight") - flick.height()))
+            deadline = QDeadlineTimer(1000)
+            while slot.property("item") is None and not deadline.hasExpired():
+                QTest.qWait(20)
+        card = slot.property("item")
+        assert card is not None
+        return card
+
     last_live = moment_at(rows, rows.property("count") - 1)
     live_bottom = initial_y + last_live.mapToItem(flick, QPointF()).y() + last_live.height()
     flick.setProperty("contentY", live_bottom - 1)
@@ -141,7 +151,15 @@ try:
     assert evaluate("flowReturn.offset") == 1 - last_live.height()
     flick.setProperty("contentY", live_bottom)
     evaluate("rememberFlow(); true")
-    assert evaluate("flowReturn.id") == wrappers_and_cards[0][1].property("modelData")["entry_id"]
+    loaded_cards = [
+        card for delegate in initial_delegates if (card := delegate.property("item")) is not None
+    ]
+    assert loaded_cards
+    if width == 720:
+        assert len(loaded_cards) < len(initial_delegates)
+    else:
+        assert len(loaded_cards) == len(initial_delegates)
+    assert evaluate("flowReturn.id") == moment_at(flow_rows, 0).property("item").property("modelData")["entry_id"]
     evaluate("clearFlowReturn(); true")
     # A withdrawn reading anchor falls back to the first unobscured Flow row.
     evaluate('flowReturn = {session: state.session_id, profile: scopeProfileId, kind: "entry", id: "withdrawn"}; true')
@@ -211,11 +229,12 @@ try:
             assert isValid(screen) and not screen.isVisible()
             assert not isValid(first)
             assert flow_rows.property("count") == 0
-            assert all(not isValid(delegate) and not isValid(card) for delegate, card in wrappers_and_cards)
+            assert all(not isValid(delegate) for delegate in initial_delegates)
+            assert all(not isValid(card) for card in loaded_cards)
             for name in ("projectedFlow", "displayedFlow"):
                 assert QQmlExpression(engine.rootContext(), screen, name + ".length").evaluate()[0] == 0
             assert len(owner._retained_flow) == 24
-            print(f"{width}: native Meer destroyed {len(wrappers_and_cards)} retained wrappers and cards,"
+            print(f"{width}: native Meer destroyed {len(initial_delegates)} retained slots and {len(loaded_cards)} loaded cards,"
                   " drained projected rows, preserved Session shell/controller data.", flush=True)
         added.clear()
         removed.clear()
@@ -243,22 +262,16 @@ try:
     if width == 720:
         window.setProperty("activeScreen", "session")
         restored_slots = flow_rows.property("count")
-        assert restored_slots == len(wrappers_and_cards)
-        assert moment_at(flow_rows, 0).property("item") is not None
+        assert restored_slots == len(initial_delegates)
         assert moment_at(flow_rows, restored_slots - 1).property("item") is None
         window.setProperty("activeScreen", "more")
         assert flow_rows.property("count") == 0
 
     click_tab("session")
-    deadline = QDeadlineTimer(3000)
-    while not deadline.hasExpired() and any(
-        moment_at(flow_rows, index).property("item") is None for index in range(flow_rows.property("count"))
-    ):
-        QTest.qWait(20)
-    assert all(moment_at(flow_rows, index).property("item") is not None for index in range(flow_rows.property("count")))
+    reveal_card(moment_at(flow_rows, 0))
     assert isValid(screen) and screen.isVisible()
     assert window.findChild(QObject, "djSessionScreen") is screen
-    assert flow_rows.property("count") == len(wrappers_and_cards)
+    assert flow_rows.property("count") == len(initial_delegates)
     assert rows.property("count") == 3
     revised = {"body": "Revised source-authoritative moment body."}
     owner._moments = [{**card, **revised} if card["current"] else card for card in owner._moments]
@@ -290,14 +303,26 @@ try:
     owner.changed.emit()
     QTest.qWait(70)
     assert evaluate(f"displayedFlow[{index}].contribution.metadata.order.join(',')") == "y,x"
-    updated = moment_at(flow_rows, index).property("item")
+    updated = reveal_card(moment_at(flow_rows, index))
     assert updated.property("entry")["metadata"]["order"] == ["y", "x"]
     anchor_index = evaluate("displayedFlow.findIndex(row => row.contribution.entry_id === 'entry-8')")
-    anchor = moment_at(flow_rows, anchor_index).property("item")
+    slot = moment_at(flow_rows, anchor_index)
+    # Finish any asynchronous restoration from the metadata update before
+    # simulating a new user scroll to the reading anchor.
+    deadline = QDeadlineTimer(1000)
+    while restore.property("running") and not deadline.hasExpired():
+        QTest.qWait(20)
+    assert not restore.property("running")
+    reveal_card(slot)
+    QTest.qWait(120)
+    anchor = slot.property("item")
+    assert anchor is not None
     flick.setProperty("contentY", flick.property("contentY") + anchor.mapToItem(flick, QPointF()).y() - 90)
     QTest.qWait(120)
+    anchor = slot.property("item")
+    assert anchor is not None
     offset = anchor.mapToItem(flick, QPointF()).y()
-    assert abs(offset - 90) <= 1
+    assert abs(offset - 90) <= 1, offset
     latest = {**current_row, "entry_id": "entry-24", "turn_id": "turn-24",
               "occurred_at": "2026-01-02T10:24:00Z", "text": "New fixture reply"}
     owner._retained_flow = [*owner._retained_flow[1:], latest]

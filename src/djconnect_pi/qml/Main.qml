@@ -4807,6 +4807,7 @@ BrandWindow {
                                 opacity: 0.75
                                 active: trackInsightSubject.heroExposed
                                 sourceComponent: TrackInsightAmbient {
+                                    sampleMotion: root.lowMemoryProfile
                                     compact: !root.wallProfile
                                     motionActive: trackInsightSubject.motionActive
                                     tint: MoodTheme.moodColor(root.appearanceMood, "gradientMid")
