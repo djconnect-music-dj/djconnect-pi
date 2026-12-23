@@ -293,6 +293,19 @@ def check_viewport():
     oldest = evaluate(f"itemAt({fixture_count - 1}).item", rows)
     assert oldest and oldest.property("impressionExpanded")
     assert 0 < loaded() < 16
+    expand = oldest.findChild(QObject, "sessionRetainedImpressionExpand")
+    expand.clicked.emit()
+    evaluate("forceActiveFocus(); true", expand)
+    slot = evaluate(f"itemAt({fixture_count - 1})", rows)
+    assert expand.hasActiveFocus() and slot.hasActiveFocus()
+    evaluate("clearFlowReturn(); true")
+    flick.setProperty("contentY", evaluate("insetBounds.start", scroll))
+    QTest.qWait(170)
+    assert isValid(oldest) and expand.hasActiveFocus()
+    assert not oldest.property("impressionExpanded")
+    evaluate("forceActiveFocus(); true", screen)
+    QTest.qWait(170)
+    assert not isValid(oldest) and slot.property("item") is None
     print(f"Compact Flow loaded {start_count} cards at the top and {middle_count} after scrolling, "
           f"from {fixture_count} rows.")
 

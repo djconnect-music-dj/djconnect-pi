@@ -4341,7 +4341,20 @@ Item {
                         return !!saved && saved.context === screen.composerContext
                             && !!saved.rows[entryId ? "entry:" + entryId : "moment:" + momentId]
                     }
-                    readonly property bool keepInteraction: activeFocus || (item && item.impressionExpanded === true)
+                    // Releasing the last pin can destroy the card and change focus.
+                    // Defer only release so that focusing an onscreen card pins it immediately.
+                    property bool keepInteraction: false
+                    function holdInteraction() {
+                        if (activeFocus || (item && item.impressionExpanded === true))
+                            keepInteraction = true
+                        else if (keepInteraction)
+                            Qt.callLater(releaseInteraction)
+                    }
+                    function releaseInteraction() {
+                        if (flowRow && !activeFocus && (!item || item.impressionExpanded !== true))
+                            keepInteraction = false
+                    }
+                    onActiveFocusChanged: if (screen.limitFlowCards) holdInteraction()
                     active: !screen.lowMemoryProfile || (screen.limitFlowCards
                         ? navigationTarget || returningExpanded || keepInteraction
                             || (index < flowSlots.admittedCards && nearViewport)
@@ -4377,7 +4390,9 @@ Item {
                     }
                     onMetricKeyChanged: if (metricKey.length) Qt.callLater(restoreMetric)
                     onLoaded: {
+                        if (returningExpanded) keepInteraction = true
                         screen.restoreFlowImpressionExpansion(item)
+                        if (screen.lowMemoryProfile) holdInteraction()
                         if (screen.limitFlowCards) {
                             Qt.callLater(measureCard)
                             retainedCoverVisibility.start()
@@ -4386,6 +4401,7 @@ Item {
                     Connections {
                         target: screen.limitFlowCards ? flowRow.item : null
                         function onImplicitHeightChanged() { Qt.callLater(flowRow.measureCard) }
+                        function onImpressionExpandedChanged() { flowRow.holdInteraction() }
                     }
                     Component {
                         id: bulletin
