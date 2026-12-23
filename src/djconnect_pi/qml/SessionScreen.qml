@@ -389,7 +389,20 @@ Item {
         id: flowSlots
         property var displayed: []
         property int admittedCards: 0
+        property var measuredHeights: Object.create(null)
+        property real pendingHeightShift: 0
+        function settleHeightShift() {
+            const shift = pendingHeightShift
+            pendingHeightShift = 0
+            const flick = historyScroll.contentItem
+            if (!shift || !screen.flowReaderVisible || !flick || flick.moving || screen.flowReturn) return
+            historyContent.ensurePolished()
+            flick.contentY = historyScroll.insetBounds.clamp(flick.contentY + shift)
+        }
     }
+    // Keep lightweight layout slots for scrolling and only instantiate nearby
+    // cards on the compact Pi. Never replace the authorized controller rows.
+    readonly property bool limitFlowCards: lowMemoryProfile && flowSlots.count > 16
     // Let compact hardware paint the session header before building the rest
     // of the Flow cards. A hidden reader does not keep its card delegates.
     Timer {
@@ -1162,6 +1175,8 @@ Item {
         flowBeforeForecast = null
         flowBeforeVibeScape = null
         flowImpressionsBeforeForecast = null
+        flowSlots.measuredHeights = Object.create(null)
+        flowSlots.pendingHeightShift = 0
         if (forecastScroll && forecastScroll.contentItem)
             forecastScroll.insetBounds.rewind()
         forecastMode = false
@@ -1253,6 +1268,7 @@ Item {
     }
     // Only identity/position survives the history view, never a cached body.
     property var flowReturn: null
+    property string flowReturnMomentFallback: ""
     function clearFlowReturn() {
         flowReturnRestore.stop()
         flowReturnRestore.artworkTries = 0
@@ -1260,6 +1276,7 @@ Item {
         flowReturnRestore.resetIfMissing = true
         flowReturnRestore.fallbackOffset = null
         flowReturn = null
+        flowReturnMomentFallback = ""
     }
     function captureFlowPosition() {
         const flick = historyScroll.contentItem
@@ -1395,8 +1412,10 @@ Item {
         } else if (!card) {
             // The canonical entry must still authorize matching the exact Moment.
             const retained = owner.retainedFlowAnchor(saved.session, saved.id)
-            if (typeof retained.moment_id === "string")
+            if (typeof retained.moment_id === "string") {
+                flowReturnMomentFallback = retained.moment_id
                 card = findFlowCard("moment_id", retained.moment_id, function(row) { return !row.entry_id })
+            }
         }
         return card && saved.kind === "moment_text" ? card.bodyItem : card
     }
@@ -3075,6 +3094,10 @@ Item {
         onContentHeightChanged: retainedCoverVisibility.start()
         onHeightChanged: retainedCoverVisibility.start()
         readonly property bool automaticRetainedArtworkVisible: !searchPanel.showing && !screen.trackArtworkOverlayOpen
+        readonly property real flowViewportTop: {
+            if (!contentItem || !Number.isFinite(contentItem.contentY)) return 0
+            return historyContent.mapFromItem(contentItem, 0, 0).y
+        }
         onAutomaticRetainedArtworkVisibleChanged: retainedCoverVisibility.start()
         TapHandler {
             onPressedChanged: if (pressed) screen.popupInputActivity()
@@ -4295,13 +4318,74 @@ Item {
                 Loader {
                     id: flowRow
                     required property int index
-                    active: !screen.lowMemoryProfile || index < flowSlots.admittedCards
+                    readonly property var contribution: modelData ? modelData.contribution : ({})
+                    readonly property string entryId: contribution.entry_id || ""
+                    readonly property string momentId: contribution.moment_id || ""
+                    readonly property string metricKey: screen.limitFlowCards ? JSON.stringify([
+                        entryId || momentId, !!entryId, contribution.revision || "",
+                        screen.backend.language, Math.round(width)
+                    ]) : ""
+                    property real measuredHeight: 0
+                    readonly property real slotHeight: measuredHeight > 0 ? measuredHeight : 224
+                    readonly property bool nearViewport: screen.limitFlowCards && (index === 0 || y > 0)
+                        && y + slotHeight >= historyScroll.flowViewportTop - historyScroll.height / 2
+                        && y <= historyScroll.flowViewportTop + historyScroll.height * 1.5
+                    readonly property bool navigationTarget: !!(screen.flowReturn && screen.flowReturn.id
+                        && (screen.flowReturn.id === entryId || screen.flowReturn.id === momentId))
+                        || (momentId && !entryId && screen.flowReturnMomentFallback === momentId)
+                        || (entryId && (screen.pendingReplyId === entryId
+                            || screen.submittedQuestionAnchor === "retained:" + entryId))
+                    readonly property bool returningExpanded: {
+                        const saved = screen.flowImpressionsBeforeForecast
+                        return !!saved && saved.context === screen.composerContext
+                            && !!saved.rows[entryId ? "entry:" + entryId : "moment:" + momentId]
+                    }
+                    readonly property bool keepInteraction: activeFocus || (item && item.impressionExpanded === true)
+                    active: !screen.lowMemoryProfile || (screen.limitFlowCards
+                        ? navigationTarget || returningExpanded || keepInteraction
+                            || (index < flowSlots.admittedCards && nearViewport)
+                        : index < flowSlots.admittedCards)
+                    Layout.preferredHeight: screen.limitFlowCards ? slotHeight : -1
                     // Snapshot once. Index shifts must not rebind a surviving card.
                     property var modelData
                     Component.onCompleted: modelData = screen.displayedFlow[index]
                     Layout.fillWidth: true
                     sourceComponent: !modelData ? null : modelData.bulletin ? bulletin : retained
-                    onLoaded: screen.restoreFlowImpressionExpansion(item)
+                    function measureCard() {
+                        if (!flowRow || !flowSlots || !screen.limitFlowCards || !item || width <= 0 || item.implicitHeight <= 0) return
+                        const nextHeight = item.implicitHeight
+                        const flick = historyScroll.contentItem
+                        if (nextHeight !== slotHeight && flick && !flick.atYBeginning && !flick.moving
+                                && !screen.flowReturn && y + Math.max(slotHeight, nextHeight) < historyScroll.flowViewportTop) {
+                            flowSlots.pendingHeightShift += nextHeight - slotHeight
+                            Qt.callLater(flowSlots.settleHeightShift)
+                        }
+                        measuredHeight = nextHeight
+                        if (!entryId && !momentId) return
+                        const heights = flowSlots.measuredHeights
+                        if (!(metricKey in heights)) {
+                            const keys = Object.keys(heights)
+                            if (keys.length >= 256) delete heights[keys[0]]
+                        }
+                        heights[metricKey] = measuredHeight
+                    }
+                    function restoreMetric() {
+                        if (!flowRow || !flowSlots) return
+                        measuredHeight = flowSlots.measuredHeights[metricKey] || 0
+                        measureCard()
+                    }
+                    onMetricKeyChanged: if (metricKey.length) Qt.callLater(restoreMetric)
+                    onLoaded: {
+                        screen.restoreFlowImpressionExpansion(item)
+                        if (screen.limitFlowCards) {
+                            Qt.callLater(measureCard)
+                            retainedCoverVisibility.start()
+                        }
+                    }
+                    Connections {
+                        target: screen.limitFlowCards ? flowRow.item : null
+                        function onImplicitHeightChanged() { Qt.callLater(flowRow.measureCard) }
+                    }
                     Component {
                         id: bulletin
                         LiveMomentCard { modelData: flowRow.modelData.contribution }

@@ -1,4 +1,5 @@
 """Use native Flow/Horizon tabs and count destruction of the actual Flow delegates."""
+import resource
 import sys
 from pathlib import Path
 from statistics import median
@@ -32,6 +33,8 @@ QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
 width, config_path = int(sys.argv[1]), Path(sys.argv[2])
 compact = width < 900
+viewport_test = sys.argv[3] if len(sys.argv) > 3 else ""
+fixture_count = int(sys.argv[4]) if viewport_test and len(sys.argv) > 4 else 72 if viewport_test else 24
 folder = Path(__file__).resolve().parents[2] / "src/djconnect_pi/qml"
 save_config(config_path, Config(
     paired=True, device_token="fixture", ha_url="https://fixture.invalid", language="nl",
@@ -61,13 +64,14 @@ owner._forecast.snapshot = Mock(return_value={
         {"id": "aim", "claim_type": "conditional_target", "title": "Doel", "text": "Terug naar de rust.\n" * 100},
     ],
 })
-owner._retained_flow = [
+fixture_rows = [
     {"session_id": "test-flow", "entry_id": f"entry-{i}", "turn_id": f"turn-{i}",
      "kind": "conversation_dj", "role": "assistant", "input_type": "text",
-     "occurred_at": f"2026-01-02T10:{i:02}:00Z", "retained_until": "2099-01-01T00:00:00Z",
+     "occurred_at": f"2026-01-02T{10 + i // 60:02}:{i % 60:02}:00Z", "retained_until": "2099-01-01T00:00:00Z",
      "text": f"Reply {i}: " + "A fixture reply that occupies several lines. " * 9}
-    for i in range(24)
+    for i in range(fixture_count)
 ]
+owner._retained_flow = list(fixture_rows[:15] if compact and not viewport_test else fixture_rows)
 
 for i in (0, 1):
     owner._retained_flow[i].update(
@@ -78,6 +82,7 @@ owner._retained_flow[-1].update(
     kind="playback_observed",
     historical_playback={"title": "Retained track", "artist": "Fixture", "album": "Original album"},
 )
+newest_entry_id = owner._retained_flow[-1]["entry_id"]
 
 engine = QQmlEngine()
 window = QQuickWindow()
@@ -138,7 +143,7 @@ def check_artwork_targets(view, sid, repeater, flick):
     # intersection on either side of the viewport.
     suffix = ".item" if view == "flow" else ""
     cards = [evaluate(f"itemAt({i}){suffix}", repeater) for i in range(repeater.property("count"))]
-    assert len(cards) == 24
+    assert len(cards) == (15 if compact and view == "flow" else 24)
     # Session actions block both views. Standalone Ask DJ blocks only the archive.
     def check_busy(expected):
         assert all(card.property("selectionBusy") == expected for card in cards)
@@ -175,7 +180,7 @@ def check_artwork_targets(view, sid, repeater, flick):
                 assert evaluate(f"{prop}.status || ''", cards[0]) == ("loading" if record is media else "")
     owner.retainedEntryArtworkChanged.emit()
     owner.savedImpressionPhotoChanged.emit()
-    anchor = cards[12]
+    anchor = cards[len(cards) // 2]
     top = anchor.mapToItem(flick, QPointF()).y() + flick.property("contentY")
     for edge in (top - flick.height(), top + anchor.height()):
         for offset in (-1, 0, 1):
@@ -201,11 +206,93 @@ def check_artwork_targets(view, sid, repeater, flick):
             assert expected and owner._retained_entry_artwork.targets == expected[:12], (view, offset, expected)
 
 
+def check_viewport():
+    rows = screen.findChild(QObject, "sessionConversationRows")
+    scroll = screen.findChild(QObject, "sessionHistoryScroll")
+    flick = scroll.property("contentItem")
+    QTest.qWait(900)
+    assert rows.property("count") == fixture_count
+
+    def loaded():
+        return int(evaluate(
+            "Array.from({ length: count }, (_, i) => itemAt(i).item).filter(Boolean).length", rows))
+
+    start_count = loaded()
+    peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    print(f"Flow top: {start_count} of {fixture_count} cards; peak RSS "
+          f"{peak_rss / (1024 ** (2 if sys.platform == 'darwin' else 1)):.1f} MiB",
+          flush=True)
+    if viewport_test == "baseline":
+        return
+    assert 0 < start_count < 16, start_count
+    assert evaluate("itemAt(0).item.entry.entry_id", rows) == newest_entry_id
+    initial = evaluate("itemAt(0).item", rows)
+    middle_index = fixture_count // 2
+    top = evaluate(f"itemAt({middle_index}).y", rows)
+    flick.setProperty("contentY", top)
+    QTest.qWait(400)
+    middle_count = loaded()
+    assert 0 < middle_count < 16, middle_count
+    assert not isValid(initial)
+    assert evaluate(f"itemAt({middle_index}).item.entry.entry_id", rows) == f"entry-{fixture_count - middle_index - 1}"
+    middle = evaluate(f"itemAt({middle_index}).item", rows)
+    assert middle.mapToItem(flick, QPointF()).y() < flick.height()
+    evaluate("rememberFlow(); true")
+    anchor_id = evaluate("flowReturn.id")
+    anchor_offset = evaluate("flowReturn.offset")
+    assert anchor_id
+    selector = screen.findChild(QObject, "sessionModeStrip")
+    assert QMetaObject.invokeMethod(selector, "forecastRequested")
+    QTest.qWait(120)
+    assert rows.property("count") == 0
+    click("sessionFlowMode")
+    QTest.qWait(600)
+    evaluate("rememberFlow(); true")
+    assert evaluate("flowReturn.id") == anchor_id
+    assert abs(evaluate("flowReturn.offset") - anchor_offset) <= 1
+    assert 0 < loaded() < 16
+    # A search result can target an evicted card directly, without a scroll
+    # through all the intervening cards.
+    evaluate("""
+        restoreFlowPosition({context: composerContext, offset: 0,
+            anchor: {session: state.session_id, profile: scopeProfileId,
+                     id: "entry-0", kind: "conversation", offset: 140}});
+        true
+    """)
+    QTest.qWait(550)
+    oldest = evaluate(f"itemAt({fixture_count - 1}).item", rows)
+    assert oldest and oldest.property("entry")["entry_id"] == "entry-0"
+    oldest_y = oldest.mapToItem(flick, QPointF()).y()
+    assert oldest_y < flick.height() and oldest_y + oldest.height() > 0
+    assert 0 < loaded() < 16
+    expand = oldest.findChild(QObject, "sessionRetainedImpressionExpand")
+    assert expand is not None and expand.isEnabled()
+    expand.clicked.emit()
+    assert oldest.property("impressionExpanded")
+    evaluate("clearFlowReturn(); true")
+    flick.setProperty("contentY", evaluate("insetBounds.start", scroll))
+    QTest.qWait(120)
+    assert isValid(oldest)
+    click("sessionForecastMode")
+    QTest.qWait(150)
+    assert rows.property("count") == 0 and not isValid(oldest)
+    click("sessionFlowMode")
+    QTest.qWait(450)
+    oldest = evaluate(f"itemAt({fixture_count - 1}).item", rows)
+    assert oldest and oldest.property("impressionExpanded")
+    assert 0 < loaded() < 16
+    print(f"Compact Flow loaded {start_count} cards at the top and {middle_count} after scrolling, "
+          f"from {fixture_count} rows.")
+
+
 try:
+    if viewport_test:
+        check_viewport()
+        sys.exit(0)
     QTest.qWait(250)
     waiting_artwork = screen.findChild(QObject, "sessionWaitingVinyl")
     assert waiting_artwork.isVisible(), "Flow lost the idle artwork tile when the session already had entries"
-    assert ("flow", "test-flow", "entry-23") in owner._retained_entry_artwork.targets
+    assert ("flow", "test-flow", newest_entry_id) in owner._retained_entry_artwork.targets
     assert (screen.findChild(QObject, "liveImpressionPhotoViewer") is None) == compact
     assert (screen.findChild(QObject, "sessionMusicCanvasPanel") is None) == compact
     assert (screen.findChild(QObject, "sessionIntroduction") is None) == compact
@@ -221,7 +308,7 @@ try:
     assert abs(flick.property("contentY") - evaluate("insetBounds.start", scroll)) <= 1
     rows = screen.findChild(QObject, "sessionConversationRows")
     count = rows.property("count")
-    assert count == len(owner.flowRows) == 24
+    assert count == len(owner.flowRows) == (15 if compact else 24)
     # Both the first label and its cache hit must follow language changes.
     cards = [evaluate(f"findFlowCard('entry_id', 'entry-{i}', row => true)") for i in (0, 1)]
     expanders = [card.findChild(QObject, "sessionRetainedImpressionExpand") for card in cards]
@@ -286,7 +373,7 @@ try:
         assert rows.property("count") == count + int(inserted)
         assert evaluate(f"itemAt({int(inserted)})", rows) == first
         assert first.property("item") == first_card
-        assert first_card.property("entry")["entry_id"] == "entry-23"
+        assert first_card.property("entry")["entry_id"] == newest_entry_id
         if inserted:
             assert evaluate("itemAt(0).item.entry.entry_id", rows) == "new"
     assert added == discarded == [0] * 6
@@ -434,7 +521,7 @@ try:
     screen.setProperty("historical", True)
     owner._timeline = {
         "session": {"session_id": "archive", "read_only": True, "lifecycle_status": "ENDED"},
-        "entries": [dict(row, session_id="archive") for row in owner._retained_flow],
+        "entries": [dict(row, session_id="archive") for row in fixture_rows],
     }
     owner.changed.emit()
     QTest.qWait(250)
