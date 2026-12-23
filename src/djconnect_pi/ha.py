@@ -387,15 +387,21 @@ class HAClient:
         return data
 
     def profile_archive(self, *, scope_current: Callable[[], bool]) -> bytes:
-        owner = self.cfg.active_profile_id
-        if not owner or not scope_current():
+        if not scope_current():
             raise DJConnectError("profile_changed")
+        # Core resolves the authenticated device binding even if no profile was
+        # reported to this client. Any known profile remains an equality hint.
+        payload = {"device_id": self.cfg.device_id, "client_type": CLIENT_TYPE, "archive_version": 1}
+        if owner := self.cfg.explicit_profile_id or self.cfg.active_profile_id:
+            payload["profile_id"] = owner
         response = requests.post(
-            self._djconnect_url("profile/export"), headers=self._headers(),
-            json=self._ask_dj_payload(profile_id=owner, archive_version=1), timeout=self.timeout, allow_redirects=False,
+            self._djconnect_url("profile/export"), headers={**self._headers(), "Accept": "application/zip"},
+            json=payload, timeout=self.timeout, allow_redirects=False,
         )
         self._require_command_scope(None, scope_current)
         if response.status_code != 200:
+            if response.status_code == 403 and _response_json_data(response).get("error") == "profile_export_denied":
+                raise ProfileContextError("profile_export_denied", "profile_export_denied")
             self._json(response)
             raise DJConnectError("profile_export_failed")
         if (response.headers.get("Content-Type", "").split(";")[0] != "application/zip"

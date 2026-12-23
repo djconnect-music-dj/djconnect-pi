@@ -908,6 +908,10 @@ class DJConnectBackend(QObject):
     def personalProfileExportAllowed(self) -> bool:
         return bool(self.personalProfileActive and session_profile_id(self.cfg) and not self.cfg.private_session)
 
+    @Property(bool, notify=profileChanged)
+    def privateSessionActive(self) -> bool:
+        return self.cfg.private_session
+
     @Property(str, notify=statusTextChanged)
     def statusText(self) -> str:
         return self._status_text
@@ -4121,7 +4125,7 @@ class DJConnectBackend(QObject):
         self._sync_config_from_disk()
         if (revision != self._music_dna_context_revision or ticket != self._private_read_context()
                 or not destination.isLocalFile() or not destination.toLocalFile()
-                or not self.paired or self._demo_mode or not self.personalProfileExportAllowed
+                or not self.paired or self._demo_mode or self.privateSessionActive
                 or not self._backend_available or self._version_mismatch_visible
                 or not self._application_foreground or self._shutting_down):
             return
@@ -4132,7 +4136,7 @@ class DJConnectBackend(QObject):
 
         def current() -> bool:
             return (self._application_foreground and not self._shutting_down and not self._demo_mode
-                    and self.personalProfileExportAllowed and ticket == self._private_read_context())
+                    and not self.privateSessionActive and ticket == self._private_read_context())
 
         outcome = "failed"
 
@@ -4146,10 +4150,13 @@ class DJConnectBackend(QObject):
                 if current():
                     raise
                 return
-            except (DJConnectError, requests.RequestException):
+            except (DJConnectError, requests.RequestException) as error:
                 if current():
-                    outcome = "read_failed"
-                    self._toastReady.emit(self.tr_key("profile_export_read_failed"), 3500, context)
+                    outcome = "denied" if isinstance(error, ProfileContextError) and error.code in {
+                        "profile_export_denied", "profile_access_denied", "profile_required",
+                        "device_not_mapped", "profile_device_mismatch", "private_session_restriction",
+                    } else "read_failed"
+                    self._toastReady.emit(self.tr_key(prefix + "_" + outcome), 3500, context)
                 return
             if not current():
                 return

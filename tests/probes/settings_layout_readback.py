@@ -177,6 +177,20 @@ try:
     assert status.property("text") == backend.t("profile_export_saved")
     backend.profileExportProgress.emit(revision, "")
 
+    backend.cfg.active_profile_type = "household"
+    backend.cfg.active_profile_id = ""
+    backend.profileChanged.emit()
+    assert not backend.personalProfileExportAllowed
+    assert export_profile.isEnabled()
+    backend.cfg.private_session = True
+    backend.profileChanged.emit()
+    assert not export_profile.isEnabled()
+    backend.cfg.private_session = False
+    backend.cfg.active_profile_type = "personal"
+    backend.cfg.active_profile_id = "fixture-profile"
+    backend.profileChanged.emit()
+    assert export_profile.isEnabled()
+
     for action in [*export_actions, item("settingsPairAgain"), item("settingsShutdownDevice")]:
         label = next(child for child in descendants(action) if child.property("text") == action.property("text") and child != action)
         assert label.property("truncated") is False

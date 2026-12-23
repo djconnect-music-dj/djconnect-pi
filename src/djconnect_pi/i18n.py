@@ -1936,6 +1936,13 @@ _KEYBOARD_TRANSLATIONS = {
         "Impossible de récupérer l’export depuis Home Assistant.",
         "No se pudo obtener la exportación de Home Assistant.",
     ),
+    "profile_export_denied": (
+        "Home Assistant does not allow export for the linked profile.",
+        "Home Assistant staat export van het gekoppelde profiel niet toe.",
+        "Home Assistant erlaubt den Export des verknüpften Profils nicht.",
+        "Home Assistant n’autorise pas l’export du profil lié.",
+        "Home Assistant no permite exportar el perfil vinculado.",
+    ),
     "ask_dj_export_failed": ("Could not save Ask DJ history", "Ask DJ-geschiedenis kon niet worden opgeslagen", "Ask-DJ-Verlauf konnte nicht gespeichert werden", "Impossible d’enregistrer l’historique Ask DJ", "No se pudo guardar el historial de Ask DJ"),
     "music_dna_export": ("Export Music DNA", "Music DNA exporteren", "Music DNA exportieren", "Exporter Music DNA", "Exportar Music DNA"),
     "music_dna_export_saved": ("Music DNA saved", "Music DNA opgeslagen", "Music DNA gespeichert", "Music DNA enregistré", "Music DNA guardado"),
