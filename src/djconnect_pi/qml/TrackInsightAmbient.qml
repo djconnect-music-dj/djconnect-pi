@@ -9,8 +9,11 @@ Item {
     required property color tint
     required property color highlight
     required property bool compact
+    property bool sampleMotion: false
     readonly property real drift: compact ? 12 : 24
     property real travel: 0
+    property real sampledTravel: 0
+    readonly property real displayTravel: sampleMotion ? sampledTravel : travel
     clip: true
     Accessible.ignored: true
 
@@ -31,7 +34,7 @@ Item {
                 xScale: ribbon.drawnWidth / ribbon.width
                 yScale: scene.height / ribbon.height
             },
-            Translate { x: scene.travel }
+            Translate { x: scene.displayTravel }
         ]
         Connections {
             target: scene
@@ -77,6 +80,15 @@ Item {
                 c.fill()
             }
         }
+    }
+
+    // Keep the decorative drift while avoiding a full ribbon redraw every frame.
+    Timer {
+        interval: 80
+        repeat: true
+        triggeredOnStart: true
+        running: scene.sampleMotion && scene.motionActive && scene.visible
+        onTriggered: scene.sampledTravel = scene.travel
     }
 
     SequentialAnimation on travel {

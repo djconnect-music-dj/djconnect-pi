@@ -92,7 +92,14 @@ try:
         assert (visualizer.property("phase") != phase) == expected
 
     scroll.setProperty("contentY", top)
+    ambient = visible("trackInsightAmbient")
+    assert ambient and ambient.property("sampleMotion") == (width == 720)
+    updates = []
+    ambient.displayTravelChanged.connect(lambda: updates.append(ambient.property("displayTravel")))
     observe_motion(True)
+    assert updates
+    if width == 720:
+        assert len(updates) <= 8
     assert paint_data.strictlyEquals(visualizer.property("paintData"))
     scroll.setProperty("contentY", top + visualizer.height() + 1)
     observe_motion(False)
