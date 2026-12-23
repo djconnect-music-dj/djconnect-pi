@@ -181,9 +181,19 @@ try:
         wait_for(lambda: flick.property("contentHeight") > 2300
                  and cards.property("count") == len(all_orders()))
         QTest.qWait(120)  # let the real reading-anchor restore finish before the next gesture
-        start = flick.property("originY") - flick.property("topMargin")
-        end = flick.property("originY") + flick.property("contentHeight") - flick.height() + flick.property("bottomMargin")
-        flick.setProperty("contentY", end - 105 if direction == "older" else start + 105)
+        def position_before_edge():
+            origin = flick.property("originY")
+            start = origin - flick.property("topMargin")
+            end = origin + flick.property("contentHeight") - flick.height() + flick.property("bottomMargin")
+            target = end - 105 if direction == "older" else start + 105
+            if abs(flick.property("contentY") - target) <= 1:
+                return True
+            flick.setProperty("contentY", target)
+            return False
+
+        # The fixture teleports near the edge. Wait for the newly visible
+        # virtual rows to replace their estimated heights before flicking.
+        wait_for(position_before_edge)
         if touch:
             start_point = flick.mapToScene(QPointF(40, flick.height() * 0.63)).toPoint()
             device = QTest.createTouchDevice()
@@ -261,10 +271,15 @@ try:
     tap(item("appTab-session"))
     wait_for(lambda: window.property("activeScreen") == "session" and cards.property("count") == 30)
     assert owner._flow_reader is None and all_orders() == list(range(391,421))
-    # Compact Flow admits cards in batches after reopening. The repeater count
-    # includes inactive loaders, which do not yet contribute to the scroll range.
-    wait_for(lambda: sum(card.objectName() == "sessionConversationCard" and card.isVisible() and card.height() > 0
-                         for card in walk(window.contentItem())) == len(all_orders()))
+    # The compact reader must paint a usable viewport after reopening while
+    # keeping cards outside the viewport unloaded.
+    wait_for(lambda: first_visible_card() is not None)
+    if width == 720:
+        loaded = sum(card.objectName() == "sessionConversationCard" for card in walk(window.contentItem()))
+        assert 0 < loaded < len(all_orders())
+    else:
+        wait_for(lambda: sum(card.objectName() == "sessionConversationCard" and card.isVisible() and card.height() > 0
+                             for card in walk(window.contentItem())) == len(all_orders()))
     fixture_now = [datetime(2026, 12, 10, tzinfo=UTC).timestamp()]
     owner._clock = ExpiryClock(lambda: fixture_now[0], lambda: 0)
     def one_expiry(*args, **kwargs):
