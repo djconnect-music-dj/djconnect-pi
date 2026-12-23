@@ -329,9 +329,12 @@ try:
     vinyl = wait_until(lambda: item("sessionPlaybackVinyl"))
     record = visible_item(vinyl, "vinylRecord")
     assert record is not None and record.property("rotation") == 0
+    cached_rotation = QQmlExpression(QQmlEngine.contextForObject(record), record, "layer.enabled")
+    assert cached_rotation.evaluate() == (False, False)
     backend.playback.is_playing = True
     backend.playingChanged.emit()
     wait_until(lambda: record.property("rotation") > 0, 1000)
+    assert cached_rotation.evaluate() == (width == 720, False)
     rotation_updates = []
 
     def sample_rotation():
@@ -346,6 +349,7 @@ try:
     paused_rotation = record.property("rotation")
     QTest.qWait(150)
     assert record.property("rotation") == paused_rotation
+    assert cached_rotation.evaluate() == (False, False)
     backend.playback.is_playing = True
     backend.playingChanged.emit()
     wait_until(lambda: record.property("rotation") > paused_rotation, 1000)
@@ -354,6 +358,7 @@ try:
     reduced_rotation = record.property("rotation")
     QTest.qWait(150)
     assert record.property("rotation") == reduced_rotation
+    assert cached_rotation.evaluate() == (False, False)
     backend.playback.is_playing = False
     backend.playingChanged.emit()
     motion.setExpression("GlassStyle.reduceMotion = false")

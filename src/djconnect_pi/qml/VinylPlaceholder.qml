@@ -6,6 +6,7 @@ import "BrandTheme.js" as BrandTheme
 GlassSurface {
     id: card
     property bool playing: false
+    property bool cacheRotation: false
     implicitWidth: 320
     implicitHeight: width
     radius: 32
@@ -13,9 +14,12 @@ GlassSurface {
     Rectangle {
         id: record
         objectName: "vinylRecord"
+        // Cache only the parts that rotate together and release the layer when still.
+        layer.enabled: card.cacheRotation && spin.running
         width: parent.width * 0.66; height: width
         anchors.centerIn: parent; radius: width / 2
         Timer {
+            id: spin
             interval: 33
             repeat: true
             running: card.playing && card.visible && GlassStyle.awake && !GlassStyle.reduceMotion

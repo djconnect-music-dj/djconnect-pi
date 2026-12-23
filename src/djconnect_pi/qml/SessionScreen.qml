@@ -3523,6 +3523,7 @@ Item {
                                 anchors.fill: parent
                                 VinylPlaceholder {
                                     objectName: "sessionPlaybackVinyl"
+                                    cacheRotation: screen.lowMemoryProfile
                                     anchors.fill: parent
                                     visible: trackArtworkFrame.active && trackCover.status !== Image.Ready
                                     radius: screen.compact ? 14 : 24
