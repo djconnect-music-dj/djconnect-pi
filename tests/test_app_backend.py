@@ -7330,6 +7330,29 @@ def test_profile_zip_only_saves_for_original_profile(
         assert backend.toastText == backend.t("profile_export_saved")
 
 
+def test_profile_zip_uses_core_policy_when_profile_is_unresolved(tmp_path: Path) -> None:
+    ensure_app()
+    config_path = tmp_path / "config.json"
+    save_config(config_path, Config(paired=True, device_token="fixture-token", active_profile_type="household"))
+    backend = DJConnectBackend(config_path)
+    backend._set_backend_available(True)
+    backend._executor.submit = Mock()
+    backend.client.profile_archive = Mock(
+        side_effect=ProfileContextError("profile_export_denied", "fixture"))
+    destination = tmp_path / "profile.zip"
+    progress = []
+    backend.profileExportProgress.connect(lambda _, state: progress.append(state))
+    try:
+        backend.exportProfile(QUrl.fromLocalFile(str(destination)), backend.musicDnaContextRevision)
+        backend._executor.submit.call_args.args[0]()
+        backend.client.profile_archive.assert_called_once()
+        assert backend.paired and progress == ["saving", "denied"]
+        assert not destination.exists()
+        assert backend.toastText == backend.t("profile_export_denied")
+    finally:
+        backend.shutdown()
+
+
 def test_backend_displays_package_version_separately_from_protocol_version(tmp_path: Path) -> None:
     ensure_app()
     backend = DJConnectBackend(tmp_path / "config.json")

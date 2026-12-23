@@ -1762,10 +1762,11 @@ def test_music_dna_settings_and_clear_websocket_use_advertised_fast_path() -> No
     assert sockets[2].sent[1]["type"] == "djconnect/music_dna/clear"
 
 
-def test_profile_archive_http_only():
+@pytest.mark.parametrize("owner", ["profile-fixture", ""])
+def test_profile_archive_http_only(owner):
     from types import SimpleNamespace
     cfg = Config(ha_url="http://ha.local:8123", device_id="fixture", device_token="fixture-token", paired=True,
-                 active_profile_id="profile-fixture")
+                 active_profile_id=owner)
     client = HAClient(cfg)
     reply = SimpleNamespace(status_code=200, headers={"Content-Type": "application/zip"}, content=b"PK\x03\x04archive")
     with patch("djconnect_pi.ha.requests.post", return_value=reply) as post:
@@ -1773,12 +1774,21 @@ def test_profile_archive_http_only():
         assert post.call_args.args == ("http://ha.local:8123/api/djconnect/v1/profile/export",)
         assert not post.call_args.kwargs["allow_redirects"]
         assert post.call_args.kwargs["json"]["archive_version"] == 1
-        assert post.call_args.kwargs["json"]["profile_id"] == cfg.active_profile_id
+        assert post.call_args.kwargs["json"].get("profile_id") == (owner or None)
         assert post.call_args.kwargs["json"]["device_id"] == cfg.device_id
         reply.content = b"{}"
         with pytest.raises(DJConnectError, match="invalid_archive"):
             client.profile_archive(scope_current=lambda: True)
     assert not hasattr(client, "music_dna_import")
+
+
+def test_profile_archive_policy_denial_does_not_invalidate_pairing():
+    client = HAClient(Config(ha_url="http://ha.local:8123", device_id="fixture", paired=True))
+    with (
+        patch("djconnect_pi.ha.requests.post", return_value=FakeResponse(403, {"error": "profile_export_denied"})),
+        pytest.raises(ProfileContextError, match="profile_export_denied"),
+    ):
+        client.profile_archive(scope_current=lambda: True)
 
 
 def test_music_dna_uses_advertised_http_fallback_path_when_websocket_command_missing() -> None:

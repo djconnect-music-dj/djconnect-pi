@@ -3011,7 +3011,7 @@ BrandWindow {
 
     property string profileExportStatus: ""
     readonly property int exportProfileRevision: djconnect.musicDnaContextRevision
-    readonly property bool canTransferProfileData: djconnect.paired && djconnect.personalProfileExportAllowed
+    readonly property bool canTransferProfileData: djconnect.paired && !djconnect.privateSessionActive
         && djconnect.backendAvailable && !djconnect.demoMode && !djconnect.versionMismatchVisible
     onExportProfileRevisionChanged: clearExportStatus()
     onCanTransferProfileDataChanged: if (!canTransferProfileData) clearExportStatus()
@@ -3162,7 +3162,7 @@ BrandWindow {
         readonly property bool sharedStatus: status === "saving" || status === "read_failed"
         text: !status ? "" : root.tr((sharedStatus ? "profile_export" : keyPrefix) + "_" + status)
         textFormat: Text.PlainText
-        color: status === "failed" || status === "read_failed" ? BrandTheme.colors.danger
+        color: status === "failed" || status === "read_failed" || status === "denied" ? BrandTheme.colors.danger
             : (status === "saved" ? BrandTheme.colors.success : BrandTheme.colors.muted)
         visible: status.length > 0
         font.pixelSize: 17
