@@ -237,6 +237,18 @@ def check_viewport():
     assert evaluate(f"itemAt({middle_index}).item.entry.entry_id", rows) == f"entry-{fixture_count - middle_index - 1}"
     middle = evaluate(f"itemAt({middle_index}).item", rows)
     assert middle.mapToItem(flick, QPointF()).y() < flick.height()
+    visible_ids = []
+    for index in range(fixture_count):
+        slot = evaluate(f"itemAt({index})", rows)
+        y = slot.mapToItem(flick, QPointF()).y()
+        if y >= flick.height() or y + slot.height() <= 0:
+            continue
+        card = slot.property("item")
+        assert card is not None, f"Visible row {index} was unloaded"
+        entry = card.property("entry")
+        if entry["kind"] in {"conversation_dj", "playback_observed"}:
+            visible_ids.append(("flow", "test-flow", entry["entry_id"]))
+    assert visible_ids and owner._retained_entry_artwork.targets == visible_ids[:12]
     evaluate("rememberFlow(); true")
     anchor_id = evaluate("flowReturn.id")
     anchor_offset = evaluate("flowReturn.offset")

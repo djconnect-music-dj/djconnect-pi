@@ -4328,8 +4328,8 @@ Item {
                     property real measuredHeight: 0
                     readonly property real slotHeight: measuredHeight > 0 ? measuredHeight : 224
                     readonly property bool nearViewport: screen.limitFlowCards && (index === 0 || y > 0)
-                        && y + slotHeight >= historyScroll.flowViewportTop - historyScroll.height / 2
-                        && y <= historyScroll.flowViewportTop + historyScroll.height * 1.5
+                        && y + slotHeight >= historyScroll.flowViewportTop - historyScroll.height / 4
+                        && y <= historyScroll.flowViewportTop + historyScroll.height * 1.25
                     readonly property bool navigationTarget: !!(screen.flowReturn && screen.flowReturn.id
                         && (screen.flowReturn.id === entryId || screen.flowReturn.id === momentId))
                         || (momentId && !entryId && screen.flowReturnMomentFallback === momentId)
