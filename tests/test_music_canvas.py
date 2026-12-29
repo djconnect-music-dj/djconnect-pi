@@ -134,6 +134,14 @@ def test_toolbar_observes_canvas_only_for_the_visible_session(canvas):
 
 
 @pytest.mark.parametrize(("observed", "presented", "adapter"), [
+    ("canvas_switchbot_album_full", "canvas_switchbot_album_full", "switchbot"),
+    ("canvas_switchbot_offline", "canvas_switchbot_offline", "switchbot"),
+    ("canvas_switchbot_cloud_error", "canvas_switchbot_cloud_error", "switchbot"),
+    ("canvas_switchbot_access_denied", "canvas_switchbot_access_denied", "switchbot"),
+    ("canvas_switchbot_rate_limited", "canvas_switchbot_rate_limited", "switchbot"),
+    ("canvas_switchbot_timeout", "canvas_switchbot_timeout", "switchbot"),
+    ("canvas_switchbot_uploading", "canvas_switchbot_uploading", "switchbot"),
+    ("canvas_asset_lease_busy", "canvas_asset_lease_busy", "switchbot"),
     ("waiting_screen", "waiting_screen", "switchbot"),
     ("canvas_upload_unknown", "canvas_upload_unknown", "samsung"),
     ("canvas_switchbot_setup_required", "canvas_switchbot_setup_required", "switchbot"),
@@ -155,7 +163,8 @@ def test_canvas_displays_only_known_screen_states_without_triggering_effects(can
     key = "canvas_state_" + presented
     for language in SUPPORTED_LANGUAGES:
         assert translate(language, key) != key
-        if presented != "unavailable":
+        if presented in {"waiting_screen", "canvas_upload_unknown", "canvas_switchbot_setup_required",
+                         "canvas_context_changed"}:
             assert translate(language, key + "_help") != key + "_help"
 
 
