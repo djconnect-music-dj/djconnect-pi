@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show specific Music Canvas messages for a full SwitchBot album, offline devices, Cloud failures and upload limits.
+
 ## 4.1.36
 
 - Open long Flow timelines with fewer loaded cards on the 4-inch Pi, reuse nearby cards when scrolling back, and keep the reading position, focus, and history paging intact.

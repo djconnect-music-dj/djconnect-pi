@@ -31,6 +31,9 @@ CHOICES = {
 }
 KNOWN_STATES = frozenset({
     "disabled", "waiting_music", "waiting_screen", "preparing", "delivering", "displayed", "delivered_unknown",
+    "canvas_switchbot_album_full", "canvas_switchbot_offline", "canvas_switchbot_cloud_error",
+    "canvas_switchbot_access_denied", "canvas_switchbot_rate_limited", "canvas_switchbot_timeout",
+    "canvas_switchbot_uploading", "canvas_asset_lease_busy",
     "needs_setup", "discovered", "ready", "busy", "image_provider_required",
     "canvas_image_provider_billing", "canvas_image_provider_failed", "canvas_image_invalid",
     "canvas_alternative_unchanged", "canvas_manual_takeover", "canvas_public_asset_required",
